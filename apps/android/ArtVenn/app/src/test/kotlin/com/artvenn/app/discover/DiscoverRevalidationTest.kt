@@ -5,6 +5,7 @@ import com.artvenn.app.data.RevisionBus
 import com.artvenn.reading.CardRevalidation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -78,6 +79,99 @@ class DiscoverRevalidationTest {
     }
 
     @Test
+    fun hidingDiscoverCancelsTheFirstBatchAndResumesPendingChangesOnce() = runTest {
+        val model = loaded(total = 120)
+        repeat(9) {
+            model.loadMore()
+            advanceUntilIdle()
+        }
+        assertEquals(120, model.ids().size)
+        for (id in model.ids()) sources.cardAnswers[id] = workItem(id)
+        val gate = CompletableDeferred<Unit>()
+        var released = 0
+        sources.cardGate = { try { gate.await() } finally { released++ } }
+        model.setActive(false)
+        model.setActive(true)
+        advanceUntilIdle()
+        assertEquals(12, sources.cardRequests.size)
+        model.setActive(false)
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertEquals(12, released)
+        assertTrue(model.revalidationPending)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(12, sources.cardRequests.size)
+        sources.cardRequests.clear()
+        sources.cardAnswers["w107"] = null
+        model.setActive(true)
+        model.setActive(true)
+        advanceUntilIdle()
+        assertEquals(120, sources.cardRequests.size)
+        assertEquals(120, sources.cardRequests.distinct().size)
+        assertFalse("w107" in model.ids())
+        assertFalse(model.revalidationPending)
+    }
+
+    @Test
+    fun aVisibleWithdrawalDoesNotWaitForScrollbackAndDoesNotReorderTheFeed() = runTest {
+        val model = loaded(total = 24)
+        model.loadMore()
+        advanceUntilIdle()
+        val previous = model.ids()
+        for (id in previous) sources.cardAnswers[id] = workItem(id)
+        sources.cardAnswers["w19"] = null
+        val gate = CompletableDeferred<Unit>()
+        sources.cardGate = { if (sources.cardRequests.size > 2) gate.await() }
+        model.reportVisibleKeys(setOf("work:w18", "work:w19"))
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertEquals(listOf("w18", "w19"), sources.cardRequests.take(2))
+        assertEquals(previous - "w19", model.ids())
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(previous - "w19", model.ids())
+        assertEquals(previous.sorted(), sources.cardRequests.sorted())
+    }
+
+    @Test
+    fun anAppStopAndStartWithNothingPendingReadsNoCards() = runTest {
+        val model = loaded(total = 24)
+        model.loadMore()
+        advanceUntilIdle()
+        assertEquals(24, model.ids().size)
+        for (id in model.ids()) sources.cardAnswers[id] = workItem(id)
+        model.setActive(false)
+        model.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+
+        // A revision that arrives while the app is stopped is read on its return.
+        model.setActive(false)
+        sources.revalidationFlow.value = 1
+        advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+        model.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertEquals(model.ids().sorted(), sources.cardRequests.sorted())
+
+        // A run cut short by the stop resumes on the start.
+        sources.cardRequests.clear()
+        val gate = CompletableDeferred<Unit>()
+        sources.cardGate = { gate.await() }
+        sources.revalidationFlow.value = 2
+        advanceUntilIdle()
+        assertEquals(12, sources.cardRequests.size)
+        model.setActive(false)
+        sources.cardGate = null
+        sources.cardRequests.clear()
+        model.setActive(true, resumed = true)
+        advanceUntilIdle()
+        assertEquals(24, sources.cardRequests.size)
+        assertFalse(model.revalidationPending)
+    }
+
+    @Test
     fun theRevalidationWaitsWhileADetailOrAProfileIsOpen() = runTest {
         val model = loaded(total = 2)
         sources.cardAnswers["w1"] = null
@@ -99,6 +193,42 @@ class DiscoverRevalidationTest {
         sources.revalidationFlow.value = 4
         loaded(total = 2)
         advanceUntilIdle()
+        assertTrue(sources.cardRequests.isEmpty())
+    }
+
+    @Test
+    fun aWithdrawnWorkLeavesTheWindowWithoutAnyCardRead() = runTest {
+        val bus = RevisionBus()
+        sources.revalidationSource = bus.revalidations
+        sources.refusalSource = bus.refusedWorks
+        val model = loaded(total = 3)
+        launch { bus.refuseWork("w2") }
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w3"), model.ids())
+        assertTrue(sources.cardRequests.isEmpty())
+        assertFalse(model.revalidationPending)
+    }
+
+    @Test
+    fun aWorkWithdrawnWhileAPageLoadsStaysOutOfTheWindow() = runTest {
+        val bus = RevisionBus()
+        sources.revalidationSource = bus.revalidations
+        sources.refusalSource = bus.refusedWorks
+        val model = loaded(total = 3)
+        val held = CompletableDeferred<Unit>()
+        sources.gate = { held.await() }
+        model.refresh()
+        advanceUntilIdle()
+        launch { bus.refuseWork("w2") }
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w3"), model.ids())
+        // The refresh answers with w2 still in it, but the removal made meanwhile holds.
+        sources.gate = null
+        held.complete(Unit)
+        advanceUntilIdle()
+        // A refresh may lead with another card; only the membership matters here.
+        assertEquals(setOf("w1", "w3"), model.ids().toSet())
+        assertEquals(2, model.ids().size)
         assertTrue(sources.cardRequests.isEmpty())
     }
 

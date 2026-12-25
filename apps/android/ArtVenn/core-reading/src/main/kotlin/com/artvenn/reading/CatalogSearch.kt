@@ -91,7 +91,7 @@ public fun interface CatalogSearchApi {
 }
 
 /**
- * Search. The query is sent only on submit; a new submit, or any edit of the
+ * Search. Only a submit sends a query. Identical outstanding submits share a request. An edit of the
  * keyword, cancels the running request so its answer can never show. Results
  * page by 20 and records already shown are not added again. Closing the panel
  * keeps this state. Commands launch in [scope] and return the job, or null when
@@ -116,6 +116,9 @@ public class CatalogSearch(
     /** Submit the keyword. A blank keyword is ignored. */
     public fun submit(): Job? {
         val value = SearchQuery.submitted(mutableState.value.keyword) ?: return null
+        if (submitted == value && mutableState.value.status == SearchStatus.LOADING) {
+            active?.takeIf { it.isActive }?.let { return it }
+        }
         return request(value, 1)
     }
 

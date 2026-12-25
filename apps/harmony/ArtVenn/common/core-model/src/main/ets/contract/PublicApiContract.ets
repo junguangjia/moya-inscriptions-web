@@ -21,7 +21,7 @@ export interface PublicApiOperationDescriptor {
 }
 
 export const OPENAPI_CONTRACT_VERSION: string = "1.0.0";
-export const OPENAPI_CONTRACT_SHA256: string = "795f7eb5278fdaafbb7a2121897e25f71b343f3702589c66265bf6d5b00abd3f";
+export const OPENAPI_CONTRACT_SHA256: string = "cb7076f306cb32964cc558442dcbe3987eb203a6b7b6726ddca98be7fc323e09";
 export const OPENAPI_PATH_COUNT: number = 145;
 export const OPENAPI_OPERATION_COUNT: number = 159;
 

@@ -54,6 +54,27 @@ class ProfilePresentationTest {
     }
 
     @Test
+    fun aPinnedCoverReservesTheSameGapsRegardlessOfDensityAndDock() {
+        for (scale in listOf(1f, 2.5f, 3f)) for (inset in listOf(0f, 84f)) {
+            val input = ProfileCoverMeasure(
+                photo = true, reading = false, coverHeight = 852 * scale, barHeight = 52 * scale,
+                panelTop = (532 - inset) * scale, headTop = 96 * scale, pinShift = (24 + inset) * scale,
+                tabsHeight = 48 * scale, viewport = 852 * scale, footGap = 40 * scale, density = scale,
+            )
+            val normal = ProfileCover.layout(input)
+            assertFalse(normal.free)
+            val avatar = input.panelTop + input.headTop - ProfileCover.identityShift(normal, normal.collapse)
+            assertEquals(64f * scale, avatar, 0.01f)
+            val glass = ProfileCover.card(normal)
+            assertEquals(avatar - 10 * scale, glass.top, 0.01f)
+            assertEquals(normal.pinnedHeight - 6f * scale, glass.top + glass.height, 0.01f)
+            val reading = ProfileCover.layout(input.copy(reading = true))
+            assertEquals(reading.collapse, ProfileCover.identityShift(reading, reading.collapse))
+            assertTrue(ProfileCover.layout(input.copy(viewport = normal.pinnedHeight + input.tabsHeight + 159 * scale)).free)
+        }
+    }
+
+    @Test
     fun keepsTheIdentityOnThePhotoThroughBothStages() {
         val normal = ProfileCover.layout(measure(reading = false))
         val reading = ProfileCover.layout(measure(reading = true))

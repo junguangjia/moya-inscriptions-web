@@ -183,17 +183,12 @@ export const handleAuthorRequest = async (
       sendJson(response, status, value, noStore);
     const commentReply = (value: unknown, status = 200) =>
       sendCommentJson(request, response, status, value, noStore);
-    const query = () => {
+    const query = (params = url.searchParams) => {
       if (
-        [...url.searchParams.keys()].some(
-          (key) => key !== "page" && key !== "pageSize",
-        )
+        [...params.keys()].some((key) => key !== "page" && key !== "pageSize")
       )
         throw new InvalidInput();
-      return parsed(
-        authorListQuerySchema,
-        collectTransportQuery(url.searchParams),
-      );
+      return parsed(authorListQuerySchema, collectTransportQuery(params));
     };
     const listing = () => {
       const raw = collectTransportQuery(url.searchParams);
@@ -523,12 +518,30 @@ export const handleAuthorRequest = async (
     }
     if (method === "GET" && path[0] === "authors" && path[1]) {
       if (path.length === 2) {
-        if (url.search) throw new InvalidInput();
-        reply(await service.profile(path[1], viewer));
+        if (!url.search) reply(await service.profile(path[1], viewer));
+        else if (
+          url.searchParams.size === 1 &&
+          url.searchParams.get("view") === "badge"
+        )
+          reply(await service.port.readAuthorBadge(path[1], viewer));
+        else throw new InvalidInput();
         return;
       }
       if (path.length === 3 && path[2] === "works") {
-        reply(await service.port.listWorks(path[1], viewer, query()));
+        if (!url.searchParams.has("view"))
+          reply(await service.port.listWorks(path[1], viewer, query()));
+        else {
+          const params = new URLSearchParams(url.searchParams);
+          if (
+            params.getAll("view").length !== 1 ||
+            params.get("view") !== "cards"
+          )
+            throw new InvalidInput();
+          params.delete("view");
+          reply(
+            await service.port.listWorkCards(path[1], viewer, query(params)),
+          );
+        }
         return;
       }
       if (

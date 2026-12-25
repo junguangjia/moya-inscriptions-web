@@ -4,6 +4,7 @@ import com.artvenn.app.data.OwnerWorkDetail
 import com.artvenn.app.data.WorkDetailChange
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.WorkDetailFailure
 import com.artvenn.reading.account.IdentityState
 import com.artvenn.reading.account.IdentityStatus
@@ -111,6 +112,7 @@ class WorkDetailViewModelTest {
                 advanceUntilIdle()
                 assertEquals(answer.toString(), WorkDetailUiState.Failed(expected), model.state.value)
                 assertEquals(listOf(WORK_ID), sources.forgotten)
+                assertEquals(listOf(WORK_ID), sources.refused)
                 assertTrue(sources.recorded.isEmpty())
             }
         }
@@ -243,6 +245,28 @@ class WorkDetailViewModelTest {
     }
 
     @Test
+    fun aConfirmedPrivateGridTapBypassesThePublicMissWithoutChangingOtherEntrances() = runTest {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val sources = FakeWorkDetailSources(identity = MutableStateFlow(reader)).apply {
+            ownerWork = OwnerWorkDetail(detailWork(title = "仅本人").copy(canEdit = true), reader.revision)
+        }
+        val context = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val owner = WorkDetailViewModel(WORK_ID, sources, context, preferOwner = true)
+        advanceUntilIdle()
+        assertTrue(sources.reads.isEmpty())
+        assertEquals(listOf(WORK_ID), sources.ownerReads)
+        assertEquals("仅本人", owner.loaded().title)
+        assertTrue(sources.recorded.isEmpty())
+        assertTrue(sources.writes.isEmpty())
+
+        sources.answers += WorkAnswer.Value(detailWork(title = "公开版本"))
+        val public = model(sources)
+        advanceUntilIdle()
+        assertEquals(listOf(WORK_ID), sources.reads)
+        assertEquals("公开版本", public.loaded().title)
+    }
+
+    @Test
     fun aPrivateWorkStaysInTheOpenLayerAndDisappearsWhenTheSessionLeaves() = runTest {
         val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
         val privateWork = detailWork(title = "仅自己可见").copy(canEdit = true)
@@ -283,6 +307,28 @@ class WorkDetailViewModelTest {
         assertEquals(WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND), model.state.value)
         assertTrue(sources.writes.isEmpty())
         assertTrue(sources.recordAttempts.isEmpty())
+    }
+
+    @Test
+    fun anUnsettledSessionKeepsARetryAndOnlyAnExplicitOwnerMissRefusesTheWork() = runTest {
+        val reader = IdentityState(WORK_AUTHOR, null, IdentityStatus.CONFIRMED, revision = 4, sequence = 1)
+        val sources = FakeWorkDetailSources(identity = MutableStateFlow(reader)).apply {
+            ownerFailure = ReadingRequestException(ReadingFailure.UNAVAILABLE)
+        }
+        val context = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val model = WorkDetailViewModel(WORK_ID, sources, context, preferOwner = true)
+        advanceUntilIdle()
+        assertTrue(sources.refused.isEmpty())
+        assertEquals(WorkDetailUiState.Failed(WorkDetailFailure.UNAVAILABLE), model.state.value)
+        assertTrue((model.state.value as WorkDetailUiState.Failed).retryable)
+
+        // The retry reaches the owner read again, which now answers that the reader is not its author.
+        sources.ownerFailure = null
+        model.retry()
+        advanceUntilIdle()
+        assertEquals(listOf(WORK_ID, WORK_ID), sources.ownerReads)
+        assertEquals(listOf(WORK_ID), sources.refused)
+        assertEquals(WorkDetailUiState.Failed(WorkDetailFailure.NOT_FOUND), model.state.value)
     }
 
     @Test

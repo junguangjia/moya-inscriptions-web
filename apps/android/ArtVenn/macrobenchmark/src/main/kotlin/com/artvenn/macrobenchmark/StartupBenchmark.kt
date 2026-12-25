@@ -60,7 +60,9 @@ class StartupBenchmark {
     @Test
     fun coldStartSignedIn() = measureColdStart {
         pressHome()
-        // The seed starts the app's process; the cold start kills it before the measured start.
+        // A previous rejection can leave a guest session in the application graph.
+        // Seed in a fresh process. Cold startup kills that process again before timing.
+        killProcess()
         seedSignedInAccount()
     }
 

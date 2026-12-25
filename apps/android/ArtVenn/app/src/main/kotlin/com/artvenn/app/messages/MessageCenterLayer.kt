@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +40,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -85,9 +87,13 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.artvenn.app.R
+import com.artvenn.app.settings.SettingsConfirmDialog
+import com.artvenn.app.data.ListSlot
+import com.artvenn.app.data.recentList
+import com.artvenn.app.authors.StudioPlaque
+import com.artvenn.app.discussion.LocalDiscussionSources
 import com.artvenn.app.discussion.OwnCommentsContent
 import com.artvenn.app.media.ProfileImages
-import com.artvenn.app.shell.DiscussionJump
 import com.artvenn.app.shell.ShellAction
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.designsystem.ArtVennDesign
@@ -95,7 +101,6 @@ import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennSettingsIcons
 import com.artvenn.model.DirectConversation
 import com.artvenn.model.DirectMessageSendRefusal
-import com.artvenn.model.DiscussionTargetType
 import com.artvenn.model.NotificationItem
 import com.artvenn.model.NotificationReason
 import java.time.OffsetDateTime
@@ -113,39 +118,56 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
         }
         return
     }
-    val model: MessageCenterModel = viewModel(factory = remember(source) {
-        viewModelFactory { initializer { MessageCenterModel(source.value) } }
+    val model: MessageCenterModel = viewModel(key = layer.recipientId?.let { "direct:$it" }, factory = remember(source, layer.recipientId) {
+        viewModelFactory {
+            initializer {
+                MessageCenterModel(source.value).apply {
+                    layer.recipientId?.let { startWithRecipient(it, layer.recipientName.orEmpty()) }
+                }
+            }
+        }
     })
     val state by model.state.collectAsStateWithLifecycle()
     val liveIdentity by model.identity.collectAsStateWithLifecycle()
-    val actor = state.actor?.takeIf { it == liveIdentity.messageActor() }
+    val actor = state.actor?.takeIf { it == liveIdentity.messageActor() && model.mayDisplay(state) }
     val target = state.target
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val active = top && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-    DisposableEffect(model, active) {
-        model.setActive(active)
-        onDispose { model.setActive(false) }
-    }
-    LaunchedEffect(active, actor, layer.recipientId) {
-        if (active && actor != null && layer.recipientId != null) {
-            model.enterRecipient(actor, layer.recipientId, layer.recipientName.orEmpty())
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LifecycleStartEffect(model, top) {
+        model.setActive(top)
+        onStopOrDispose {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.onBackground()
+            else if (top) model.setActive(false)
         }
     }
-    val back = {
+    val local = top && model.mayDisplaySaved(state)
+    val back: () -> Unit = {
         when {
+            actor == null && local && target != null -> model.openSaved(null)
+            actor != null && target != null && layer.recipientId != null -> {
+                if (!state.changing && (!state.pendingSend || source.value.archive != null)) model.closeAfterSaving(close)
+            }
             actor != null && target != null -> model.closeConversation(actor, target)
             actor != null && state.section != MessageSection.DIRECT -> model.changeSection(actor, MessageSection.DIRECT)
             else -> close()
         }
     }
-    BackHandler(enabled = top && actor != null && (target != null || state.section != MessageSection.DIRECT), onBack = back)
+    BackHandler(enabled = top && (actor != null || local) && (target != null || state.section != MessageSection.DIRECT), onBack = back)
+    if (top && state.unsavedExit && target != null) {
+        SettingsConfirmDialog(
+            text = stringResource(R.string.discussion_draft_leave),
+            onDismiss = { model.leaveUnsaved(false) },
+            // The same close Back would have used: the layer for a direct entry, else the conversation.
+            onConfirm = { model.leaveUnsaved(true, close.takeIf { layer.recipientId != null }) },
+        )
+    }
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-            val participant = state.conversation?.participant
+            val participant = (state.conversation ?: state.opening?.row)?.participant
             val openProfile = { id: String -> onAction(ShellAction.OpenProfile(id)) }
-            val title = target?.name?.takeIf(String::isNotBlank) ?: stringResource(state.section.title)
+            val title = (participant?.displayName ?: target?.name)?.takeIf { (actor != null || local) && it.isNotBlank() }
+                ?: stringResource(state.section.title)
             val participantId = if (actor != null && target != null) {
-                participant?.id?.takeIf { participant.available } ?: target.recipientId.takeIf { participant == null }
+                participant?.id?.takeIf { participant.available } ?: target.recipientId.takeIf { participant == null && target.conversationId == null }
             } else null
             MessageHeader(title, back, titleContent = participantId?.let { id ->
                 {
@@ -154,8 +176,13 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(3)),
                     ) {
-                        CommunityPersonAvatar(title, id, compact = true)
-                        MessageTitle(title)
+                        // Reuse the 48 dp inbox rendition in the 32 dp header across the transition.
+                        CommunityPersonAvatar(title, id, compact = true,
+                            renditionSize = if (target?.conversationId != null) 48.dp else 32.dp)
+                        Column {
+                            MessageTitle(title)
+                            StudioPlaque(participant?.studioName)
+                        }
                     }
                 }
             })
@@ -164,8 +191,12 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                     stringResource(R.string.messages_sign_in), enabled = top,
                     onClick = { onAction(ShellAction.OpenSignIn()) },
                 )
+                actor == null && local -> SavedMessages(state, model)
                 actor == null -> MessageStatus(stringResource(R.string.command_unconfirmed))
                 else -> key(actor) {
+                    if (local && (state.issue == MessageIssue.LOAD || state.history != null)) {
+                        MessageStatus(stringResource(R.string.local_messages_offline))
+                    }
                     val conversationList = rememberLazyListState()
                     val reactions = rememberLazyListState()
                     val comments = rememberLazyListState()
@@ -183,15 +214,7 @@ internal fun MessageCenterLayer(layer: ShellLayer.Messages, top: Boolean, onActi
                             } else {
                                 val list = if (state.section == MessageSection.REACTIONS) reactions
                                     else if (state.commentTab == MessageCommentTab.MENTIONS) mentions else comments
-                                ActivityInbox(state, list, model, actor) { item ->
-                                    val destination = item.target
-                                    if (item.available && destination != null && isReachable(item)) {
-                                        val jump = item.commentId?.let { id ->
-                                            DiscussionJump(id, actor.accountId, actor.revision, item.observation)
-                                        }
-                                        onAction(ShellAction.OpenNotificationTarget(destination, jump))
-                                    }
-                                }
+                                ActivityInbox(state, list, model, actor, openProfile, onAction)
                             }
                         }
                     }
@@ -329,8 +352,12 @@ private fun ActivityInbox(
     list: LazyListState,
     model: MessageCenterModel,
     actor: MessageActor,
-    open: (NotificationItem) -> Unit,
+    openProfile: (String) -> Unit,
+    open: (ShellAction.OpenNotificationTarget) -> Unit,
 ) {
+    val discussions = LocalDiscussionSources.current
+    val preview = recentList(ListSlot.activity(state.filter),
+        state.notifications == null && state.loading && state.issue == null && state.actor == actor)
     val gap = ArtVennDesign.spacing
     PullToRefreshBox(
         isRefreshing = state.loading && state.notifications != null && state.notificationCursor == null,
@@ -339,19 +366,27 @@ private fun ActivityInbox(
     ) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = gap.getValue(5))) {
             val rows = state.notifications
+            // Presentation only. Do not synthesize a read observation or a clickable target.
+            items(preview?.activity.orEmpty()) { line ->
+                Column(Modifier.fillMaxWidth().padding(vertical = gap.getValue(4))) {
+                    Text(line.name, style = ArtVennDesign.type("body"))
+                    Text(line.text.ifBlank { reasonLabel(line.reason) },
+                        style = ArtVennDesign.type("body-small"), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                MessageRule()
+            }
             items(rows.orEmpty(), key = NotificationItem::id) { item ->
-                val author = item.actors.firstOrNull()
-                val label = author?.displayName.orEmpty()
-                MessageIdentityRow(
-                    name = label,
-                    preview = item.text.ifBlank { reasonLabel(item.reason) },
-                    timestamp = item.createdAt,
-                    leading = { CommunityPersonAvatar(label, author?.id) },
-                    trailing = { if (item.unread) Box(Modifier.size(gap.getValue(3)).background(ArtVennDesign.colors.getValue("seal-red"), CircleShape)) },
-                    onClick = if (isReachable(item)) ({ open(item) }) else null,
-                    expanded = true,
-                )
-                MessageRule(Modifier.padding(start = 60.dp))
+                if (item.canOpenActivity()) {
+                    ActivityRow(
+                        item,
+                        openProfile = { id -> if (model.currentRow(actor, item)) openProfile(id) },
+                        open = { model.openActivity(actor, item, discussions, open) },
+                    )
+                    MessageRule(Modifier.padding(start = 60.dp))
+                } else {
+                    MessageStatus(stringResource(R.string.activity_unavailable))
+                    MessageRule()
+                }
             }
             if (rows?.isEmpty() == true && !state.loading && state.issue == null) {
                 item("empty") { InboxEmpty(stringResource(R.string.messages_empty)) }
@@ -367,10 +402,52 @@ private fun ActivityInbox(
     }
 }
 
-private fun isReachable(item: NotificationItem): Boolean = item.available && when (item.target?.type) {
-    DiscussionTargetType.CATALOG, DiscussionTargetType.WORK -> true
-    DiscussionTargetType.ARTICLE -> item.commentId != null
-    else -> false
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActivityRow(item: NotificationItem, openProfile: (String) -> Unit, open: () -> Unit) {
+    val colors = ArtVennDesign.colors
+    val gap = ArtVennDesign.spacing
+    val name = item.actors.firstOrNull()?.displayName ?: stringResource(R.string.activity_user)
+    val profile = item.activityProfile()
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = gap.getValue(4)),
+        horizontalArrangement = Arrangement.spacedBy(gap.getValue(4)),
+    ) {
+        CommunityPersonAvatar(name, profile, modifier = Modifier.communityProfile(name, profile, openProfile))
+        Column(
+            Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open),
+            verticalArrangement = Arrangement.spacedBy(gap.getValue(2)),
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap.getValue(1))) {
+                item.actors.forEachIndexed { index, actor ->
+                    val separator = if (index == 0) "" else stringResource(R.string.activity_separator)
+                    Text(separator + actor.displayName, style = ArtVennDesign.type("list-title"),
+                        color = colors.getValue("text-primary"))
+                    StudioPlaque(actor.studioName)
+                }
+                val count = item.activityCountLabel()
+                if (count != null) Text(stringResource(count, item.actorCount), style = ArtVennDesign.type("list-title"),
+                    color = colors.getValue("text-primary"))
+                else if (item.actors.isEmpty()) Text(name, style = ArtVennDesign.type("list-title"), color = colors.getValue("text-primary"))
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap.getValue(3))) {
+                Text(reasonLabel(item.reason), style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"))
+                messageTime(item.createdAt)?.let {
+                    Text(it, style = ArtVennDesign.type("caption"), color = colors.getValue("text-tertiary"))
+                }
+            }
+            if (item.text.isNotBlank()) Text(item.text, style = ArtVennDesign.type("body-small"), color = colors.getValue("text-primary"))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap.getValue(2))) {
+                val link = if (item.commentId == null) R.string.activity_open else R.string.activity_open_comment
+                Text(stringResource(link), style = ArtVennDesign.type("caption"), color = colors.getValue("text-secondary"))
+                if (item.unread) {
+                    val unread = stringResource(R.string.messages_unread)
+                    Box(Modifier.size(gap.getValue(3)).background(colors.getValue("seal-red"), CircleShape)
+                        .semantics { contentDescription = unread })
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -382,15 +459,18 @@ private fun FollowersPane(
 ) {
     val gap = ArtVennDesign.spacing
     val page = state.followers
+    val preview = recentList(ListSlot.FOLLOWERS,
+        page == null && state.loading && state.issue == null && state.actor == actor)
     LazyColumn(Modifier.fillMaxSize().testTag("messages-followers"), contentPadding = PaddingValues(horizontal = gap.getValue(5))) {
-        items(page?.items.orEmpty(), key = { it.id }) { person ->
+        items(page?.items ?: preview?.people.orEmpty(), key = { it.id }) { person ->
             MessageIdentityRow(
                 name = person.displayName,
+                studio = person.studioName,
                 preview = "@${person.handle}",
                 timestamp = null,
                 leading = { CommunityPersonAvatar(person.displayName, avatar = person.avatar?.let(ProfileImages::avatarThumb)) },
                 trailing = { Icon(ArtVennSettingsIcons.ChevronRight, null, tint = ArtVennDesign.colors.getValue("text-tertiary")) },
-                onClick = { openProfile(person.id) },
+                onClick = if (page == null) null else ({ openProfile(person.id) }),
             )
             MessageRule()
         }
@@ -453,7 +533,7 @@ private fun ConversationInbox(
                 }
             }
             items(state.conversations.orEmpty(), key = DirectConversation::id) { entry ->
-                ConversationRow(entry, expanded == entry.id, !state.changing, { open -> expanded = entry.id.takeIf { open } },
+                ConversationRow(entry, expanded == entry.id, !state.changing && state.savedGeneration == null, { open -> expanded = entry.id.takeIf { open } },
                     onMute = {
                         expanded = null
                         model.updateConversation(actor, entry.id, if (entry.muted) ConversationAction.UNMUTE else ConversationAction.MUTE)
@@ -545,6 +625,7 @@ private fun ConversationRow(
             val last = entry.lastMessage
             MessageIdentityRow(
                 name = entry.participant.displayName,
+                studio = entry.participant.studioName.takeIf { entry.participant.available },
                 preview = if (last?.removed == true) stringResource(R.string.messages_removed) else last?.text.orEmpty(),
                 timestamp = last?.createdAt,
                 leading = {
@@ -559,7 +640,7 @@ private fun ConversationRow(
                     if (entry.muted) ActionGlyph(MessageActionGlyph.MUTED, colors.getValue("text-tertiary"), Modifier.size(16.dp))
                     else UnreadBadge(entry.unreadCount)
                 },
-                onClick = onConversation.takeIf { enabled },
+                onClick = onConversation,
                 separateAvatar = true,
             )
             MessageRule(Modifier.padding(start = 60.dp))
@@ -616,7 +697,7 @@ private fun UnreadBadge(count: Long, modifier: Modifier = Modifier) {
 private fun MessageIdentityRow(
     name: String, preview: String, timestamp: String?, leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit, onClick: (() -> Unit)?,
-    separateAvatar: Boolean = false, expanded: Boolean = false,
+    separateAvatar: Boolean = false, studio: String? = null,
 ) {
     val colors = ArtVennDesign.colors
     val gap = ArtVennDesign.spacing
@@ -624,7 +705,7 @@ private fun MessageIdentityRow(
     Row(
         (if (separateAvatar) Modifier else tap).fillMaxWidth().heightIn(min = 64.dp).padding(vertical = gap.getValue(4)),
         horizontalArrangement = Arrangement.spacedBy(gap.getValue(4)),
-        verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
         Column(
@@ -635,6 +716,7 @@ private fun MessageIdentityRow(
                 horizontalArrangement = Arrangement.spacedBy(gap.getValue(3))) {
                 Text(name, Modifier.weight(1f), style = ArtVennDesign.type("list-title"), color = colors.getValue("text-primary"),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                StudioPlaque(studio)
                 timestamp?.let(::messageTime)?.let {
                     Text(it, style = ArtVennDesign.type("caption"), color = colors.getValue("text-tertiary"))
                 }
@@ -642,29 +724,89 @@ private fun MessageIdentityRow(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(gap.getValue(3))) {
                 Text(preview, Modifier.weight(1f), style = ArtVennDesign.type("body-small"), color = colors.getValue("text-secondary"),
-                    maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 trailing()
             }
         }
     }
 }
 
+/** No online actor, profile actions, delivery observations, or composer live in this view. */
+@Composable
+private fun SavedMessages(state: MessageCenterState, model: MessageCenterModel) {
+    val gap = ArtVennDesign.spacing
+    val opening = state.opening
+    MessageStatus(stringResource(R.string.local_messages_offline))
+    if (state.target != null && opening != null) {
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("direct-conversation-saved"),
+            reverseLayout = true,
+            contentPadding = PaddingValues(gap.getValue(5)),
+            verticalArrangement = Arrangement.spacedBy(gap.getValue(3)),
+        ) {
+            if (opening.recent.isEmpty()) opening.row.lastMessage?.let { last ->
+                item { MessageBubble(last.senderId == state.identity.accountId, last.removed, last.text, last.createdAt) }
+            }
+            items(opening.recent, key = { it.id }) { row ->
+                MessageBubble(row.senderId == state.identity.accountId, row.removed, row.text, row.createdAt)
+            }
+            item("saved-controls") { SavedHistoryControl(opening, model) }
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize().testTag("direct-list-saved"), contentPadding = PaddingValues(gap.getValue(5))) {
+            items(state.conversations.orEmpty(), key = { it.id }) { row ->
+                val last = row.lastMessage
+                MessageIdentityRow(
+                    name = row.participant.displayName,
+                    preview = if (last?.removed == true) stringResource(R.string.messages_removed) else last?.text.orEmpty(),
+                    timestamp = last?.createdAt,
+                    leading = { CommunityPersonAvatar(row.participant.displayName) },
+                    trailing = {},
+                    onClick = { model.openSaved(row) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedHistoryControl(opening: OpeningChat, model: MessageCenterModel) {
+    if (opening.moreSaved) {
+        MessageAction(stringResource(R.string.local_history_older), true) { model.moreSaved(opening) }
+    } else if ((opening.recent.lastOrNull()?.sequence ?: 0) > 1) {
+        MessageStatus(stringResource(R.string.local_history_end))
+    }
+}
+
 @Composable
 private fun ConversationPane(state: MessageCenterState, target: ConversationTarget, model: MessageCenterModel, actor: MessageActor) {
     val gap = ArtVennDesign.spacing
-    val palette = ArtVennDesign.colors
     val peer = state.conversation
     val history = state.history
+    val opening = state.opening.takeIf { history == null || model.mayDisplaySaved(state) }
+    val rows = remember(history, opening) {
+        if (opening == null) history.orEmpty() else history.orEmpty() + opening.recent
+    }
     val stream = rememberLazyListState()
     val newest = history?.firstOrNull()?.sequence
     val observed by streamObservedSequence(stream, history.orEmpty())
-    LaunchedEffect(actor, target, observed, peer?.readSequence) {
+    LaunchedEffect(actor, target, observed, peer?.readSequence, state.historyGap) {
         if (observed != null && peer != null) model.markConversation(actor, target, checkNotNull(observed))
+    }
+    LaunchedEffect(stream, actor, target, history?.size) {
+        if (history == null || history.size <= 30) return@LaunchedEffect
+        snapshotFlow {
+            if (stream.isScrollInProgress) null else {
+                val older = stream.layoutInfo.visibleItemsInfo.firstOrNull { it.index >= 30 }
+                val index = older?.let { it.index / 30 * 30 }
+                index?.let { history.getOrNull(it - 1)?.sequence }
+            }
+        }.collect { model.visibleOlderPage(actor, target, it) }
     }
     var priorNewest by remember(target) { mutableStateOf<Long?>(null) }
     LaunchedEffect(newest) {
-        val followingEnd = stream.firstVisibleItemIndex == 0
-        if (newest != null && (priorNewest == null || followingEnd || history?.firstOrNull()?.senderId == actor.accountId)) {
+        val followingEnd = !stream.canScrollBackward
+        if (newest != null && (followingEnd || (priorNewest != null && history.firstOrNull()?.senderId == actor.accountId))) {
             stream.scrollToItem(0)
         }
         priorNewest = newest
@@ -674,32 +816,55 @@ private fun ConversationPane(state: MessageCenterState, target: ConversationTarg
             contentPadding = PaddingValues(horizontal = gap.getValue(5), vertical = gap.getValue(5)),
             verticalArrangement = Arrangement.spacedBy(gap.getValue(3)),
         ) {
-            items(history.orEmpty(), key = { it.id }) { message ->
-                val own = message.senderId == actor.accountId
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(gap.getValue(1))) {
-                    Text(
-                        if (message.removed) stringResource(R.string.messages_removed) else message.text.orEmpty(),
-                        Modifier.widthIn(max = 450.dp).weightFreeBubbleWidth().background(
-                            palette.getValue(if (own) "seal-red-muted" else "background-elevated"),
-                            RoundedCornerShape(ArtVennDesign.radii.getValue("lg")),
-                        ).padding(horizontal = gap.getValue(5), vertical = gap.getValue(4)),
-                        style = ArtVennDesign.type("body-small"), color = palette.getValue("text-primary"),
-                    )
-                    messageTime(message.createdAt)?.let { Text(it, style = ArtVennDesign.type("caption"), color = palette.getValue("text-tertiary")) }
+            // The list projection has no message ID. It is never fed to streamObservedSequence.
+            if (rows.isEmpty()) opening?.row?.lastMessage?.let { last ->
+                item("opening") {
+                    MessageBubble(last.senderId == actor.accountId, last.removed, last.text, last.createdAt)
                 }
             }
-            item("controls") { MessagePageControl(state, actor, model, state.nextBefore != null) }
+            items(rows, key = { it.id }) { message ->
+                MessageBubble(message.senderId == actor.accountId, message.removed, message.text, message.createdAt)
+            }
+            if (opening != null && opening.until != null) {
+                item("saved-controls") { SavedHistoryControl(opening, model) }
+            }
+            if (opening?.hasText != true || state.issue == MessageIssue.LOAD) {
+                item("controls") { MessagePageControl(state, actor, model, state.nextBefore != null) }
+            }
             if (history?.isEmpty() == true && !state.loading && state.issue == null) item("empty") {
                 InboxEmpty(stringResource(if (peer == null) R.string.messages_first_message else R.string.messages_no_history))
             }
         }
-        if (state.canCompose()) MessageComposer(state, actor, target, model)
+        if (state.historyGap != null && state.nextBefore != null && !state.pendingSend) {
+            MessageAction(stringResource(R.string.messages_fill_gap), !state.loading && !state.changing) { model.loadMore(actor) }
+        }
+        if (state.draftUnreadable) UnreadableDraft { model.discardUnreadableDraft(actor, target) }
+        else if (state.inputProblem) MessageStatus(stringResource(R.string.local_message_save_problem))
+        else if (state.inputWarning) MessageStatus(stringResource(R.string.local_input_space_warning))
+        if (state.canCompose() || opening?.row?.canSend == true) MessageComposer(state, actor, target, model)
         else if (peer != null) {
             MessageRule()
             InboxEmpty(stringResource(if (peer.sendRefusal == DirectMessageSendRefusal.REQUEST_PENDING)
                 R.string.messages_waiting else R.string.messages_cannot_send))
         }
+    }
+}
+
+@Composable
+private fun MessageBubble(own: Boolean, removed: Boolean, text: String?, createdAt: String) {
+    val gap = ArtVennDesign.spacing
+    val palette = ArtVennDesign.colors
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(gap.getValue(1))) {
+        Text(
+            if (removed) stringResource(R.string.messages_removed) else text.orEmpty(),
+            Modifier.widthIn(max = 450.dp).weightFreeBubbleWidth().background(
+                palette.getValue(if (own) "seal-red-muted" else "background-elevated"),
+                RoundedCornerShape(ArtVennDesign.radii.getValue("lg")),
+            ).padding(horizontal = gap.getValue(5), vertical = gap.getValue(4)),
+            style = ArtVennDesign.type("body-small"), color = palette.getValue("text-primary"),
+        )
+        messageTime(createdAt)?.let { Text(it, style = ArtVennDesign.type("caption"), color = palette.getValue("text-tertiary")) }
     }
 }
 
@@ -715,7 +880,9 @@ private fun streamObservedSequence(
     stream: LazyListState, history: List<com.artvenn.model.DirectMessage>,
 ): androidx.compose.runtime.State<Long?> = remember(stream, history) {
     androidx.compose.runtime.derivedStateOf {
-        stream.layoutInfo.visibleItemsInfo.mapNotNull { history.getOrNull(it.index)?.sequence }.maxOrNull()
+        stream.layoutInfo.visibleItemsInfo.mapNotNull { row ->
+            history.getOrNull(row.index)?.takeIf { it.id == row.key }?.sequence
+        }.maxOrNull()
     }
 }
 
@@ -737,7 +904,7 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         val label = stringResource(R.string.messages_draft)
         BasicTextField(
             state = field,
-            enabled = !state.changing && !state.pendingSend,
+            enabled = model.canUseInput(state) && !state.changing && !state.pendingSend,
             inputTransformation = InputTransformation {
                 val input = asCharSequence().toString()
                 if (input.codePointCount(0, input.length) > MESSAGE_TEXT_LIMIT) revertAllChanges()
@@ -755,7 +922,9 @@ private fun MessageComposer(state: MessageCenterState, actor: MessageActor, targ
         )
         CommunityComposerButton(
             stringResource(if (state.pendingSend && !state.changing) R.string.retry else R.string.messages_send),
-            enabled = !state.changing && (state.pendingSend || field.text.isNotBlank()),
+            enabled = model.canUseInput(state) && state.canCompose() && !state.changing && state.history != null &&
+                state.savedGeneration == null && !state.draftRechecking &&
+                (state.pendingSend || (state.historyGap == null && field.text.isNotBlank())),
             onClick = {
                 model.edit(actor, target, revision, field.text.toString())
                 model.send(actor, target, revision)
@@ -787,6 +956,24 @@ private fun MessagePageControl(state: MessageCenterState, actor: MessageActor, m
     }
 }
 
+/** The unreadable stored draft's status, and 舍弃无法读取的草稿 behind a confirmation. */
+@Composable
+private fun UnreadableDraft(onDiscard: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    MessageStatus(stringResource(R.string.discussion_draft_unreadable))
+    MessageAction(stringResource(R.string.local_draft_discard), true) { confirm = true }
+    if (confirm) {
+        SettingsConfirmDialog(
+            text = stringResource(R.string.local_draft_discard_confirm),
+            onDismiss = { confirm = false },
+            onConfirm = {
+                confirm = false
+                onDiscard()
+            },
+        )
+    }
+}
+
 @Composable
 private fun MessageAction(label: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
@@ -813,10 +1000,10 @@ internal fun MessageStatus(text: String) {
 
 @Composable
 private fun reasonLabel(reason: NotificationReason): String = stringResource(when (reason) {
-    NotificationReason.LIKE -> R.string.messages_likes
-    NotificationReason.COMMENT -> R.string.messages_comments
+    NotificationReason.LIKE -> R.string.activity_like
+    NotificationReason.COMMENT -> R.string.activity_comment
     NotificationReason.REPLY -> R.string.messages_reply
-    NotificationReason.MENTION -> R.string.messages_mentions
+    NotificationReason.MENTION -> R.string.activity_mention
     NotificationReason.UNKNOWN -> R.string.messages_activity
 })
 

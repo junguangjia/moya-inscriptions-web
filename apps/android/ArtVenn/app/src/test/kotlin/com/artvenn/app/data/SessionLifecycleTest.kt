@@ -8,6 +8,9 @@ import com.artvenn.app.graph.NetworkConfig
 import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.DiscoverQueueRequest
+import com.artvenn.model.PublishingVisibility
+import com.artvenn.model.RequestIdentity
+import com.artvenn.app.publishing.publishingActor
 import com.artvenn.network.PublicApiFailure
 import com.artvenn.reading.ReaderIdentity
 import com.artvenn.reading.account.AccountProfile
@@ -27,7 +30,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -126,6 +134,32 @@ class SessionLifecycleTest {
         graph.setForeground(true)
         settle { backend.calls(ME).size == 2 }
         assertEquals(afterSignIn, graph.revisions.revision.value)
+    }
+
+    // r12 F2: withdrawing a work (only-me or deleted) is targeted, not a broad Discover revalidation.
+    @Test
+    fun aWithdrawnWorkLeavesTheListsWithoutABroadRevalidationOrBump() {
+        start()
+        signIn(first, SYNTHETIC_FIRST_VALUE)
+        settle { transport.identity.value.status == IdentityStatus.CONFIRMED && graph.readerIdentity == FIRST_ID }
+        backend.answers["/v1/community/publishing/works/${work.id}/visibility"] =
+            200 to """{"visibility":"self","workId":"${work.id}"}"""
+        val revalidations = graph.revisions.revalidations.value
+        val revision = graph.revisions.revision.value
+        val content = graph.revisions.contentRevision.value
+        val actor = checkNotNull(transport.identity.value.publishingActor())
+        val refused = runBlocking {
+            coroutineScope {
+                val next = async(start = CoroutineStart.UNDISPATCHED) { graph.revisions.refusedWorks.first() }
+                graph.publishingSourcesHandle.value.management
+                    .visibility(actor, work.id, PublishingVisibility.SELF, RequestIdentity.next())
+                withTimeout(WAIT_MS) { next.await() }
+            }
+        }
+        assertEquals(work.id, refused)
+        assertEquals(revalidations, graph.revisions.revalidations.value)
+        assertEquals(revision, graph.revisions.revision.value)
+        assertEquals(content, graph.revisions.contentRevision.value)
     }
 
     @Test
@@ -337,6 +371,9 @@ class SessionLifecycleTest {
         @Volatile
         var queue: () -> Pair<Int, String> = { 404 to "{}" }
 
+        /** Scripted answers by path, ahead of the account routes. */
+        val answers = ConcurrentHashMap<String, Pair<Int, String>>()
+
         fun calls(path: String): List<SeenCall> = seen.filter { it.path == path }
 
         override fun intercept(chain: Interceptor.Chain): Response {
@@ -346,7 +383,7 @@ class SessionLifecycleTest {
             val authorization = request.header("Authorization")
             seen += SeenCall(request.method, path, request.url.toString(), authorization, request.header("x-author-account"), body)
             val value = authorization?.removePrefix("Bearer ")
-            val (status, text) = when (path) {
+            val (status, text) = answers[path] ?: when (path) {
                 ME -> when {
                     value in refused -> 401 to "{}"
                     value == SYNTHETIC_FIRST_VALUE -> 200 to """{"id":"$FIRST_ID","handle":"first","displayName":"甲"}"""

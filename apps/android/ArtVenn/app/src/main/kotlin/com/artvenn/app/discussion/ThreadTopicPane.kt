@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -63,6 +62,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
 import com.artvenn.app.catalog.FooterButton
+import com.artvenn.app.messages.CommunityPersonAvatar
 import com.artvenn.app.messages.PrivateCommunityTextField
 import com.artvenn.app.media.ArtVennImage
 import com.artvenn.app.media.ImageMedia
@@ -93,12 +93,14 @@ import java.time.OffsetDateTime
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 internal data class ThreadFeed(
@@ -134,10 +136,12 @@ internal enum class ThreadDetailIssue { MISSING, RETRY }
 
 internal data class ThreadPaneState(
     val reader: DiscussionReader,
+    val visibility: Long,
     val feed: ThreadFeed? = null,
     val feedLoading: Boolean = false,
     val failedFeedPage: Long? = null,
     val selectedId: String? = null,
+    val previewTitle: String? = null,
     val detail: ThreadSummary? = null,
     val detailLoading: Boolean = false,
     val detailIssue: ThreadDetailIssue? = null,
@@ -153,7 +157,7 @@ internal data class ThreadPaneState(
 
 /** The Activity-owned model retains the current rank anchor when Detail covers the tab. */
 internal class ThreadTopicModel(private val sources: ThreadSources, private val readsFeed: Boolean = true) : ViewModel() {
-    private val mutable = MutableStateFlow(ThreadPaneState(sources.identity.value.discussionReader()))
+    private val mutable = MutableStateFlow(ThreadPaneState(sources.identity.value.discussionReader(), sources.visibility.value))
     val state: StateFlow<ThreadPaneState> = mutable.asStateFlow()
 
     private var active = false
@@ -168,9 +172,11 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
 
     init {
         viewModelScope.launch {
-            sources.identity.map { it.discussionReader() }.distinctUntilChanged().collect { reader ->
+            combine(sources.identity, sources.visibility) { identity, visibility ->
+                identity.discussionReader() to visibility
+            }.distinctUntilChanged().collect { (reader, visibility) ->
                 val old = mutable.value
-                if (reader == old.reader) return@collect
+                if (reader == old.reader && visibility == old.visibility) return@collect
                 stopRequests()
                 val sameOwner = old.reader.sameOwner(reader)
                 if (!sameOwner) {
@@ -180,6 +186,7 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
                 // Unread flags and the rank anchor belong to the reader used on the first page.
                 mutable.value = ThreadPaneState(
                     reader = reader,
+                    visibility = visibility,
                     selectedId = old.selectedId.takeIf { sameOwner },
                     guestRead = if (sameOwner) old.guestRead else emptySet(),
                     proposalOpen = sameOwner && old.proposalOpen,
@@ -216,7 +223,10 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
         val current = mutable.value
         if (!isThreadId(id) || !owns(current.reader, generation) || current.selectedId != null) return
         val read = if (current.reader.accountId == null) current.guestRead + id else current.guestRead
-        mutable.value = current.copy(selectedId = id, guestRead = read)
+        mutable.value = current.copy(
+            selectedId = id, guestRead = read,
+            previewTitle = sources.firstPage.title(current.reader, id),
+        )
         loadDetail()
     }
 
@@ -224,6 +234,7 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
         stopDetailRequests()
         mutable.value = mutable.value.copy(
             selectedId = null,
+            previewTitle = null,
             detail = null,
             detailLoading = false,
             detailIssue = null,
@@ -247,7 +258,10 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
     fun openPost(workId: String, onOpen: (String) -> Unit) {
         val current = mutable.value
         if (!owns(current.reader, generation) || current.selectedId == null) return
-        if (current.posts?.items?.any { it.id == workId } == true) onOpen(workId)
+        val post = current.posts?.items?.firstOrNull { it.id == workId } ?: return
+        if (current.detail?.id != current.selectedId) return
+        sources.rememberPost(post)
+        onOpen(workId)
     }
 
     fun openProposal() {
@@ -324,6 +338,12 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
         val run = generation
         if (current.feedLoading || !owns(current.reader, run)) return
         val previous = if (page == 1L) null else current.feed ?: return
+        if (previous == null) {
+            sources.firstPage.peek(current.reader)?.let {
+                mutable.value = current.copy(feed = ThreadFeed.from(it, null), failedFeedPage = null)
+                return
+            }
+        }
         mutable.value = current.copy(feedLoading = true, failedFeedPage = null)
         listJob = viewModelScope.launch {
             try {
@@ -335,6 +355,9 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
                     )
                 }
             } catch (cancelled: CancellationException) {
+                if (owns(current.reader, run)) {
+                    mutable.value = mutable.value.copy(feedLoading = false, failedFeedPage = page)
+                }
                 throw cancelled
             } catch (failure: Exception) {
                 if (!owns(current.reader, run)) return@launch
@@ -356,24 +379,44 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
         if (current.detailLoading || !owns(current.reader, run)) return
         mutable.value = current.copy(detailLoading = true, detailIssue = null)
         detailJob = viewModelScope.launch {
+            // This is an explicit visit. Start both independent reads now, but publish no
+            // posts and enable no actions until this exact topic has been confirmed.
+            val first = async {
+                try {
+                    Result.success(sources.posts(current.reader, threadId, 1L))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Result.failure(failure)
+                }
+            }
             try {
                 val detail = sources.thread(current.reader, threadId)
+                check(detail.id == threadId)
                 if (ownsDetail(current.reader, run, detailRun, threadId)) {
-                    mutable.value = mutable.value.copy(detail = detail, detailLoading = false)
-                    loadPosts(1)
+                    sources.firstPage.confirm(current.reader, threadId)
+                    mutable.value = mutable.value.copy(detail = detail, previewTitle = null, detailLoading = false)
+                    loadPosts(1, first)
                     markRead(current.reader, run, detailRun, detail)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                first.cancel()
                 if (!ownsDetail(current.reader, run, detailRun, threadId)) return@launch
-                val issue = if ((failure as? PublicApiFailure)?.status == 404) ThreadDetailIssue.MISSING else ThreadDetailIssue.RETRY
-                mutable.value = mutable.value.copy(detailLoading = false, detailIssue = issue)
+                val status = (failure as? PublicApiFailure)?.status
+                val denied = status in setOf(401, 403, 404, 410) || failure is com.artvenn.app.data.SessionRequired
+                if (denied) sources.firstPage.withdraw(current.reader, threadId)
+                val issue = if (status == 404 || status == 410) ThreadDetailIssue.MISSING else ThreadDetailIssue.RETRY
+                mutable.value = mutable.value.copy(
+                    detailLoading = false, detailIssue = issue,
+                    previewTitle = if (denied) null else current.previewTitle,
+                )
             }
         }
     }
 
-    private fun loadPosts(page: Long) {
+    private fun loadPosts(page: Long, first: Deferred<Result<WorkPage>>? = null) {
         val current = mutable.value
         val threadId = current.selectedId ?: return
         val run = generation
@@ -383,7 +426,7 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
         mutable.value = current.copy(postsLoading = true, failedPostsPage = null)
         postsJob = viewModelScope.launch {
             try {
-                val result = sources.posts(current.reader, threadId, page)
+                val result = first?.await()?.getOrThrow() ?: sources.posts(current.reader, threadId, page)
                 if (ownsDetail(current.reader, run, detailRun, threadId)) {
                     mutable.value = mutable.value.copy(
                         posts = ThreadPosts.from(result, previous),
@@ -394,9 +437,15 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
                 throw cancelled
             } catch (failure: Exception) {
                 if (!ownsDetail(current.reader, run, detailRun, threadId)) return@launch
-                if ((failure as? PublicApiFailure)?.status == 404) {
-                    // The thread/post collection is gone; do not retain now-inaccessible rows.
-                    mutable.value = mutable.value.copy(posts = ThreadPosts(emptyList(), null), postsLoading = false)
+                if ((failure as? PublicApiFailure)?.status in setOf(401, 403, 404, 410) ||
+                    failure is com.artvenn.app.data.SessionRequired
+                ) {
+                    // Access failure is not a successful empty collection.
+                    sources.firstPage.withdraw(current.reader, threadId)
+                    mutable.value = mutable.value.copy(
+                        detail = null, detailIssue = ThreadDetailIssue.RETRY, previewTitle = null,
+                        posts = null, failedPostsPage = null, postsLoading = false,
+                    )
                 } else {
                     mutable.value = mutable.value.copy(postsLoading = false, failedPostsPage = page)
                 }
@@ -441,7 +490,8 @@ internal class ThreadTopicModel(private val sources: ThreadSources, private val 
     }
 
     private fun owns(reader: DiscussionReader, run: Long): Boolean =
-        active && run == generation && reader == mutable.value.reader && sources.identity.value.discussionReader() == reader
+        active && run == generation && reader == mutable.value.reader && sources.identity.value.discussionReader() == reader &&
+            sources.visibility.value == mutable.value.visibility
 
     private fun ownsDetail(reader: DiscussionReader, run: Long, detailRun: Long, threadId: String): Boolean =
         owns(reader, run) && detailRun == detailGeneration && mutable.value.selectedId == threadId
@@ -458,6 +508,7 @@ internal fun ThreadTopicPane(
     val model: ThreadTopicModel = viewModel(key = "live-thread-topic-pane", factory = factory)
     val state by model.state.collectAsStateWithLifecycle()
     val reader by sources.value.identity.collectAsStateWithLifecycle()
+    val visibility by sources.value.visibility.collectAsStateWithLifecycle()
     val feedScroll = rememberLazyListState()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val exposed = active && lifecycle.isAtLeast(Lifecycle.State.STARTED)
@@ -466,11 +517,23 @@ internal fun ThreadTopicPane(
         model.setActive(exposed)
         onDispose { if (exposed) model.setActive(false) }
     }
-    if (state.reader != reader.discussionReader()) {
+    if (state.reader != reader.discussionReader() || state.visibility != visibility) {
         ThreadStatusText(stringResource(R.string.loading), Modifier.padding(padding))
     } else {
-        ThreadFeedPane(state, padding, feedScroll, { id ->
+        // The activation effect runs after composition. Bind a ready first page on this frame.
+        val first = if (exposed && state.feed == null && state.failedFeedPage == null) {
+            sources.value.firstPage.peek(state.reader)
+        } else null
+        val refusal by sources.value.firstPage.refusals.collectAsStateWithLifecycle()
+        val refused = refusal?.takeIf { it.first.sameOwner(state.reader) }?.second.orEmpty()
+        val feed = if (first == null) state.feed else ThreadFeed.from(first, null)
+        val shown = if (feed == null || refused.isEmpty()) state.copy(feed = feed)
+            else state.copy(feed = feed.copy(items = feed.items.filterNot { it.id in refused }))
+        ThreadFeedPane(shown, padding, feedScroll, { id ->
             if (reader.accountId == null) guestRead.value = (guestRead.value + id).distinct()
+            shown.feed?.items?.firstOrNull { it.id == id }?.let {
+                sources.value.firstPage.select(shown.reader, shown.visibility, it)
+            }
             onOpenThread(id)
         }, model::nextFeedPage, model::retryFeed, guestRead.value)
     }
@@ -483,13 +546,16 @@ internal fun ThreadDetailLayer(layer: ShellLayer.ThreadDetail, top: Boolean, onA
     val model: ThreadTopicModel = viewModel(factory = factory)
     val state by model.state.collectAsStateWithLifecycle()
     val identity by sources.value.identity.collectAsStateWithLifecycle()
+    val visibility by sources.value.visibility.collectAsStateWithLifecycle()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val exposed = top && lifecycle.isAtLeast(Lifecycle.State.STARTED)
     val spacing = ArtVennDesign.spacing
     val colors = ArtVennDesign.colors
     var reportMenu by remember { mutableStateOf(false) }
-    DisposableEffect(model, top, layer.id) {
-        model.setActive(top)
-        if (top) model.openThread(layer.id)
-        onDispose { if (top) model.setActive(false) }
+    DisposableEffect(model, exposed, layer.id) {
+        model.setActive(exposed)
+        if (exposed) model.openThread(layer.id)
+        onDispose { if (exposed) model.setActive(false) }
     }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -520,6 +586,7 @@ internal fun ThreadDetailLayer(layer: ShellLayer.ThreadDetail, top: Boolean, onA
             }
         }
         HorizontalDivider(color = colors.getValue("border-subtle"))
+        if (state.reader != identity.discussionReader() || state.visibility != visibility) return@Column
         ThreadDetailPane(
             state,
             PaddingValues(spacing.getValue(4)),
@@ -713,6 +780,12 @@ private fun ThreadDetailPane(
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(4)),
         modifier = Modifier.fillMaxSize().testTag("thread-detail"),
     ) {
+        state.previewTitle?.let { title ->
+            item("thread-intro") {
+                Text(title, style = ArtVennDesign.type("page-title", editorial = true),
+                    color = colors.getValue("text-primary"), modifier = Modifier.semantics { heading() })
+            }
+        }
         when {
             state.detailIssue == ThreadDetailIssue.MISSING ->
                 item("missing") { ThreadStatusText(stringResource(R.string.thread_missing)) }
@@ -773,10 +846,7 @@ private fun ThreadPost(work: UserWork, onOpen: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(3))) {
-            Box(Modifier.size(32.dp).background(colors.getValue("background-muted"), CircleShape),
-                contentAlignment = Alignment.Center) {
-                Text(work.authorName.take(1), style = ArtVennDesign.type("body-small"))
-            }
+            CommunityPersonAvatar(work.authorName, authorId = work.authorId, compact = true)
             Text(work.authorStudioName ?: work.authorName, Modifier.weight(1f), style = ArtVennDesign.type("body-small"))
             work.firstPublishedAt?.substringBefore('T')?.let { ThreadStatusText(it) }
         }

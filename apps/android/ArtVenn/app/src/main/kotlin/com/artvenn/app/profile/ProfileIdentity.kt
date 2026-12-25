@@ -59,6 +59,8 @@ import com.artvenn.app.settings.SettingsConfirmDialog
 import com.artvenn.app.authors.StudioPlaque
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.data.DisplayProfile
+import com.artvenn.reading.account.AccountProfile
 import com.artvenn.app.shell.ProfilePeople
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
@@ -111,8 +113,8 @@ private val ShadeStops = listOf(0 to 0f, 22 to 0.03f, 44 to 0.11f, 66 to 0.25f, 
 
 /**
  * The identity: avatar, name (作者主页 until read), studio plaque and `@handle`, bio, the IP line,
- * then the bar with 查看{tab} (the reading profile without a photo) and the 关注 / 粉丝 counts, only
- * when the list's count is public; a count opens its list only when that list is public. A failed
+ * then the bar with 查看{tab} (the reading profile without a photo) and the 关注 / 粉丝 counts, when
+ * supplied by the server. Only the owner can open a non-public list. A failed
  * read shows its error line with 重试. Over a photo the text wears the dark theme and the panel
  * carries the photo's shade, which hands over to the glass card as the cover collapses
  * ([progress]); in the collections stage ([contentStage]) its secondary text and counts take the
@@ -136,11 +138,14 @@ internal fun ProfilePanel(
     relation: ProfileRelation? = null,
     avatarEntry: AvatarEntry? = null,
     coverBottomInset: Dp = 0.dp,
+    preview: DisplayProfile? = null,
+    stored: AccountProfile? = null,
 ) {
     val spacing = ArtVennDesign.spacing
     val pageColors = ArtVennDesign.colors
     val profile = (header as? ProfileHeader.Loaded)?.profile
-    val name = profile?.displayName ?: stringResource(R.string.profile_name_pending)
+    val local = preview?.takeIf { profile == null }
+    val name = profile?.displayName ?: local?.name ?: stringResource(R.string.profile_name_pending)
     val shade = pageColors.getValue("paper-dark")
     val padding = PaddingValues(
         start = spacing.getValue(5), end = spacing.getValue(5),
@@ -157,7 +162,7 @@ internal fun ProfilePanel(
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.getValue(4))) {
-            ProfileAvatar(profile, name, photo, shade, avatarEntry.takeIf { profile?.isOwner == true })
+            ProfileAvatar(profile, name, photo, shade, avatarEntry.takeIf { profile?.isOwner == true }, local?.avatar)
             OverPhoto(photo) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
                     Text(
@@ -167,6 +172,10 @@ internal fun ProfilePanel(
                         modifier = Modifier.semantics { heading() },
                     )
                     if (profile != null) Meta(profile, contentStage && photo)
+                    else if (local != null) {
+                        StudioPlaque(local.studio, prominent = true)
+                        if (stored?.id == local.id) BioLine("@${stored.handle}", contentStage && photo)
+                    }
                 }
             }
         }
@@ -454,9 +463,13 @@ private fun OverPhoto(photo: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ProfileAvatar(profile: AuthorProfile?, name: String, photo: Boolean, shade: Color, entry: AvatarEntry? = null) {
+private fun ProfileAvatar(
+    profile: AuthorProfile?, name: String, photo: Boolean, shade: Color, entry: AvatarEntry? = null,
+    preview: com.artvenn.model.ProfileMedia? = null,
+) {
     val colors = ArtVennDesign.colors
-    val media = remember(profile?.avatar) { profile?.avatar?.let { ImageMedia(it.id, ProfileMediaChoice.header(it), null) } }
+    val avatar = if (profile == null) preview else profile.avatar
+    val media = remember(avatar) { avatar?.let { ImageMedia(it.id, ProfileMediaChoice.header(it), null) } }
     val label = stringResource(R.string.profile_avatar_label, name)
     val ring = if (photo) shade else colors.getValue("background-page")
     if (entry != null) {
@@ -579,12 +592,12 @@ private fun Counts(profile: AuthorProfile, primaryText: Boolean, onOpenPeople: (
     Row(horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(5))) {
         if (following != null) {
             CountButton(stringResource(R.string.profile_following), following, primaryText) {
-                if (profile.privacy.following == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWING)
+                if (profile.isOwner || profile.privacy.following == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWING)
             }
         }
         if (followers != null) {
             CountButton(stringResource(R.string.profile_followers), followers, primaryText) {
-                if (profile.privacy.followers == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWERS)
+                if (profile.isOwner || profile.privacy.followers == ListPrivacy.PUBLIC) onOpenPeople(ProfilePeople.FOLLOWERS)
             }
         }
     }

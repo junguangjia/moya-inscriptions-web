@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.artvenn.app.R
-import com.artvenn.app.actions.ComposeContentState
 import com.artvenn.app.reading.VerticalInkColumn
 import com.artvenn.app.reading.VerticalLayout
 import com.artvenn.app.actions.cardOpener
@@ -76,8 +75,8 @@ import com.artvenn.reading.VerticalText
 import kotlin.math.ceil
 
 // The 书法模式 profile card (N03): apps/web/features/authors/profile-reading-card.tsx with
-// profile-reading.module.css (1 px = 1 dp). A bounded leaf: the whole cover (contain, never
-// re-cropped) beside a caption column 3 × body-small + 2 × --yoyi-space-2 wide on
+// profile-reading.module.css (1 px = 1 dp). Works size the left panel to the cover and
+// keep the title on the right. Other lists retain their original frame and caption column 3 × body-small + 2 × --yoyi-space-2 wide on
 // background-elevated, padded --yoyi-space-3 × --yoyi-space-2, its title in the editorial face at
 // body-small, 400, pitch 1.5, letter spacing 0.04em, at most two columns, set vertically right to
 // left; an edition note in text-secondary at caption size. A Latin title runs horizontally under
@@ -98,7 +97,7 @@ private const val CELL_HEIGHT = 1.04f
 internal fun captionWidth(captionSize: Float): Dp = (3 * captionSize).dp + CaptionInset * 2
 
 /**
- * One 书法模式 card of [card] at [position] (1-based), [height] tall in a column [slotWidthPx]
+ * One 书法模式 card of [card] at [position] (1-based), [height] by default in a column [slotWidthPx]
  * wide: the whole card is its 打开{label} button ([onOpen]; none for an unfamiliar target), with the
  * hidden ordinal 第 n 项, the LIVE badge and the real image total (`{n} 张图像`) when above one. A
  * failed image offers 重试 (重试图像：{label}) that reloads the same source without opening the work.
@@ -112,20 +111,27 @@ internal fun ReadingCard(
     screenHeightDp: Float,
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    fitWorkCover: Boolean = false,
 ) {
     val label = CardText.label(card) ?: stringResource(R.string.card_untitled_work)
     val openLabel = stringResource(R.string.card_open, label)
     val excerpt = remember(card) { CardText.excerpt(card) }
     val textOnly = card.target.type == ContentTargetType.WORK && card.media == null
     val copy = card.title.ifEmpty { excerpt }
-    val vertical = remember(copy) { ReadingCardText.vertical(copy) }
+    val cover = card.media?.takeIf { fitWorkCover && card.target.type == ContentTargetType.WORK }
     val hasCaption = card.title.isNotEmpty() || excerpt.isNotEmpty()
+    val vertical = hasCaption && (cover != null || remember(copy) { ReadingCardText.vertical(copy) })
+    val body = ArtVennDesign.type("body-small", editorial = true)
+    val density = LocalDensity.current
+    val captionExtent = with(density) { if (vertical) captionWidth(body.fontSize.toDp().value) else 0.dp }
+    val imageWidthPx = (slotWidthPx - with(density) { captionExtent.roundToPx() }).coerceAtLeast(1f)
+    val fitted = cover?.let {
+        workCoverHeight(with(density) { imageWidthPx.toDp() }, it.width, it.height, screenHeightDp.dp)
+    }
     val count = remember(card) { ReadingCardText.imageCount(card) }
-    // Signed in, the card's own state is read while it is shown (A2b B21); it shows no control.
-    ComposeContentState(card.target)
     // The whole card is the long-press target of the quick actions (A2b B22, profile-reading-card.tsx).
-    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label) else null
-    Box(modifier.fillMaxWidth().height(height).quickActionHolding(quickActions)) {
+    val quickActions = if (onOpen != null) rememberQuickActionCard(card.target, label, card.authorId) else null
+    Box(modifier.fillMaxWidth().height(fitted ?: height).quickActionHolding(quickActions)) {
         if (onOpen != null) {
             Box(
                 Modifier
@@ -136,15 +142,10 @@ internal fun ReadingCard(
         ArtVennCardFrame(Modifier.fillMaxSize()) {
             when {
                 textOnly -> TextOnlyLeaf(card, excerpt, hasCaption, screenHeightDp >= TALL_SCREEN_DP)
-                !hasCaption -> ReadingMedia(card, label, slotWidthPx, Modifier.fillMaxSize())
+                !hasCaption -> ReadingMedia(card, label, slotWidthPx, Modifier.fillMaxSize(), fitted)
                 vertical -> Row(Modifier.fillMaxSize()) {
-                    val body = ArtVennDesign.type("body-small", editorial = true)
-                    val captionExtent = captionWidth(body.fontSize.value)
-                    val imageWidthPx = with(LocalDensity.current) {
-                        (slotWidthPx - captionExtent.roundToPx()).coerceAtLeast(0f)
-                    }
-                    ReadingMedia(card, label, imageWidthPx, Modifier.weight(1f).fillMaxHeight())
-                    VerticalCaption(card, excerpt, height, body, captionExtent)
+                    ReadingMedia(card, label, imageWidthPx, Modifier.weight(1f).fillMaxHeight(), fitted)
+                    VerticalCaption(card, excerpt, fitted ?: height, body, captionExtent)
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     ReadingMedia(card, label, slotWidthPx, Modifier.weight(1f).fillMaxWidth())
@@ -163,9 +164,18 @@ private fun Ordinal(position: Int) {
     Box(Modifier.size(0.dp).clearAndSetSemantics { contentDescription = text })
 }
 
-/** The cover, whole, on the surface color; 暂无公开图像 without media; 图像无法加载 with 重试 after a failure. */
+// Natural aspect for ordinary pictures. Leave a usable touch target on panoramas
+// and limit unusually long scrolls to two widths or two thirds of the viewport.
+internal fun workCoverHeight(width: Dp, imageWidth: Long, imageHeight: Long, window: Dp): Dp {
+    val minimum = 64.dp
+    val maximum = minOf(width * 2f, window * (2f / 3f)).coerceAtLeast(minimum)
+    val aspect = if (imageWidth > 0 && imageHeight > 0) imageHeight.toFloat() / imageWidth else 1f
+    return (width * aspect).coerceIn(minimum, maximum)
+}
+
+/** A fitted work cover or a whole image on the surface color; 暂无公开图像 without media; 图像无法加载 with 重试 after a failure. */
 @Composable
-private fun ReadingMedia(card: ContentCard, label: String, slotWidthPx: Float, modifier: Modifier) {
+private fun ReadingMedia(card: ContentCard, label: String, slotWidthPx: Float, modifier: Modifier, fitted: Dp? = null) {
     val media = card.media
     if (media == null) {
         MediaFallback(ImageSlotState.MISSING, label, modifier)
@@ -175,31 +185,54 @@ private fun ReadingMedia(card: ContentCard, label: String, slotWidthPx: Float, m
     var attempt by remember(media.src) { mutableIntStateOf(0) }
     var failed by remember(media.src) { mutableStateOf(false) }
     if (failed) {
-        FailedImage(label, modifier) {
+        FailedImage(label, modifier, compact = fitted != null && fitted < 128.dp) {
             failed = false
             attempt += 1
         }
         return
     }
-    val demand = remember(slotWidthPx) { ceil(slotWidthPx.toDouble()) }
+    val framing = if (fitted == null) ImageFraming.Contain else ImageFraming.Cover(
+        media.feed?.y?.coerceIn(0.0, 1.0)?.toFloat() ?: ImageFraming.CENTRE,
+    )
+    val width = slotWidthPx.toDouble()
+    val demand = if (fitted == null) ceil(width) else {
+        val height = with(LocalDensity.current) { fitted.roundToPx().toDouble() }
+        minOf(framing.demandPx(width, height, image.responsive), ceil(2 * width))
+    }
     key(attempt) {
         ArtVennImage(
             media = image,
             demandPx = demand,
-            framing = ImageFraming.Contain,
+            framing = framing,
             label = label,
             modifier = modifier,
             wholeOnSurface = true,
+            retry = attempt > 0,
             onStateChange = { if (it == ImageSlotState.FAILED) failed = true },
         )
     }
 }
 
 @Composable
-private fun FailedImage(label: String, modifier: Modifier, onRetry: () -> Unit) {
+private fun FailedImage(label: String, modifier: Modifier, compact: Boolean, onRetry: () -> Unit) {
     val colors = ArtVennDesign.colors
     val name = stringResource(R.string.media_failed_label, label)
     val retryName = stringResource(R.string.reading_image_retry, label)
+    if (compact) {
+        Box(
+            modifier.background(colors.getValue("background-muted"))
+                .clickable(role = Role.Button, onClick = onRetry)
+                .clearAndSetSemantics {
+                    contentDescription = retryName
+                    role = Role.Button
+                    onClick { onRetry(); true }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(R.string.retry), color = colors.getValue("text-primary"), style = ArtVennDesign.type("body-small"))
+        }
+        return
+    }
     Column(
         modifier = modifier
             .background(colors.getValue("background-muted"))

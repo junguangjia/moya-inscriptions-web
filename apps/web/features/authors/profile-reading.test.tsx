@@ -370,6 +370,33 @@ describe("Profile reading images", () => {
 });
 
 describe("Author-only audience status", () => {
+  it("keeps a private edit openable, with display-only counts and no menu", () => {
+    const entry = item();
+    author.viewer = { id: OWNER };
+    act(() =>
+      root.render(
+        <ProfileReadingGrid
+          items={[entry]}
+          active
+          platform="phone"
+          label="作品展读"
+          display={
+            new Map([
+              [entry, { imageCount: 8, openOnly: true, shareTitle: "作品" }],
+            ])
+          }
+        />,
+      ),
+    );
+    expect(open().hasAttribute("data-quick-actions")).toBe(false);
+    expect(host.querySelector('[aria-label="8 张图像"]')).not.toBeNull();
+    act(() => open().click());
+    expect(shell.openContent).toHaveBeenCalledWith(
+      entry.target,
+      expect.any(HTMLButtonElement),
+    );
+    expect(actions).toHaveBeenCalledWith(entry.target, "作品", "menu");
+  });
   it("shows only confirmed author-owned audience state and removes it immediately after a session change", () => {
     setOwnWorkAudience(OWNER, workId, {
       publiclyVisible: false,

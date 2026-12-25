@@ -3,13 +3,24 @@ package com.artvenn.model
 import kotlinx.serialization.Serializable
 
 private val TIMELINE_ENTRY_ID = Regex("^[a-z0-9-]{1,64}$")
-private const val MAX_TIMELINE_ENTRIES = 5_000
+private val FINGERPRINT = Regex("^[0-9a-f]{32}$")
 
 public fun isTimelineEntryId(value: String): Boolean = TIMELINE_ENTRY_ID.matches(value)
 
 @Serializable
-public data class Timeline(public val entries: List<TimelineEntry>) {
-    init { require(entries.size <= MAX_TIMELINE_ENTRIES) }
+public data class Timeline(public val entries: List<TimelineEntry>)
+
+@Serializable
+public data class TimelineManifest(public val version: String, public val parts: List<TimelinePartRef>) {
+    init {
+        require(FINGERPRINT.matches(version))
+        require(parts.distinctBy { it.id }.size == parts.size)
+    }
+}
+
+@Serializable
+public data class TimelinePartRef(public val id: String, public val fromYear: Int) {
+    init { require(FINGERPRINT.matches(id) && fromYear in -10000..10000) }
 }
 
 /** The order, overlapping years, and off-axis entries are retained as sent by the server. */
@@ -52,7 +63,7 @@ public data class TimelineEntry(
 @Serializable
 public data class TimelinePostCounts(public val counts: Map<String, Long>) {
     init {
-        require(counts.size <= MAX_TIMELINE_ENTRIES && counts.all { (id, count) ->
+        require(counts.all { (id, count) ->
             isTimelineEntryId(id) && count in 1..Int.MAX_VALUE.toLong()
         })
     }

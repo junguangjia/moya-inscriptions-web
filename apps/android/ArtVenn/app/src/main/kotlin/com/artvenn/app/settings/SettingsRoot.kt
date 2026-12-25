@@ -104,6 +104,17 @@ internal fun SettingsRoot(
                 RowText(stringResource(R.string.settings_display), summary)
                 RowChevron()
             }
+            if (com.artvenn.app.storage.LocalDeviceStorage.current != null) {
+                SettingsRow(
+                    divided = true, enabled = !blocked, onClick = { onOpenChild(SettingsChild.STORAGE) },
+                    modifier = Modifier.testTag("settings-storage").then(
+                        rowFocus[SettingsChild.STORAGE]?.let { Modifier.focusRequester(it) } ?: Modifier,
+                    ),
+                ) {
+                    RowText(stringResource(R.string.space_title), null)
+                    RowChevron()
+                }
+            }
         }
     }
     SettingsGroup(stringResource(R.string.settings_group_recommendations)) {

@@ -28,7 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import com.artvenn.app.storage.LocalDeviceStorage
 import com.artvenn.app.storage.spaceSize
+import com.artvenn.app.settings.StoragePage
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -480,23 +482,31 @@ internal val PublishingNotice.message: Int
 
 @Composable
 private fun ImportSpaceDialog(prompt: ImportPrompt) {
+    var manage by remember(prompt) { mutableStateOf(false) }
     val cancel = { prompt.answer.complete(false); Unit }
     AlertDialog(
-        onDismissRequest = cancel,
+        onDismissRequest = { if (manage) manage = false else cancel() },
         title = { Text(stringResource(when {
+            manage -> R.string.space_title
             prompt.low -> R.string.space_import_low
             else -> R.string.space_import_title
         })) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(
-                    if (prompt.peak.uncertain) R.string.space_import_uncertain else R.string.space_import_body,
-                    spaceSize(prompt.peak.held), spaceSize(prompt.peak.extra),
-                ))
+                if (manage) StoragePage() else {
+                    Text(stringResource(
+                        if (prompt.peak.uncertain) R.string.space_import_uncertain else R.string.space_import_body,
+                        spaceSize(prompt.peak.held), spaceSize(prompt.peak.extra),
+                    ))
+                    if (LocalDeviceStorage.current != null) {
+                        PublishingPhoneAction(stringResource(R.string.space_manage), { manage = true })
+                    }
+                }
             }
         },
         confirmButton = {
-            PublishingPhoneAction(stringResource(if (prompt.low) R.string.retry else R.string.space_import_continue),
+            if (manage) PublishingPhoneAction(stringResource(R.string.publishing_back), { manage = false })
+            else PublishingPhoneAction(stringResource(if (prompt.low) R.string.retry else R.string.space_import_continue),
                 { prompt.answer.complete(true) })
         },
         dismissButton = { PublishingPhoneAction(stringResource(R.string.space_import_reduce), cancel) },

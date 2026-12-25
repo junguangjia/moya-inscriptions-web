@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="web_timeline_title">时间轴</string>
+    <string name="timeline_local_copy">正在显示本地目录，更新未完成</string>
     <string name="web_timeline_loading">正在载入</string>
     <string name="web_timeline_unavailable">时间轴暂时不可用</string>
     <string name="web_timeline_try_later">请稍后再试。</string>

@@ -2271,6 +2271,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         .filter((name) => carriesFeed(schemas[name]))
         .sort(),
     ).toEqual([
+      "AuthorWorkCardPage",
       "ContentCard",
       "ContentCollectionPage",
       "CreatePublishingDraftCommand",

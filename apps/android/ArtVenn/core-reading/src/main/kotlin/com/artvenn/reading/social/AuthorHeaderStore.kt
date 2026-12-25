@@ -44,7 +44,7 @@ public sealed interface AuthorHeaderLookup {
 
 /** `readAuthor`; throws on any failure. */
 public fun interface AuthorHeaderApi {
-    public suspend fun read(authorId: String): AuthorProfile
+    public suspend fun read(authorId: String): PostAuthorHeader
 }
 
 /** `setFollowing` for [accountId] (its `x-author-account`), one attempt per tap; throws on failure. */
@@ -120,7 +120,7 @@ public class AuthorHeaderStore(
         }
         return scope.launch {
             val value = try {
-                PostAuthorHeader.of(api.read(authorId))
+                api.read(authorId)
             } catch (cancelled: CancellationException) {
                 synchronized(lock) { pending.remove(key) }
                 throw cancelled

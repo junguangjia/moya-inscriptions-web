@@ -421,6 +421,8 @@ public enum class PublicApiOperation(
         SessionSecurity.REQUIRED, acceptsAuthorAssertion = true,
     ),
     READ_TIMELINE("readTimeline", "GET", "/v1/community/timeline", SessionSecurity.OPTIONAL),
+    READ_TIMELINE_MANIFEST("readTimelineManifest", "GET", "/v1/community/timeline/manifest", SessionSecurity.OPTIONAL),
+    READ_TIMELINE_PART("readTimelinePart", "GET", "/v1/community/timeline/parts/{partId}", SessionSecurity.OPTIONAL),
     READ_TIMELINE_POST_COUNTS("readTimelinePostCounts", "GET", "/v1/community/timeline/post-counts", SessionSecurity.OPTIONAL),
     READ_TIMELINE_ENTRY_POSTS(
         "readTimelineEntryPosts", "GET", "/v1/community/timeline/{entryId}/posts", SessionSecurity.OPTIONAL,

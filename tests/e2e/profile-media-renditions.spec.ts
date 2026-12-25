@@ -1,3 +1,4 @@
+import { fixtureBadge } from "./support/author-views";
 import { fixtureQueuePage } from "./support/discover-queue";
 import { createHash } from "node:crypto";
 
@@ -301,7 +302,15 @@ async function fixture(page: Page, options: Options) {
     if (path === "/api/community/me") return route.fulfill({ json: viewer });
     const authorPath = /^\/api\/community\/authors\/([^/]+)$/u.exec(path);
     const shown = authorPath && everyone.get(authorPath[1]!);
-    if (shown) return route.fulfill({ json: profile(shown) });
+    if (shown) {
+      const full = profile(shown);
+      return route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get("view") === "badge"
+            ? fixtureBadge(full)
+            : full,
+      });
+    }
     if (/^\/api\/community\/authors\/[^/]+\/followers$/u.test(path))
       return route.fulfill({ json: people });
     if (path === "/api/community/discover/queue")

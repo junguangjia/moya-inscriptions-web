@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,11 +20,13 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -230,6 +231,16 @@ class CatalogPanelsTest {
         assertEquals(listOf("褚遂良"), request.filters?.calligrapher)
         assertEquals(emptyList<String>(), request.filters?.originalRegion)
         assertEquals("雁塔", request.search)
+
+        sources.discoverAnswers += Answer.Failure(ReadingFailure.NETWORK)
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("refreshed")))
+        rule.onNodeWithTag(INSCRIPTIONS_GRID_TAG).performTouchInput {
+            swipeDown(startY = height * .1f, endY = height * .9f)
+        }
+        rule.onNodeWithContentDescription("打开合成碑刻match").assertExists()
+        rule.onNodeWithText("重试").performClick()
+        rule.onNodeWithContentDescription("打开合成碑刻refreshed").assertExists()
+        assertEquals(listOf(request, request), sources.queries.drop(2))
     }
 
     @Test
@@ -445,15 +456,19 @@ class CatalogPanelsTest {
         inscriptionsContent()
         rule.waitForIdle()
         assertEquals(0, loadMoreCalls)
-        rule.onNodeWithText("加载更多").assertExists()
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
         rule.runOnUiThread { contentActive = true }
         rule.waitForIdle()
         assertEquals(1, loadMoreCalls)
-        // While the page loads, 加载更多 stays but is disabled and 正在加载… shows.
+        // A quick append can finish between frames. Its new cursor must rearm the trigger.
+        inscriptions = inscriptions.copy(cursor = InscriptionCursor(SEQUENCE_ONE, 4, true))
+        rule.waitForIdle()
+        assertEquals(2, loadMoreCalls)
         inscriptions = inscriptions.copy(loading = true)
         rule.waitForIdle()
         rule.onNodeWithText("正在加载…").assertExists()
-        assertEquals(1, loadMoreCalls)
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+        assertEquals(2, loadMoreCalls)
     }
 
     @Test
@@ -498,12 +513,12 @@ class CatalogPanelsTest {
     private var nextPageCalls = 0
 
     @Test
-    fun thePagingControlFollowsTheRequestState() {
+    fun calligraphyPagesAutomaticallyAndOnlyOffersARetryOnFailure() {
         calligraphy = CalligraphyContent.Records(listOf(calligraphy("one", "合成书帖一")), PagingRequestState.IDLE)
         themed {
             CalligraphyRecords(
                 content = calligraphy,
-                active = false,
+                active = contentActive,
                 contentPadding = padding,
                 onOpenDetail = { opened += it },
                 onLoadNextPage = { nextPageCalls++ },
@@ -511,16 +526,22 @@ class CatalogPanelsTest {
                 onPosition = {},
             )
         }
-        rule.onNodeWithText("继续加载").performClick()
+        rule.onNodeWithText("继续加载").assertDoesNotExist()
         assertEquals(1, nextPageCalls)
+        // Even a page containing only duplicates advances the server page.
+        calligraphy = calligraphy.copy(page = 2)
+        rule.waitForIdle()
+        assertEquals(2, nextPageCalls)
         calligraphy = calligraphy.copy(requestState = PagingRequestState.LOADING)
         rule.waitForIdle()
-        rule.onNodeWithText("正在加载…").assertIsNotEnabled()
+        rule.onNodeWithText("正在加载…").assertExists()
+        rule.onNodeWithText("继续加载").assertDoesNotExist()
         calligraphy = calligraphy.copy(requestState = PagingRequestState.NEXT_PAGE_ERROR)
         rule.waitForIdle()
         rule.onNodeWithContentDescription("打开合成书帖一").assertExists()
-        rule.onNodeWithText("加载失败，重新加载").performClick()
         assertEquals(2, nextPageCalls)
+        rule.onNodeWithText("加载失败，重新加载").performClick()
+        assertEquals(3, nextPageCalls)
         calligraphy = calligraphy.copy(requestState = PagingRequestState.COMPLETE)
         rule.waitForIdle()
         rule.onNodeWithText("继续加载").assertDoesNotExist()
@@ -531,15 +552,15 @@ class CatalogPanelsTest {
         rule.waitForIdle()
         rule.onNodeWithContentDescription("打开合成书帖一").assertExists()
         rule.onNodeWithText("档案服务暂时不可用").assertExists()
-        // Below the card, outside the test window: activated through its click action.
-        rule.onNodeWithText("重试").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("重试").performClick()
         assertEquals(1, retryCalls)
 
-        // Page 1 held other kinds only: 暂无公开书帖 with the paging control.
+        // Page 1 held other kinds only. Continue automatically from the empty grid.
         calligraphy = CalligraphyContent.Records(emptyList(), PagingRequestState.IDLE)
         rule.waitForIdle()
         rule.onNodeWithText("暂无公开书帖").assertExists()
-        rule.onNodeWithText("继续加载").assertExists()
+        rule.onNodeWithText("继续加载").assertDoesNotExist()
+        assertEquals(4, nextPageCalls)
     }
 
     @Test
@@ -564,6 +585,53 @@ class CatalogPanelsTest {
         rule.onNodeWithText("暂无公开书帖").assertExists()
         rule.onNodeWithText("当前没有可展示的公开书帖。").assertExists()
         assertEquals(3, sources.catalogRequests.size)
+    }
+
+    @Test
+    fun inscriptionsRefreshOnlyOnADownwardPullAndKeepRowsForAnExplicitRetry() {
+        val sources = FakeListSources()
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("old")))
+        sources.discoverAnswers += Answer.Failure(ReadingFailure.NETWORK)
+        sources.discoverAnswers += Answer.Value(discoveryPage(inscription("new")))
+        themed {
+            CompositionLocalProvider(LocalListSources provides lazyOf(sources)) {
+                InscriptionsPanel(active = true, contentPadding = padding, onOpenDetail = {})
+            }
+        }
+        val grid = rule.onNodeWithTag(INSCRIPTIONS_GRID_TAG)
+        grid.performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        assertEquals(1, sources.queries.size)
+        grid.performTouchInput { swipeDown(startY = height * .1f, endY = height * .9f) }
+        rule.onNodeWithContentDescription("打开合成碑刻old").assertExists()
+        rule.onNodeWithText("暂时无法完成，请重试").assertExists()
+        assertEquals(2, sources.queries.size)
+        rule.onNodeWithText("重试").performClick()
+        rule.onNodeWithContentDescription("打开合成碑刻new").assertExists()
+        assertEquals(3, sources.queries.size)
+        assertTrue(sources.queries.all { it.sequence == null && it.after == 0L })
+    }
+
+    @Test
+    fun shortCalligraphyGridAutomaticallyPagesThenRefreshesFromPageOne() {
+        val sources = FakeListSources()
+        sources.catalogAnswers += Answer.Value(catalogPage(1, listOf(calligraphy("a"))))
+        sources.catalogAnswers += Answer.Value(catalogPage(2, listOf(calligraphy("a"))))
+        sources.catalogAnswers += Answer.Value(catalogPage(3, listOf(calligraphy("b"))))
+        sources.catalogAnswers += Answer.Value(catalogPage(1, listOf(calligraphy("c")), total = 1))
+        themed {
+            CompositionLocalProvider(LocalListSources provides lazyOf(sources)) {
+                CalligraphyPanel(active = true, contentPadding = padding, onOpenDetail = {})
+            }
+        }
+        rule.onNodeWithContentDescription("打开合成书帖b").assertExists()
+        rule.onNodeWithText("继续加载").assertDoesNotExist()
+        rule.onNodeWithTag(CALLIGRAPHY_ALL_GRID_TAG).performTouchInput {
+            swipeDown(startY = height * .1f, endY = height * .9f)
+        }
+        rule.onNodeWithContentDescription("打开合成书帖c").assertExists()
+        rule.onNodeWithContentDescription("打开合成书帖b").assertDoesNotExist()
+        assertEquals(listOf(1L, 2L, 3L, 1L), sources.catalogRequests.map { it.second })
     }
 
     private companion object {

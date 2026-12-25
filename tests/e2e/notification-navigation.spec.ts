@@ -1,3 +1,4 @@
+import { fixtureWorkCard } from "./support/author-views";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import type { NotificationItem } from "@moya/contracts";
@@ -260,6 +261,14 @@ async function installFixture(
         ({ id }) => id === profile[1],
       );
       if (!person) return route.fulfill({ status: 404, json: { error: {} } });
+      if (url.searchParams.get("view") === "badge")
+        return route.fulfill({
+          json: {
+            ...person,
+            avatar: person.id === actor.id ? actorAvatar : null,
+            following: false,
+          },
+        });
       return route.fulfill({
         json: {
           ...person,
@@ -286,7 +295,16 @@ async function installFixture(
     }
     if (path === `/api/community/authors/${actor.id}/works`)
       return route.fulfill({
-        json: { items: [actorWork], total: 1, page: 1, pageSize: 12 },
+        json: {
+          items: [
+            url.searchParams.get("view") === "cards"
+              ? fixtureWorkCard(actorWork)
+              : actorWork,
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 12,
+        },
       });
     if (path === `/api/community/works/${actorWork.id}`)
       return route.fulfill({ json: actorWork });

@@ -50,6 +50,7 @@ const {
     checking: false,
     sessionError: false,
     revision: 1,
+    profileRevision: 1,
     signInHref: "/dev/community",
     mutate: vi.fn(),
     notify: vi.fn(),
@@ -1186,6 +1187,27 @@ describe("Reading author summary", () => {
     await act(async () => root!.render(overlay()));
     expect(scene.owner.scrollTop).toBe(800);
     expect(scene.owner.hasAttribute("data-profile-condensed")).toBe(false);
+  });
+});
+
+// WC-2: 我 stays mounted once opened. A passive same-reader focus check
+// (checking toggle, new revision) must not read the full own profile again;
+// it reads with the provider's own read (profileRevision, a shared key).
+describe("Own profile reads", () => {
+  it("reads 我 again only with the provider's own read, never for a passive check", async () => {
+    author.profileRevision = 1;
+    await render(<AuthorProfilePage onBack={vi.fn()} />);
+    expect(profileRead).toHaveBeenCalledExactlyOnceWith(OWNER, undefined, 1);
+    author.checking = true;
+    await act(async () => root!.render(<AuthorProfilePage onBack={vi.fn()} />));
+    author.checking = false;
+    author.revision++;
+    await act(async () => root!.render(<AuthorProfilePage onBack={vi.fn()} />));
+    expect(profileRead).toHaveBeenCalledOnce();
+    author.profileRevision++;
+    await act(async () => root!.render(<AuthorProfilePage onBack={vi.fn()} />));
+    expect(profileRead).toHaveBeenCalledTimes(2);
+    expect(profileRead).toHaveBeenLastCalledWith(OWNER, undefined, 2);
   });
 });
 

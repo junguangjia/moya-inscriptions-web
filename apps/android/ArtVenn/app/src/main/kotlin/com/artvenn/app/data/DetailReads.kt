@@ -43,8 +43,14 @@ class PublicDetailSources(
     private val preferences: () -> DevicePreferenceStore,
     private val history: () -> DeviceHistoryStore,
     private val io: CoroutineDispatcher,
+    private val known: KnownWorks? = null,
 ) : DetailSources {
-    override suspend fun read(catalogId: String): CatalogDetail = api.reading(io) { it.catalogDetail(catalogId) }
+    override suspend fun read(catalogId: String): CatalogDetail {
+        val ticket = known?.begin()
+        val result = api.reading(io) { it.catalogDetail(catalogId) }
+        if (result.id == catalogId) known?.remember(ticket, result)
+        return result
+    }
 
     override suspend fun stored(catalogId: String): CatalogDetail? = snapshots().readDetail(catalogId)
 
@@ -53,6 +59,7 @@ class PublicDetailSources(
     }
 
     override suspend fun forget(catalogId: String) {
+        known?.withdraw(ContentTarget(ContentTargetType.CATALOG, catalogId))
         snapshots().removeDetail(catalogId)
     }
 

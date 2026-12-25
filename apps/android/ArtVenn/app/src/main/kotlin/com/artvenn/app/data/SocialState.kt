@@ -58,6 +58,7 @@ class SocialState(
     private val forgetAuthor: suspend (String) -> Unit,
     private val reportRefusal: (Throwable) -> Unit,
     private val scope: CoroutineScope,
+    private val profiles: (() -> ProfileSources)? = null,
 ) {
     private val identity: StateFlow<IdentityState> get() = transport().identity
 
@@ -85,7 +86,15 @@ class SocialState(
 
     val headers: AuthorHeaderStore = AuthorHeaderStore(
         scope,
-        AuthorHeaderApi { authorId -> transport().reading { api, credential -> api.author(authorId, credential) } },
+        AuthorHeaderApi { authorId ->
+            val badge = profiles?.invoke()?.badge(authorId) ?: transport().reading { api, credential ->
+                api.authorBadge(authorId, credential)
+            }
+            check(badge.id == authorId)
+            com.artvenn.reading.social.PostAuthorHeader(
+                badge.displayName, badge.studioName, identity.value.accountId == authorId, badge.following, badge.avatar,
+            )
+        },
         FollowApi { accountId, requestId, authorId, enabled ->
             command {
                 transport().write { api, credential, account ->
@@ -150,6 +159,11 @@ class SocialState(
     /** 喜欢 / 收藏 of a signed-in reader (B21): no optimistic change; the outcome's toast, if any. */
     fun toggle(target: ContentTarget, relation: ContentRelation): Job = scope.launch {
         report(contents.toggle(target, relation, nowMillis = feedback().now()))
+    }
+
+    /** An assistive 喜欢 / 收藏 named for [value]: an unknown state is read once first. */
+    fun set(target: ContentTarget, relation: ContentRelation, value: Boolean): Job = scope.launch {
+        report(contents.setNamed(target, relation, value, nowMillis = feedback().now()))
     }
 
     /**
@@ -233,8 +247,8 @@ class SocialState(
         val actions = feedback()
         when (result) {
             is ContentToggleResult.Saved -> {
-                // The store re-read this content and the other composed ones itself.
-                revisions.bump(rereadContent = false)
+                // The store reconciles this target. Only its membership list changed.
+                revisions.relationChanged(result.relation == ContentRelation.FAVORITE)
                 when (result.notice) {
                     ContentActionNotice.FAVORITE_REMOVED -> contents.snapshot.value.undo
                         ?.takeIf { it.accountId == session.value.accountId }

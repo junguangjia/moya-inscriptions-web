@@ -32,9 +32,13 @@ export const ContentCard = ({
   onMediaSettled,
   priority,
   variant = "feed",
+  openOnly,
+  shareTitle,
   showCalligraphyPeriod = false,
 }: {
   item: Card;
+  openOnly?: boolean;
+  shareTitle?: string;
   onMediaSettled?: () => void;
   /** Set by the list for the first cards of the first visible page only. */
   priority?: MediaPriority | undefined;
@@ -42,9 +46,13 @@ export const ContentCard = ({
   showCalligraphyPeriod?: boolean;
 }) => {
   const label = contentLabel(item);
-  const shell = useProductShell(),
-    actions = useContentActions(item.target, label);
-  const post = useFeedPostSlot() && variant === "feed";
+  const shell = useProductShell();
+  const post = useFeedPostSlot() && variant === "feed" && !openOnly;
+  const actions = useContentActions(
+    item.target,
+    shareTitle ?? label,
+    post ? "row" : "menu",
+  );
   const excerpt = item.excerpt?.trim() ?? "";
   // A work without media is its text: no placeholder cover is invented (C07).
   const textOnly =
@@ -120,7 +128,7 @@ export const ContentCard = ({
           )
         }
         action={
-          shell.browseOnly ? (
+          openOnly || shell.browseOnly ? (
             <button
               type="button"
               aria-label={`打开${label}`}
@@ -233,7 +241,7 @@ export const ContentCard = ({
         {item.target.type === "catalog" ? (
           <CatalogProvinceBadge province={item.province} />
         ) : null}
-        {shell.browseOnly === true ? (
+        {openOnly || shell.browseOnly === true ? (
           // Browse-only: a click opens Detail; no long-press menu.
           <button
             type="button"

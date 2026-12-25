@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.artvenn.app.data.LocalUserPageSources
 import com.artvenn.app.data.UserPageSources
 import com.artvenn.designsystem.ArtVennAppearance
@@ -60,6 +62,13 @@ class UserPageScreenTest {
 
         override fun activate(tab: UserTab) {
             calls += "activate:$tab"
+        }
+
+        val places = mutableListOf<Int>()
+
+        override fun activate(tab: UserTab, firstVisibleIndex: Int) {
+            places += firstVisibleIndex
+            activate(tab)
         }
 
         override fun loadMore(tab: UserTab) {
@@ -217,6 +226,25 @@ class UserPageScreenTest {
         rule.onNodeWithText("暂时无法完成，请重试").assertExists()
         rule.onNodeWithText("重试").performClick()
         assertTrue("retry:HISTORY" in intents.calls)
+    }
+
+    @Test
+    fun aListHiddenForAMomentComesBackAtTheReadersPlace() {
+        history = loaded((1..60).map { workCardOf(it) })
+        show()
+        select("历史")
+        rule.onNode(hasTestTag("profile-grid").and(hasAnyDescendant(hasContentDescription("打开临《兰亭序》1")))).performScrollToIndex(40)
+        rule.waitForIdle()
+        // An identity re-check hides the lists, then shows the same ones again.
+        active = false
+        history = ProfileListState(ProfilePageSizes.CONTENT)
+        rule.waitForIdle()
+        history = loaded((1..60).map { workCardOf(it) })
+        active = true
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("打开临《兰亭序》41").assertIsDisplayed()
+        assertEquals("activate:HISTORY", intents.calls.last())
+        assertEquals(40, intents.places.last())
     }
 
     @Test

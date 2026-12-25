@@ -1,6 +1,7 @@
 package com.artvenn.app.media
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.unit.IntSize
 import com.artvenn.model.CardGalleryItem
 import com.artvenn.model.CardMedia
 import com.artvenn.model.CatalogDetailMedia
@@ -52,7 +53,7 @@ sealed interface ImageFraming {
     /** The width actually drawn by a fitted or cropped image, in physical pixels. */
     fun demandPx(slotWidth: Double, slotHeight: Double, media: ResponsiveMedia): Double =
         when (this) {
-            Contain -> ceil(minOf(slotWidth, slotHeight * SlotDemand.aspect(media.width, media.height)) - 1e-9)
+            Contain -> SlotDemand.contain(slotWidth, slotHeight, media.width, media.height)
             is Cover -> SlotDemand.cover(slotWidth, slotHeight, media.width, media.height)
         }
 
@@ -133,5 +134,15 @@ object ImageSources {
         }
         return ImageSource(candidate, resolved.url, if (owner == null) identity else "$identity:${owner.revision}",
             beyondAnchor = candidate.width > media.responsive.anchor.width, ownerRequest = request)
+    }
+}
+
+/** Measured before entering the vertically unbounded detail list. A page always decodes
+ * for its own final size, even while the preceding image still owns the pager height. */
+internal data class DetailImageBounds(val width: Int, val available: Int, val touchTarget: Int) {
+    fun sizeFor(media: ResponsiveMedia): IntSize {
+        val limit = available.coerceAtLeast(1)
+        val height = ceil(width / SlotDemand.aspect(media.width, media.height) - 1e-9).toInt()
+        return IntSize(width, height.coerceIn(minOf(touchTarget, limit), limit))
     }
 }

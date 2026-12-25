@@ -27,6 +27,9 @@ import { VerticalText } from "./vertical-text";
 import styles from "./profile-reading.module.css";
 
 export interface ProfileReadingCardProps {
+  readonly imageCount?: number;
+  readonly openOnly?: boolean;
+  readonly shareTitle?: string;
   readonly item: Card;
   /** One-based order among works, excluding the separate drafts entry. */
   readonly position: number;
@@ -119,13 +122,16 @@ const ReadingImage = ({
 
 export const ProfileReadingCard = ({
   item,
+  imageCount,
+  openOnly,
+  shareTitle,
   position,
   platform,
   priority,
 }: ProfileReadingCardProps) => {
   const shell = useProductShell();
   const label = contentLabel(item);
-  const actions = useContentActions(item.target, label);
+  const actions = useContentActions(item.target, shareTitle ?? label, "menu");
   const author = useAuthors();
   const viewerId = author.viewer?.id ?? null;
   const audience = useOwnWorkAudience(
@@ -151,7 +157,10 @@ export const ProfileReadingCard = ({
   const verticalBody = textOnly && platform === "pc";
   const hasCaption = item.title !== "" || excerpt !== "";
   const count =
-    item.mediaCount ?? item.gallery?.length ?? (item.media === null ? 0 : 1);
+    imageCount ??
+    item.mediaCount ??
+    item.gallery?.length ??
+    (item.media === null ? 0 : 1);
   const display = (value: string) =>
     (!textOnly && verticalTitle) || verticalBody ? (
       <VerticalText text={value} />
@@ -246,7 +255,9 @@ export const ProfileReadingCard = ({
           </span>
         ) : null}
       </div>
-      {shell.browseOnly === true ? (
+      {openOnly ||
+      audience?.publiclyVisible === false ||
+      shell.browseOnly === true ? (
         <button
           type="button"
           className={styles.action}

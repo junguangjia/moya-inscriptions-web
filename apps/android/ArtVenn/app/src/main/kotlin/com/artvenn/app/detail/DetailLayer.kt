@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +40,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -49,6 +53,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -69,8 +74,10 @@ import com.artvenn.app.discussion.CalligraphyColophonPresentation
 import com.artvenn.app.discussion.calligraphyColophonPresentation
 import com.artvenn.app.discussion.DiscussionPane
 import com.artvenn.app.discussion.DiscussionPaneModel
+import com.artvenn.app.discussion.DiscussionExitBackHandler
+import com.artvenn.app.discussion.rememberDiscussionExit
 import com.artvenn.app.discussion.LocalDiscussionSources
-import com.artvenn.app.editorial.TimelineRelation
+import com.artvenn.app.editorial.rememberTimelineRelation
 import com.artvenn.app.messages.LocalSupportSources
 import com.artvenn.app.messages.LocalMessageSources
 import com.artvenn.app.messages.MessageActor
@@ -90,6 +97,7 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.CommunityReportTarget
 import com.artvenn.model.CommunityReportTargetType
+import com.artvenn.model.TimelineEntryLink
 import com.artvenn.model.DiscussionTarget
 import com.artvenn.model.DiscussionTargetType
 import com.artvenn.reading.DetailFailure
@@ -103,8 +111,8 @@ import kotlinx.coroutines.CancellationException
 private val HeaderMinHeight = 56.dp
 private val HeaderPaddingInline = 10.dp
 private val HeaderPaddingBlock = 4.dp
-private val BackTarget = 48.dp
-private val BackIcon = 24.dp
+private val HeaderTarget = 48.dp
+private val HeaderIcon = 24.dp
 private val Rule = 1.dp
 
 // .message and .skeleton: width min(100%, 680 px), min-height 62dvh; h1 margin-bottom 12 px.
@@ -142,7 +150,9 @@ internal fun DetailLayer(
     top: Boolean = true,
 ) {
     val sources = LocalDetailSources.current
-    val close = remember(layer.identity) { { onAction(ShellAction.CloseLayer(layer.identity)) } }
+    var writer by remember(layer.identity) { mutableStateOf<DiscussionPaneModel?>(null) }
+    val close = rememberDiscussionExit(writer, top) { onAction(ShellAction.CloseLayer(layer.identity)) }
+    DiscussionExitBackHandler(writer, top && viewerMediaId == null, close)
     val openViewer = remember(layer.catalogId) { { mediaId: String -> onAction(ShellAction.OpenDetailViewer(layer.catalogId, mediaId)) } }
     val traced = Modifier.testTag(DETAIL_LAYER_TAG).endTraceOnFirstFrame(layer.identity)
     if (sources == null) {
@@ -159,14 +169,18 @@ internal fun DetailLayer(
             CompositionLocalProvider(LocalCoordinatedInlineImages provides (top && viewerMediaId == null)) {
                 DetailScreen(
                     state, layout, viewerMediaId, close, openViewer, model::retry, traced,
-                    timeline = {
-                        TimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), top) {
-                            onAction(ShellAction.OpenTimelineEntry(it))
-                        }
-                    },
                     onOpenDiscussion = openDiscussion,
-                    onReport = support?.let {
-                        { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
+                    more = {
+                        val active = top && viewerMediaId == null
+                        if (active) DetailMoreMenu(
+                            entry = { requested ->
+                                rememberTimelineRelation(ContentTarget(ContentTargetType.CATALOG, layer.catalogId), requested)
+                            },
+                            onOpenTimeline = { onAction(ShellAction.OpenTimelineEntry(it)) },
+                            onReport = support?.let {
+                                { onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.CATALOG, layer.catalogId))) }
+                            },
+                        )
                     },
                     colophon = colophon,
                     openColophon = layer.openComments || layer.jump != null,
@@ -174,7 +188,7 @@ internal fun DetailLayer(
             }
         }
     if (layout == FeedLayout.SINGLE && LocalDiscussionSources.current != null) {
-        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) })
+        render(null, { approached -> DetailColophon(target, top, approached, onAction, layer.jump) { writer = it } })
     } else {
         DetailDiscussion(target, top, traced, onAction, jump = layer.jump, initiallyOpen = layer.openComments) {
             render(it, null)
@@ -226,6 +240,7 @@ internal fun DetailColophon(
     approached: Boolean,
     onAction: (ShellAction) -> Unit,
     jump: DiscussionJump?,
+    onWrite: (DiscussionPaneModel) -> Unit = {},
 ): CalligraphyColophonPresentation {
     val visit = if (approached || jump != null) rememberDetailDiscussionVisit(target, jump) else null
     val support = LocalSupportSources.current
@@ -237,6 +252,7 @@ internal fun DetailColophon(
         )) } },
         onOpenProfile = { onAction(ShellAction.OpenProfile(it)) },
         onAbandonAttachments = visit?.releaseAttachments,
+        onBeginWrite = { if (visit != null) onWrite(visit.model) },
     )
     val observation = jump?.observation
     val acknowledge: (suspend () -> Unit)? = if (top && visit != null && observation != null && signals != null) ({
@@ -288,7 +304,7 @@ internal fun DetailDiscussion(
             visit.releaseAttachments()
             if (jump == null) open = false else onAction(ShellAction.Back)
         }
-        val close: () -> Unit = {
+        val close = rememberDiscussionExit(discussion, top) {
             val status = discussion.state.value
             if (!status.sending) {
                 if (status.attachmentSendPending) confirmLeave = true else leave()
@@ -300,6 +316,7 @@ internal fun DetailDiscussion(
             CompositionLocalProvider(LocalViewModelStoreOwner provides visit.attachments) {
                 DiscussionPane(
                     model = discussion,
+                    onOpenProfile = { onAction(ShellAction.OpenProfile(it, fromComment = true)) },
                     onSignIn = { onAction(ShellAction.OpenSignIn()) },
                     onReport = support?.let { { id -> onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, id))) } },
                     modifier = Modifier.weight(1f),
@@ -411,8 +428,7 @@ internal fun DetailScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenDiscussion: (() -> Unit)? = null,
-    onReport: (() -> Unit)? = null,
-    timeline: (@Composable () -> Unit)? = null,
+    more: (@Composable () -> Unit)? = null,
     colophon: (@Composable (Boolean) -> CalligraphyColophonPresentation)? = null,
     openColophon: Boolean = false,
 ) {
@@ -420,9 +436,8 @@ internal fun DetailScreen(
         DetailHeader(
             onBack,
             onOpenDiscussion = onOpenDiscussion.takeIf { state is DetailUiState.Loaded },
-            onReport = onReport.takeIf { state is DetailUiState.Loaded },
+            more = more.takeIf { state is DetailUiState.Loaded },
         )
-        if (state is DetailUiState.Loaded) timeline?.invoke()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 DetailUiState.Opening -> Unit
@@ -437,17 +452,16 @@ internal fun DetailScreen(
     }
 }
 
-/** The Detail header: 返回 on the page color over a 1 dp rule (also the A2a placeholder layers'). */
+/** The header keeps the same height when optional actions become available. */
 @Composable
 internal fun DetailHeader(
     onBack: () -> Unit,
     onOpenDiscussion: (() -> Unit)? = null,
-    onReport: (() -> Unit)? = null,
+    more: (@Composable () -> Unit)? = null,
 ) {
     val colors = ArtVennDesign.colors
     val rule = colors.getValue("border-subtle")
-    val label = stringResource(R.string.detail_back)
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = HeaderMinHeight)
@@ -457,28 +471,91 @@ internal fun DetailHeader(
                 drawLine(rule, Offset(0f, y), Offset(size.width, y), Rule.toPx())
             }
             .padding(horizontal = HeaderPaddingInline, vertical = HeaderPaddingBlock),
-        contentAlignment = Alignment.CenterStart,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(BackTarget)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onBack)
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(ArtVennIcons.Back, contentDescription = null, tint = colors.getValue("text-primary"), modifier = Modifier.size(BackIcon))
+        HeaderButton(
+            ArtVennIcons.Back, stringResource(R.string.detail_back), onBack,
+            tint = colors.getValue("text-primary"),
+        )
+        Spacer(Modifier.weight(1f))
+        if (onOpenDiscussion != null) {
+            HeaderButton(
+                ArtVennIcons.PostComment, stringResource(R.string.discussion_title), onOpenDiscussion,
+                modifier = Modifier.testTag("detail-comments-open"),
+            )
         }
-        Row(modifier = Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(ArtVennDesign.spacing.getValue(2))) {
-            if (onOpenDiscussion != null) {
-                FooterButton(
-                    text = stringResource(R.string.discussion_title),
-                    enabled = true,
-                    onClick = onOpenDiscussion,
-                    modifier = Modifier.testTag("detail-comments-open"),
+        more?.invoke()
+    }
+}
+
+@Composable
+private fun HeaderButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = ArtVennDesign.colors.getValue("text-secondary"),
+) {
+    Box(
+        modifier.size(HeaderTarget).clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(HeaderIcon))
+    }
+}
+
+@Composable
+internal fun DetailMoreMenu(
+    entry: @Composable (Boolean) -> TimelineEntryLink?,
+    onOpenTimeline: (String) -> Unit,
+    onReport: (() -> Unit)?,
+    onManage: (() -> Unit)? = null,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val link = entry(expanded || (onManage == null && onReport == null))
+    if (link == null && onManage == null && onReport == null) return
+    Box {
+        HeaderButton(ArtVennIcons.ProfileMore, stringResource(R.string.profile_more_actions), { expanded = true })
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = ArtVennDesign.colors.getValue("background-elevated"),
+        ) {
+            if (onManage != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.publishing_manage_work), style = ArtVennDesign.type("body-small")) },
+                    onClick = {
+                        expanded = false
+                        onManage()
+                    },
                 )
             }
-            if (onReport != null) FooterButton(stringResource(R.string.support_report), true, onReport)
+            if (onReport != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.support_report), style = ArtVennDesign.type("body-small")) },
+                    onClick = {
+                        expanded = false
+                        onReport()
+                    },
+                )
+            }
+            // Append a late link without moving the action under a finger.
+            if (link != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(R.string.detail_timeline_entry, link.fullTitle),
+                            style = ArtVennDesign.type("body-small"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onOpenTimeline(link.id)
+                    },
+                )
+            }
         }
     }
 }

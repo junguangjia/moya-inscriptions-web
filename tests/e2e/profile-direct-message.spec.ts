@@ -1,3 +1,4 @@
+import { fixtureWorkCard } from "./support/author-views";
 import { fixtureQueuePage } from "./support/discover-queue";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -83,10 +84,8 @@ async function fixture(
   await addSessionCookie(page.context(), baseURL);
   const sends: string[] = [];
   await page.route("**/api/community/**", async (route) => {
-    const path = new URL(route.request().url()).pathname.replace(
-      "/api/community/",
-      "",
-    );
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace("/api/community/", "");
     if (
       route.request().method() !== "GET" &&
       !(route.request().method() === "POST" && path === "discover/queue")
@@ -98,6 +97,13 @@ async function fixture(
     if (path === "me") return route.fulfill({ json: viewer });
     if (path === `media/${avatarId}`)
       return route.fulfill({ contentType: "image/png", body: avatarPng });
+    if (
+      path === `authors/${participant.id}` &&
+      url.searchParams.get("view") === "badge"
+    )
+      return route.fulfill({
+        json: { ...participant, avatar, following: false },
+      });
     if (path === `authors/${participant.id}`)
       return route.fulfill({
         json: {
@@ -125,7 +131,16 @@ async function fixture(
     if (path === `works/${workId}`) return route.fulfill({ json: work });
     if (path === `authors/${participant.id}/works`)
       return route.fulfill({
-        json: { items: [work], total: 1, page: 1, pageSize: 12 },
+        json: {
+          items: [
+            url.searchParams.get("view") === "cards"
+              ? fixtureWorkCard(work)
+              : work,
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 12,
+        },
       });
     if (path === "discover" || path === "discover/queue") {
       const items = [

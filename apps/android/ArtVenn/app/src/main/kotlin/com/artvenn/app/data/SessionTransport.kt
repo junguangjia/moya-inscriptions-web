@@ -64,13 +64,17 @@ class PublicSessionGateway(
     private val api: PublicApiAccess,
     private val io: CoroutineDispatcher,
 ) : SessionGateway {
-    override suspend fun currentUser(credential: SessionCredential): IdentityAnswer = withContext(io) {
+    override suspend fun currentUser(credential: SessionCredential): IdentityAnswer =
+        checkAccount(credential) {}
+
+    internal suspend fun checkAccount(credential: SessionCredential, onIdentityDenied: suspend () -> Unit): IdentityAnswer = withContext(io) {
         val wire = credential.wireOrNull() ?: return@withContext IdentityAnswer.Refused
         try {
             IdentityAnswer.Accepted(api.read { it.currentUser(wire) }.toAccountProfile())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: PublicApiFailure) {
+            if (failure.status == 401 || failure.status == 403) onIdentityDenied()
             if (failure.status == 401) IdentityAnswer.Refused else IdentityAnswer.Unanswered
         } catch (_: Exception) {
             IdentityAnswer.Unanswered
@@ -160,6 +164,8 @@ class SessionTransport(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val firstFrame: suspend () -> Unit = {},
+    private val identityConfirmed: (String) -> Unit = {},
+    private val invalidatePrivate: suspend () -> Unit = {},
     private val deletionConfirmed: (String) -> Unit = {},
 ) {
     private val identityState = MutableStateFlow(IdentityChecks.initial(null, null))
@@ -382,7 +388,22 @@ class SessionTransport(
     suspend fun replaceCredential(grant: SessionGrant): ReplaceResult = withContext(io) {
         load()
         try {
-            store().replaceCredential(grant)
+            store().replaceCredential(grant).also { result ->
+                if (result == ReplaceResult.REPLACED) {
+                    synchronized(checkLock) {
+                        // The Backend has just issued this grant. Retain the already confirmed
+                        // account, supersede any old ticket, and do not race the next operation
+                        // with a second identity call on the new credential.
+                        val state = identityState.value
+                        if (state.accountId == grant.profile.id) {
+                            identityState.value = state.copy(profile = grant.profile, sequence = state.sequence + 1)
+                            running = null
+                            if (state.confirmedAccountId != null) identityConfirmed(grant.profile.id)
+                            else checkIdentity()
+                        }
+                    }
+                }
+            }
         } catch (_: CredentialStoreException) {
             ReplaceResult.STORE_UNAVAILABLE
         }
@@ -541,14 +562,32 @@ class SessionTransport(
                 // aside. Nothing can be presented or signed out: the app becomes a guest, as after
                 // a refusal; ruling 3 then finds nothing left to move.
                 credential == null -> IdentityAnswer.Refused
-                credential.first != ticket.accountId -> IdentityAnswer.Unanswered
-                else -> gateway().currentUser(credential.second)
+                credential.first != ticket.accountId -> {
+                    invalidatePrivate()
+                    IdentityAnswer.Unanswered
+                }
+                else -> {
+                    val service = gateway()
+                    suspend fun invalidateCurrent() {
+                        val active = identityState.value
+                        if (active.sequence == ticket.sequence && active.accountId == ticket.accountId) invalidatePrivate()
+                    }
+                    val result = if (service is PublicSessionGateway) {
+                        service.checkAccount(credential.second) { invalidateCurrent() }
+                    } else service.currentUser(credential.second)
+                    if (result is IdentityAnswer.Accepted && result.profile.id != ticket.accountId) invalidateCurrent()
+                    result
+                }
             }
         } catch (_: CredentialStoreException) {
+            invalidatePrivate()
             IdentityAnswer.Unanswered
         }
         val transition = synchronized(checkLock) {
-            IdentityChecks.answer(identityState.value, ticket, answer).also { identityState.value = it.state }
+            IdentityChecks.answer(identityState.value, ticket, answer).also {
+                if (it.confirmed) identityConfirmed(ticket.accountId)
+                identityState.value = it.state
+            }
         }
         transition.refusedAccountId?.let { afterRefusal(it) }
         return transition

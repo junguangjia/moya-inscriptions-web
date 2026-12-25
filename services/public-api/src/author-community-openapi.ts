@@ -244,6 +244,24 @@ const routeDescriptions: Readonly<Record<string, string>> = {
     "Eligible interest options for this viewer. Private, no-store.",
   ...timelineReadPaths,
 };
+const profileViews = new Map([
+  ["readAuthor", { view: "badge", type: "AuthorBadge" }],
+  ["readAuthorWorks", { view: "cards", type: "AuthorWorkCardPage" }],
+]);
+
+function readResponse(name: string, output: string) {
+  const option = profileViews.get(name);
+  if (!option) return response(output);
+  return {
+    description: `Without view, returns ${output}. With view=${option.view}, returns ${option.type}. Private, no-store.`,
+    content: {
+      "application/json": {
+        schema: { anyOf: [reference(output), reference(option.type)] },
+      },
+    },
+  };
+}
+
 const operation = (
   name: string,
   path: string,
@@ -289,6 +307,18 @@ const operation = (
       ? [optionalAccountAssertion]
       : []),
     ...(imageNegotiatedDiscussion.has(name) ? [commentImageCapability] : []),
+    ...(profileViews.has(name)
+      ? [
+          {
+            name: "view",
+            in: "query",
+            required: false,
+            description:
+              "Optional lightweight representation for profile browsing. Omit for the original response.",
+            schema: { type: "string", enum: [profileViews.get(name)!.view] },
+          },
+        ]
+      : []),
     ...(name === "readInscriptionFilterOptions"
       ? [
           {
@@ -341,7 +371,7 @@ const operation = (
       ? {}
       : {
           [output === "DiscussionSubmitResult" ? "201" : "200"]: output
-            ? response(output)
+            ? readResponse(name, output)
             : { description: "Mutation and audit committed." },
         }),
     "401":

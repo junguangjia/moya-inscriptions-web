@@ -1,5 +1,6 @@
 package com.artvenn.app.data
 
+import com.artvenn.model.badge
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.artvenn.app.media.ImageMedia
@@ -8,7 +9,10 @@ import com.artvenn.reading.CommunityIdentifiers
 import com.artvenn.reading.WorkDetailReading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -39,154 +43,164 @@ sealed interface PostBodyRead {
 }
 
 /**
- * The reads behind work posts, shared by every post on screen and kept for the process (the
- * Web's module-level stores in feed-post-author.tsx and work-snapshots.ts), for the one reader
- * identity of A2a (`guest`). Nothing is read until a post asks:
- *
- * - [readAuthor]: one `readAuthor` per distinct author, when a header is first composed. A
- *   failure leaves the header bare; it is not read again in the process (the Web reads again
- *   only on an account revision, which a guest on Android never has).
- * - [readBody]: one `readExistingWork` per work, when its body first becomes visible or is
- *   expanded. A failure is kept (the post keeps its excerpt) until [retryBody]; loaded texts are
- *   bounded to the [BODY_CAPACITY] most recent.
- *
- * Requests are claimed atomically, so a second post of the same author or work never starts a
- * second read. Nothing retries by itself. A work a body read returns is recorded in [known], so
- * its Detail opens at once from it (the Web's work snapshots).
+ * Shares author and body reads across posts, without keeping an unbounded index. Rebinding a
+ * failed author after the cooldown can try again. Bodies still require explicit 重试.
  */
 class PostReads(
     private val sources: CommunitySources,
     private val scope: CoroutineScope,
     private val known: KnownWorks? = null,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val profiles: (() -> ProfileSources)? = null,
 ) {
-    private val authors = MutableStateFlow<Map<String, PostAuthor>>(emptyMap())
-    private val bodies = MutableStateFlow<Map<String, PostBodyRead>>(emptyMap())
+    // With a display store (always in the app) an answer the store applied leaves only a Pending
+    // marker here: the store holds the name, studio and avatar. An answer the store did not keep
+    // (an unconfirmed identity reads around it) stays Known here. clear() runs on reader changes.
+    private val authors = Reads<PostAuthor>(128, PostAuthor.Pending)
+    private val bodies = Reads<PostBodyRead>(KnownWorks.CAPACITY, PostBodyRead.Loading)
 
-    /** The header state of [authorId] now (pending until a read answers). */
-    fun authorNow(authorId: String): PostAuthor = authors.value[authorId] ?: PostAuthor.Pending
+    fun authorNow(authorId: String): PostAuthor {
+        val saved = authors.get(authorId)
+        return profiles?.invoke()?.displays?.header(authorId) ?: saved ?: PostAuthor.Pending
+    }
 
-    fun author(authorId: String): Flow<PostAuthor> =
-        authors.map { it[authorId] ?: PostAuthor.Pending }.distinctUntilChanged()
+    fun author(authorId: String): Flow<PostAuthor> {
+        val display = profiles?.invoke()?.displays
+        if (display == null) return authors.changes.map { authorNow(authorId) }.distinctUntilChanged()
+        return combine(authors.changes, display.observe(authorId)) { _, _ -> authorNow(authorId) }.distinctUntilChanged()
+    }
 
-    /** The body read of [workId] now, or null before it is first asked for. */
-    fun bodyNow(workId: String): PostBodyRead? = bodies.value[workId]
+    fun bodyNow(workId: String): PostBodyRead? = bodies.get(workId)
 
-    fun body(workId: String): Flow<PostBodyRead?> = bodies.map { it[workId] }.distinctUntilChanged()
+    fun body(workId: String): Flow<PostBodyRead?> = bodies.changes.map { bodyNow(workId) }.distinctUntilChanged()
 
-    /** Reads [authorId] once. An id the Web would not open is unreadable without a request. */
     fun readAuthor(authorId: String) {
+        val shared = profiles?.invoke()
+        val request = authors.claim(authorId) { value, answeredAt ->
+            value == null || (value == PostAuthor.Unreadable && elapsedMs() - answeredAt >= AUTHOR_RETRY_MS) ||
+                (value != PostAuthor.Unreadable && shared?.displays != null &&
+                    ((value == PostAuthor.Pending && shared.displays?.now(authorId) == null) ||
+                        elapsedMs() - answeredAt !in 0L until AUTHOR_REFRESH_MS))
+        } ?: return
         if (!CommunityIdentifiers.isAuthorId(authorId)) {
-            claim(authors, authorId, PostAuthor.Unreadable)
+            authors.finish(authorId, request, PostAuthor.Unreadable, elapsedMs())
             return
         }
-        if (!claim(authors, authorId, PostAuthor.Pending)) return
         scope.launch {
             val answer = try {
-                val profile = sources.author(authorId)
-                PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))
+                val profile = if (shared == null) sources.author(authorId).badge() else try {
+                    shared.badge(authorId)
+                } catch (changed: CancellationException) {
+                    // The display store drops an answer whose request key changed in flight (an
+                    // identity check, a follow or block). While this read is still wanted, read once more.
+                    if (!currentCoroutineContext().isActive) throw changed
+                    shared.badge(authorId)
+                }
+                check(profile.id == authorId)
+                if (shared?.displays?.now(authorId) != null) PostAuthor.Pending
+                else PostAuthor.Known(profile.displayName, profile.studioName, profile.avatar?.let(ProfileImages::avatarThumb))
             } catch (cancelled: CancellationException) {
-                forget(authors, authorId)
+                authors.finish(authorId, request, null)
                 throw cancelled
             } catch (_: Exception) {
                 PostAuthor.Unreadable
             }
-            put(authors, authorId, answer)
+            authors.finish(authorId, request, answer, elapsedMs())
         }
     }
 
-    /** Reads the full text of [workId] once; nothing happens while it loads, is loaded or failed. */
-    fun readBody(workId: String) {
-        if (claim(bodies, workId, PostBodyRead.Loading)) startBody(workId)
-    }
+    fun readBody(workId: String) = startBody(workId, retry = false)
 
-    /** 重试 after a failed body read: one new read. */
-    fun retryBody(workId: String) {
-        while (true) {
-            val current = bodies.value
-            if (current[workId] != PostBodyRead.Failed) return
-            if (bodies.compareAndSet(current, current - workId + (workId to PostBodyRead.Loading))) break
-        }
-        startBody(workId)
-    }
+    fun retryBody(workId: String) = startBody(workId, retry = true)
 
-    private fun startBody(workId: String) {
+    private fun startBody(workId: String, retry: Boolean) {
+        val request = bodies.claim(workId) { value, _ ->
+            if (retry) value == PostBodyRead.Failed else value == null
+        } ?: return
         scope.launch {
-            val answer = try {
-                val work = sources.work(workId)
-                if (work.available && WorkDetailReading.answers(workId, work)) {
-                    known?.record(work)
-                    PostBodyRead.Loaded(work.text)
-                } else {
-                    PostBodyRead.Failed
-                }
+            val work = try {
+                sources.work(workId).takeIf { it.available && WorkDetailReading.answers(workId, it) }
             } catch (cancelled: CancellationException) {
-                forget(bodies, workId)
+                bodies.finish(workId, request, null)
                 throw cancelled
             } catch (_: Exception) {
-                PostBodyRead.Failed
+                null
             }
-            put(bodies, workId, answer)
-            trimBodies()
+            val answer = work?.let { PostBodyRead.Loaded(it.text) } ?: PostBodyRead.Failed
+            bodies.finish(workId, request, answer) {
+                if (work != null) known?.record(work)
+            }
         }
     }
 
-    /** Forgets the bodies of [workIds] (a blocked author's works, A2b B26). */
-    fun forgetBodies(workIds: Collection<String>) {
-        if (workIds.isEmpty()) return
-        while (true) {
-            val current = bodies.value
-            if (bodies.compareAndSet(current, current - workIds.toSet())) return
-        }
+    /** A block invalidates even a late answer for a work being read again under the same id. */
+    fun forgetAuthor(authorId: String) {
+        profiles?.invoke()?.forgetAuthor(authorId)
+        authors.forget(listOf(authorId))
+    }
+
+    fun forgetBodies(workIds: Collection<String>) = bodies.forget(workIds)
+
+    fun clear() {
+        authors.forget()
+        bodies.forget()
     }
 
     /**
-     * Forgets every author and body: a product access reload drops what this process held (N16),
-     * so the rebuilt posts read again. A read still in flight lands afterwards as a fresh answer.
+     * Lock only the in-memory transitions. One ticket per in-flight read protects a newer claim
+     * from a stale completion or cancellation. Publish a revision instead of copying the whole map.
      */
-    fun clear() {
-        authors.value = emptyMap()
-        bodies.value = emptyMap()
-    }
+    private class Reads<T : Any>(private val capacity: Int, private val loading: T) {
+        private class Answer<T>(val value: T, val at: Long)
 
-    /** Keeps the [BODY_CAPACITY] most recently answered bodies; reads in flight always stay. */
-    private fun trimBodies() {
-        while (true) {
-            val current = bodies.value
-            val excess = current.size - BODY_CAPACITY
-            if (excess <= 0) return
-            val dropped = current.entries.asSequence().filter { it.value != PostBodyRead.Loading }.take(excess).map { it.key }.toSet()
-            if (dropped.isEmpty()) return
-            if (bodies.compareAndSet(current, current - dropped)) return
+        private val answers = LinkedHashMap<String, Answer<T>>()
+        private val pending = HashMap<String, Any>()
+        val changes = MutableStateFlow(0L)
+
+        @Synchronized
+        fun get(id: String): T? = if (id in pending) loading else answers[id]?.value
+
+        @Synchronized
+        fun claim(id: String, eligible: (T?, Long) -> Boolean): Any? {
+            val old = answers[id]
+            if (id in pending || !eligible(old?.value, old?.at ?: 0L)) return null
+            val ticket = Any()
+            pending[id] = ticket
+            answers.remove(id)
+            changes.value++
+            return ticket
+        }
+
+        @Synchronized
+        fun finish(id: String, ticket: Any, value: T?, at: Long = 0L, onCommit: () -> Unit = {}) {
+            if (pending[id] !== ticket) return
+            pending.remove(id)
+            if (value != null) {
+                onCommit()
+                answers[id] = Answer(value, at)
+                if (answers.size > capacity) answers.remove(answers.keys.first())
+            }
+            changes.value++
+        }
+
+        @Synchronized
+        fun forget(ids: Collection<String>? = null) {
+            if (ids == null) {
+                answers.clear()
+                pending.clear()
+            } else {
+                for (id in ids) {
+                    answers.remove(id)
+                    pending.remove(id)
+                }
+            }
+            changes.value++
         }
     }
 
     private companion object {
-        /** The Web's work snapshot store keeps 200 works. */
-        const val BODY_CAPACITY = 200
-
-        /** Adds [key] with [value] unless present; true when this call added it. */
-        fun <V> claim(flow: MutableStateFlow<Map<String, V>>, key: String, value: V): Boolean {
-            while (true) {
-                val current = flow.value
-                if (key in current) return false
-                if (flow.compareAndSet(current, current + (key to value))) return true
-            }
-        }
-
-        /** Sets [key] to [value], moving it to the most recent position. */
-        fun <V> put(flow: MutableStateFlow<Map<String, V>>, key: String, value: V) {
-            while (true) {
-                val current = flow.value
-                if (flow.compareAndSet(current, current - key + (key to value))) return
-            }
-        }
-
-        fun <V> forget(flow: MutableStateFlow<Map<String, V>>, key: String) {
-            while (true) {
-                val current = flow.value
-                if (key !in current || flow.compareAndSet(current, current - key)) return
-            }
-        }
+        const val AUTHOR_RETRY_MS = 15_000L
+        const val AUTHOR_REFRESH_MS = 30 * 60_000L
     }
 }
 

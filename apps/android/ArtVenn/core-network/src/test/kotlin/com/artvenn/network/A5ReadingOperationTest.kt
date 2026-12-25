@@ -29,7 +29,8 @@ internal object A5TestWire {
     private val section = """{"heading":null,"paragraphs":["正文"],"image":null,"imageCaption":null}"""
 
     fun response(op: PublicApiOperation): String? = when (op) {
-        PublicApiOperation.READ_TIMELINE -> """{"entries":[]}"""
+        PublicApiOperation.READ_TIMELINE_MANIFEST -> """{"version":"0123456789abcdef0123456789abcdef","parts":[]}"""
+        PublicApiOperation.READ_TIMELINE_PART, PublicApiOperation.READ_TIMELINE -> """{"entries":[]}"""
         PublicApiOperation.READ_TIMELINE_POST_COUNTS -> """{"counts":{"e":2}}"""
         PublicApiOperation.READ_TIMELINE_ENTRY_POSTS -> """{"items":[],"page":1,"pageSize":20,"total":0}"""
         PublicApiOperation.READ_CONTENT_TIMELINE_ENTRY -> """{"entry":{"id":"e","title":"一","fullTitle":"一条"}}"""
@@ -44,6 +45,8 @@ internal object A5TestWire {
 
     suspend fun invokeEveryOperation(api: PublicApiClient, credential: SessionCredential? = null) {
         api.readTimeline(credential)
+        api.readTimelineManifest(credential, null)
+        api.readTimelinePart(com.artvenn.model.TimelinePartRef("a".repeat(32), 1), credential)
         api.readTimelinePostCounts(credential)
         api.readTimelineEntryPosts("e", credential = credential)
         api.readContentTimelineEntry(ContentTarget(ContentTargetType.CATALOG, "catalog-a"), credential)
@@ -64,7 +67,7 @@ class A5ReadingOperationTest {
             assertEquals("127.0.0.1", request.url.host)
             assertNull(request.headers["x-author-account"])
             assertNull(request.headers[HttpHeaders.Cookie])
-            if (calls.size < 9) assertNull(request.headers[HttpHeaders.Authorization])
+            if (calls.size < 11) assertNull(request.headers[HttpHeaders.Authorization])
             else assertTrue(request.headers[HttpHeaders.Authorization]?.startsWith("Bearer ") == true)
             val operation = PublicApiOperation.entries.single {
                 A5TestWire.response(it) != null && it.method == request.method.value &&
@@ -89,7 +92,7 @@ class A5ReadingOperationTest {
                 assertFailsWith<IllegalArgumentException> { api.readPublishedArticle("/../../") }
             }
         }
-        assertEquals(18, calls.size)
-        assertEquals(9, calls.take(9).toSet().size)
+        assertEquals(22, calls.size)
+        assertEquals(11, calls.take(11).toSet().size)
     }
 }

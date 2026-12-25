@@ -37,6 +37,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -54,6 +55,7 @@ import com.artvenn.app.media.ImagePipeline
 import com.artvenn.app.media.LocalImagePipeline
 import com.artvenn.app.media.POST_GALLERY_TAG
 import com.artvenn.app.media.postStripImageKey
+import com.artvenn.app.shell.Destination
 import com.artvenn.app.shell.ShellLayer
 import com.artvenn.app.shell.ShellReducer
 import com.artvenn.app.shell.ShellScreen
@@ -131,16 +133,65 @@ class DiscoverPanelTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h540dp")
-    fun restoredHomeWarmsTheNextSlideAndPostWhileTheQueueRefreshes() {
+    fun aRejectedFirstPhotoDoesNotIssueAnotherGetWhenTheSlotAttaches() {
+        val path = "/v1/${"d".repeat(32)}/${"e".repeat(32)}/base/display.r1.webp"
         val mediaOrigin = "https://media.example.invalid"
-        val paths = (1..3).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
+        val item = CardGalleryItem("failed-lead", "$mediaOrigin$path", width = 900, height = 1200)
+        val post = workItem("first-read").copy(media = null, gallery = listOf(item))
+        val response = CountDownLatch(1)
+        val network = FakeNetwork().apply {
+            failing += path
+            holding[path] = response
+        }
+        val graph = AppGraph(
+            ApplicationProvider.getApplicationContext<android.app.Application>(),
+            NetworkConfig(backendOrigin = "https://backend.example.invalid", allowCleartext = false, interceptors = listOf(network)),
+            imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
+        )
+        try {
+            shellWith(scripted(post), graph.imagePipelineHandle)
+            rule.waitWithMainLooper { network.imageRequests.any { it.path == path } }
+            rule.waitForIdle()
+            response.countDown()
+            rule.waitWithMainLooper {
+                rule.onAllNodesWithContentDescription("图像无法加载", substring = true, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.waitForIdle()
+            assertEquals(1, network.imageRequests.count { it.path == path })
+        } finally {
+            response.countDown()
+        }
+    }
+
+    @Test
+    fun adjacentSlideUsesTheCoverStageAndItsOwnCrop() {
+        val first = CardGalleryItem("wide", "https://media.example.invalid/first", width = 1600, height = 800)
+        val second = CardGalleryItem("tall", "https://media.example.invalid/second", width = 800, height = 1600)
+        val card = workItem("mixed").copy(media = null, gallery = listOf(first, second))
+        val cover = checkNotNull(discoverPostTarget(card, 1080))
+        val slide = checkNotNull(discoverPostTarget(card, 1080, page = 1))
+        assertEquals("tall", slide.media.id)
+        assertEquals(1080, slide.frame.height)
+        assertEquals(cover.frame.height, slide.frame.height)
+        assertTrue(cover.frame.framing != slide.frame.framing)
+        assertTrue(slide.frame.discoverPost)
+        assertEquals(null, discoverPostTarget(card.copy(gallery = listOf(first)), 1080, page = 1))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h540dp")
+    fun restoredHomeInterleavesThreeSlidesAndTwoCoversBeforeTheAdjacentSecondSlide() {
+        val mediaOrigin = "https://media.example.invalid"
+        val paths = (1..9).map { "/v1/${"a".repeat(32)}/${it.toString().repeat(32)}/base/display.r1.webp" }
         val images = paths.mapIndexed { index, path ->
             CardGalleryItem("restored-image-$index", "$mediaOrigin$path", width = 720, height = 960)
         }
         val posts = listOf(
-            workItem("restored-first").copy(media = null, gallery = images.take(2)),
-            workItem("restored-next").copy(media = null, gallery = images.takeLast(1)),
+            workItem("restored-first").copy(media = null, gallery = images.take(5)),
+            workItem("restored-next").copy(media = null, gallery = listOf(images[5], images[8])),
+            workItem("restored-third").copy(media = null, gallery = listOf(images[6])),
+            workItem("restored-fourth").copy(media = null, gallery = listOf(images[7])),
         )
         val refresh = CompletableDeferred<Unit>()
         val sources = scripted(*posts.toTypedArray()).apply {
@@ -159,7 +210,8 @@ class DiscoverPanelTest {
             imageDecoders = listOf(BitmapFactoryDecoder.Factory()),
         )
         val pipeline = graph.imagePipeline
-        val cacheKeys = images.map { checkNotNull(pipeline.inlineSource(ImageMedia.of(it), 720.0)).cacheIdentity }
+        val expected = listOf(0, 1, 5, 2, 6, 3, 8)
+        val cacheKeys = expected.map { index -> checkNotNull(pipeline.inlineSource(ImageMedia.of(images[index]), 720.0)).cacheIdentity }
         try {
             shellWith(sources, graph.imagePipelineHandle)
             rule.waitWithMainLooper { sources.requests.isNotEmpty() && network.imageRequests.isNotEmpty() }
@@ -172,7 +224,7 @@ class DiscoverPanelTest {
                 val decoded = pipeline.imageLoader.memoryCache?.keys.orEmpty().map { it.key }
                 decoded.containsAll(cacheKeys)
             }
-            assertEquals(paths, network.imageRequests.map { it.path })
+            assertEquals(expected.map { paths[it] }, network.imageRequests.map { it.path })
             assertTrue(!refresh.isCompleted)
         } finally {
             firstImage.countDown()
@@ -335,6 +387,86 @@ class DiscoverPanelTest {
     }
 
     @Test
+    fun atTheLastPageOfDiscoverANewQueueAppendsBelowTheReader() {
+        val sources = FakeDiscoverSources(total = 12)
+        shellWith(sources)
+        val list = rule.onNodeWithTag(DISCOVER_POSTS_TAG)
+        list.performScrollToKey("card:work:w10")
+        rule.waitForIdle()
+        assertEquals(2, sources.generation)
+        rule.onNodeWithText("作品 10").assertIsDisplayed()
+        list.performScrollToKey("card:1:work:w1")
+        rule.onNodeWithText("作品 1").assertIsDisplayed()
+        assertEquals(2, sources.generation)
+        rule.onNodeWithText("再看一轮").assertDoesNotExist()
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+    }
+
+    @Test
+    fun theDoubleColumnGridAlsoContinuesWithoutAFooterButton() {
+        val sources = FakeDiscoverSources(total = 12, initial = DevicePreferences(feedLayout = FeedLayout.DOUBLE))
+        shellWith(sources)
+        val grid = rule.onNodeWithTag(CATALOG_GRID_TAG)
+        grid.performScrollToKey("card:work:w10")
+        rule.waitForIdle()
+        assertEquals(2, sources.generation)
+        grid.performScrollToKey("card:1:work:w2")
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+        rule.onNodeWithText("已看完全部内容").assertDoesNotExist()
+        assertEquals(2, sources.generation)
+    }
+
+    @Test
+    fun tappingHomeReturnsToTheTopThenRefreshesOnlyTheVisibleFeed() {
+        val sources = FakeDiscoverSources(total = 24)
+        shellWith(sources)
+        rule.onNodeWithTag(DISCOVER_POSTS_TAG).performScrollToKey("card:work:w5")
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithText("作品 1").assertIsDisplayed()
+        assertEquals(1, sources.generation)
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithText("作品 5").assertIsDisplayed()
+        assertEquals(2, sources.generation)
+        rule.onNodeWithText("时间轴").performClick()
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithText("发现").performClick()
+        rule.waitForIdle()
+        assertEquals(2, sources.generation)
+    }
+
+    @Test
+    fun doubleLayoutPullAndHomeTapBothChangeTheLeadingCard() {
+        val sources = FakeDiscoverSources(total = 24, initial = DevicePreferences(feedLayout = FeedLayout.DOUBLE))
+        shellWith(sources)
+        val grid = rule.onNodeWithTag(CATALOG_GRID_TAG)
+        grid.performScrollToKey("card:work:w6")
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithContentDescription("打开作品 1").assertIsDisplayed()
+        assertEquals(1, sources.generation)
+        grid.performTouchInput { swipeDown(startY = height * .10f, endY = height * .91f) }
+        rule.onNodeWithContentDescription("打开作品 5").assertIsDisplayed()
+        rule.onNodeWithText("首页").performClick()
+        rule.onNodeWithContentDescription("打开作品 9").assertIsDisplayed()
+        assertEquals(3, sources.generation)
+    }
+
+    @Test
+    fun aPullAtTheTopReplacesTheListAndDoesNotReuseThePreviousQueue() {
+        val sources = FakeDiscoverSources(total = 24)
+        shellWith(sources)
+        sources.card = { workItem("fresh$it", "更新 $it") }
+        rule.onNodeWithTag(DISCOVER_POSTS_TAG).performTouchInput {
+            swipeDown(startY = height * .10f, endY = height * .91f)
+        }
+        rule.waitForIdle()
+        assertEquals(2, sources.requests.size)
+        assertEquals(null, sources.requests.last().queue)
+        assertEquals(0L, sources.requests.last().after)
+        rule.onNodeWithText("更新 1").assertIsDisplayed()
+        rule.onNodeWithText("作品 1").assertDoesNotExist()
+    }
+
+    @Test
     fun aRefusalDuringTheSessionShowsItsLineAndRestartsOnTap() {
         val sources = FakeDiscoverSources()
         shellWith(sources)
@@ -347,8 +479,9 @@ class DiscoverPanelTest {
         rule.waitForIdle()
         assertEquals(2, sources.requests.size)
         rule.onNodeWithText("状态已变化，请检查后重试").assertExists()
-        rule.onNodeWithText("重新加载内容（顺序将更新）").performClick()
+        rule.onNodeWithText("重新加载内容（顺序将更新）").assertIsDisplayed().performClick()
         rule.waitForIdle()
+        assertEquals(Destination.HOME, shell.destination)
         // A new queue: no queue and no resume value in the request.
         assertEquals(null, sources.requests[2].queue)
         assertEquals(null, sources.requests[2].token)
@@ -405,8 +538,8 @@ class DiscoverPanelTest {
             calls += "retry"
         }
 
-        override fun restartRound() {
-            calls += "restartRound"
+        override fun refresh() {
+            calls += "refresh"
         }
 
         override fun toggleInterest(dimension: InterestDimension, value: String) {
@@ -424,7 +557,7 @@ class DiscoverPanelTest {
 
     private val openedUris = mutableListOf<String>()
 
-    private fun showContent() {
+    private fun showContent(onReport: ((String) -> Unit)? = null) {
         themed {
             CompositionLocalProvider(
                 LocalUriHandler provides object : UriHandler {
@@ -435,7 +568,8 @@ class DiscoverPanelTest {
             ) {
                 DiscoverContent(
                     state = content,
-                    active = false,
+                    active = onReport != null,
+                    onReportLiveWork = onReport,
                     contentPadding = padding,
                     policyUrl = policy,
                     intents = intents,
@@ -480,7 +614,7 @@ class DiscoverPanelTest {
         content = DiscoverUiState(feed = feed(workItem("a")).copy(loading = true), restored = true)
         rule.waitForIdle()
         toFooter()
-        rule.onNodeWithText("正在加载…").assertExists()
+        rule.onNodeWithText("正在加载…").assertDoesNotExist()
 
         content = DiscoverUiState(feed = feed(workItem("a"), failure = ReadingFailure.NETWORK), restored = true)
         rule.waitForIdle()
@@ -498,15 +632,15 @@ class DiscoverPanelTest {
         content = DiscoverUiState(feed = feed(workItem("a"), ended = true), restored = true)
         rule.waitForIdle()
         toFooter()
-        rule.onNodeWithText("已看完全部内容").assertExists()
-        rule.onNodeWithText("再看一轮").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(listOf("retry", "restartRound"), calls)
+        rule.onNodeWithText("已看完全部内容").assertDoesNotExist()
+        rule.onNodeWithText("再看一轮").assertDoesNotExist()
+        assertEquals(listOf("retry"), calls)
 
         content = DiscoverUiState(feed = feed(workItem("a"), hasMore = true), restored = true)
         rule.waitForIdle()
         toFooter()
-        rule.onNodeWithText("加载更多").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals("loadMore", calls.last())
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+        assertEquals(listOf("retry"), calls)
     }
 
     @Test
@@ -522,6 +656,24 @@ class DiscoverPanelTest {
         showContent()
         rule.onNodeWithText("9月13日").assertExists()
         rule.onNodeWithText("${year - 1}年9月13日").assertExists()
+    }
+
+    @Test
+    fun onlySingleColumnLiveWorksOfferTheContextualReportMenu() {
+        val work = "work-" + "a".repeat(32)
+        val item = workItem(work, "合成实况", live = true)
+        content = DiscoverUiState(feed = feed(item), restored = true)
+        showContent { opened.add(it) }
+        toFooter()
+        rule.onNodeWithContentDescription("更多操作").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("举报").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(work), opened)
+        content = content.copy(feed = feed(item.copy(live = false)))
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+        content = content.copy(feed = feed(catalogItem("test").copy(live = true)))
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+        content = content.copy(feed = feed(item), layout = FeedLayout.DOUBLE)
+        rule.onNodeWithContentDescription("更多操作").assertDoesNotExist()
     }
 
     @Test

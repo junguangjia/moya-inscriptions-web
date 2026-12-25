@@ -1,3 +1,4 @@
+import { fixtureBadge } from "./support/author-views";
 import { fixtureQueuePage } from "./support/discover-queue";
 import { devices, expect, test } from "@playwright/test";
 import sharp from "sharp";
@@ -167,7 +168,15 @@ async function serveCommunity(page: Page): Promise<void> {
       return route.fulfill({ json: { mode: "public", access: "granted" } });
     const authorPath = /^\/api\/community\/authors\/([^/]+)$/u.exec(path);
     const person = authorPath && people.get(decodeURIComponent(authorPath[1]!));
-    if (person) return route.fulfill({ json: profile(person) });
+    if (person) {
+      const full = profile(person);
+      return route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get("view") === "badge"
+            ? fixtureBadge(full)
+            : full,
+      });
+    }
     if (path === "/api/community/discover/queue")
       return route.fulfill({
         json: fixtureQueuePage(discover.items, route.request().postDataJSON()),
@@ -234,6 +243,7 @@ async function openHome(
     await target.addInitScript((value) => {
       try {
         window.localStorage.setItem("yoyi.home-feed-layout.v2", value);
+        window.localStorage.setItem("yoyi.desktop-feed-layout.v1", value);
       } catch {
         // Storage may be unavailable; the layout then follows the platform.
       }

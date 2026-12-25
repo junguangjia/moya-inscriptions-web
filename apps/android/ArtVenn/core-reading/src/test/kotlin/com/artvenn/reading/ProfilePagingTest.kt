@@ -6,9 +6,12 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -369,9 +372,9 @@ class ProfilePagingTest {
         assertEquals(listOf(1L to 20, 2L to 20, 2L to 20, 2L to 20), source.requests)
     }
 
-    // profile-list: returning reloads pages 1 through the last page loaded and replaces the records.
+    // An explicit reload reconciles the full range of an invalidated collection.
     @Test
-    fun reloadsTheLoadedRangeOnReturn() = runTest {
+    fun reloadsTheLoadedRangeAfterInvalidation() = runTest {
         val source = Source(
             { ProfilePage(ids("w", 1..12), 30) },
             { ProfilePage(ids("w", 13..24), 30) },
@@ -389,6 +392,69 @@ class ProfilePagingTest {
         assertEquals(2L, list.state.value.page)
         assertEquals(31L, list.state.value.total)
         assertEquals(listOf(1L to 12, 2L to 12, 1L to 12, 2L to 12), source.requests)
+    }
+
+    @Test
+    fun aRevisionSupersedesEvenTheRetryOfAnEarlierPull() = runTest {
+        val late = CompletableDeferred<Unit>()
+        val list = paging(Source(
+            { ProfilePage(listOf("liked"), 1) },
+            { throw ReadingRequestException(503) },
+            { withContext(NonCancellable) { late.await() }; ProfilePage(listOf("liked"), 1) },
+            { ProfilePage(emptyList(), 0) },
+        ))
+        list.load()
+        runCurrent()
+        list.refresh()
+        runCurrent()
+        assertEquals(listOf("liked"), list.state.value.items)
+        list.retry()
+        runCurrent()
+        list.invalidate(clear = false)
+        list.load()
+        runCurrent()
+        late.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(list.state.value.items.isEmpty())
+        assertFalse(list.state.value.loading)
+        assertNull(list.state.value.failure)
+    }
+
+    @Test
+    fun aCancelledPullCannotClearNewerRowsOrUnlockAnotherRead() = runTest {
+        val old = CompletableDeferred<Unit>()
+        val next = CompletableDeferred<Unit>()
+        val source = Source(
+            { ProfilePage(listOf("shown"), 1) },
+            {
+                withContext(NonCancellable) {
+                    old.await()
+                    throw ReadingRequestException(403)
+                }
+            },
+            {
+                next.await()
+                ProfilePage(listOf("newer"), 1)
+            },
+        )
+        val list = paging(source)
+        list.load()
+        runCurrent()
+        list.refresh()
+        runCurrent()
+        assertNull(list.refresh())
+        list.invalidate(clear = false)
+        list.load()
+        runCurrent()
+        old.complete(Unit)
+        runCurrent()
+        assertTrue(list.state.value.loading)
+        assertNull(list.load())
+        assertEquals(listOf("shown"), list.state.value.items)
+        next.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("newer"), list.state.value.items)
+        assertNull(list.state.value.failure)
     }
 
     // people-list.test: clears loaded identities when a fresh read denies privacy.
@@ -412,5 +478,143 @@ class ProfilePagingTest {
         advanceUntilIdle()
         assertEquals(emptyList(), list.state.value.items)
         assertTrue(list.state.value.failure!!.privateList)
+    }
+
+    @Test
+    fun warmReturnsAndAnUnchangedDeepAnchorDoNotReloadTheVisitedRange() = runTest {
+        var now = 0L
+        val reads = mutableListOf<Long>()
+        var update = false
+        val source = ProfilePageSource<String> { page, size ->
+            reads += page
+            val start = (page.toInt() - 1) * size
+            val rows = (1..size).map { (it + start).toString() + if (update) "-new" else "" }
+            ProfilePage(rows, 120)
+        }
+        val list = ProfileListPaging(this, 12, source, elapsed = { now }) { it.substringBefore("-") }
+        list.resume()
+        advanceUntilIdle()
+        repeat(9) {
+            list.loadMore()
+            advanceUntilIdle()
+        }
+        assertEquals((1L..10L).toList(), reads)
+        reads.clear()
+        now = 29_999
+        assertNull(list.resume(86))
+        assertTrue(reads.isEmpty())
+        now++
+        update = true
+        list.resume(86)
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 8L), reads)
+        assertEquals("87-new", list.state.value.items[86])
+        assertEquals("1-new", list.state.value.items.first())
+        assertEquals((1..120).toList(), list.state.value.items.map { it.substringBefore("-").toInt() })
+        assertEquals(10L, list.state.value.page)
+        list.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 8L, 1L), reads)
+        assertEquals(1L, list.state.value.page)
+        assertEquals(12, list.state.value.items.size)
+    }
+
+    @Test
+    fun aChangedHeadRebuildsOnlyDownToTheVisiblePage() = runTest {
+        var now = 0L
+        val reads = mutableListOf<Long>()
+        var shift = 0
+        val source = ProfilePageSource<String> { page, size ->
+            reads += page
+            val start = (page.toInt() - 1) * size
+            ProfilePage((1..size).map { (it + start - shift).toString() }, 120L + shift)
+        }
+        val list = ProfileListPaging(this, 12, source, elapsed = { now }) { it }
+        list.resume()
+        advanceUntilIdle()
+        repeat(9) {
+            list.loadMore()
+            advanceUntilIdle()
+        }
+        reads.clear()
+        // One new work at the top shifts every page; the reader is on page 4.
+        shift = 1
+        now = 30_000
+        list.resume(40)
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L, 4L), reads)
+        assertEquals(4L, list.state.value.page)
+        assertEquals("0", list.state.value.items.first())
+        assertTrue(list.state.value.canLoadMore)
+        list.loadMore()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), reads)
+    }
+
+    @Test
+    fun shrinkingListsStopAtTheNewEndAndOwnerVersionsFollowTheCommittedRows() = runTest {
+        val reads = mutableListOf<Long>()
+        var total = 48
+        val source = ProfilePageSource<String> { page, size ->
+            reads += page
+            val start = ((page - 1) * size).toInt()
+            val rows = ids("private", (start + 1)..minOf(total, start + size))
+            ProfilePage(rows, total.toLong(), rows.toSet())
+        }
+        val list = paging(source)
+        list.load()
+        advanceUntilIdle()
+        repeat(3) {
+            list.loadMore()
+            advanceUntilIdle()
+        }
+        assertEquals(48, list.state.value.ownerOnly.size)
+        reads.clear()
+        total = 13
+        list.load()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L), reads)
+        assertEquals(2L, list.state.value.page)
+        assertEquals(ids("private", 1..13).toSet(), list.state.value.ownerOnly)
+        assertFalse(list.state.value.canLoadMore)
+        total = 0
+        list.load()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 1L), reads)
+        assertTrue(list.state.value.empty)
+        assertTrue(list.state.value.ownerOnly.isEmpty())
+    }
+
+    @Test
+    fun refusalOfTheVisiblePageDropsTheWholeWindowAndCannotBeReused() = runTest {
+        var now = 0L
+        var deny = false
+        val reads = mutableListOf<Long>()
+        val source = ProfilePageSource<String> { page, _ ->
+            reads += page
+            if (deny && page == 3L) throw ReadingRequestException(403)
+            val rows = ids("page-$page", 1..12)
+            ProfilePage(rows, 36L, rows.toSet())
+        }
+        val list = ProfileListPaging(this, 12, source, elapsed = { now }) { it }
+        list.resume()
+        advanceUntilIdle()
+        repeat(2) {
+            list.loadMore()
+            advanceUntilIdle()
+        }
+        deny = true
+        now = 31_000
+        list.resume(25)
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L, 1L, 3L), reads)
+        assertTrue(list.state.value.items.isEmpty())
+        assertTrue(list.state.value.ownerOnly.isEmpty())
+        assertEquals(403, list.state.value.failure?.status)
+        list.retry()
+        advanceUntilIdle()
+        assertEquals(1L, reads.last())
+        assertEquals(1L, list.state.value.page)
+        assertEquals(ids("page-1", 1..12), list.state.value.items)
     }
 }

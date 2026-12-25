@@ -96,6 +96,20 @@ public data class AuthorPerson(
     public val studioName: String? = null,
 )
 
+/** Display-only response. Absence of profile fields never implies access to a list. */
+@Serializable
+public data class AuthorBadge(
+    public val id: String,
+    public val handle: String,
+    public val displayName: String,
+    public val avatar: ProfileMedia?,
+    public val following: Boolean,
+    public val studioName: String? = null,
+)
+
+public fun AuthorProfile.badge(): AuthorBadge =
+    AuthorBadge(id, handle, displayName, avatar, following, studioName)
+
 @Serializable
 public data class AuthorPeoplePage(
     public val items: List<AuthorPerson>,
@@ -220,6 +234,25 @@ public data class UserWork(
     public val coverFeed: FeedFrame? = null,
     public val visibility: PublishingVisibility? = null,
     public val publiclyVisible: Boolean? = null,
+)
+
+/** A profile row has no full gallery, body or edit authority. */
+@Serializable
+public data class AuthorWorkCard(
+    public val card: ContentCard,
+    public val mediaCount: Long,
+    public val available: Boolean,
+    public val ownerVersion: Boolean,
+    public val visibility: PublishingVisibility? = null,
+    public val publiclyVisible: Boolean? = null,
+)
+
+@Serializable
+public data class AuthorWorkCardPage(
+    public val items: List<AuthorWorkCard>,
+    public val total: Int,
+    public val page: Long,
+    public val pageSize: Int,
 )
 
 @Serializable

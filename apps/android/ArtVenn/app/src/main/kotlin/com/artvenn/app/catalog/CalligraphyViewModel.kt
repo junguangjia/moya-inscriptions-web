@@ -35,17 +35,15 @@ sealed interface CalligraphyContent {
     data object Loading : CalligraphyContent
 
     /**
-     * The records of kind calligraphy, unique by id in server order, with the paging control's
-     * [requestState]. [refreshFailure] is set when a refresh of page 1 failed while a stored or
-     * earlier page stays shown: the failure copy and 重试 then replace the paging control.
-     * [refreshing] is true while that page 1 is requested again. [items] may be empty when
-     * page 1 held records of another kind only (暂无公开书帖 shows with the paging control).
+     * Unique records in server order. A page-1 failure leaves the displayed records in place.
+     * [page] also changes when a valid page adds no new ids, rearming automatic pagination.
      */
     data class Records(
         val items: List<CatalogSummary>,
         val requestState: PagingRequestState,
         val refreshFailure: CatalogFirstPage? = null,
         val refreshing: Boolean = false,
+        val page: Long = 1,
     ) : CalligraphyContent
 
     /** The list is empty: 暂无公开书帖. */
@@ -73,6 +71,7 @@ class CalligraphyViewModel(
     @Volatile
     private var untouchedAtTop = true
     private var started = false
+    private var active = false
 
     /** The failure of the latest page-1 request, null after a valid answer. */
     private val firstFailure = MutableStateFlow<CatalogFirstPage?>(null)
@@ -80,7 +79,9 @@ class CalligraphyViewModel(
     private val recording = CatalogListApi { kind, page, pageSize ->
         if (page != 1L) return@CatalogListApi sources.catalog.list(kind, page, pageSize)
         val answer = try {
-            sources.catalog.list(kind, page, pageSize)
+            sources.catalog.list(kind, page, pageSize).also {
+                if (it.page != page || it.pageSize != pageSize) throw ReadingRequestException(ReadingFailure.INVALID_RESPONSE)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -103,6 +104,7 @@ class CalligraphyViewModel(
 
     /** The first activation starts the list; nothing else runs at activation (no revalidation in 书帖). */
     fun setActive(value: Boolean): Job? {
+        active = value
         if (!value || started) return null
         started = true
         return work.launch {
@@ -111,11 +113,11 @@ class CalligraphyViewModel(
         }
     }
 
-    /** The near-end trigger, 继续加载 and 加载失败，重新加载 (the same page again). */
-    fun loadNextPage(): Job? = if (firstFailure.value != null && paging.state.value.items.isNotEmpty()) null else paging.loadNextPage()
+    /** Near the end or after an explicit retry of a failed page. */
+    fun loadNextPage(): Job? = if (active && firstFailure.value == null) paging.loadNextPage() else null
 
-    /** 重试 after a failed first page: page 1 again, never automatic. */
-    fun retryFirstPage(): Job? = paging.loadFirstPage()
+    /** Pull and first-page retry both start again in server order. */
+    fun retryFirstPage(): Job? = if (active && paging.state.value.first != null) paging.loadFirstPage(replace = true) else null
 
     fun reportPosition(untouchedAtTop: Boolean) {
         this.untouchedAtTop = untouchedAtTop
@@ -134,9 +136,10 @@ class CalligraphyViewModel(
                 requestState = paging.requestState,
                 // A refresh that failed while the stored page stays shown (CatalogPaging keeps it).
                 refreshFailure = failure.takeIf { !paging.firstLoading },
-                refreshing = failure != null && paging.firstLoading,
+                refreshing = paging.firstLoading,
+                page = paging.latestPage?.page ?: first.page.page,
             )
-            is CatalogFirstPage.Empty -> CalligraphyContent.Empty
+            is CatalogFirstPage.Empty -> if (paging.firstLoading) CalligraphyContent.Loading else CalligraphyContent.Empty
             // 重试 of a failed first page shows the loading state until the answer.
             CatalogFirstPage.Unavailable ->
                 if (paging.firstLoading) CalligraphyContent.Loading else CalligraphyContent.Unavailable

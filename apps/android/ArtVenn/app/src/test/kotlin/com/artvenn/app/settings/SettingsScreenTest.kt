@@ -98,6 +98,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SettingsScreenTest {
+    @Test
+    fun storageCanOpenOnlyTheOrdinaryComposerAndBackReturnsToStorage() {
+        val storage = ShellState(destination = Destination.USER, layers = listOf(ShellLayer.Settings(SettingsChild.STORAGE)))
+        assertEquals(storage, ShellReducer.reduce(storage, ShellAction.OpenPublishing(editDraftId = "another")))
+        val opened = ShellReducer.reduce(storage, ShellAction.OpenPublishing())
+        assertEquals(ShellLayer.Publishing(), opened.topLayer)
+        assertEquals(storage, ShellReducer.reduce(opened, ShellAction.Back))
+    }
+
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -512,7 +521,7 @@ class SettingsScreenTest {
         assertEquals(SettingsPageDirection.BACK, settingsPageDirection(SettingsChild.DISPLAY, null))
         assertEquals(SettingsPageDirection.BACK, settingsPageDirection(SettingsChild.FACTOR, null))
         assertEquals(SettingsPageDirection.NONE, settingsPageDirection(SettingsChild.SECURITY, SettingsChild.SECURITY))
-        assertEquals(listOf(0, 1, 1, 1, 1, 1, 1, 2), listOf<SettingsChild?>(null, *SettingsChild.entries.filter { it != SettingsChild.FACTOR }.toTypedArray(), SettingsChild.FACTOR).map(::settingsPageDepth))
+        assertEquals(listOf(0, 1, 1, 1, 1, 1, 1, 1, 2), listOf<SettingsChild?>(null, *SettingsChild.entries.filter { it != SettingsChild.FACTOR }.toTypedArray(), SettingsChild.FACTOR).map(::settingsPageDepth))
     }
 
     private companion object {

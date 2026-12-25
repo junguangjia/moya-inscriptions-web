@@ -218,20 +218,22 @@ class ProfileMediaScreenTest {
         rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG).assertIsNotEnabled()
     }
 
-    // The own profile layer (B31, B32): every own profile carries both entries, as on the Web.
+    // The own profile layer (B31, B32) is the 用户 page as an overlay: it carries both entries, as on the Web.
 
-    private fun showProfileLayer(profile: com.artvenn.model.AuthorProfile, media: OwnMediaEntries?) {
+    private fun showOwnOverlay(profile: com.artvenn.model.AuthorProfile, media: OwnMediaEntries) {
         content {
-            ProfileScreen(
+            OwnPage(
+                owner = UserPageOwner(profile.id, null),
                 header = ProfileHeader.Loaded(profile),
                 layout = com.artvenn.reading.FeedLayout.DEFAULT,
                 lists = emptyMap(),
                 active = true,
-                intents = NoMediaProfileIntents,
-                onBack = {},
+                intents = NoMediaUserPageIntents,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(),
                 onOpenContent = {},
-                onOpenPeople = {},
+                onOpenPeople = { _, _ -> },
                 media = media,
+                overlayBack = {},
             )
         }
     }
@@ -242,16 +244,18 @@ class ProfileMediaScreenTest {
         val pencilTaps = AtomicInteger()
         var saving by mutableStateOf(false)
         content {
-            ProfileScreen(
+            OwnPage(
+                owner = UserPageOwner(MEDIA_OWNER_ID, null),
                 header = ProfileHeader.Loaded(mediaProfile()),
                 layout = com.artvenn.reading.FeedLayout.DEFAULT,
                 lists = emptyMap(),
                 active = true,
-                intents = NoMediaProfileIntents,
-                onBack = {},
+                intents = NoMediaUserPageIntents,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(),
                 onOpenContent = {},
-                onOpenPeople = {},
+                onOpenPeople = { _, _ -> },
                 media = OwnMediaEntries(saving, { avatarTaps.incrementAndGet() }, { pencilTaps.incrementAndGet() }),
+                overlayBack = {},
             )
         }
         rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG)
@@ -270,7 +274,7 @@ class ProfileMediaScreenTest {
     @Test
     fun theOwnProfileLayerWithAPhotoKeepsThePencilOnTheCover() {
         val pencilTaps = AtomicInteger()
-        showProfileLayer(mediaProfile(background = background(MEDIA_ONE)), OwnMediaEntries(false, {}, { pencilTaps.incrementAndGet() }))
+        showOwnOverlay(mediaProfile(background = background(MEDIA_ONE)), OwnMediaEntries(false, {}, { pencilTaps.incrementAndGet() }))
         rule.onNodeWithContentDescription("编辑主页背景").performClick()
         assertEquals(1, pencilTaps.get())
         rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG).assertExists()
@@ -278,7 +282,18 @@ class ProfileMediaScreenTest {
 
     @Test
     fun anotherAuthorsProfileLayerHasNeitherEntry() {
-        showProfileLayer(mediaProfile(id = MEDIA_OTHER_ID, owner = false), null)
+        content {
+            ProfileScreen(
+                header = ProfileHeader.Loaded(mediaProfile(id = MEDIA_OTHER_ID, owner = false)),
+                layout = com.artvenn.reading.FeedLayout.DEFAULT,
+                lists = emptyMap(),
+                active = true,
+                intents = NoMediaProfileIntents,
+                onBack = {},
+                onOpenContent = {},
+                onOpenPeople = {},
+            )
+        }
         rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG).assertDoesNotExist()
         rule.onNodeWithTag(PROFILE_BACKGROUND_PENCIL_TAG).assertDoesNotExist()
         rule.onNodeWithContentDescription("编辑主页背景").assertDoesNotExist()
@@ -528,4 +543,13 @@ private object NoMediaProfileIntents : ProfileIntents {
     override fun retry(tab: ProfileTab) = Unit
 
     override fun retryProfile() = Unit
+}
+
+/** No data: the own overlay's lists stay as given. */
+private object NoMediaUserPageIntents : UserPageIntents {
+    override fun activate(tab: UserTab) = Unit
+
+    override fun loadMore(tab: UserTab) = Unit
+
+    override fun retry(tab: UserTab) = Unit
 }

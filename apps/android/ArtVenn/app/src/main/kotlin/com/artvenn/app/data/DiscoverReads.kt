@@ -74,6 +74,9 @@ interface DiscoverSources {
      * first value is the count when collection starts.
      */
     val revalidations: Flow<Long> get() = emptyFlow()
+
+    /** Works refused or withdrawn for the reader: each leaves the shown cards, with no read. */
+    val refusedWorks: Flow<String> get() = emptyFlow()
 }
 
 /** Sources without a session never restart as a guest. */
@@ -95,6 +98,7 @@ class PublicDiscoverSources(
     webOrigin: String,
     private val io: CoroutineDispatcher,
     private val revisions: RevisionBus? = null,
+    private val known: (() -> KnownWorks)? = null,
 ) : DiscoverSources {
     private val coldStartTaken = AtomicBoolean(false)
 
@@ -117,6 +121,8 @@ class PublicDiscoverSources(
      */
     override val queue = DiscoverQueueApi { request: DiscoverQueueRequest ->
         restart.value = false
+        val memory = known?.invoke()
+        val ticket = memory?.begin()
         var carried = false
         transport().reading { client, credential ->
             if (carried && credential == null) {
@@ -125,14 +131,16 @@ class PublicDiscoverSources(
             }
             carried = credential != null
             client.serveDiscoverQueue(request, credential)
-        }
+        }.also { page -> page.items.forEach { memory?.remember(ticket, it) } }
     }
 
     // With a session the card is read as the account (A2b): a blocked author's card answers 404,
     // so the revalidation after a block removes it (ruling 15), as the Web's relay read does.
     override val cards = ContentCardReader { target: ContentTarget ->
-        transport().reading<ContentCard> { client, credential -> client.contentCard(target.type, target.id, credential) }
+        readCard(transport(), target, known?.invoke(), snapshots())
     }
+
+    override val refusedWorks: Flow<String> get() = revisions?.refusedWorks ?: emptyFlow()
 
     override val revalidations: Flow<Long>
         get() {

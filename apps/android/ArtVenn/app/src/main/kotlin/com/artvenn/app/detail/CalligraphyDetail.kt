@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,6 +52,7 @@ import com.artvenn.app.actions.DetailContentActions
 import com.artvenn.app.actions.hasDetailActions
 import com.artvenn.app.actions.rememberDetailDoubleTap
 import com.artvenn.app.discussion.CalligraphyColophonPresentation
+import com.artvenn.app.media.DetailImageBounds
 import com.artvenn.app.media.ImageFraming
 import com.artvenn.app.media.ImageSlotState
 import com.artvenn.app.media.MediaFallback
@@ -69,7 +69,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // The Calligraphy Detail (default phone composition, M23, M24): apps/web/features/detail/
-// calligraphy-detail-layout.tsx with catalog-detail.module.css. Constrain the strip to the Web reading width.
+// calligraphy-detail-layout.tsx with catalog-detail.module.css. The shell sets the reading width.
 // Grid gap --yoyi-space-4, no inline padding, 52 px below. The media
 // stage is the post stage (FeedPostStage, imageFit contain); without media the missing box (4:3).
 // The 详情与评论 navigation is sticky under the header: two equal columns, min-height 48 px,
@@ -77,7 +77,6 @@ import kotlinx.coroutines.launch
 // bar at 28 % insets, page background, 1 px border-subtle rule. The tabs scroll to the
 // prose or the colophon in the same reading strip. The actions slot (.calligraphyActions,
 // padding-inline --yoyi-space-5) sits between media and navigation.
-private val ReadingWidth = 760.dp
 private val ContentBottom = 52.dp
 private val NavigationMinHeight = 48.dp
 private val NavigationPadding = 12.dp
@@ -109,15 +108,15 @@ internal fun CalligraphyDetail(
     val sections = remember(detail) { detail.readingSections() }
     val navigation = rememberCalligraphyReadingNavigation(list, strip, navigationItem, folio, openColophon, sections) { approached = true }
     val sectionGap = ArtVennDesign.spacing.getValue(4)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    DetailViewport(pager, list) { bounds ->
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(bottom = ContentBottom),
-            modifier = Modifier.widthIn(max = ReadingWidth).fillMaxSize().testTag(CALLIGRAPHY_DETAIL_TAG),
+            modifier = Modifier.fillMaxSize().testTag(CALLIGRAPHY_DETAIL_TAG),
         ) {
             item(key = "media", contentType = "media") {
                 Column {
-                    CalligraphyMedia(detail, pager, viewerMediaId != null, onOpenViewer)
+                    CalligraphyMedia(detail, pager, bounds, viewerMediaId != null, onOpenViewer)
                     Spacer(Modifier.height(sectionGap))
                 }
             }
@@ -157,7 +156,13 @@ internal fun stagePager(ids: List<String>, viewerMediaId: String?): PagerState? 
 }
 
 @Composable
-private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerState?, viewerOpen: Boolean, onOpenViewer: (String) -> Unit) {
+private fun CalligraphyMedia(
+    detail: CatalogDetailPresentation,
+    pager: PagerState?,
+    bounds: DetailImageBounds,
+    viewerOpen: Boolean,
+    onOpenViewer: (String) -> Unit,
+) {
     if (detail.media.isEmpty()) {
         MediaFallback(ImageSlotState.MISSING, detail.title, Modifier.fillMaxWidth().aspectRatio(MISSING_RATIO))
         return
@@ -166,6 +171,7 @@ private fun CalligraphyMedia(detail: CatalogDetailPresentation, pager: PagerStat
     PostImageStage(
         images = images,
         pager = pager,
+        detailBounds = bounds,
         // imageFit="contain": a Detail image is always shown whole.
         framingOf = { _, _ -> ImageFraming.Contain },
         labelOf = { detail.media[it].alt },

@@ -66,8 +66,16 @@ class SignedInSeedReceiver : BroadcastReceiver() {
             commit(CredentialSnapshot(record.entryId, listOf(record) + kept))
             before
         }
-        val cards = graph.snapshotsFor(warmed).readDiscover() ?: graph.snapshotsFor(ReaderIdentity.GUEST).readDiscover()
-        if (cards != null) graph.snapshotsFor(SEED_ACCOUNT_ID).writeDiscover(cards)
+        // The receiver runs before a measured cold start. Bind its writer to the newly
+        // stored account just as startup does. A refused write is not a cached start.
+        graph.startupSession.await()
+        check(graph.readerIdentity == SEED_ACCOUNT_ID)
+        val cards = checkNotNull(
+            graph.snapshotsFor(warmed).readDiscover() ?: graph.snapshotsFor(ReaderIdentity.GUEST).readDiscover(),
+        )
+        check(cards.entries.isNotEmpty())
+        val target = graph.snapshotsFor(SEED_ACCOUNT_ID)
+        check(target.writeDiscover(cards) && target.readDiscover() == cards)
     }
 
     companion object {

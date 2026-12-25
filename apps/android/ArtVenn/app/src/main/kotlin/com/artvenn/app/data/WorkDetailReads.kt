@@ -5,6 +5,8 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.UserWork
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.ReadingRequestException
 import com.artvenn.reading.account.IdentityState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,10 +27,17 @@ data class WorkDetailChange(val workId: String, val accountId: String, val accou
  * and the feed layout that chooses the composition.
  */
 interface WorkDetailSources {
+    /** Only an explicit current refusal invalidates other views. */
+    suspend fun refused(workId: String) {}
+
     /** The public work; failures arrive as [com.artvenn.reading.ReadingRequestException]. */
     suspend fun read(workId: String): UserWork
 
-    /** After a public 404, reads the current author's revision without keeping a copy. */
+    /**
+     * After a public 404, reads the current author's revision without keeping a copy: null when
+     * the reader is not its author. A session that moves or is being checked meanwhile fails as
+     * [ReadingFailure.UNAVAILABLE] (retryable, never a refusal).
+     */
     suspend fun readOwner(workId: String): OwnerWorkDetail? = null
 
     val identity: StateFlow<IdentityState>? get() = null
@@ -67,7 +76,10 @@ class PublicWorkDetailSources(
     private val preferences: () -> DevicePreferenceStore,
     private val history: () -> DeviceHistoryStore,
     override val workChanges: Flow<WorkDetailChange>,
+    private val onRefused: suspend (String) -> Unit,
 ) : WorkDetailSources {
+    override suspend fun refused(workId: String) = onRefused(workId)
+
     override suspend fun read(workId: String): UserWork = community().work(workId)
 
     override val identity: StateFlow<IdentityState> get() = transport().identity
@@ -77,10 +89,12 @@ class PublicWorkDetailSources(
         session.load()
         val current = session.identity.value
         val account = current.accountId ?: return null
+        // The session moved or is being checked: no answer about the work, so nothing is refused.
+        fun unsettled() = ReadingRequestException(ReadingFailure.UNAVAILABLE)
         val owner = if (current.confirmedAccountId == account) current else {
-            session.checkIdentity().await()?.takeIf { it.confirmed && it.state.accountId == account }?.state ?: return null
+            session.checkIdentity().await()?.takeIf { it.confirmed && it.state.accountId == account }?.state ?: throw unsettled()
         }
-        fun isCurrent(): Boolean = session.identity.value.let { it.accountId == account && it.revision == owner.revision }
+        fun isCurrent(): Boolean = session.identity.value.let { it.confirmedAccountId == account && it.revision == owner.revision }
         val work = try {
             session.authorized { api, credential, accountId ->
                 if (accountId != account || !isCurrent()) return@authorized null
@@ -89,12 +103,13 @@ class PublicWorkDetailSources(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SessionRequired) {
-            return null
+            throw unsettled()
         } catch (error: Exception) {
-            if (!isCurrent()) return null
+            if (!isCurrent()) throw unsettled()
             throw error.asReadingFailure()
-        } ?: return null
-        return if (isCurrent() && work.authorId == account && work.canEdit) OwnerWorkDetail(work, owner.revision) else null
+        } ?: throw unsettled()
+        if (!isCurrent()) throw unsettled()
+        return if (work.authorId == account && work.canEdit) OwnerWorkDetail(work, owner.revision) else null
     }
 
     override fun known(workId: String): UserWork? = known.get(workId)

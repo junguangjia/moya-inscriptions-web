@@ -36,4 +36,15 @@
     <string name="case_rejection_reversed">拒绝决定已撤销，内容已返回原审核队列，仍未发布。</string>
     <string name="case_deletion_reversed">删除正文的决定已纠正。已删除的文字无法恢复。</string>
     <string name="case_removal_reversed">移除讨论串的决定已纠正。其他仍有效的处置可能继续限制相关内容。</string>
+    <string name="community_open_profile">打开%1$s的主页</string>
+    <string name="activity_like">赞了你的内容</string>
+    <string name="activity_comment">评论了你的作品</string>
+    <string name="activity_mention">提到了你</string>
+    <string name="activity_more_people">等 %1$d 人</string>
+    <string name="activity_people">%1$d 人</string>
+    <string name="activity_user">用户</string>
+    <string name="activity_separator">、</string>
+    <string name="activity_open">查看原内容</string>
+    <string name="activity_open_comment">查看原内容与评论</string>
+    <string name="activity_unavailable">原内容或评论已不可用</string>
 </resources>

@@ -155,9 +155,10 @@ public class CatalogPaging(
 
     /**
      * Request page 1. A list already shown (a stored page) is refreshed under A1
-     * ruling 6; a failure keeps it. Returns null while a request runs.
+     * ruling 6. An explicit pull ([replace]) adopts the new server order even after scrolling.
+     * A failure keeps the displayed records. Returns null while a request runs.
      */
-    public fun loadFirstPage(): Job? {
+    public fun loadFirstPage(replace: Boolean = false): Job? {
         if (active?.isActive == true) return null
         mutableState.update { it.copy(firstLoading = true) }
         return scope.launch {
@@ -169,12 +170,13 @@ public class CatalogPaging(
             } catch (error: Exception) {
                 CatalogFirstPage.of(error.readingFailure())
             }
+            currentCoroutineContext().ensureActive()
             val shown = mutableState.value
             mutableState.value = if (shown.items.isNotEmpty() && first !is CatalogFirstPage.Populated && first !is CatalogFirstPage.Empty) {
                 shown.copy(firstLoading = false)
             } else {
                 val next = CatalogPagingState.initial(first)
-                next.copy(items = ListReconciliation.refresh(shown.items, next.items, untouchedAtTop()) { it.id })
+                next.copy(items = ListReconciliation.refresh(shown.items, next.items, replace || untouchedAtTop()) { it.id })
             }
         }.also { active = it }
     }
@@ -264,6 +266,8 @@ public data class InscriptionListState(
     public val cursor: InscriptionCursor? = null,
     public val loading: Boolean = false,
     public val failure: ListFailure? = null,
+    /** A pending or failed explicit restart. Its retry must also request a new first page. */
+    public val resetting: Boolean = false,
 ) {
     /** 没有符合条件的内容. */
     public val empty: Boolean get() = !loading && failure == null && cursor != null && items.isEmpty()
@@ -288,13 +292,12 @@ public class InscriptionList(
     private var loadRunning = false
     private var revalidation: Job? = null
     private var epoch = 0
-    private var failedReset = false
 
     /** Render the stored first page (M28); the first load then refreshes it under A1 ruling 6. */
     public fun restore(page: DiscoveryPage) {
         val current = mutableState.value
         if (current.cursor != null || current.items.isNotEmpty()) return
-        mutableState.value = current.copy(items = known(page.items))
+        mutableState.value = current.copy(items = known(page.items).distinctBy { it.target.identityKey })
     }
 
     public fun loadInitial(): Job? = if (mutableState.value.firstLoadDue) load() else null
@@ -303,17 +306,17 @@ public class InscriptionList(
 
     /** 重试 repeats the failed load; after a refusal the list restarts from the beginning. */
     public fun retry(): Job? {
-        val failure = mutableState.value.failure ?: return null
-        return load(reset = failure.restart || failedReset)
+        val current = mutableState.value
+        val failure = current.failure ?: return null
+        return load(reset = failure.restart || current.resetting)
     }
 
     /** `load(reset)`: single flight. A reset or first load requests `after = 0` without a sequence. */
     public fun load(reset: Boolean = false): Job? {
         if (loadRunning) return null
         loadRunning = true
-        epoch++
-        revalidation?.cancel()
-        mutableState.update { it.copy(loading = true, failure = null) }
+        cancelRevalidation()
+        mutableState.update { it.copy(loading = true, failure = null, resetting = reset) }
         return scope.launch {
             try {
                 val current = mutableState.value
@@ -325,15 +328,15 @@ public class InscriptionList(
                 val page = try {
                     api.discover(query)
                 } catch (cancelled: CancellationException) {
-                    mutableState.update { it.copy(loading = false) }
+                    mutableState.update { it.copy(loading = false, resetting = false) }
                     throw cancelled
                 } catch (error: Exception) {
-                    failedReset = reset
                     val status = (error as? ReadingRequestException)?.status
                     val failure = ListFailure(error.readingFailure(), queryTooLong = status == 414 || status == 431)
                     mutableState.update { it.copy(loading = false, failure = failure) }
                     return@launch
                 }
+                currentCoroutineContext().ensureActive()
                 val fresh = known(page.items)
                 val items = when {
                     reset -> fresh.distinctBy { it.target.identityKey }
@@ -350,17 +353,24 @@ public class InscriptionList(
         }
     }
 
+    /** Stop only card checks. The queue and any page already requested keep their state. */
+    public fun cancelRevalidation() {
+        epoch++
+        revalidation?.cancel()
+        revalidation = null
+    }
+
     /** M17: re-read the shown cards; see [CardRevalidation]. */
-    public fun revalidate(): Job? {
+    public fun revalidate(visibleKeys: Set<String> = emptySet()): Job? {
         val current = mutableState.value
         if (current.loading || current.items.isEmpty()) return null
-        revalidation?.cancel()
+        cancelRevalidation()
         val run = epoch
         return scope.launch {
-            val result = CardRevalidation.read(current.items, cards) { epoch == run } ?: return@launch
-            if (epoch != run) return@launch
-            mutableState.update { state ->
-                state.copy(items = CardRevalidation.apply(state.items, result, { it.target.identityKey }) { _, card -> card })
+            CardRevalidation.readVisibleFirst(current.items, visibleKeys, cards, { epoch == run }) { result ->
+                mutableState.update { state ->
+                    state.copy(items = CardRevalidation.apply(state.items, result, { it.target.identityKey }) { _, card -> card })
+                }
             }
         }.also { revalidation = it }
     }

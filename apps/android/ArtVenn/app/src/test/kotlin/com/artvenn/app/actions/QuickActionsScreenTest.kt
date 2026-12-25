@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -144,7 +145,6 @@ class QuickActionsScreenTest {
     @Composable
     private fun FanCard(target: ContentTarget = SOCIAL_CATALOG) {
         overlay = LocalQuickActionOverlay.current
-        ComposeContentState(target)
         val quick = rememberQuickActionCard(target, TITLE)
         card = quick
         Box(
@@ -177,11 +177,24 @@ class QuickActionsScreenTest {
         rule.waitForIdle()
     }
 
-    private fun stateRead() = waitFor {
-        val content = graph.socialStateHandle.value.contents.state(SOCIAL_CATALOG)
-        val preview = card?.active ?: return@waitFor false
-        content.ready && preview.liked == content.liked && preview.favorite == content.favorite
+    // Gesture timing tests start with a known state from another visible surface.
+    private fun stateRead() {
+        val contents = graph.socialStateHandle.value.contents
+        val lease = contents.compose(SOCIAL_CATALOG)
+        try {
+            waitFor {
+                val content = contents.state(SOCIAL_CATALOG)
+                val preview = card?.active ?: return@waitFor false
+                content.ready && preview.liked == content.liked && preview.favorite == content.favorite
+            }
+        } finally {
+            lease.release()
+        }
     }
+
+
+    private val confirmed get() =
+        graph.socialStateHandle.value.contents.state(SOCIAL_CATALOG).ready && card?.active?.ready == true
 
     private val cardNode get() = rule.onNodeWithTag(CARD)
 
@@ -254,6 +267,73 @@ class QuickActionsScreenTest {
         assertEquals(0, opens)
         rule.onAllNodesWithTag(QUICK_ACTIONS_TAG).assertCountEquals(0)
         assertTrue(backend.calls(LIKE).isEmpty())
+    }
+
+    @Test
+    fun passiveCardsAndShortTapsNeedNoStateAndAHoldFetchesOnlyItsTarget() {
+        signedIn(liked = true)
+        show()
+        assertTrue(backend.calls(statePath(SOCIAL_CATALOG)).isEmpty())
+        press(70)
+        cardNode.performTouchInput { up() }
+        frame()
+        assertTrue(backend.calls(statePath(SOCIAL_CATALOG)).isEmpty())
+        press(400)
+        frame()
+        waitFor { card?.active?.liked == true }
+        assertEquals(1, backend.calls(statePath(SOCIAL_CATALOG)).size)
+        cardNode.performTouchInput { cancel() }
+        assertTrue(backend.calls(LIKE).isEmpty())
+    }
+
+    @Test
+    fun aSecondHoldWaitsForItsOwnFlagsAndDoesNotQueueAnEarlyRelease() {
+        val path = statePath(SOCIAL_CATALOG)
+        signedIn(liked = true)
+        backend.answer(path, 200, stateJson(favorite = true))
+        show()
+        press(400)
+        frame()
+        waitFor { card?.active?.liked == true }
+        cardNode.performTouchInput { cancel() }
+        rule.waitForIdle()
+        val held = backend.holdNextResponse(path)
+        try {
+            press(400)
+            frame()
+            waitFor { backend.calls(path).size == 2 && card?.active?.ready == false }
+            rule.onNodeWithTag(quickActionTag(QuickAction.LIKE)).assertIsNotEnabled()
+            rule.onNodeWithTag(quickActionTag(QuickAction.FAVORITE)).assertIsNotEnabled()
+            releaseOver(QuickAction.LIKE)
+            waitFor { rule.onAllNodesWithText("内容状态尚未确认，请稍后重试").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(backend.calls(LIKE).isEmpty())
+        } finally {
+            held.countDown()
+        }
+        waitFor { card?.active?.favorite == true }
+        assertEquals(2, backend.calls(path).size)
+        assertTrue(backend.calls(LIKE).isEmpty())
+        assertEquals(0, opens)
+    }
+
+    @Test
+    fun aFailedSecondHoldCannotUndoAPreviouslyKnownFavorite() {
+        val path = statePath(SOCIAL_CATALOG)
+        signedIn(favorite = true)
+        backend.answer(path, 503)
+        show()
+        press(400)
+        frame()
+        waitFor { card?.active?.favorite == true }
+        cardNode.performTouchInput { cancel() }
+        rule.waitForIdle()
+        press(400)
+        frame()
+        waitFor { backend.calls(path).size == 2 && card?.active?.ready == false }
+        releaseOver(QuickAction.FAVORITE)
+        waitFor { rule.onAllNodesWithText("内容状态尚未确认，请稍后重试").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(backend.calls(FAVORITE).isEmpty())
+        assertEquals(0, opens)
     }
 
     @Test
@@ -497,6 +577,7 @@ class QuickActionsScreenTest {
         stateRead()
         press(400)
         frame()
+        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).size == 2 && confirmed && card?.active?.liked == true }
         // A liked content: 取消喜欢, drawn filled until it is the candidate.
         rule.onNodeWithTag(quickActionTag(QuickAction.LIKE))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("取消喜欢")))
@@ -529,16 +610,18 @@ class QuickActionsScreenTest {
         stateRead()
         press(400)
         frame()
+        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).size == 2 && confirmed }
         releaseOver(QuickAction.LIKE)
         waitFor { backend.calls(LIKE).isNotEmpty() }
         val like = backend.calls(LIKE).single()
         assertEquals(READER_ID, like.assertion)
         assertTrue(like.body!!.contains("\"enabled\":true"))
-        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).size >= 2 }
+        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).size == 3 && confirmed }
         stateRead()
 
         press(400)
         frame()
+        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).size == 4 && confirmed }
         releaseOver(QuickAction.FAVORITE)
         waitFor { backend.calls(FAVORITE).isNotEmpty() }
         assertTrue(backend.calls(FAVORITE).single().body!!.contains("\"enabled\":true"))
@@ -550,9 +633,10 @@ class QuickActionsScreenTest {
         signInAndConfirm(graph, backend)
         backend.answer(statePath(SOCIAL_CATALOG), 503)
         show()
-        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).isNotEmpty() }
+        assertTrue(backend.calls(statePath(SOCIAL_CATALOG)).isEmpty())
         press(400)
         frame()
+        waitFor { backend.calls(statePath(SOCIAL_CATALOG)).isNotEmpty() }
         releaseOver(QuickAction.LIKE)
         waitFor { rule.onAllNodesWithText("内容状态尚未确认，请稍后重试").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(backend.calls(LIKE).isEmpty())
@@ -588,6 +672,46 @@ class QuickActionsScreenTest {
         // The card's click is still 打开: TalkBack's activation opens Detail.
         cardNode.performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, opens)
+    }
+
+    private fun invokeCustomAction(label: String) {
+        val action = cardNode.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == label }
+        rule.runOnUiThread { action.action() }
+    }
+
+    // Switch Access and Voice Access: an accessibility service without touch exploration.
+    @Test
+    fun anAssistiveActionOnAnUnreadCardReadsItsStateOnceThenActsAsNamed() {
+        val path = statePath(SOCIAL_CATALOG)
+        signedIn()
+        backend.answer(LIKE, 200, SAVED)
+        show()
+        assertTrue(backend.calls(path).isEmpty())
+        assertEquals(listOf("喜欢", "收藏", "分享"), customActions())
+        invokeCustomAction("喜欢")
+        waitFor { backend.calls(LIKE).isNotEmpty() }
+        assertTrue(backend.calls(LIKE).single().body!!.contains("\"enabled\":true"))
+        // The state read came first; the second read is the toggle's own read-back.
+        assertTrue(backend.seen.indexOfFirst { it.path == path } < backend.seen.indexOfFirst { it.path == LIKE })
+        assertEquals(0, opens)
+    }
+
+    @Test
+    fun anAssistiveActionSendsNothingWhenItsStateCannotBeReadOrIsAlreadySet() {
+        val path = statePath(SOCIAL_CATALOG)
+        signInAndConfirm(graph, backend)
+        backend.answer(path, 503)
+        backend.answer(path, 200, stateJson(liked = true))
+        show()
+        // The read fails: the action keeps the unknown notice and sends nothing.
+        invokeCustomAction("喜欢")
+        waitFor { rule.onAllNodesWithText("内容状态尚未确认，请稍后重试").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, backend.calls(path).size)
+        // The label still said 喜欢, but the card is liked already: nothing to send.
+        invokeCustomAction("喜欢")
+        waitFor { customActions() == listOf("取消喜欢", "收藏", "分享") }
+        assertEquals(2, backend.calls(path).size)
+        assertTrue(backend.calls(LIKE).isEmpty())
     }
 
     @Test

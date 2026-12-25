@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.artvenn.app.discussion.LocalThreadSources
+import com.artvenn.app.messages.LocalSupportSources
 import com.artvenn.app.discussion.ThreadTopicPane
 import com.artvenn.app.editorial.EditorialIndex
 import com.artvenn.app.editorial.TimelinePanel
@@ -62,6 +64,9 @@ import com.artvenn.app.profile.UserPage
 import com.artvenn.app.profile.UserPageHeader
 import com.artvenn.designsystem.ArtVennAppearance
 import com.artvenn.designsystem.ArtVennDesign
+import com.artvenn.designsystem.ArtVennMotion
+import com.artvenn.designsystem.MotionDuration
+import com.artvenn.designsystem.MotionEasing
 import com.artvenn.designsystem.ArtVennHeaderIconButton
 import com.artvenn.designsystem.ArtVennIcons
 import com.artvenn.designsystem.ArtVennInterimState
@@ -147,6 +152,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
     val openProfile: (String) -> Unit = remember { { authorId -> onAction(ShellAction.OpenProfile(authorId)) } }
     val openComments: (ContentTarget) -> Unit = remember { { target -> onAction(ShellAction.OpenContentComments(target)) } }
     val signInForColophon: () -> Unit = remember { { onAction(ShellAction.OpenSignIn()) } }
+    val reportLiveWork: (String) -> Unit = remember { { id -> onAction(ShellAction.OpenLiveWorkReport(id)) } }
     val reportColophon: (String) -> Unit = remember {
         { id -> if (isPublicUserId(id)) onAction(ShellAction.OpenReport(CommunityReportTarget(CommunityReportTargetType.COMMENT, id))) }
     }
@@ -186,6 +192,7 @@ internal fun HomeDestination(state: ShellState, context: DestinationContext, mod
                         HomeFeed.DISCOVER -> DiscoverPanel(
                             active, padding, openDetail, openWorkDetail, openProfile, openFeedViewer, viewing = viewing,
                             onOpenComments = openComments, onSignInForColophon = signInForColophon, onReportColophon = reportColophon,
+                            onReportLiveWork = if (LocalSupportSources.current != null) reportLiveWork else null,
                         )
                         HomeFeed.TIMELINE -> TimelinePanel(active, padding, state.timelineYear) {
                             context.onAction(ShellAction.OpenTimelineEntry(it))
@@ -245,14 +252,14 @@ internal fun DiscussionDestination(state: ShellState, context: DestinationContex
             if (feeds[page] == DiscussionTab.THREADS && threadSources != null) {
                 ThreadTopicPane(
                     sources = threadSources,
-                    active = context.visible && state.discussionTab == DiscussionTab.THREADS && pager.settledPage == page,
+                    active = context.visible && state.discussionTab == DiscussionTab.THREADS,
                     padding = padding,
                     onOpenThread = { context.onAction(ShellAction.OpenThread(it)) },
                 )
             } else if (feeds[page] != DiscussionTab.THREADS) {
                 EditorialIndex(
                     academic = feeds[page] == DiscussionTab.TOPICS,
-                    active = context.visible && state.discussionTab == feeds[page] && pager.settledPage == page,
+                    active = context.visible && state.discussionTab == feeds[page],
                     padding = padding,
                     onOpen = { id -> context.onAction(ShellAction.OpenEditorialDetail(id)) },
                 )
@@ -293,7 +300,11 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (tinted) Modifier else Modifier.drawBehind { drawRect(paper()) })
+                    // Keep gaps between the buttons from hitting a profile action under
+                    // the opaque bar. The header's own controls still receive every tap.
+                    .then(if (tinted) Modifier else Modifier.drawBehind { drawRect(paper()) }.pointerInput(Unit) {
+                        awaitPointerEventScope { while (true) awaitPointerEvent() }
+                    })
                     .heightIn(min = HeaderMinHeight)
                     .padding(
                         start = max(UserHeaderInline, sides.calculateLeftPadding(direction)),
@@ -340,16 +351,14 @@ internal fun UserDestination(context: DestinationContext, modifier: Modifier = M
                 .windowInsetsTopHeight(WindowInsets.statusBars),
         )
         UserPage(
+            onOpenOwnWork = { onAction(ShellAction.OpenWorkDetail(it, preferOwner = true)) },
             active = context.visible,
             contentPadding = userPagePadding(),
             onOpenContent = openContent,
             modifier = Modifier.weight(1f),
             onSignIn = { onAction(ShellAction.OpenSignIn()) },
-            // The own 关注 and 粉丝 lists open over the own profile, as another author's do.
-            onOpenPeople = { accountId, people ->
-                onAction(ShellAction.OpenProfile(accountId))
-                onAction(ShellAction.OpenProfilePeople(accountId, people))
-            },
+            // The selected User page already is the return destination.
+            onOpenPeople = { accountId, people -> onAction(ShellAction.OpenProfilePeople(accountId, people)) },
             // The own media editors (A2b B31, B32) open over the 用户 page.
             onOpenAvatarEditor = { photo -> onAction(ShellAction.OpenAvatarEditor(photo)) },
             onEditBackground = { onAction(ShellAction.OpenBackgroundEditor) },
@@ -458,9 +467,11 @@ private fun FollowSelection(pager: PagerState, selected: Int, onCommit: (Int) ->
     val commit by rememberUpdatedState(onCommit)
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val current by rememberUpdatedState(selected)
-    LaunchedEffect(pager, selected) {
+    LaunchedEffect(pager, selected, reducedMotion) {
         if (pager.targetPage == selected) return@LaunchedEffect
-        if (reducedMotion) pager.scrollToPage(selected) else pager.animateScrollToPage(selected)
+        if (reducedMotion) pager.scrollToPage(selected) else pager.animateScrollToPage(
+            selected, animationSpec = ArtVennMotion.spec(MotionDuration.FAST, MotionEasing.STANDARD, reducedMotion),
+        )
     }
     LaunchedEffect(pager) {
         snapshotFlow { if (dragged) null else pager.targetPage }
