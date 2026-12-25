@@ -23,7 +23,7 @@ export const COVER_DISPLAY_FALLBACK_COPY: string = '主页背景已保存，重�
  * Full Profile Cover Editor store (HM09):
  * - 4:3 framing with zoom, pan, 90° rotate, straighten, exposure/contrast, tone presets.
  * - Dual live viewport preview (`手机预览` / `电脑预览`) + toggleable safe-area `参考线`.
- * - Stepped PNG export (`1600×1200 -> 1440×1080 -> 1280×960 -> 1024×768`) staying <= 5 MiB.
+ * - Stepped PNG export (`1600×1200 -> 1440×1080 -> 1280×960 -> 1024×768`) staying <= 4 MiB (`PNG_MAX_BYTES`).
  * - 4-step receipt progress (`1. 校验元数据 -> 2. 导出画布 -> 3. 上传背景图 -> 4. 应用至主页`).
  * - 15 s post-save display fallback notice + explicit `移除背景` (`mediaId: null`).
  */

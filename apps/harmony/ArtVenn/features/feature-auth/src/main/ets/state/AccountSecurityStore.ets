@@ -121,6 +121,7 @@ export class AccountSecurityStore {
   async removeHeldAccount(accountId: string): Promise<boolean> {
     this.loading = true;
     this.errorMessage = '';
+    const wasActive = this.sessionStore.activeAccountId() === accountId;
     const cred = this.sessionStore.readSessionCredential(accountId);
     let remoteOk = true;
     if (cred !== undefined) {
@@ -134,12 +135,16 @@ export class AccountSecurityStore {
       this.sessionStore.markPendingSignOut(accountId);
     }
     this.syncFromVault();
-    this.security = undefined;
+    if (wasActive) {
+      this.security = undefined;
+    }
     this.loading = false;
     this.statusMessage = remoteOk
       ? '已退出并移除该账户。'
       : '已从本机停用该账户，待网络恢复后自动重发远端撤销。';
-    this.onAccountTopologyChanged('sign_out');
+    if (wasActive) {
+      this.onAccountTopologyChanged('sign_out');
+    }
     return remoteOk;
   }
 

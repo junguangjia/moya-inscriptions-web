@@ -6,8 +6,8 @@ import { SecureCredentialVault } from '@artvenn/core-storage';
  * Hardware-backed `@kit.AssetStoreKit` credential vault (HM07):
  * - Stores opaque session credentials encrypted inside HarmonyOS Asset Store
  *   with `DEVICE_FIRST_UNLOCKED` accessibility and `OVERWRITE` conflict resolution.
- * - Falls back safely to an in-memory map if the system Asset service is
- *   unavailable in a test/headless runtime.
+ * - Fails closed (`saveSecret` returns `false`) if the hardware Asset service
+ *   is unavailable on device rather than masking failures in ephemeral memory.
  */
 export class AssetStoreVaultDriver implements SecureCredentialVault {
   private readonly encoder: util.TextEncoder = new util.TextEncoder();

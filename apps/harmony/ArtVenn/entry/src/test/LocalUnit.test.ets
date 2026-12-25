@@ -199,5 +199,65 @@ export default function localUnitTest() {
       shell.shareContentItem('catalog', 'cat-1', '石门颂');
       expect(shell.statusBanner.includes('/catalog/cat-1')).assertTrue();
     });
+
+    it('recovers_signed_in_discover_401_to_guest_and_surfaces_guest_closed_beta_401_error', 0, async () => {
+      // 1. Guest mode under closed_beta 401 MUST transition cleanly to 'error' (never stuck on 'loading').
+      const mockGuest = new InMemoryMockTransport();
+      mockGuest.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 401,
+        bodyText: '{"error":{"code":"UNAUTHENTICATED","message":"closed beta requires sign-in"}}'
+      });
+      const guestShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mockGuest,
+        new MemoryCredentialVault()
+      );
+      await guestShell.discoverStore.loadInitial(false);
+      expect(guestShell.discoverStore.loadState).assertEqual('error');
+      expect(guestShell.discoverStore.items.length).assertEqual(0);
+
+      // 2. Signed-in expired session 401 MUST mark account reauth_required, clear stale items, and recover as guest.
+      const mockAuth = new InMemoryMockTransport();
+      const userId = 'user-cccccccccccccccccccccccccccccccc';
+      const authShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mockAuth,
+        new MemoryCredentialVault()
+      );
+      authShell.sessionStore.upsertSignedInSession({
+        credentialValue: 'expired-sess',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: userId, handle: 'writer_c', displayName: '书家丙', studioName: undefined }
+      });
+
+      mockAuth.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 401,
+        bodyText: '{"error":{"code":"UNAUTHORIZED","message":"expired"}}',
+        once: true
+      });
+      mockAuth.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 200,
+        bodyText: '{"queue":"00000000-0000-4000-8000-000000000009","rankingVersion":"d1","hasMore":false,"ordinals":[1],"items":[{"target":{"type":"catalog","id":"cat-guest-1"},"title":"礼器碑","kind":"inscription","mediaCount":1}]}'
+      });
+
+      await authShell.discoverStore.loadInitial(false);
+      // Allow the guest recovery loadInitial triggered by onAccountTopologyChanged to finish.
+      await new Promise<void>((resolve) => {
+        setTimeout(() => resolve(), 20);
+      });
+      expect(authShell.sessionStore.activeAccountId()).assertUndefined();
+      expect(authShell.sessionStore.listAccounts()[0].status).assertEqual('reauth_required');
+      expect(authShell.discoverStore.loadState).assertEqual('ready');
+      expect(authShell.discoverStore.items.length).assertEqual(1);
+      expect(authShell.discoverStore.items[0].title).assertEqual('礼器碑');
+    });
   });
 }

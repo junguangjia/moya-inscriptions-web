@@ -117,12 +117,14 @@ export class AppShellState {
     this.api = new PublicApiClient(config, transport, sessionProvider);
     this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
 
-    this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, () => {
+    this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
       const activeId = this.sessionStore.activeAccountId();
       if (activeId !== undefined) {
         this.sessionStore.markReauthRequired(activeId);
         this.onAccountTopologyChanged('reauth');
+        return true;
       }
+      return false;
     });
     this.catalogStore = new CatalogBrowseStore(this.api);
     this.workPageStore = new WorkPageStateStore(
@@ -268,6 +270,7 @@ export class AppShellState {
       this.sessionStore.enterGuestMode();
       this.syncAccountHeaderState();
     }
+    this.discoverStore.clearItemsAndResetForAccountChange();
     this.discoverStore.loadInitial(true);
     const nextAcct = this.sessionStore.activeAccountSlot();
     if (nextAcct !== undefined && nextAcct.status === 'active') {
