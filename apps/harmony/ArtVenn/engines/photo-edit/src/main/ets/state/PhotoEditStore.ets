@@ -109,10 +109,16 @@ export class PhotoEditStore {
 
   rotateClockwise90(): void {
     const nextTurns = ((this.recipe.rotationQuarterTurns + 1) % 4) as 0 | 1 | 2 | 3;
+    const swapped = nextTurns === 1 || nextTurns === 3;
+    const effW = swapped ? this.sourceFrame.height : this.sourceFrame.width;
+    const effH = swapped ? this.sourceFrame.width : this.sourceFrame.height;
+    const nextCrop = this.recipe.aspectPreset !== 'free'
+      ? computeAspectCrop(effW, effH, this.recipe.aspectPreset)
+      : this.recipe.crop;
     this.commitRecipe({
       rotationQuarterTurns: nextTurns,
       straightenDeg: this.recipe.straightenDeg,
-      crop: this.recipe.crop,
+      crop: nextCrop,
       aspectPreset: this.recipe.aspectPreset,
       perspective: this.recipe.perspective,
       light: this.recipe.light,
@@ -138,7 +144,10 @@ export class PhotoEditStore {
   }
 
   setAspectPreset(preset: CropAspectPreset): void {
-    const crop = computeAspectCrop(this.sourceFrame.width, this.sourceFrame.height, preset);
+    const swapped = this.recipe.rotationQuarterTurns === 1 || this.recipe.rotationQuarterTurns === 3;
+    const effW = swapped ? this.sourceFrame.height : this.sourceFrame.width;
+    const effH = swapped ? this.sourceFrame.width : this.sourceFrame.height;
+    const crop = computeAspectCrop(effW, effH, preset);
     this.commitRecipe({
       rotationQuarterTurns: this.recipe.rotationQuarterTurns,
       straightenDeg: this.recipe.straightenDeg,

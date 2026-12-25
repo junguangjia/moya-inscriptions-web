@@ -28,6 +28,7 @@ export interface ComponentUploadOutcome {
   readonly ok: boolean;
   readonly recoveredWithoutResend: boolean;
   readonly usedDirectMultipart: boolean;
+  readonly directTaskOpened?: boolean;
   readonly result: PublishingUploadResult | undefined;
   readonly item: PublishingMediaItem | undefined;
   readonly errorCode: string | undefined;
@@ -104,10 +105,12 @@ export class ResumableUploadCoordinator {
         onProgress,
         cancelToken
       );
-      if (directOutcome.ok || directOutcome.errorCode === 'CANCELLED') {
+      // NEVER fall back to bounded Backend upload (which would overwrite the resumable
+      // part checkpoint and reset the server's open multipart task) once a direct task
+      // has opened (`open` or `finalizing`)! Only fall back if start was refused pre-open.
+      if (directOutcome.ok || directOutcome.errorCode === 'CANCELLED' || directOutcome.directTaskOpened === true) {
         return directOutcome;
       }
-      // If direct upload fails with 409/422/503 before commit, fall through to lost-answer check / bounded upload.
     }
 
     return this.runBoundedBackendUpload(
@@ -151,6 +154,7 @@ export class ResumableUploadCoordinator {
         ok: false,
         recoveredWithoutResend: false,
         usedDirectMultipart: true,
+        directTaskOpened: false,
         result: undefined,
         item: undefined,
         errorCode: startRes.errorCode,
@@ -164,6 +168,7 @@ export class ResumableUploadCoordinator {
         ok: true,
         recoveredWithoutResend: true,
         usedDirectMultipart: true,
+        directTaskOpened: true,
         result: startRes.data.result,
         item: startRes.data.result.item,
         errorCode: undefined,
@@ -172,6 +177,7 @@ export class ResumableUploadCoordinator {
     }
 
     const taskId = startRes.data.taskId ?? attemptUuid;
+    // Task is now opened on Backend (`open` or `finalizing`): preserve its resumable checkpoint!
     if (startRes.data.status === 'open') {
       const partBytes = startRes.data.partBytes ?? PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES;
       const partCount = startRes.data.partCount ?? Math.max(1, Math.ceil(bytes.byteLength / partBytes));
@@ -184,12 +190,28 @@ export class ResumableUploadCoordinator {
       const uploadedPartsList: number[] = [];
       receivedSet.forEach((p: number) => uploadedPartsList.push(p));
 
+      // Save initial open-task checkpoint so a retry before part 1 completes still reuses `attemptUuid`!
+      this.recoveryStore.saveUploadCheckpoint({
+        accountId,
+        itemKey,
+        itemId,
+        componentId,
+        role,
+        attemptUuid,
+        directTaskId: taskId,
+        sha256,
+        byteSize: bytes.byteLength,
+        uploadedParts: uploadedPartsList.slice(),
+        updatedAtMs: Date.now()
+      });
+
       for (let partNumber = 1; partNumber <= partCount; partNumber++) {
         if (cancelToken !== undefined && cancelToken.isCancelled()) {
           return {
             ok: false,
             recoveredWithoutResend: false,
             usedDirectMultipart: true,
+            directTaskOpened: true,
             result: undefined,
             item: undefined,
             errorCode: 'CANCELLED',
@@ -212,6 +234,7 @@ export class ResumableUploadCoordinator {
             ok: false,
             recoveredWithoutResend: false,
             usedDirectMultipart: true,
+            directTaskOpened: true,
             result: undefined,
             item: undefined,
             errorCode: grantRes.errorCode,
@@ -225,10 +248,11 @@ export class ResumableUploadCoordinator {
             ok: false,
             recoveredWithoutResend: false,
             usedDirectMultipart: true,
+            directTaskOpened: true,
             result: undefined,
             item: undefined,
             errorCode: putRes.errorCode,
-            errorMessage: putRes.errorMessage ?? '分片直传失败。'
+            errorMessage: putRes.errorMessage ?? '分片直传中断，已保留已完成分片，请点击重试续传。'
           };
         }
 
@@ -267,10 +291,11 @@ export class ResumableUploadCoordinator {
           ok: false,
           recoveredWithoutResend: false,
           usedDirectMultipart: true,
+          directTaskOpened: true,
           result: undefined,
           item: undefined,
           errorCode: completeRes.errorCode,
-          errorMessage: completeRes.errorMessage ?? '完成分片合片失败。'
+          errorMessage: completeRes.errorMessage ?? '完成分片合片失败，请点击重试继续。'
         };
       }
       if (completeRes.data.status === 'committed' && completeRes.data.result !== undefined) {
@@ -279,6 +304,7 @@ export class ResumableUploadCoordinator {
           ok: true,
           recoveredWithoutResend: false,
           usedDirectMultipart: true,
+          directTaskOpened: true,
           result: completeRes.data.result,
           item: completeRes.data.result.item,
           errorCode: undefined,
@@ -294,10 +320,11 @@ export class ResumableUploadCoordinator {
       ok: false,
       recoveredWithoutResend: false,
       usedDirectMultipart: true,
+      directTaskOpened: true,
       result: undefined,
       item: undefined,
       errorCode: 'FINALIZING_TIMEOUT',
-      errorMessage: '分片仍在校验合片中，请稍后刷新查看进度。'
+      errorMessage: '分片仍在校验合片中，请稍后重试确认完成。'
     };
   }
 

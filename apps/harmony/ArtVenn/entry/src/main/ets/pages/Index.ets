@@ -1211,6 +1211,7 @@ struct Index {
           authorDisplayName: this.shell.activeAccount?.displayName ?? '书友',
           authorStudioName: this.shell.activeAccount?.studioName ?? '',
           isDark: this.isDark,
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onPickPhotos: () => {
             this.pickPhotosForComposer();
           },

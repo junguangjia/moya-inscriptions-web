@@ -31,6 +31,7 @@ export struct ComposerScreen {
   @Param authorDisplayName: string = '书友';
   @Param authorStudioName: string = '';
   @Param isDark: boolean = false;
+  @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onPickPhotos: () => void = () => {};
   @Param onClose: () => void = () => {};
   @Param onPublished: (workId: string) => void = () => {};
@@ -443,7 +444,11 @@ export struct ComposerScreen {
                     Column({ space: 6 }) {
                       Stack({ alignContent: Alignment.TopEnd }) {
                         if (photo.previewUri.length > 0 && !photo.previewUri.startsWith('memory://')) {
-                          Image(photo.previewUri)
+                          Image(
+                            photo.previewUri.startsWith('/api/community/')
+                              ? this.resolveMediaUrl(photo.previewUri)
+                              : photo.previewUri
+                          )
                             .width(104)
                             .height(104)
                             .objectFit(ImageFit.Cover)
@@ -506,15 +511,17 @@ export struct ComposerScreen {
                           .onClick(() => {
                             this.store.openPhotoEditor(photo.key, false);
                           })
-                        Text(photo.qualityMode === 'original' ? '原图' : '标清')
-                          .fontSize(11)
-                          .fontColor(this.palette.inkSecond)
-                          .onClick(() => {
-                            this.store.setPhotoQualityMode(
-                              photo.key,
-                              photo.qualityMode === 'original' ? 'standard' : 'original'
-                            );
-                          })
+                        if (photo.qualityMode !== 'legacy') {
+                          Text(photo.qualityMode === 'original' ? '原图' : '标清')
+                            .fontSize(11)
+                            .fontColor(this.palette.inkSecond)
+                            .onClick(() => {
+                              this.store.setPhotoQualityMode(
+                                photo.key,
+                                photo.qualityMode === 'original' ? 'standard' : 'original'
+                              );
+                            })
+                        }
                         if (this.store.coverKey !== photo.key) {
                           Text('封面')
                             .fontSize(11)
@@ -522,6 +529,30 @@ export struct ComposerScreen {
                             .onClick(() => {
                               this.store.setCoverPhoto(photo.key);
                             })
+                        }
+                      }
+
+                      // RTL reorder controls (`behavior-media-order-actions`): in Direction.Rtl, idx 0 is rightmost
+                      if (this.store.photos.length > 1) {
+                        Row({ space: 10 }) {
+                          if (idx < this.store.photos.length - 1) {
+                            Text('← 左移')
+                              .fontSize(10)
+                              .fontColor(this.palette.inkThird)
+                              .onClick(() => {
+                                ArtVennHaptics.trigger('selection_tick');
+                                this.store.movePhoto(idx, 1);
+                              })
+                          }
+                          if (idx > 0) {
+                            Text('右移 →')
+                              .fontSize(10)
+                              .fontColor(this.palette.inkThird)
+                              .onClick(() => {
+                                ArtVennHaptics.trigger('selection_tick');
+                                this.store.movePhoto(idx, -1);
+                              })
+                          }
                         }
                       }
 
@@ -646,6 +677,15 @@ export struct ComposerScreen {
                   .padding({ left: 12, right: 12 })
                   .onChange((v: string) => {
                     this.store.originalAuthorInput = v;
+                    this.store.dirty = true;
+                  })
+                TextInput({ placeholder: '出处与临摹备注（选填）', text: this.store.sourceNoteInput })
+                  .height(40)
+                  .borderRadius(HARMONY_RADII.filterCellVp)
+                  .backgroundColor(this.palette.slot)
+                  .padding({ left: 12, right: 12 })
+                  .onChange((v: string) => {
+                    this.store.sourceNoteInput = v;
                     this.store.dirty = true;
                   })
               }

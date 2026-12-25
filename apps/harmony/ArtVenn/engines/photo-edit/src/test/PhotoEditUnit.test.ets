@@ -78,17 +78,41 @@ export default function photoEditUnitTest() {
       expect(croppedCentred.crop !== null).assertTrue();
       expect(croppedCentred.feed).assertUndefined();
 
+      // Baked pixel-level edits (`crop: null`) on a cropped photo MUST preserve centred `cover`
+      // and compute output dimensions from post-rotation, post-crop natural dimensions!
+      store.rotateClockwise90(); // 40x60 -> 60x40; 1:1 crop -> 40x40
+      const unbakedExport = exportStandardImageV1(sample, store.recipe);
+      expect(unbakedExport.bakedPixelEdits).assertFalse();
+      expect(unbakedExport.width).assertEqual(40);
+      expect(unbakedExport.height).assertEqual(60); // Unbaked leaves rotation/crop to Backend!
+
+      store.setLook('xuan_paper');
+      const bakedEdit = toBackendMediaEdit(store.recipe, true);
+      expect(bakedEdit.crop === null).assertTrue();
+      expect(bakedEdit.rotation).assertEqual(0);
+      expect(bakedEdit.feed?.fit).assertEqual('cover');
+      expect(bakedEdit.feed?.y).assertEqual(0.5);
+
+      // Cropped + baked + explicit `contain` omits `feed` because uncropped default IS `contain`!
+      store.setFeedFraming({ fit: 'contain' });
+      const bakedContainEdit = toBackendMediaEdit(store.recipe, true);
+      expect(bakedContainEdit.crop === null).assertTrue();
+      expect(bakedContainEdit.feed).assertUndefined();
+
+      const bakedExport = exportStandardImageV1(sample, store.recipe);
+      expect(bakedExport.bakedPixelEdits).assertTrue();
+      expect(bakedExport.width).assertEqual(bakedExport.height); // Post-crop 1:1 square, not stretched!
+
       // Long-scroll bounding preserves aspect while staying within pixel budget
       const scrollDims = computeBoundedStandardDimensions(1200, 12000);
       expect(scrollDims[0] * scrollDims[1] <= 4800000 + 2000).assertTrue();
       expect(scrollDims[1] > scrollDims[0] * 5).assertTrue();
 
       // standard-image-v1 export produces valid PNG header & 64-hex SHA-256
-      const exported = exportStandardImageV1(sample, store.recipe);
-      expect(exported.ok).assertTrue();
-      expect(exported.pngBytes !== undefined && exported.pngBytes.length > 64).assertTrue();
-      expect(exported.sha256.length).assertEqual(64);
-      expect(exported.standardOutcome).assertEqual('optimized');
+      expect(bakedExport.ok).assertTrue();
+      expect(bakedExport.pngBytes !== undefined && bakedExport.pngBytes.length > 64).assertTrue();
+      expect(bakedExport.sha256.length).assertEqual(64);
+      expect(bakedExport.standardOutcome).assertEqual('optimized');
     });
 
     it('detects_motion_photo_containers_and_validates_apple_live_photo_pairing', 0, () => {

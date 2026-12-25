@@ -219,12 +219,15 @@ export function quarterTurnsToMediaRotation(turns: 0 | 1 | 2 | 3): MediaRotation
 /**
  * Projects a `PhotoEditRecipe` into the strict Backend `MediaEdit` contract
  * (rotation, crop, and canonical `#341` feed framing with defaults omitted).
+ * Resolves the author's effective framing BEFORE baking so a cropped + baked
+ * image (`crop: null`) preserves its centred `cover` framing honestly instead
+ * of reverting to uncropped `contain`.
  */
 export function toBackendMediaEdit(recipe: PhotoEditRecipe, bakedPixelsIntoStandard: boolean = false): MediaEdit {
+  const effectiveFeed = resolveEffectiveFeedFraming(recipe);
   const rotation: MediaRotation = bakedPixelsIntoStandard ? 0 : quarterTurnsToMediaRotation(recipe.rotationQuarterTurns);
   const crop: MediaCrop | null = bakedPixelsIntoStandard ? null : (recipe.crop !== null ? sanitizeCropRect(recipe.crop) : null);
-  const effectiveCropForFeed: MediaCrop | null = recipe.crop;
-  const canonicalFeed = canonicalizeMediaEditFeed(effectiveCropForFeed, recipe.feedFraming);
+  const canonicalFeed = canonicalizeMediaEditFeed(crop, effectiveFeed);
   if (canonicalFeed !== undefined) {
     return { rotation, crop, feed: canonicalFeed };
   }

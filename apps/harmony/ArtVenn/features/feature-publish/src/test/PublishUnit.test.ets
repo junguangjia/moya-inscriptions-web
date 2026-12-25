@@ -278,5 +278,142 @@ export default function publishUnitTest() {
       expect(await store.changeWorkTimelineEntry(workId, 'entry-tang-758')).assertTrue();
       expect(await store.permanentlyDeleteWork(workId)).assertTrue();
     });
+
+    it('preserves_multipart_checkpoint_reuses_item_on_retry_reorders_rtl_and_hydrates_legacy_no_save_edits', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const accountId = 'user-22222222222222222222222222222222';
+      const sess = new SessionCredential(accountId, 'sess-pub-3');
+      const pubClient = new PublishingClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+      const interClient = new CommunityInteractionClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+      const recovery = new PublishingRecoveryStore(new MemoryKeyValueDriver());
+
+      const draftId = 'work-draft-22222222222222222222222222222222';
+      const itemId = 'media-item-22222222222222222222222222222222';
+      const compId = 'media-component-22222222222222222222222222222222';
+      const workId = 'work-22222222222222222222222222222222';
+      const revId = 'work-revision-22222222222222222222222222222222';
+      const readyMediaJson = `{"id":"${itemId}","kind":"static","qualityMode":"original","state":"ready","failureCode":null,"components":[{"id":"${compId}","role":"still","state":"verified","byteSize":2048,"receivedBytes":2048}],"presentation":{"width":32,"height":48},"media":{"thumbSrc":"/api/community/publishing/media/${itemId}/thumb/base","displaySrc":"/api/community/publishing/media/${itemId}/display/base"}}`;
+
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/publishing/limits',
+        statusCode: 200,
+        bodyText: '{"maxItems":20,"originalItemMaxBytes":52428800,"standardComponentMaxBytes":10485760,"titleMax":200,"bodyMax":10000}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/publishing/direct-upload-capabilities',
+        statusCode: 200,
+        bodyText: `{"available":true,"preferredPartBytes":${PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES}}`
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/publishing/drafts',
+        statusCode: 201,
+        bodyText: `{"id":"${draftId}","kind":"new","workId":null,"baseRevisionId":null,"revision":1,"content":{"title":"","body":"","authorship":null,"visibility":"public","items":[],"coverKey":null,"coverCrop":null},"mediaItems":[],"conflict":null,"deviceClass":"phone","createdAt":"2026-12-25T10:00:00Z","updatedAt":"2026-12-25T10:00:00Z"}`
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/publishing/items',
+        statusCode: 201,
+        bodyText: `{"id":"${itemId}","kind":"static","qualityMode":"original","state":"awaiting_upload","failureCode":null,"components":[{"id":"${compId}","role":"still","state":"awaiting","byteSize":2048,"receivedBytes":0}],"presentation":null,"media":null}`
+      });
+      // Attempt 1: 2 parts; part 1 PUT succeeds, part 2 PUT fails with network error!
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: `http://127.0.0.1:3001/v1/community/publishing/direct-uploads/${compId}/parts`,
+        statusCode: 200,
+        bodyText: '{"url":"https://cos-upload.example.invalid/part-1","expiresAt":"2026-12-25T11:00:00Z"}',
+        once: true
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: `http://127.0.0.1:3001/v1/community/publishing/direct-uploads/${compId}/parts`,
+        statusCode: 200,
+        bodyText: '{"url":"https://cos-upload.example.invalid/part-2","expiresAt":"2026-12-25T11:00:00Z"}'
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: `http://127.0.0.1:3001/v1/community/publishing/direct-uploads/${compId}/complete`,
+        statusCode: 200,
+        bodyText: `{"status":"committed","result":{"componentId":"${compId}","sha256":"0000000000000000000000000000000000000000000000000000000000000000","receivedBytes":2048,"item":${readyMediaJson}}}`
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: `http://127.0.0.1:3001/v1/community/publishing/direct-uploads/${compId}`,
+        statusCode: 200,
+        bodyText: '{"status":"open","taskId":"00000000-0000-4000-8000-000000000022","partBytes":1024,"partCount":2,"receivedParts":[]}',
+        once: true
+      });
+      // Attempt 2: server reports part 1 already received -> skips part 1 and uploads ONLY part 2!
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: `http://127.0.0.1:3001/v1/community/publishing/direct-uploads/${compId}`,
+        statusCode: 200,
+        bodyText: '{"status":"open","taskId":"00000000-0000-4000-8000-000000000022","partBytes":1024,"partCount":2,"receivedParts":[1]}'
+      });
+      mock.registerRoute({
+        method: 'PUT',
+        urlPrefix: 'https://cos-upload.example.invalid/part-1',
+        statusCode: 200,
+        bodyText: ''
+      });
+      mock.registerRoute({
+        method: 'PUT',
+        urlPrefix: 'https://cos-upload.example.invalid/part-2',
+        statusCode: 0,
+        bodyText: '',
+        isNetworkError: true,
+        once: true
+      });
+      mock.registerRoute({
+        method: 'PUT',
+        urlPrefix: 'https://cos-upload.example.invalid/part-2',
+        statusCode: 200,
+        bodyText: ''
+      });
+
+      const store = new ComposerStore(pubClient, interClient, recovery);
+      await store.openNew(accountId, false);
+      const p1 = store.addStaticPhoto(buildSampleCalligraphyFrame(32, 48), new Uint8Array(2048), 'image/jpeg');
+      const p2 = store.addStaticPhoto(buildSampleCalligraphyFrame(32, 48), new Uint8Array(512), 'image/jpeg');
+      expect(p1 !== undefined && p2 !== undefined).assertTrue();
+      // RTL photo strip reorder works cleanly (`movePhoto`)
+      store.movePhoto(0, 1);
+      expect(store.photos[0].key).assertEqual(p2!.key);
+      expect(store.photos[1].key).assertEqual(p1!.key);
+
+      store.setPhotoQualityMode(p1!.key, 'original');
+      expect(await store.uploadPhoto(p1!.key)).assertFalse();
+
+      // MUST NOT fall back to `/uploads/{componentId}` or `/reset`, and MUST preserve part-1 checkpoint!
+      expect(mock.recordedRequests.filter(r => r.url.includes('/publishing/uploads/')).length).assertEqual(0);
+      expect(mock.recordedRequests.filter(r => r.url.includes('/reset')).length).assertEqual(0);
+      const savedCps = recovery.listUploadCheckpoints(accountId);
+      expect(savedCps.length).assertEqual(1);
+      expect(savedCps[0].uploadedParts.length).assertEqual(1);
+      expect(savedCps[0].uploadedParts[0]).assertEqual(1);
+
+      // Retry reuses the existing `awaiting_upload` itemId (ONLY 1 `POST /publishing/items` total) & resumes part 2!
+      expect(await store.retryPhoto(p1!.key)).assertTrue();
+      expect(mock.recordedRequests.filter(r => r.method === 'POST' && r.url.endsWith('/publishing/items')).length).assertEqual(1);
+      expect(mock.recordedRequests.filter(r => r.method === 'PUT' && r.url.endsWith('/part-1')).length).assertEqual(1);
+
+      // No-save editing (`readEditableWork`) preserves `legacy` qualityMode, `authorship` & `mentions`!
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: `http://127.0.0.1:3001/v1/community/publishing/works/${workId}/editable`,
+        statusCode: 200,
+        bodyText: `{"workId":"${workId}","revisionId":"${revId}","content":{"title":"旧作","body":"问候 @wang_xz","mentions":[{"userId":"user-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","handle":"wang_xz","start":3,"end":11}],"authorship":{"kind":"copy_practice","referenceTitle":"兰亭序","originalAuthor":"王羲之","sourceNote":"神龙本"},"visibility":"public","items":[{"key":"leg-1","itemId":"${itemId}","kind":"static","qualityMode":"legacy","edit":{"rotation":0,"crop":null}}],"coverKey":"leg-1","coverCrop":null},"mediaItems":[${readyMediaJson.replace('"qualityMode":"original"', '"qualityMode":"legacy"')}],"visibility":"public","firstPublishedAt":"2026-12-01T00:00:00Z","editedAt":null,"draftId":null,"version":1}`
+      });
+      expect(await store.openForEditingWork(accountId, workId, false)).assertTrue();
+      expect(store.authorshipKind).assertEqual('copy_practice');
+      expect(store.referenceTitleInput).assertEqual('兰亭序');
+      expect(store.originalAuthorInput).assertEqual('王羲之');
+      expect(store.sourceNoteInput).assertEqual('神龙本');
+      expect(store.attachedMentions.length).assertEqual(1);
+      expect(store.photos.length).assertEqual(1);
+      expect(store.photos[0].qualityMode).assertEqual('legacy');
+    });
   });
 }

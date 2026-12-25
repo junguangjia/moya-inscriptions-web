@@ -4,6 +4,7 @@ import {
   MediaClientPairing,
   MediaComponentDeclaration,
   MediaItemKind,
+  MediaQualityMode,
   MediaUploadQualityMode,
   MentionCandidate,
   PUBLISHING_DRAFT_CHANGED_CODE,
@@ -56,7 +57,7 @@ export interface ComposerPhotoEntry {
   readonly key: string;
   readonly itemId: string | null;
   readonly kind: MediaItemKind;
-  readonly qualityMode: MediaUploadQualityMode;
+  readonly qualityMode: MediaQualityMode;
   readonly previewUri: string;
   readonly sourceFrame: PhotoRgbaFrame;
   readonly rawStillBytes: Uint8Array | undefined;
@@ -411,7 +412,7 @@ export class ComposerStore {
   /** Allows switching between Standard & Original quality independent of direct upload availability. */
   setPhotoQualityMode(key: string, mode: MediaUploadQualityMode): void {
     const target = this.photos.find(p => p.key === key);
-    if (target === undefined) {
+    if (target === undefined || target.qualityMode === 'legacy') {
       return;
     }
     if (mode === 'standard' && target.kind === 'live' && target.rawMotionMime === 'video/quicktime') {
@@ -671,6 +672,9 @@ export class ComposerStore {
     if (entry === undefined) {
       return false;
     }
+    if (entry.qualityMode === 'legacy') {
+      return entry.itemId !== null;
+    }
     const holder = await this.ensureHolder();
     if (holder === undefined) {
       return false;
@@ -687,6 +691,7 @@ export class ComposerStore {
       rawStillMime: p.rawStillMime,
       rawMotionBytes: p.rawMotionBytes,
       rawMotionMime: p.rawMotionMime,
+      rawContainerBytes: p.rawContainerBytes,
       clientPairing: p.clientPairing,
       recipe: p.recipe,
       uploadState: 'uploading',
@@ -741,61 +746,69 @@ export class ComposerStore {
       entry.rawContainerBytes !== undefined &&
       entry.rawContainerBytes.byteLength > 0;
 
-    let declarations: MediaComponentDeclaration[];
-    if (isOriginalMotionContainer && entry.rawContainerBytes !== undefined) {
-      if (entry.rawContainerBytes.byteLength > this.limits.originalItemMaxBytes) {
-        this.markPhotoFailed(key, '原图实况容器超出服务器大小限制，请切换为标清模式。');
+    // Reuse an already-registered `awaiting_upload` server item & componentId on retry
+    // so ResumableUploadCoordinator matches its saved checkpoint and skips uploaded parts!
+    let serverItem: PublishingMediaItem;
+    if (entry.itemId !== null && entry.serverItem !== undefined && entry.serverItem.state === 'awaiting_upload') {
+      serverItem = entry.serverItem;
+    } else {
+      let declarations: MediaComponentDeclaration[];
+      if (isOriginalMotionContainer && entry.rawContainerBytes !== undefined) {
+        if (entry.rawContainerBytes.byteLength > this.limits.originalItemMaxBytes) {
+          this.markPhotoFailed(key, '原图实况容器超出服务器大小限制，请切换为标清模式。');
+          return false;
+        }
+        declarations = [
+          {
+            role: 'package',
+            byteSize: entry.rawContainerBytes.byteLength,
+            contentType: entry.rawStillMime
+          }
+        ];
+      } else {
+        declarations = [
+          {
+            role: 'still',
+            byteSize: stillBytesToSend.byteLength,
+            contentType: stillMimeToSend,
+            standardOutcome: entry.qualityMode === 'standard' ? stillOutcome : undefined
+          }
+        ];
+        if (entry.kind === 'live' && entry.rawMotionBytes !== undefined && entry.rawMotionMime !== undefined) {
+          declarations.push({
+            role: 'motion',
+            byteSize: entry.rawMotionBytes.byteLength,
+            contentType: entry.qualityMode === 'standard' ? 'video/mp4' : entry.rawMotionMime,
+            standardOutcome: entry.qualityMode === 'standard' ? 'optimized' : undefined
+          });
+        }
+      }
+
+      const regRes = await this.publishClient.registerMediaItem({
+        requestId: generateRequestUuid(),
+        holder,
+        kind: entry.kind,
+        qualityMode: entry.qualityMode,
+        processingProfile: entry.qualityMode === 'standard'
+          ? (entry.kind === 'live' ? 'standard-live-v1' : 'standard-image-v1')
+          : undefined,
+        components: declarations,
+        clientPairing: entry.clientPairing
+      });
+      if (!regRes.ok || regRes.data === undefined) {
+        this.markPhotoFailed(key, regRes.errorMessage ?? '登记媒体失败。');
         return false;
       }
-      declarations = [
-        {
-          role: 'package',
-          byteSize: entry.rawContainerBytes.byteLength,
-          contentType: entry.rawStillMime
-        }
-      ];
-    } else {
-      declarations = [
-        {
-          role: 'still',
-          byteSize: stillBytesToSend.byteLength,
-          contentType: stillMimeToSend,
-          standardOutcome: entry.qualityMode === 'standard' ? stillOutcome : undefined
-        }
-      ];
-      if (entry.kind === 'live' && entry.rawMotionBytes !== undefined && entry.rawMotionMime !== undefined) {
-        declarations.push({
-          role: 'motion',
-          byteSize: entry.rawMotionBytes.byteLength,
-          contentType: entry.qualityMode === 'standard' ? 'video/mp4' : entry.rawMotionMime,
-          standardOutcome: entry.qualityMode === 'standard' ? 'optimized' : undefined
-        });
-      }
+      serverItem = regRes.data;
     }
 
-    const regRes = await this.publishClient.registerMediaItem({
-      requestId: generateRequestUuid(),
-      holder,
-      kind: entry.kind,
-      qualityMode: entry.qualityMode,
-      processingProfile: entry.qualityMode === 'standard'
-        ? (entry.kind === 'live' ? 'standard-live-v1' : 'standard-image-v1')
-        : undefined,
-      components: declarations,
-      clientPairing: entry.clientPairing
-    });
-    if (!regRes.ok || regRes.data === undefined) {
-      this.markPhotoFailed(key, regRes.errorMessage ?? '登记媒体失败。');
-      return false;
-    }
-
-    const serverItem = regRes.data;
     if (isOriginalMotionContainer && entry.rawContainerBytes !== undefined) {
       const pkgComp = serverItem.components.find(c => c.role === 'package');
       if (pkgComp === undefined) {
         this.markPhotoFailed(key, '服务器未返回实况容器上传组件。');
         return false;
       }
+      // Backend direct-upload eligibility strictly permits static Original `still` images only, never `package`.
       const pkgRes = await this.uploader.uploadComponentBytes(
         this.currentAccountId,
         key,
@@ -803,7 +816,7 @@ export class ComposerStore {
         pkgComp.id,
         'package',
         entry.rawContainerBytes,
-        true
+        false
       );
       if (!pkgRes.ok) {
         this.markPhotoFailed(key, pkgRes.errorMessage, serverItem.id, serverItem);
@@ -840,6 +853,12 @@ export class ComposerStore {
       return false;
     }
 
+    // Backend direct upload strictly requires: kind==='static' && qualityMode==='original' && role==='still' && image/*
+    const eligibleForDirectMultipart =
+      entry.kind === 'static' &&
+      entry.qualityMode === 'original' &&
+      stillMimeToSend.startsWith('image/');
+
     const stillOutcomeRes = await this.uploader.uploadComponentBytes(
       this.currentAccountId,
       key,
@@ -847,7 +866,7 @@ export class ComposerStore {
       stillComp.id,
       'still',
       stillBytesToSend,
-      entry.qualityMode === 'original' || this.directUploadAvailable,
+      eligibleForDirectMultipart,
       (evt) => {
         const pct = Math.min(90, Math.max(10, Math.round((evt.uploadedBytes / Math.max(1, evt.totalBytes)) * 90)));
         this.updatePhotoEntry(key, (p: ComposerPhotoEntry): ComposerPhotoEntry => ({
@@ -861,6 +880,7 @@ export class ComposerStore {
           rawStillMime: p.rawStillMime,
           rawMotionBytes: p.rawMotionBytes,
           rawMotionMime: p.rawMotionMime,
+          rawContainerBytes: p.rawContainerBytes,
           clientPairing: p.clientPairing,
           recipe: p.recipe,
           uploadState: 'uploading',
@@ -878,7 +898,7 @@ export class ComposerStore {
 
     let latestServerItem = stillOutcomeRes.item ?? serverItem;
 
-    // Upload motion component for paired Live Photos
+    // Upload motion component for paired Live Photos (never eligible for direct multipart upload)
     if (entry.kind === 'live' && entry.rawMotionBytes !== undefined) {
       const motionComp = serverItem.components.find(c => c.role === 'motion');
       if (motionComp !== undefined) {
@@ -889,7 +909,7 @@ export class ComposerStore {
           motionComp.id,
           'motion',
           entry.rawMotionBytes,
-          entry.qualityMode === 'original' || this.directUploadAvailable
+          false
         );
         if (!motionRes.ok) {
           this.markPhotoFailed(key, motionRes.errorMessage, serverItem.id, latestServerItem);
@@ -914,6 +934,7 @@ export class ComposerStore {
       rawStillMime: p.rawStillMime,
       rawMotionBytes: p.rawMotionBytes,
       rawMotionMime: p.rawMotionMime,
+      rawContainerBytes: p.rawContainerBytes,
       clientPairing: p.clientPairing,
       recipe: p.recipe,
       uploadState: finalState,
@@ -942,6 +963,7 @@ export class ComposerStore {
       rawStillMime: p.rawStillMime,
       rawMotionBytes: p.rawMotionBytes,
       rawMotionMime: p.rawMotionMime,
+      rawContainerBytes: p.rawContainerBytes,
       clientPairing: p.clientPairing,
       recipe: p.recipe,
       uploadState: 'failed',
@@ -976,6 +998,7 @@ export class ComposerStore {
       rawStillMime: p.rawStillMime,
       rawMotionBytes: p.rawMotionBytes,
       rawMotionMime: p.rawMotionMime,
+      rawContainerBytes: p.rawContainerBytes,
       clientPairing: p.clientPairing,
       recipe: p.recipe,
       uploadState: nextState,
@@ -1008,6 +1031,7 @@ export class ComposerStore {
           rawStillMime: p.rawStillMime,
           rawMotionBytes: p.rawMotionBytes,
           rawMotionMime: p.rawMotionMime,
+          rawContainerBytes: p.rawContainerBytes,
           clientPairing: p.clientPairing,
           recipe: p.recipe,
           uploadState: st,
@@ -1068,7 +1092,7 @@ export class ComposerStore {
         key: it.key,
         itemId: it.itemId,
         kind: it.kind,
-        qualityMode: it.qualityMode === 'original' ? 'original' : 'standard',
+        qualityMode: it.qualityMode,
         previewUri: serverItem?.media?.thumbSrc ?? serverItem?.media?.displaySrc ?? '',
         sourceFrame: { width: w, height: h, rgba: new Uint8Array(4), sourceUri: serverItem?.media?.thumbSrc ?? '' },
         rawStillBytes: undefined,
@@ -1434,6 +1458,18 @@ export class ComposerStore {
     this.bodyInput = editable.data.content.body;
     this.visibility = editable.data.visibility;
     this.coverKey = editable.data.content.coverKey ?? '';
+    this.attachedMentions = editable.data.content.mentions !== undefined ? editable.data.content.mentions.slice() : [];
+    if (editable.data.content.authorship === null) {
+      this.authorshipKind = 'none';
+      this.referenceTitleInput = '';
+      this.originalAuthorInput = '';
+      this.sourceNoteInput = '';
+    } else {
+      this.authorshipKind = editable.data.content.authorship.kind;
+      this.referenceTitleInput = editable.data.content.authorship.referenceTitle ?? '';
+      this.originalAuthorInput = editable.data.content.authorship.originalAuthor ?? '';
+      this.sourceNoteInput = editable.data.content.authorship.sourceNote ?? '';
+    }
     this.hydratePhotosFromServerContent(editable.data.content, editable.data.mediaItems);
     this.dirty = false;
     return true;

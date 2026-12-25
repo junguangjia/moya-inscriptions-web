@@ -126,6 +126,35 @@ export function detectMotionPhotoContainer(containerBytes: Uint8Array): MotionPh
   };
 }
 
+function encodeUtf8Bytes(input: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < input.length; i++) {
+    let cp = input.charCodeAt(i);
+    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < input.length) {
+      const low = input.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        cp = ((cp - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
+        i += 1;
+      }
+    }
+    if (cp < 0x80) {
+      bytes.push(cp);
+    } else if (cp < 0x800) {
+      bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+    } else if (cp < 0x10000) {
+      bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    } else {
+      bytes.push(
+        0xf0 | (cp >> 18),
+        0x80 | ((cp >> 12) & 0x3f),
+        0x80 | ((cp >> 6) & 0x3f),
+        0x80 | (cp & 0x3f)
+      );
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
 /**
  * Validates paired Apple Live Photo (`still` + `motion`) sharing a non-empty
  * content identifier, computing the canonical lowercase SHA-256 hex digest
@@ -155,11 +184,7 @@ export function buildAppleLivePhotoPairing(
       errorMessage: '实况视频格式不受支持，仅支持 MOV 或 MP4。'
     };
   }
-  const utf8Bytes = new Uint8Array(a.length);
-  for (let i = 0; i < a.length; i++) {
-    utf8Bytes[i] = a.charCodeAt(i) & 0xff;
-  }
-  const digest = computeSha256Hex(utf8Bytes);
+  const digest = computeSha256Hex(encodeUtf8Bytes(a));
   return {
     ok: true,
     pairing: {

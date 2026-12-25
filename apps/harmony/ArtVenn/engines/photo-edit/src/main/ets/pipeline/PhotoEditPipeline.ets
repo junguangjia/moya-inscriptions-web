@@ -5,6 +5,7 @@ import {
   computeSha256Hex
 } from '@artvenn/core-model';
 import {
+  DEFAULT_PHOTO_EDIT_RECIPE,
   LightToneAdjustments,
   PhotoEditRecipe,
   PhotoLookPreset,
@@ -414,13 +415,28 @@ export function exportStandardImageV1(
     };
   }
 
-  const dims = computeBoundedStandardDimensions(source.width, source.height);
+  // When `!needsBake`, leave quarter-turn rotation & crop exclusively to Backend `MediaEdit`
+  // so photos are NEVER rotated or cropped twice! When `needsBake` is true, compute bounded
+  // dimensions from the post-rotation, post-crop natural aspect ratio to avoid stretching.
+  let naturalW = source.width;
+  let naturalH = source.height;
+  if (needsBake) {
+    const quarter = recipe.rotationQuarterTurns % 4;
+    const rotatedW = quarter === 1 || quarter === 3 ? source.height : source.width;
+    const rotatedH = quarter === 1 || quarter === 3 ? source.width : source.height;
+    const crop: MediaCrop = recipe.crop !== null ? sanitizeCropRect(recipe.crop) : { x: 0, y: 0, width: 1, height: 1 };
+    naturalW = Math.max(1, Math.round(rotatedW * crop.width));
+    naturalH = Math.max(1, Math.round(rotatedH * crop.height));
+  }
+  const renderRecipe: PhotoEditRecipe = needsBake ? recipe : DEFAULT_PHOTO_EDIT_RECIPE;
+
+  const dims = computeBoundedStandardDimensions(naturalW, naturalH);
   let targetW = dims[0];
   let targetH = dims[1];
 
   // Step down cleanly if raw RGB PNG scanlines exceed `maxBytes`
   for (let attempt = 0; attempt < 5; attempt++) {
-    const rendered = renderEditedPhotoFrame(source, recipe, targetW, targetH);
+    const rendered = renderEditedPhotoFrame(source, renderRecipe, targetW, targetH);
     const pngBytes = encodePhotoFrameToCleanPng(rendered);
     if (pngBytes.byteLength <= maxBytes) {
       return {
