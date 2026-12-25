@@ -305,4 +305,27 @@ class BundledTimelineTest {
         assertEquals(2, backend.calls(missing).size)
         assertTrue(backend.calls(path).isEmpty())
     }
+
+    @Test
+    fun latePostCountDoesNotMoveFollowingEntry() {
+        val backend = ScriptedBackend()
+        val graph = sessionGraph(backend)
+        val second = replacement.substringAfter('[').substringBeforeLast(']')
+        val both = data.replace("]}", ",$second]}")
+        backend.answer("$path/manifest", 200, manifest(both))
+        backend.answer("$path/parts/${fingerprint(both)}", 200, both)
+        backend.answer(counts, 200, """{"counts":{"row":2}}""")
+        val held = backend.holdNextResponse(counts)
+        fun nextTop() = rule.onNodeWithText("更新条目").fetchSemanticsNode().boundsInRoot.top
+        val top = try {
+            render(reader(graph, ""))
+            await("更新条目")
+            rule.waitUntil(5_000) { backend.calls(counts).isNotEmpty() }
+            nextTop()
+        } finally {
+            held.countDown()
+        }
+        await("2 篇帖子")
+        assertEquals(top, nextTop())
+    }
 }

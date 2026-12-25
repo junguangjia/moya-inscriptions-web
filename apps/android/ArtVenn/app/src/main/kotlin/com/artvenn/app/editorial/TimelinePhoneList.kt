@@ -475,11 +475,14 @@ private fun TimelineEntryRow(
         Column(verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
             Text(entry.title, style = ArtVennDesign.type("list-title", editorial = true), color = colors.getValue("text-primary"),
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (tag != null || meta.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Counts arrive separately and can replace a holder, wrap or fill an empty caption.
+            // Reserve the same space for the local preview and the confirmed row.
+            val captionLines = if (tag == null) 1 else 2
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (tag != null) Text(tag, style = ArtVennDesign.type("metadata"),
                     color = colors.getValue(if (entry.disputed) "seal-red" else "text-secondary"))
-                if (meta.isNotEmpty()) Text(meta, style = ArtVennDesign.type("metadata"), color = colors.getValue("text-tertiary"),
-                    maxLines = if (tag == null) 1 else 2, overflow = TextOverflow.Ellipsis)
+                Text(meta, style = ArtVennDesign.type("metadata"), color = colors.getValue("text-tertiary"),
+                    minLines = captionLines, maxLines = captionLines, overflow = TextOverflow.Ellipsis)
             }
         }
         val media = entry.media
