@@ -1849,6 +1849,39 @@ export const timelineSchema = z.strictObject({
   entries: z.array(timelineEntrySchema).max(TIMELINE_ENTRIES_MAXIMUM),
 });
 /**
+ * timeline-fast-load-v1: the same rows, cut for transport only. A part holds
+ * every row whose start year falls in one fixed range of years, in the list's
+ * order, so the parts in the manifest's order are the whole list. A part is
+ * named by its content: one id always answers the same rows, and a part that
+ * changes gets a new id. A reader swaps the whole list in at once and never
+ * shows a part of it on its own, except the list's beginning. Nothing here
+ * limits how many rows or parts there are.
+ */
+export const timelinePartIdSchema = z.string().regex(/^[0-9a-f]{32}$/u);
+export const timelineManifestSchema = z.strictObject({
+  /** Changes whenever the list does; also the manifest's entity tag. */
+  version: timelinePartIdSchema,
+  parts: z
+    .array(
+      z.strictObject({
+        id: timelinePartIdSchema,
+        /** The first year of the part's range, not of its first row. */
+        fromYear: z.number().int().min(-10_000).max(10_000),
+        entries: z.number().int().positive(),
+      }),
+    )
+    .refine(
+      (parts) =>
+        parts.every(
+          ({ fromYear }, at) => at === 0 || parts[at - 1]!.fromYear < fromYear,
+        ),
+      { message: "Parts follow the list's order" },
+    ),
+});
+export const timelinePartSchema = z.strictObject({
+  entries: z.array(timelineEntrySchema).min(1),
+});
+/**
  * timeline-posts-v1: posts per timeline row for one viewer, only rows with at
  * least one. A row counts the posts its post list shows that viewer (public
  * works, plus the viewer's own works outside the recycle bin), so a count and
@@ -2071,6 +2104,8 @@ export type TimelineChapter = z.infer<typeof timelineChapterSchema>;
 export type TimelinePrecision = z.infer<typeof timelinePrecisionSchema>;
 export type TimelineEntry = z.infer<typeof timelineEntrySchema>;
 export type Timeline = z.infer<typeof timelineSchema>;
+export type TimelineManifest = z.infer<typeof timelineManifestSchema>;
+export type TimelinePart = z.infer<typeof timelinePartSchema>;
 export type TimelinePostCounts = z.infer<typeof timelinePostCountsSchema>;
 export type ContentTimelineEntry = z.infer<typeof contentTimelineEntrySchema>;
 export type TimelineImportFile = z.infer<typeof timelineImportFileSchema>;
