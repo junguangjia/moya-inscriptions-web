@@ -6,10 +6,9 @@ import { describe, expect, it } from "vitest";
 
 // timeline-fast-load-v1: the list as a manifest and its parts. Rows are fictional.
 const id = (digit: string) => digit.repeat(32);
-const part = (digit: string, fromYear: number, entries = 1) => ({
+const part = (digit: string, fromYear: number) => ({
   id: id(digit),
   fromYear,
-  entries,
 });
 const manifest = (parts: readonly unknown[], version: unknown = id("f")) =>
   timelineManifestSchema.safeParse({ version, parts }).success;
@@ -27,10 +26,9 @@ describe("the timeline manifest", () => {
     expect(manifest([part("a", 0), part("b", 0)])).toBe(false);
   });
 
-  it("names parts and itself by 32 hex digits, and never lists an empty part", () => {
+  it("names parts and itself by 32 hex digits, and says nothing else of them", () => {
     expect(manifest([], "v1")).toBe(false);
     expect(manifest([{ ...part("a", 0), id: "A".repeat(32) }])).toBe(false);
-    expect(manifest([part("a", 0, 0)])).toBe(false);
     expect(manifest([{ ...part("a", 0), rows: [] }])).toBe(false);
   });
 });

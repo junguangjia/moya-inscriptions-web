@@ -193,35 +193,6 @@ describe("loadTimeline", () => {
     expect(client.timelineManifest).toHaveBeenCalledOnce();
   });
 
-  it("asks for no part that came with the page", async () => {
-    const [head] = idsOf(first);
-    const session = await open();
-    serve(first, session);
-    session.takeTimelineStart(startOf(first, first.parts.get(head!)!.entries));
-    expect(await session.loadTimeline()).toEqual(all);
-    expect(askedParts()).toEqual(idsOf(first).slice(1));
-
-    // Only some of its rows came: the part is asked for.
-    client.timelinePart.mockClear();
-    const other = await open();
-    serve(first, other);
-    other.takeTimelineStart(
-      startOf(first, first.parts.get(head!)!.entries.slice(0, 3)),
-    );
-    expect(await other.loadTimeline()).toEqual(all);
-    expect(askedParts()).toEqual(idsOf(first));
-
-    // One part in all came whole: nothing is left to ask for.
-    client.timelinePart.mockClear();
-    client.timelineManifest.mockClear();
-    const small = cutTimeline(all.slice(0, 40));
-    const third = await open();
-    third.takeTimelineStart(startOf(small, all.slice(0, 40)));
-    expect(await third.loadTimeline()).toEqual(all.slice(0, 40));
-    expect(client.timelineManifest).not.toHaveBeenCalled();
-    expect(client.timelinePart).not.toHaveBeenCalled();
-  });
-
   it("changes nothing for the same version, and asks for no part", async () => {
     const session = await open();
     serve(first, session);
@@ -374,22 +345,12 @@ describe("loadTimeline", () => {
 });
 
 describe("loadTimeline over a Backend without the manifest", () => {
-  it("reads the whole list once the account check has ended", async () => {
+  it("reads the whole list", async () => {
     const session = await open();
     client.timelineManifest.mockRejectedValue(session.status(404));
     client.timeline.mockResolvedValue({ entries: all });
-    let checked: () => void = () => undefined;
-    const loading = session.loadTimeline(
-      () =>
-        new Promise((resolve) => {
-          checked = resolve;
-        }),
-    );
-    await settle();
+    expect(await session.loadTimeline()).toBe(all);
     expect(client.timelineManifest).toHaveBeenCalledOnce();
-    expect(client.timeline).not.toHaveBeenCalled();
-    checked();
-    expect(await loading).toBe(all);
     expect(session.cachedTimeline()).toBe(all);
     expect(session.timelineCameInParts()).toBe(false);
     expect(client.timelinePart).not.toHaveBeenCalled();
@@ -419,28 +380,5 @@ describe("loadTimeline over a Backend without the manifest", () => {
     expect(askedParts()).toEqual(idsOf(first));
     expect(client.timelineManifest).toHaveBeenCalledOnce();
     expect(client.timeline).toHaveBeenCalledOnce();
-  });
-
-  it("does not join a whole read that began under another account", async () => {
-    const session = await open();
-    client.timelineManifest.mockRejectedValue(session.status(404));
-    let refuse: (error: Error) => void = () => undefined;
-    client.timeline.mockReturnValueOnce(
-      new Promise((_, reject) => {
-        refuse = reject;
-      }),
-    );
-    const before = session.loadTimeline();
-    await settle();
-    // Overlapping callers of the same account share it.
-    expect(session.loadTimeline()).toBe(before);
-    client.accountEpoch.mockReturnValue(1);
-    client.timeline.mockResolvedValue({ entries: all });
-    const after = session.loadTimeline();
-    expect(after).not.toBe(before);
-    expect(await after).toBe(all);
-    refuse(session.status(401));
-    await expect(before).rejects.toMatchObject({ status: 401 });
-    expect(session.cachedTimeline()).toBe(all);
   });
 });

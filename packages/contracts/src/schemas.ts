@@ -1867,7 +1867,6 @@ export const timelineManifestSchema = z.strictObject({
         id: timelinePartIdSchema,
         /** The first year of the part's range, not of its first row. */
         fromYear: z.number().int().min(-10_000).max(10_000),
-        entries: z.number().int().positive(),
       }),
     )
     .refine(

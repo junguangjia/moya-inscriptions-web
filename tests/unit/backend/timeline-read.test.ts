@@ -266,7 +266,7 @@ describe("timeline service", () => {
           ]),
         ),
     );
-    const { timeline, complete } = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: [
           entry("plain"),
@@ -287,8 +287,6 @@ describe("timeline service", () => {
       { resolveMany },
     ).timeline();
     expect(timelineSchema.parse(timeline)).toEqual(timeline);
-    // A record without an image lost none.
-    expect(complete).toBe(true);
     expect(resolveMany).toHaveBeenCalledOnce();
     expect(timeline.entries.map(({ media }) => media)).toEqual([
       null,
@@ -325,7 +323,7 @@ describe("timeline service", () => {
       width: 1200,
       height: 800,
     });
-    const { timeline, complete } = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: [
           entry("plain"),
@@ -345,7 +343,6 @@ describe("timeline service", () => {
       null,
     ]);
     expect(timeline.entries[2]!.catalogId).toBe("catalog-bad");
-    expect(complete).toBe(false);
   });
 
   const linkedImage = (id: string) => ({
@@ -385,7 +382,7 @@ describe("timeline service", () => {
         return new Map();
       },
     );
-    const { timeline, complete } = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: [
           entry("plain"),
@@ -403,7 +400,6 @@ describe("timeline service", () => {
     ).timeline();
     expect(timeline.entries).toHaveLength(4);
     expect(timeline.entries.every(({ media }) => media === null)).toBe(true);
-    expect(complete).toBe(false);
   });
 
   it("fails an availability error at once, without retrying per row", async () => {
@@ -484,7 +480,7 @@ describe("timeline service", () => {
       },
     );
     const ids = Array.from({ length: 2_003 }, (_, at) => at);
-    const { timeline, complete } = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: ids.map((at) => entry(`row-${at}`, `catalog-${at}`)),
         cards: ids.map((at) =>
@@ -499,7 +495,6 @@ describe("timeline service", () => {
     expect(
       timeline.entries.flatMap(({ id, media }) => (media ? [] : [id])),
     ).toEqual([...refused].map((at) => `row-${at}`));
-    expect(complete).toBe(false);
   });
 
   /** Resolves every image but the broken ones, as a fault leaves them. */
@@ -527,7 +522,7 @@ describe("timeline service", () => {
 
   it("borrows an image that does not resolve from the kept ones, and lends it on", async () => {
     const kept = await serviceFor(linkedPair, resolverWithout()).timeline();
-    expect(kept).toMatchObject({ complete: true, fellBack: false });
+    expect(kept).toMatchObject({ fellBack: false });
     // The row was renamed meanwhile: only the image is borrowed.
     const [good, bad] = linkedPair.entries;
     const next = {
@@ -540,7 +535,7 @@ describe("timeline service", () => {
         next,
         resolverWithout("media-bad"),
       ).timeline(images);
-      expect(read).toMatchObject({ complete: true, fellBack: true });
+      expect(read).toMatchObject({ fellBack: true });
       expect(read.timeline.entries.map(({ media }) => media)).toEqual([
         kept.timeline.entries[0]!.media,
         { ...kept.timeline.entries[1]!.media, alt: "虚构改题" },
@@ -570,7 +565,7 @@ describe("timeline service", () => {
     ]) {
       const { timeline, ...assembled } = await read(replacement);
       expect(timeline.entries[1]!.media).toBeNull();
-      expect(assembled).toMatchObject({ complete: false, fellBack: false });
+      expect(assembled).toMatchObject({ fellBack: false });
       expect(assembled.images.size).toBe(1);
     }
     // A record without an image lacks none, and an unpublished one has no card.
@@ -583,7 +578,7 @@ describe("timeline service", () => {
         resolverWithout("media-bad"),
       ).timeline(images);
       expect(timeline.entries[1]!.media).toBeNull();
-      expect(assembled).toMatchObject({ complete: true, fellBack: false });
+      expect(assembled).toMatchObject({ fellBack: false });
     }
   });
 
@@ -827,7 +822,7 @@ describe("the timeline reads", () => {
     const listed = timelineManifestSchema.parse(
       await (await fetch(`${base}/manifest`)).json(),
     );
-    expect(listed.parts.map(({ entries }) => entries)).toEqual([2]);
+    expect(listed.parts).toHaveLength(1);
     expect(
       timelinePartSchema
         .parse(

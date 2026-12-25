@@ -191,7 +191,7 @@ describe("FormalPage", () => {
     "has the browser ask early for the timeline's parts when it opens on them: %j %s",
     async (query, early) => {
       const ids = ["a", "b"].map((digit) => digit.repeat(32));
-      const parts = ids.map((id) => ({ id, fromYear: 0, entries: 1 }));
+      const parts = ids.map((id) => ({ id, fromYear: 0 }));
       loadProductionProductStatesMock.mockResolvedValue({
         home: { timelineStart: { manifest: { parts }, entries: [] } },
       });
@@ -202,7 +202,7 @@ describe("FormalPage", () => {
         early
           ? ids.map(
               (id) =>
-                `<link as="fetch" crossorigin="anonymous" fetchPriority="low" href="/api/community/timeline/parts/${id}" rel="preload"/>`,
+                `<link as="fetch" fetchPriority="low" href="/api/community/timeline/parts/${id}" rel="preload"/>`,
             )
           : [],
       );

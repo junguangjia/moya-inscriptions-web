@@ -4,7 +4,7 @@
   `timeline-fast-load-v1` PR. It has no effect before that merge.
 - Effective date: at that merge, once signed.
 - Authority: the Owner's instructions of 2026-12-24, quoted in section 1 and
-  recorded as Issue #530 r1 (`timeline-fast-load-v1`).
+  recorded as Issue #530 r2 (`timeline-fast-load-v1`).
 - Applies to: the public contract, the Backend, Admin with its MCP, and the
   timeline import, in Development and Production, for the rows of
   `community.timeline_entries` and their public reads, in a closed beta as in
@@ -12,7 +12,7 @@
   data change. Each Production deployment and configuration change stays a
   separate Owner approval under the 2026-08-24 amendment.
 - Record: `docs/development/home-timeline-v1.md`, "How the list travels". Scope
-  and the Behavior Matrix are in Issue #530 r1.
+  and the Behavior Matrix are in Issue #530 r2.
 
 ## 1. Owner instruction
 
@@ -75,9 +75,10 @@ reorder.
 
 ## 5. Not covered
 
-The Android app still refuses a list of more than 5,000 rows and limits the size
-of its copy on the device, until its own task removes both. No edge caching rule
-and no object storage is part of this.
+The Android app still refuses a list of more than 5,000 rows, until its own task
+removes that. A size limit on the device's copy exists only in Android work that
+is not merged yet; the same task removes it there. No edge caching rule and no
+object storage is part of this.
 
 ## 6. Documents corrected with this work
 

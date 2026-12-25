@@ -35204,11 +35204,6 @@
             "items": {
               "additionalProperties": false,
               "properties": {
-                "entries": {
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991,
-                  "type": "integer"
-                },
                 "fromYear": {
                   "maximum": 10000,
                   "minimum": -10000,
@@ -35219,7 +35214,7 @@
                   "type": "string"
                 }
               },
-              "required": ["id", "fromYear", "entries"],
+              "required": ["id", "fromYear"],
               "type": "object"
             },
             "type": "array"
@@ -54271,7 +54266,7 @@
     },
     "/v1/community/timeline/manifest": {
       "get": {
-        "description": "The parts that make up the Home timeline, in order: each part's id, the first year of its range and its number of rows. The rows of every part in this order are the whole timeline, as readTimeline answers it. The version changes whenever the timeline does. Accepts no query. Private, no-cache, with the version as ETag; Brotli or gzip where Accept-Encoding takes it.",
+        "description": "The parts that make up the Home timeline, in order: each part's id and the first year of its range. The rows of every part in this order are the whole timeline, as readTimeline answers it. The version changes whenever the timeline does. Accepts no query. Private, no-cache, with the version as ETag; Brotli or gzip where Accept-Encoding takes it.",
         "operationId": "readTimelineManifest",
         "parameters": [
           {

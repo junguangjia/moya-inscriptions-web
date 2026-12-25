@@ -535,7 +535,7 @@ describe("the timeline in parts (timeline-fast-load-v1)", () => {
   const partId = "0123456789abcdef".repeat(2);
   const manifest = {
     version: "f".repeat(32),
-    parts: [{ id: partId, fromYear: -4096, entries: 1 }],
+    parts: [{ id: partId, fromYear: -4096 }],
   };
   const part = {
     entries: [
@@ -585,11 +585,16 @@ describe("the timeline in parts (timeline-fast-load-v1)", () => {
       part,
     );
     expect(
-      fetch.mock.calls.map(([url, init]) => [String(url), init?.cache]),
+      fetch.mock.calls.map(([url, init]) => [
+        String(url),
+        init?.cache,
+        init?.mode,
+      ]),
     ).toEqual([
-      [`/api/community/timeline/parts/${partId}`, "default"],
+      // The mode is that of the page's own links, see TimelinePartLinks.
+      [`/api/community/timeline/parts/${partId}`, "default", "no-cors"],
       // Past a stored copy that did not read.
-      [`/api/community/timeline/parts/${partId}`, "reload"],
+      [`/api/community/timeline/parts/${partId}`, "reload", "no-cors"],
     ]);
     // Everything else still stays out of the cache.
     fetch = answer({ counts: {} });
@@ -604,26 +609,9 @@ describe("the timeline in parts (timeline-fast-load-v1)", () => {
     await expect(authorClient.timelinePart(partId)).rejects.toThrow();
   });
 
-  it("does not check a part again whose bytes carry its name", async () => {
-    // What only a later contract knows, which a check here refuses.
-    const later = { entries: [{ ...part.entries[0], later: true }] };
-    const digest = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(JSON.stringify(later)),
-    );
-    const name = Buffer.from(digest).toString("hex").slice(0, 32);
-    answer(later);
-    await expect(authorClient.timelinePart(name)).resolves.toEqual(later);
-    await expect(authorClient.timelinePart(partId)).rejects.toThrow();
-    // A page without https has no digest, so it checks every part.
-    vi.stubGlobal("crypto", {});
-    await expect(authorClient.timelinePart(name)).rejects.toThrow();
-    answer(part);
-    await expect(authorClient.timelinePart(name)).resolves.toEqual(part);
-  });
-
-  it("is the same for every account: a change of it refuses neither", async () => {
+  it("is the same for every account: a change of it refuses none", async () => {
     for (const [read, value] of [
+      [() => authorClient.timeline(), part],
       [() => authorClient.timelineManifest(), manifest],
       [() => authorClient.timelinePart(partId), part],
     ] as const) {

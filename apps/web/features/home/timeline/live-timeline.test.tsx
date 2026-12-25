@@ -113,46 +113,6 @@ afterEach(() => {
 });
 
 describe("LiveTimeline over a Backend without the manifest", () => {
-  it("starts a new read when the account changed during the first one", async () => {
-    let refuse: (reason: Error) => void = () => undefined;
-    client.timeline.mockReturnValueOnce(
-      new Promise((_, reject) => {
-        refuse = reject;
-      }),
-    );
-    const LiveTimeline = await load();
-    act(() => root.render(<LiveTimeline active />));
-    await flush();
-    expect(client.timeline).toHaveBeenCalledOnce();
-    author.checking = true;
-    act(() => root.render(<LiveTimeline active />));
-    client.accountEpoch.mockReturnValue(1);
-    client.timeline.mockResolvedValue({ entries });
-    author.checking = false;
-    act(() => root.render(<LiveTimeline active />));
-    await flush();
-    expect(client.timeline).toHaveBeenCalledTimes(2);
-    expect(feedState()).toBe("populated");
-    await act(async () => refuse(new Error("account changed")));
-    await flush();
-    expect(feedState()).toBe("populated");
-  });
-
-  it("waits for the account check before its first read", async () => {
-    author.checking = true;
-    client.timeline.mockResolvedValue({ entries });
-    const LiveTimeline = await load();
-    act(() => root.render(<LiveTimeline active />));
-    await flush();
-    expect(client.timeline).not.toHaveBeenCalled();
-    expect(feedState()).toBe("loading");
-    author.checking = false;
-    act(() => root.render(<LiveTimeline active />));
-    await flush();
-    expect(client.timeline).toHaveBeenCalledOnce();
-    expect(feedState()).toBe("populated");
-  });
-
   it("refreshes an aged list in place when the feed comes back", async () => {
     client.timeline.mockResolvedValue({ entries });
     const LiveTimeline = await load();
@@ -941,20 +901,5 @@ describe("LiveTimeline in parts (timeline-fast-load-v1)", () => {
       await flush();
       expect(shownText()).not.toContain("篇帖子");
     });
-  });
-
-  it("goes on with an older Backend when the feed leaves during the account check", async () => {
-    author.checking = true;
-    client.timeline.mockResolvedValue({ entries });
-    const LiveTimeline = await load();
-    act(() => root.render(<LiveTimeline active />));
-    await flush();
-    expect(client.timeline).not.toHaveBeenCalled();
-    act(() => root.render(<></>));
-    author.checking = false;
-    act(() => root.render(<LiveTimeline active />));
-    await flush();
-    expect(client.timeline).toHaveBeenCalledOnce();
-    expect(feedState()).toBe("populated");
   });
 });

@@ -103,7 +103,7 @@ const encodeTimeline = async (
     const json = JSON.stringify({ entries });
     const id = nameOf(json);
     parts.set(id, previous?.parts.get(id) ?? (await encode(json, id)));
-    listed.push({ id, fromYear, entries: entries.length });
+    listed.push({ id, fromYear });
   }
   const version = nameOf(listed.map(({ id }) => id).join(""));
   if (version === previous?.version) return previous;
@@ -143,9 +143,6 @@ interface KeptTimeline {
   readonly writes: number;
   /** From then on it is not answered any more, and lends no image. */
   readonly until: number;
-  readonly complete: boolean;
-  /** The next read tries again: the first list that lacks an image by a fault. */
-  readonly retry: boolean;
 }
 
 /**
@@ -212,11 +209,7 @@ export class TimelineSnapshots {
   }
 
   private outdated(kept: KeptTimeline): boolean {
-    return (
-      kept.retry ||
-      kept.writes !== this.writes ||
-      this.now() - kept.readAt >= FRESH_MS
-    );
+    return kept.writes !== this.writes || this.now() - kept.readAt >= FRESH_MS;
   }
 
   /**
@@ -272,11 +265,12 @@ export class TimelineSnapshots {
 
   private async run(readAt: number, writes: number): Promise<TimelineSnapshot> {
     if (this.build === null) throw new Error("The timeline has no build");
-    const last = this.kept;
     const kept = this.answered();
-    const { timeline, images, fellBack, complete, urlTtlSeconds } =
-      await within(BUILD_LIMIT_MS, this.build(kept?.images ?? new Map()));
-    const snapshot = await encodeTimeline(timeline, last?.snapshot);
+    const { timeline, images, fellBack, urlTtlSeconds } = await within(
+      BUILD_LIMIT_MS,
+      this.build(kept?.images ?? new Map()),
+    );
+    const snapshot = await encodeTimeline(timeline, this.kept?.snapshot);
     this.kept = {
       snapshot,
       images,
@@ -289,9 +283,6 @@ export class TimelineSnapshots {
         // A borrowed image holds no longer than in the list it came from.
         fellBack && kept !== null ? kept.until : Infinity,
       ),
-      complete,
-      // Lost again, the image is at fault, not the moment: the usual minute.
-      retry: !complete && last?.complete !== false,
     };
     return snapshot;
   }

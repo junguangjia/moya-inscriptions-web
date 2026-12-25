@@ -142,28 +142,6 @@ export class AuthorRequestError extends Error {
     super(message);
   }
 }
-/**
- * timeline-fast-load-v1: an answer that is named by its content. The Backend
- * checks a part of the timeline before it names it, so bytes that carry the name
- * are not checked again: over thousands of rows that takes a phone longer than
- * all else it does with them. Other bytes are checked here, and so are all in a
- * browser that gives this page no digest.
- */
-const readNamed = async <T>(
-  response: Response,
-  name: string,
-  schema: Parser<T>,
-): Promise<T> => {
-  const bytes = await response.arrayBuffer();
-  const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
-  const digest = await globalThis.crypto?.subtle?.digest("SHA-256", bytes);
-  const carried = Array.from(new Uint8Array(digest ?? []), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return digest !== undefined && carried.startsWith(name)
-    ? (value as T)
-    : schema.parse(value);
-};
 const request = async <T>(
   path: string,
   schema: Parser<T>,
@@ -178,8 +156,8 @@ const request = async <T>(
     everyAccount?: boolean;
     /** Only an answer for every account may stay in the browser's cache. */
     cache?: "default" | "no-cache" | "reload";
-    /** The content name the answer was asked for by, see readNamed. */
-    named?: string;
+    /** As the page's own links ask, so that the browser hands their answer on. */
+    mode?: "no-cors";
     timeoutMs?: number;
   } = {},
 ): Promise<T> => {
@@ -214,6 +192,7 @@ const request = async <T>(
       method: options.method ?? "GET",
       cache: options.cache ?? "no-store",
       credentials: "same-origin",
+      ...(options.mode === undefined ? {} : { mode: options.mode }),
       redirect: "error",
       signal,
       headers: options.upload
@@ -277,10 +256,9 @@ const request = async <T>(
         );
       throw new AuthorRequestError(response.status, message, reason);
     }
-    const result =
-      options.named === undefined
-        ? schema.parse(response.status === 204 ? null : await response.json())
-        : await readNamed(response, options.named, schema);
+    const result = schema.parse(
+      response.status === 204 ? null : await response.json(),
+    );
     if (!options.everyAccount && epoch !== accountEpoch)
       throw new AuthorRequestError(
         401,
@@ -416,8 +394,7 @@ export const authorClient = {
       inscriptionFilterOptionsSchema,
       signal ? { signal } : {},
     ),
-  timeline: (signal?: AbortSignal) =>
-    request("timeline", timelineSchema, { ...(signal ? { signal } : {}) }),
+  timeline: () => request("timeline", timelineSchema, { everyAccount: true }),
   /**
    * timeline-fast-load-v1: the list's manifest. It is asked for every time,
    * and an unchanged one costs no body (304).
@@ -435,7 +412,7 @@ export const authorClient = {
     request(`timeline/parts/${encodeURIComponent(id)}`, timelinePartSchema, {
       everyAccount: true,
       cache: again ? "reload" : "default",
-      named: id,
+      mode: "no-cors",
       timeoutMs: 45000,
     }),
   // timeline-posts-v1: posts attached to timeline rows, read per viewer (the

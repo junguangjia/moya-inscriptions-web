@@ -137,31 +137,6 @@ const useDrawn = (
   return drawn;
 };
 
-/**
- * Resolves when no account check is under way. Only the whole read of an
- * older Backend asks: overlapping the check, it is refused as it lands.
- */
-const useAccountChecked = (checking: boolean): (() => Promise<void>) => {
-  const latest = useRef(checking);
-  latest.current = checking;
-  const waiting = useRef<(() => void)[]>([]);
-  useEffect(
-    // The check's end and the feed's own both let the readers go on.
-    () => () => {
-      for (const go of waiting.current.splice(0)) go();
-    },
-    [checking],
-  );
-  return useCallback(
-    () =>
-      new Promise((resolve) => {
-        if (latest.current) waiting.current.push(resolve);
-        else resolve();
-      }),
-    [],
-  );
-};
-
 export const LiveTimeline = ({
   active,
   start,
@@ -172,7 +147,6 @@ export const LiveTimeline = ({
 }) => {
   const { checking, viewer } = useAuthors();
   const viewerId = viewer?.id ?? null;
-  const accountChecked = useAccountChecked(checking);
   const [state, setState] = useState<HomeFeedState<TimelineEntry>>(() => {
     const entries = cachedTimeline();
     return entries === null ? { state: "loading" } : populated(entries);
@@ -196,7 +170,7 @@ export const LiveTimeline = ({
       if (Date.now() - timelineFetchedAt() < minimumAgeMs) return;
       markTimelineFetched();
       // A failed refresh keeps the list on screen.
-      loadTimeline(accountChecked).then(
+      loadTimeline().then(
         (entries) => {
           if (entries.length === 0) return;
           // A row tries its image again when its entry is a new object, and
@@ -211,7 +185,7 @@ export const LiveTimeline = ({
         () => undefined,
       );
     },
-    [accountChecked, show],
+    [show],
   );
   const refreshAfterImageFailure = useCallback(() => {
     imageFailed.current = true;
@@ -231,7 +205,7 @@ export const LiveTimeline = ({
     }
     let stale = false;
     setState({ state: "loading" });
-    loadTimeline(accountChecked).then(
+    loadTimeline().then(
       (entries) => {
         if (stale) return;
         if (entries.length === 0) setState({ state: "unavailable" });
@@ -244,7 +218,7 @@ export const LiveTimeline = ({
     return () => {
       stale = true;
     };
-  }, [accountChecked, active, checking, refresh, show]);
+  }, [active, checking, refresh, show]);
 
   const [counts, setCounts] = useState<CountsState | null>(() => {
     const cached = cachedTimelinePostCounts();

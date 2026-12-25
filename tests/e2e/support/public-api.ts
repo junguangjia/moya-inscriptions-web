@@ -370,15 +370,11 @@ const timelineParts = [
     ),
   };
   const json = JSON.stringify(part);
-  return { id: contentId(json), fromYear, entries: part.entries.length, json };
+  return { id: contentId(json), fromYear, json };
 });
 const timelineManifest: TimelineManifest = {
   version: contentId(timelineParts.map(({ id }) => id).join("")),
-  parts: timelineParts.map(({ id, fromYear, entries }) => ({
-    id,
-    fromYear,
-    entries,
-  })),
+  parts: timelineParts.map(({ id, fromYear }) => ({ id, fromYear })),
 };
 
 const pagingSummary = (

@@ -127,11 +127,11 @@ limits how many rows it holds.
 Three reads answer from the same kept list. They pass the product access gate,
 refuse any query string, and answer Brotli or gzip to a request that accepts it.
 
-| Route                                       | What it answers                                                                    | `cache-control`                       |
-| ------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------- |
-| `GET /v1/community/timeline`                | `{entries}`: every visible row, in order, as installed apps have always read it    | `private, no-cache`                   |
-| `GET /v1/community/timeline/manifest`       | `{version, parts}`: each part's `id`, `fromYear` and number of `entries`, in order | `private, no-cache`                   |
-| `GET /v1/community/timeline/parts/{partId}` | `{entries}`: the rows of one part                                                  | `private, max-age=2592000, immutable` |
+| Route                                       | What it answers                                                                 | `cache-control`                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
+| `GET /v1/community/timeline`                | `{entries}`: every visible row, in order, as installed apps have always read it | `private, no-cache`                   |
+| `GET /v1/community/timeline/manifest`       | `{version, parts}`: each part's `id` and `fromYear`, in order                   | `private, no-cache`                   |
+| `GET /v1/community/timeline/parts/{partId}` | `{entries}`: the rows of one part                                               | `private, max-age=2592000, immutable` |
 
 Each answer names its content in a strong ETag, the version or the part's id,
 and answers 304 to an `If-None-Match` that holds it. The rows of all parts, in
@@ -183,8 +183,8 @@ are.
 - **A linked image that does not resolve** through a fault holds nothing back.
   The new list borrows the image from the last one while the record still names
   that same image, for ten minutes at most after it last resolved. An image that
-  cannot be borrowed, a new one for example, leaves its row as text: the next
-  read tries once more, and then the usual minute applies. An outage, in which
+  cannot be borrowed, a new one for example, leaves its row as text until a
+  later build resolves it, within about a minute of reads. An outage, in which
   no image resolves at all, fails the build instead.
 - **A signed image URL** ends after `COS_SIGNED_URL_TTL_SECONDS`, so a list with
   one in it is answered for half that time at most, 150 seconds with the
@@ -235,13 +235,15 @@ bytes, tag, lifetime and compression unopened
 (`apps/web/lib/public-api/timeline-relay.ts`; the community relay unpacks an
 answer and stores none). A page that opens on the timeline, as a reload of it
 does, names every part in its head, so the browser asks for them before the
-page's scripts run. The parts stay in the browser's own HTTP cache, so a later
+page's scripts run; the feed then asks in the same mode, or WebKit downloads
+each part twice. The parts stay in the browser's own HTTP cache, so a later
 visit asks for the small manifest and fetches only the parts that changed. The
 list is put together only when all parts are here, and takes the place of the
 first rows, or of an older list, in one step and without moving a row. A part
-that fails is asked for once more, past the browser's copy; when one was just
-replaced the page reads the manifest again, three times at most. When the rest
-does not come, the first rows stay and the message stands under them.
+that fails is asked for once more, past the browser's copy. When one was just
+replaced the page reads the manifest again and goes through three manifests at
+most. When the rest does not come, the first rows stay and the message stands
+under them.
 
 **An older list.** After 60 seconds a feed that comes back asks for the manifest
 again. A new list, or new post counts, that arrive while Detail, a dialog or
@@ -251,13 +253,10 @@ reader's row keeps its place.
 **An older Backend.** When it does not know the manifest, the page reads the
 whole list as before.
 
-**What a phone does with the rows.** Two things took it longer than all the rest
-and are avoided. Row heights need the width of every title before the first
-paint: a text is as wide as its full-width characters and the short runs between
-them, so some twenty widths are asked of the canvas instead of thousands. And
-the rows of a part are not checked against the contract a second time when the
-part's bytes match its name, because the Backend checked them before it named
-them.
+**Text widths.** Row heights need the width of every title before the first
+paint, and asking the canvas for thousands of them took a phone longer than all
+the rest. A text is as wide as its full-width characters and the short runs
+between them, so some twenty widths answer for all.
 
 ### Releasing it
 

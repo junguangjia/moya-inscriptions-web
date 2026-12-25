@@ -16,8 +16,7 @@ import type { TimelineStart } from "./timeline-model";
  * manifest and for the parts that changed. They are put together only when all
  * are here, so nobody sees half a list or a mix of two. A failure or an empty
  * answer changes nothing, and the next caller reads again. The list is public
- * and the same for every account; only the whole read of a Backend that does
- * not know the manifest is still refused when it overlaps an account change.
+ * and the same for every account.
  */
 
 /** The manifest that came with the page stands for a read this long. */
@@ -37,11 +36,7 @@ let page: {
   readonly at: number;
   used: boolean;
 } | null = null;
-let pending: {
-  readonly read: Promise<readonly TimelineEntry[]>;
-  /** The account a whole read answers for, once it has begun. */
-  readonly wholeRead: { epoch: number | null };
-} | null = null;
+let pending: Promise<readonly TimelineEntry[]> | null = null;
 
 /** The list this page session holds, or null before a read succeeded. */
 export const cachedTimeline = (): readonly TimelineEntry[] | null =>
@@ -62,10 +57,6 @@ export const timelineCameInParts = (): boolean => sessionVersion !== null;
 export const takeTimelineStart = (start: TimelineStart): void => {
   if (page?.start === start) return;
   page = { start, at: Date.now(), used: false };
-  // A first part whose every row came with the page need not be asked for.
-  const first = start.manifest.parts[0];
-  if (first !== undefined && first.entries === start.entries.length)
-    parts.set(first.id, start.entries);
 };
 
 const isNotFound = (error: unknown): boolean =>
@@ -131,7 +122,7 @@ const readInParts = async (): Promise<readonly TimelineEntry[]> => {
   }
 };
 
-/** The read before timeline-fast-load-v1: one answer, bound to the account. */
+/** The read before timeline-fast-load-v1: one answer. */
 const readWhole = async (): Promise<readonly TimelineEntry[]> => {
   const { entries } = await authorClient.timeline();
   if (entries.length > 0) {
@@ -142,34 +133,18 @@ const readWhole = async (): Promise<readonly TimelineEntry[]> => {
   return entries;
 };
 
-/**
- * The newest list. One load at a time, shared by overlapping callers; a whole
- * read that began under another account is not joined. `accountChecked`
- * resolves when no account check is under way: only the whole read waits.
- */
-export const loadTimeline = (
-  accountChecked: () => Promise<void> = () => Promise.resolve(),
-): Promise<readonly TimelineEntry[]> => {
-  if (
-    pending !== null &&
-    (pending.wholeRead.epoch === null ||
-      pending.wholeRead.epoch === authorClient.accountEpoch())
-  )
-    return pending.read;
-  const wholeRead: { epoch: number | null } = { epoch: null };
-  const read: Promise<readonly TimelineEntry[]> = readInParts()
-    .catch(async (error: unknown) => {
+/** The newest list. One load at a time, shared by overlapping callers. */
+export const loadTimeline = (): Promise<readonly TimelineEntry[]> => {
+  pending ??= readInParts()
+    .catch((error: unknown) => {
       // Parts say so themselves: a 404 here is a Backend without a manifest.
       if (!isNotFound(error)) throw error;
-      await accountChecked();
-      wholeRead.epoch = authorClient.accountEpoch();
       return readWhole();
     })
     .finally(() => {
-      if (pending?.read === read) pending = null;
+      pending = null;
     });
-  pending = { read, wholeRead };
-  return read;
+  return pending;
 };
 
 export type TimelineEntriesState =

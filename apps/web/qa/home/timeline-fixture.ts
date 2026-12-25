@@ -494,11 +494,7 @@ export const cutTimeline = (
   return {
     manifest: {
       version: contentId(parts.map(({ id }) => id).join()),
-      parts: parts.map(({ id, fromYear, entries: rows }) => ({
-        id,
-        fromYear,
-        entries: rows.length,
-      })),
+      parts: parts.map(({ id, fromYear }) => ({ id, fromYear })),
     },
     parts: new Map(
       parts.map(({ id, entries: rows }) => [id, { entries: rows }]),

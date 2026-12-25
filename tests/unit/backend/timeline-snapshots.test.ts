@@ -51,7 +51,6 @@ const listOf = (
   timeline: { entries: [...entries] },
   images: new Map(),
   fellBack: false,
-  complete: true,
   urlTtlSeconds: undefined,
   ...assembled,
 });
@@ -71,6 +70,12 @@ const rowsOf = (snapshot: Snapshot) =>
       .parse(JSON.parse(json(snapshot.parts.get(id)!)))
       .entries.map((row) => row.id),
   );
+/** The first year of each part's range, and how many rows the part holds. */
+const cutOf = (snapshot: Snapshot) =>
+  manifestOf(snapshot).parts.map(({ fromYear }, at) => [
+    fromYear,
+    rowsOf(snapshot)[at]!.length,
+  ]);
 const nameOf = (text: string) =>
   createHash("sha256").update(text).digest("hex").slice(0, 32);
 
@@ -148,10 +153,7 @@ describe("the finished answers", () => {
 
   it("cut the list at fixed years, at most 300 rows a part unless one year holds more", async () => {
     const snapshot = await setUp(listOf(rows)).snapshots.read();
-    const manifest = manifestOf(snapshot);
-    expect(
-      manifest.parts.map(({ fromYear, entries }) => [fromYear, entries]),
-    ).toEqual([
+    expect(cutOf(snapshot)).toEqual([
       [-4096, 43],
       [576, 150],
       [618, 320],
@@ -159,16 +161,16 @@ describe("the finished answers", () => {
     ]);
     // Every part's rows start inside its range, and nothing is lost or moved.
     expect(rowsOf(snapshot).flat()).toEqual(rows.map(({ id }) => id));
-    expect(snapshot.parts.size).toBe(manifest.parts.length);
+    expect(snapshot.parts.size).toBe(4);
   });
 
   it("cut a range only past 300 rows, and leave out one without rows", async () => {
     const cut = async (count: number) =>
-      manifestOf(
+      cutOf(
         await setUp(
           listOf([...year(700, count - 1), ...year(1900, 1)]),
         ).snapshots.read(),
-      ).parts.map(({ fromYear, entries }) => [fromYear, entries]);
+      );
     expect(await cut(300)).toEqual([[-4096, 300]]);
     // Halved until 700 and 1900 part; no part for the years before 0.
     expect(await cut(301)).toEqual([
@@ -500,25 +502,6 @@ describe("when the kept list is built again", () => {
 
 describe("a list in which an image did not resolve", () => {
   const whole = listOf([entry("row", 618, "整")]);
-  const partial = (title: string) =>
-    listOf([entry("row", 618, title)], { complete: false });
-
-  it("takes the place of a whole one at once, so it holds no write back", async () => {
-    const { snapshots, build, next, advance, titles } = setUp(whole);
-    await snapshots.read();
-    await advance(5_000);
-    next(partial("缺"));
-    snapshots.changed();
-    await until(async () => (await titles())[0] === "缺");
-    expect(build).toHaveBeenCalledTimes(2);
-    expect(warnings()).toEqual([]);
-    // It asks for the image once more at once, and then every minute.
-    next(whole);
-    await advance(1_000);
-    await until(async () => (await titles())[0] === "整");
-    expect(build).toHaveBeenCalledTimes(3);
-  });
-
   it("borrows from the list that may still be answered, never from an older one", async () => {
     const images: TimelineImages = new Map([
       [
@@ -560,38 +543,11 @@ describe("a list in which an image did not resolve", () => {
     }
     await advance(59_999);
     expect(await titles()).toEqual(["借"]);
-    next(partial("缺"));
+    next(listOf([entry("row", 618, "缺")]));
     await advance(1);
     // This reader waits, for a build that has nothing to borrow.
     expect(await titles()).toEqual(["缺"]);
     expect(build.mock.calls.at(-1)![0].size).toBe(0);
-  });
-
-  it("is answered when nothing is kept, and the next read tries again", async () => {
-    const { snapshots, build, next, advance, titles } = setUp(partial("缺"));
-    expect(await titles()).toEqual(["缺"]);
-    await advance(1_000);
-    next(whole);
-    expect(await titles()).toEqual(["缺"]);
-    expect(build).toHaveBeenCalledTimes(2);
-    await until(async () => (await titles())[0] === "整");
-    await snapshots.read();
-    expect(build).toHaveBeenCalledTimes(2);
-  });
-
-  it("is tried again once a minute when the fault stays", async () => {
-    const { build, next, advance, titles } = setUp(partial("缺一"));
-    await titles();
-    await advance(1_000);
-    next(partial("缺二"));
-    await until(async () => (await titles())[0] === "缺二");
-    // A second one in a row: the fault is in the data, not in the moment.
-    await advance(59_000);
-    await titles();
-    expect(build).toHaveBeenCalledTimes(2);
-    await advance(1_000);
-    await titles();
-    expect(build).toHaveBeenCalledTimes(3);
   });
 });
 

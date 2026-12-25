@@ -64,8 +64,6 @@ export interface AssembledTimeline {
   readonly images: TimelineImages;
   /** Whether an image given to it stands in for one that did not resolve. */
   readonly fellBack: boolean;
-  /** False when a linked row lacks its image through a fault, not by a rule. */
-  readonly complete: boolean;
   /** How long the image URLs it had signed answer; undefined without one. */
   readonly urlTtlSeconds: number | undefined;
 }
@@ -258,7 +256,6 @@ export class AuthorCommunityService {
     const shown: Pick<ContentCard, "target" | "media">[] = [];
     const images = new Map<string, NonNullable<ContentCard["media"]>>();
     let fellBack = false;
-    let complete = true;
     let signed = false;
     for (const { target, media: source } of cards) {
       if (source?.type !== "catalog") continue;
@@ -267,8 +264,7 @@ export class AuthorCommunityService {
       let media = card?.media;
       if (card === undefined) {
         media = kept.get(key);
-        if (media === undefined) complete = false;
-        else fellBack = true;
+        fellBack ||= media !== undefined;
       } else if (media && media.renditions === undefined) {
         // No candidates: the approved image itself, at a URL of resolveMany.
         signed = true;
@@ -281,7 +277,6 @@ export class AuthorCommunityService {
       timeline: mapTimeline(entries, shown),
       images,
       fellBack,
-      complete,
       urlTtlSeconds: signed ? this.mediaResolver?.urlTtlSeconds : undefined,
     };
   }

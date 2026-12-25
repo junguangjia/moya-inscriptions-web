@@ -563,7 +563,6 @@ describe("timeline read and import", () => {
       adapter(),
       resolver,
     ).timeline();
-    expect(assembled.complete).toBe(true);
     const timeline = timelineSchema.parse(assembled.timeline);
     const byId = new Map(timeline.entries.map((item) => [item.id, item]));
     expect(byId.get("linked-published")).toMatchObject({
