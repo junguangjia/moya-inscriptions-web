@@ -259,5 +259,38 @@ export default function localUnitTest() {
       expect(authShell.discoverStore.items.length).assertEqual(1);
       expect(authShell.discoverStore.items[0].title).assertEqual('礼器碑');
     });
+
+    it('routes_notification_target_without_competing_discussion_fetch_and_handles_article_notice', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mock,
+        new MemoryCredentialVault()
+      );
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discussion/catalog/cat-1/locate/c-42',
+        statusCode: 200,
+        bodyText: '{"page":2,"rootId":"c-42"}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discussion/catalog/cat-1',
+        statusCode: 200,
+        bodyText: '{"hot":[],"items":[{"id":"c-42","author":{"id":"user-1","displayName":"书友甲"},"text":"定位于此","createdAt":"2026-12-25T08:00:00Z","deleted":false,"liked":false,"likeCount":0,"replyTotal":0,"replyPageTotal":1,"target":{"type":"catalog","id":"cat-1"},"replies":[]}],"page":2,"pageSize":20,"total":25,"totalPages":2,"visibleTotal":25}'
+      });
+
+      await shell.openNotificationTarget('catalog', 'cat-1', 'c-42');
+      const discussionGets = mock.recordedRequests.filter(r => r.url.includes('/discussion/catalog/cat-1'));
+      // Locate MUST fire FIRST, followed by page=2 fetch — zero competing page=1 openDiscussion!
+      expect(discussionGets.length).assertEqual(2);
+      expect(discussionGets[0].url.includes('/locate/c-42')).assertTrue();
+      expect(discussionGets[1].url.includes('page=2')).assertTrue();
+      expect(shell.colophonStore.highlightedCommentId).assertEqual('c-42');
+
+      await shell.openNotificationTarget('article', 'article-1', 'c-99');
+      expect(shell.statusBanner.includes('H5')).assertTrue();
+    });
   });
 }

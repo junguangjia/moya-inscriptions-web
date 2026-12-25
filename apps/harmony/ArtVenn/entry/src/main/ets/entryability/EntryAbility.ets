@@ -62,6 +62,10 @@ export default class EntryAbility extends UIAbility {
     this.getShellState().onForegroundResume();
   }
 
+  onBackground(): void {
+    this.shellState?.onBackgroundSuspend();
+  }
+
   onDestroy(): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onDestroy');
     if (this.shellState !== undefined) {
