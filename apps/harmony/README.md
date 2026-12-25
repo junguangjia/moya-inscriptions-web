@@ -27,7 +27,7 @@ Tablet from the same source via HarmonyOS `WidthBreakpoint` (`xs` / `sm` /
   ImageKit, ArkGraphics2D (`drawing`, `effectKit`), AssetStoreKit + HUKS, RDB.
   Do not use Flutter, React Native, ArkUI-X, or a WebView primary shell.
 - **Aesthetic & IA (HD2)**: Business contracts, limits, and rules follow the
-  157 published Public API operations (`apps/harmony/parity/parity.json`); UI
+  159 published Public API operations (`apps/harmony/parity/parity.json`); UI
   aesthetics follow the Owner's iOS 0.2 design translated natively into
   HarmonyOS 6 HDS (5 fixed bottom tabs `发现 · 近闻 · 碑帖 · 时间轴 · 我`,
   4-in-1 WorkPage, 「界栏」 vertical colophons, 2-screen Profile, single-page
@@ -56,7 +56,7 @@ Verified on Windows 11 Pro x64 (`10.0.26300.0`, Intel x64):
 From the task worktree root:
 
 ```powershell
-# 1. Regenerate or verify tokens, rasterized paper tiles/icons, and 157-API parity
+# 1. Regenerate or verify tokens, rasterized paper tiles/icons, and 159-API parity
 node scripts/harmony-tokens.mjs --check
 node scripts/harmony-assets.mjs --check
 node scripts/harmony-parity.mjs --check

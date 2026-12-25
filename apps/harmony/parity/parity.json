@@ -1317,6 +1317,22 @@
     "increment": "H5"
   },
   {
+    "id": "readTimelineManifest",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/manifest",
+    "summary": "Read Timeline Manifest",
+    "status": "pending",
+    "increment": "H5"
+  },
+  {
+    "id": "readTimelinePart",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/parts/{partId}",
+    "summary": "Read Timeline Part",
+    "status": "pending",
+    "increment": "H5"
+  },
+  {
     "id": "readTimelineEntryPosts",
     "kind": "api",
     "source": "GET /v1/community/timeline/{entryId}/posts",

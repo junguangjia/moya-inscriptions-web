@@ -21,9 +21,9 @@ export interface PublicApiOperationDescriptor {
 }
 
 export const OPENAPI_CONTRACT_VERSION: string = "1.0.0";
-export const OPENAPI_CONTRACT_SHA256: string = "afd62bf66f3b4bbf220d557cf156bf94fc6dbcac28287883d324872fe1859696";
-export const OPENAPI_PATH_COUNT: number = 143;
-export const OPENAPI_OPERATION_COUNT: number = 157;
+export const OPENAPI_CONTRACT_SHA256: string = "795f7eb5278fdaafbb7a2121897e25f71b343f3702589c66265bf6d5b00abd3f";
+export const OPENAPI_PATH_COUNT: number = 145;
+export const OPENAPI_OPERATION_COUNT: number = 159;
 
 export const X_AUTHOR_ACCOUNT_HEADER: string = 'x-author-account';
 export const X_YOYI_COMMENT_IMAGES_HEADER: string = 'x-yoyi-comment-images';
@@ -217,6 +217,8 @@ export const PUBLIC_API_OPERATIONS: ReadonlyArray<PublicApiOperationDescriptor> 
   { id: "listThreadPosts", method: 'GET', path: "/v1/community/threads/{threadId}/posts", summary: "List Thread Posts" },
   { id: "markThreadRead", method: 'POST', path: "/v1/community/threads/{threadId}/read", summary: "Mark Thread Read" },
   { id: "readTimeline", method: 'GET', path: "/v1/community/timeline", summary: "Read Timeline" },
+  { id: "readTimelineManifest", method: 'GET', path: "/v1/community/timeline/manifest", summary: "Read Timeline Manifest" },
+  { id: "readTimelinePart", method: 'GET', path: "/v1/community/timeline/parts/{partId}", summary: "Read Timeline Part" },
   { id: "readTimelinePostCounts", method: 'GET', path: "/v1/community/timeline/post-counts", summary: "Read Timeline Post Counts" },
   { id: "readTimelineEntryPosts", method: 'GET', path: "/v1/community/timeline/{entryId}/posts", summary: "Read Timeline Entry Posts" },
   { id: "deleteOwnWorkPermanently", method: 'DELETE', path: "/v1/community/works/{workId}", summary: "Delete Own Work Permanently" },

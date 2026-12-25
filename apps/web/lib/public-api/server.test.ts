@@ -366,6 +366,59 @@ describe("Community relay with a Session the Backend no longer accepts", () => {
   });
 });
 
+describe("Community relay and the size of an answer", () => {
+  /** More than any limit of the relay, in pieces as a long list comes. */
+  const pieces = 9;
+  const pieceBytes = 1_000_000;
+  const read = async (path: string) => {
+    vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
+    let sent = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              if (sent === pieces) controller.close();
+              else {
+                sent += 1;
+                controller.enqueue(new Uint8Array(pieceBytes).fill(32));
+              }
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+    return relayServerAuthorCommunity(
+      new Request(`http://127.0.0.1:3410/api/community/${path}`, {
+        headers: { host: "127.0.0.1:3410" },
+      }),
+    );
+  };
+
+  it.each(["timeline", "timeline/post-counts"])(
+    "sets none for %s, which grows with the timeline",
+    async (path) => {
+      const response = await read(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect((await response.arrayBuffer()).byteLength).toBe(
+        pieces * pieceBytes,
+      );
+    },
+  );
+
+  it.each(["threads", "timeline/row-1/posts"])(
+    "still refuses %s past 4.5 MB",
+    async (path) => {
+      const response = await read(path);
+      expect(response.status).toBe(502);
+      expect(await response.text()).toBe("");
+    },
+  );
+});
+
 /*
  * profile-media-startup-relief-v1: a user-media id names one immutable upload,
  * so its PNG may stay in the viewer's private cache, revalidated on each normal

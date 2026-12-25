@@ -97,7 +97,7 @@ export default function localUnitTest() {
     it('consumes_shared_design_system_and_core_model_hars', 0, () => {
       expect(HARMONY_LIGHT_PALETTE.paper).assertEqual('#F4F0E6');
       expect(HARMONY_SEAL_RED_SLOTS.length).assertEqual(9);
-      expect(OPENAPI_OPERATION_COUNT).assertEqual(157);
+      expect(OPENAPI_OPERATION_COUNT).assertEqual(159);
       expect(
         resolveBackendMediaUrl('/api/community/media/test/thumb', 'https://api.example.invalid')
       ).assertEqual('https://api.example.invalid/v1/community/media/test/thumb');

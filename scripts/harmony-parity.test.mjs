@@ -36,13 +36,13 @@ const readSource = (file) =>
 const check = (rows, openApi = doc) =>
   checkHarmonyParity(rows, openApi, readSource);
 
-test("the tracked HarmonyOS matrix covers all 157 published operations, valid headings, and fresh PublicApiContract.ets", () => {
+test("the tracked HarmonyOS matrix covers all 159 published operations, valid headings, and fresh PublicApiContract.ets", () => {
   const { rows, errors, expectedContract } = loadHarmonyParity();
   assert.deepEqual(errors, []);
   const summary = summarizeHarmonyParity(rows);
-  assert.equal(summary.api, 157);
+  assert.equal(summary.api, 159);
   assert.ok(summary.behavior >= 120);
-  assert.match(expectedContract, /OPENAPI_OPERATION_COUNT: number = 157/u);
+  assert.match(expectedContract, /OPENAPI_OPERATION_COUNT: number = 159/u);
   assert.match(expectedContract, /PUBLIC_API_OPERATIONS:/u);
 });
 

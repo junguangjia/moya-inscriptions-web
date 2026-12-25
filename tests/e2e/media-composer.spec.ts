@@ -638,6 +638,10 @@ const fixture = async (
       });
     if (path === `/api/community/threads/${THREAD_ID}/read`)
       return route.fulfill({ json: { observedActivityAt: null } });
+    // The Web server's own Backend knows another list, so this one answers as
+    // a Backend without the manifest and sends its list in one piece.
+    if (/^\/api\/community\/timeline\/(?:manifest|parts\/.+)$/u.test(path))
+      return route.fulfill({ status: 404, json: { error: {} } });
     if (path === "/api/community/timeline")
       return route.fulfill({ json: { entries: timelineEntries } });
     if (path === "/api/community/timeline/post-counts")

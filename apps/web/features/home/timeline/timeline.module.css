@@ -566,6 +566,27 @@
   }
 }
 
+/* timeline-fast-load-v1: while only the beginning is here, the list ends with
+   its last row, and what is said of the rest stands right under it. */
+.list[data-timeline-beginning] {
+  flex-grow: 0;
+  min-height: 0;
+}
+
+.more {
+  flex: none;
+  margin: 0;
+  padding: var(--yoyi-space-4) var(--timeline-end) var(--yoyi-space-9)
+    calc(var(--timeline-start) + var(--timeline-gutter) + var(--timeline-slot));
+  color: var(--yoyi-color-text-tertiary);
+  font-size: var(--yoyi-type-metadata-size);
+  line-height: 18px;
+}
+
+.root[data-timeline-layout="wide"] .more {
+  margin-left: var(--timeline-wide-table-x);
+}
+
 /* Loading, failed and not yet activated: the spine alone. */
 .list:empty::before {
   position: absolute;
@@ -1153,6 +1174,15 @@
 
 .root[data-timeline-layout="wide"] .failure {
   left: var(--timeline-wide-table-x);
+}
+
+.failure[data-after-rows] {
+  position: static;
+  padding-block: var(--yoyi-space-7) var(--yoyi-space-9);
+}
+
+.root[data-timeline-layout="wide"] .failure[data-after-rows] {
+  margin-left: var(--timeline-wide-table-x);
 }
 
 .failure h2,

@@ -9,7 +9,7 @@ import type { ContentCard, Timeline } from "@moya/contracts";
  */
 export const mapTimeline = (
   entries: TimelineRecord["entries"],
-  cards: readonly ContentCard[],
+  cards: readonly Pick<ContentCard, "target" | "media">[],
 ): Timeline => {
   const images = new Map(cards.map((card) => [card.target.id, card.media]));
   return timelineSchema.parse({

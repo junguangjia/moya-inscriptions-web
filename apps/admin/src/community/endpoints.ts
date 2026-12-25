@@ -639,7 +639,7 @@ export const communityOperationDefinitions = {
       call("POST", `publishing/jobs/${segment(id)}/abandon`, command),
   }),
   // home-timeline-v1 (Issue #384 r3): the Home timeline's rows, which the
-  // database holds. The Backend checks every write against the whole set.
+  // database holds. The Backend checks every row a write stores.
   "read-timeline": define({
     input: operatorTimelineQuerySchema,
     output: { owner: operatorTimelinePageSchema },

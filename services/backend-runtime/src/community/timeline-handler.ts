@@ -40,7 +40,7 @@ const REFUSAL_CODE = /^[A-Z][A-Z_]{2,63}$/u;
  * audited and receipted under the operator label:
  *
  *   GET  timeline-entries?page&pageSize&...  a filtered page of stored rows
- *   GET  timeline-summary                    counts, issues and limits
+ *   GET  timeline-summary                    counts and issues
  *   POST timeline-entries                    a new row (body requestId)
  *   POST timeline-entries/{id}               a change against a read version
  *   POST timeline-order                      one start year's new order
@@ -52,7 +52,7 @@ const REFUSAL_CODE = /^[A-Z][A-Z_]{2,63}$/u;
  *
  * The top-level paths differ, so an entry or work id never names another route.
  * A refusal by rule answers 422 with its fixed contract code (ENTRY_EXISTS,
- * TIMELINE_FULL, ...), which the Owner's transport keeps as well as the AI's.
+ * SET_CHANGED, ...), which the Owner's transport keeps as well as the AI's.
  * The runtime does not import the operator contracts, so the code is checked
  * by its shape alone; the adapter only ever names a contract code.
  * Returns false when the path is not a timeline route.

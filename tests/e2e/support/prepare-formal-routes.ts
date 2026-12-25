@@ -5,6 +5,9 @@ import type { APIRequestContext } from "@playwright/test";
 // never cached. Browser journeys and each anonymous probe remain independent.
 const prepared = new Map<string, Promise<void>>();
 
+/** No part of the timeline has this name; the compiled route says so. */
+const unknownTimelinePart = "/api/community/timeline/parts/none";
+
 /** Compile the disposable Development routes before a page subscribes to HMR. */
 export const prepareFormalRoutes = async (
   request: APIRequestContext,
@@ -30,9 +33,13 @@ export const prepareFormalRoutes = async (
         "/api/community/editorial/articles?page=1&pageSize=12&presentation=news",
         "/api/community/editorial/articles?page=1&pageSize=12&presentation=academic",
         "/api/community/threads?page=1&pageSize=22",
+        "/api/community/timeline/manifest",
+        unknownTimelinePart,
       ].map(async (path) => {
         const response = await request.get(`${origin}${path}`, timeout());
-        expect(response.status(), `Prepare ${path}`).toBe(200);
+        expect(response.status(), `Prepare ${path}`).toBe(
+          path === unknownTimelinePart ? 404 : 200,
+        );
       }),
     ).then(() => {});
     prepared.set(identity, compilation);

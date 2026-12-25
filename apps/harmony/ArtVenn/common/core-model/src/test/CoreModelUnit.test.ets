@@ -113,9 +113,9 @@ const VALID_IEND: Uint8Array = makeChunk('IEND', new Uint8Array(0));
 
 export default function coreModelUnitTest() {
   describe('CoreModelUnitTest', () => {
-    it('pins_reconciled_openapi_contract_identity_and_all_157_operations', 0, () => {
-      expect(OPENAPI_OPERATION_COUNT).assertEqual(157);
-      expect(PUBLIC_API_OPERATIONS.length).assertEqual(157);
+    it('pins_reconciled_openapi_contract_identity_and_all_159_operations', 0, () => {
+      expect(OPENAPI_OPERATION_COUNT).assertEqual(159);
+      expect(PUBLIC_API_OPERATIONS.length).assertEqual(159);
       expect(OPENAPI_CONTRACT_SHA256.length).assertEqual(64);
       const discover = findPublicApiOperation('serveDiscoverQueue');
       expect(discover !== undefined).assertTrue();

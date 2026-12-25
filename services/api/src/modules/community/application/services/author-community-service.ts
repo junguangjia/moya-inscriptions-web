@@ -43,14 +43,36 @@ import {
 
 const noRenditionUrls: CatalogRenditionUrls = new Map();
 
-/** Public application boundary; the adapter enforces transactional ownership. */
+/**
+ * Linked rows take their images this many at a time: a lookup behind a batch
+ * refuses more than 10,000, and the timeline may link any number of records.
+ */
+const TIMELINE_CARD_BATCH = 1_000;
 const TIMELINE_OUTAGE_FAILED_RECORDS = 3;
 const TIMELINE_ISOLATION_READS = 32;
+
+/** Linked images by their exact source, a media id with its object key. */
+export type TimelineImages = ReadonlyMap<
+  string,
+  NonNullable<ContentCard["media"]>
+>;
+
+/** The whole public timeline, assembled once (timeline-fast-load-v1). */
+export interface AssembledTimeline {
+  readonly timeline: Timeline;
+  /** Every image it shows, for a later assembly to fall back on. */
+  readonly images: TimelineImages;
+  /** Whether an image given to it stands in for one that did not resolve. */
+  readonly fellBack: boolean;
+  /** How long the image URLs it had signed answer; undefined without one. */
+  readonly urlTtlSeconds: number | undefined;
+}
 
 const isCardAvailabilityFailure = (error: unknown) =>
   isCatalogQueryUnavailableError(error) ||
   isCommunityStoreUnavailableError(error);
 
+/** Public application boundary; the adapter enforces transactional ownership. */
 export class AuthorCommunityService {
   constructor(
     readonly port: AuthorCommunityPort,
@@ -218,33 +240,72 @@ export class AuthorCommunityService {
   }
   /**
    * Linked rows take their image through the card path, so its delivery rules
-   * hold here too; a row without an eligible link reaches none of it.
+   * hold here too; a row without an eligible link reaches none of it. The
+   * Backend keeps the result and answers readers from it.
+   *
+   * `kept` holds the images of the list the Backend still answers. One that a
+   * fault keeps from resolving is taken from there while its record names that
+   * same source, so a fault costs readers no image and holds back nothing else.
    */
-  async timeline(): Promise<Timeline> {
+  async timeline(kept: TimelineImages = new Map()): Promise<AssembledTimeline> {
     if (!this.discovery) throw new CommunityNotFoundError();
     const { entries, cards } = await this.discovery.timeline();
-    return mapTimeline(entries, await this.timelineCards(cards));
+    const resolved = new Map(
+      (await this.timelineCards(cards)).map((card) => [card.target.id, card]),
+    );
+    const shown: Pick<ContentCard, "target" | "media">[] = [];
+    const images = new Map<string, NonNullable<ContentCard["media"]>>();
+    let fellBack = false;
+    let signed = false;
+    for (const { target, media: source } of cards) {
+      if (source?.type !== "catalog") continue;
+      const key = JSON.stringify([source.id, source.objectKey]);
+      const card = resolved.get(target.id);
+      let media = card?.media;
+      if (card === undefined) {
+        media = kept.get(key);
+        fellBack ||= media !== undefined;
+      } else if (media && media.renditions === undefined) {
+        // No candidates: the approved image itself, at a URL of resolveMany.
+        signed = true;
+      }
+      if (!media) continue;
+      shown.push({ target, media });
+      images.set(key, media);
+    }
+    return {
+      timeline: mapTimeline(entries, shown),
+      images,
+      fellBack,
+      urlTtlSeconds: signed ? this.mediaResolver?.urlTtlSeconds : undefined,
+    };
   }
   /**
-   * One record's unresolvable image leaves that row text-only instead of
-   * failing every other row. An availability failure fails the read at once.
+   * One record's unresolvable image never fails every other row: its card is
+   * left out. An availability failure fails the read at once.
    */
   private async timelineCards(
     cards: readonly DiscoveryCardRecord[],
   ): Promise<ContentCard[]> {
-    if (cards.length === 0) return [];
-    try {
-      return await this.cards(cards);
-    } catch (batchError) {
-      if (isCardAvailabilityFailure(batchError)) throw batchError;
-      const resolved = await this.isolateCards(cards, batchError, {
-        reads: 0,
-        failedRecords: 0,
-        imageResolved: false,
-      });
-      console.warn("[timeline] linked_image_fallback");
-      return resolved;
+    const resolved: ContentCard[] = [];
+    for (let at = 0; at < cards.length; at += TIMELINE_CARD_BATCH) {
+      const batch = cards.slice(at, at + TIMELINE_CARD_BATCH);
+      try {
+        resolved.push(...(await this.cards(batch)));
+      } catch (batchError) {
+        if (isCardAvailabilityFailure(batchError)) throw batchError;
+        resolved.push(
+          ...(await this.isolateCards(batch, batchError, {
+            reads: 0,
+            failedRecords: 0,
+            imageResolved: resolved.some(({ media }) => media !== null),
+          })),
+        );
+      }
     }
+    if (resolved.length < cards.length)
+      console.warn("[timeline] linked_image_fallback");
+    return resolved;
   }
   /**
    * Halves a failed batch, so one bad record costs a few reads, not one a row.
@@ -272,7 +333,7 @@ export class AuthorCommunityService {
     // Both halves first: a good half is cheap to keep, and it decides outage.
     for (const part of [cards.slice(0, middle), cards.slice(middle)]) {
       if (walk.reads >= TIMELINE_ISOLATION_READS) {
-        // Past the budget the remaining rows stay text-only for this read.
+        // Past the budget the remaining records count as failed for this read.
         console.warn("[timeline] linked_image_budget");
         break;
       }

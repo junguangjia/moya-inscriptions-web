@@ -79,7 +79,7 @@ export const isCommunityIdempotencyConflictError = (
 
 /**
  * A refusal the caller can act on by name (home-timeline-v1: ENTRY_EXISTS,
- * TIMELINE_FULL, ...): a rule over the stored set refused the command, and
+ * SET_CHANGED, ...): a rule over the stored set refused the command, and
  * nothing was written. It is a conflict, so every existing caller keeps
  * treating it as one; `refusal` is a fixed upper-case code from a contract,
  * never content, so the operator boundary may pass it on.

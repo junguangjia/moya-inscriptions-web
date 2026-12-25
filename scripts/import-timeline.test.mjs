@@ -12,7 +12,6 @@ import {
   TIMELINE_MIGRATION_ID,
   TimelineImportRefused,
   applyImport,
-  checkImportSet,
   insertStatements,
   loadImportFile,
   parseImportCommand,
@@ -48,9 +47,7 @@ const acceptAll = {
 const refusing = (issues) => ({
   safeParse: () => ({ success: false, error: { issues } }),
 });
-const passingSet = () => ({ ok: true });
 const standInContract = async () => ({
-  checkTimelineEntrySet: passingSet,
   timelineChapterSchema: { options: ["隋", "唐"] },
   timelineImportFileSchema: acceptAll,
 });
@@ -479,40 +476,6 @@ test("the discard flag reaches apply, and the output names counts only", async (
   });
 });
 
-test("the whole-set check refuses before any connection, naming a code and a row", async () => {
-  const refusing = (issue) => () => ({ ok: false, issue });
-  assert.throws(
-    () =>
-      checkImportSet([entry("a")], refusing({ code: "TIMELINE_TOO_LARGE" })),
-    /^TimelineImportRefused: The timeline file would exceed the response size limit$/u,
-  );
-  assert.throws(
-    () =>
-      checkImportSet(
-        [entry("a"), entry("b")],
-        refusing({ code: "CATALOG_ALREADY_LINKED", index: 1 }),
-      ),
-    /whole-set check: CATALOG_ALREADY_LINKED at entries\.1$/u,
-  );
-  assert.equal(checkImportSet([entry("a")], passingSet), undefined);
-  await withFile(
-    JSON.stringify({ version: 1, entries: [entry("a")] }),
-    async (file) => {
-      await assert.rejects(
-        runTimelineImport({}, ["--file", file], {
-          contract: async () => ({
-            ...(await standInContract()),
-            checkTimelineEntrySet: refusing({ code: "TIMELINE_TOO_LARGE" }),
-          }),
-          openPool: () => assert.fail("a refused file opened a connection"),
-          log: () => undefined,
-        }),
-        /response size limit/u,
-      );
-    },
-  );
-});
-
 const builtContract = new URL(
   "../packages/contracts/dist/schemas.js",
   import.meta.url,
@@ -549,28 +512,16 @@ test(
 );
 
 test(
-  "the built contract refuses a set whose one response could not pass the Web relay",
+  "the built contract sets no maximum on the rows of a file",
   { skip: !existsSync(builtContract) },
   async () => {
-    const {
-      checkTimelineEntrySet,
-      estimateTimelineResponseBytes,
-      TIMELINE_RESPONSE_BYTES_MAXIMUM,
-    } = await import(builtContract.href);
-    const linked = Array.from({ length: 2_800 }, (_, index) =>
+    const { timelineImportFileSchema } = await import(builtContract.href);
+    // More rows, and more linked ones, than the two retired ceilings allowed.
+    const entries = Array.from({ length: 6_000 }, (_, index) =>
       entry(`row-${index}`, { catalogId: `catalog-${index}` }),
     );
-    assert.equal(TIMELINE_RESPONSE_BYTES_MAXIMUM, 4_000_000);
-    assert.ok(estimateTimelineResponseBytes(linked) > 4_000_000);
-    assert.ok(estimateTimelineResponseBytes([entry("one")]) < 1_000);
-    assert.deepEqual(checkTimelineEntrySet(linked), {
-      ok: false,
-      issue: { code: "TIMELINE_TOO_LARGE" },
-    });
-    assert.throws(
-      () => checkImportSet(linked, checkTimelineEntrySet),
-      /response size limit/u,
+    assert.ok(
+      timelineImportFileSchema.safeParse({ version: 1, entries }).success,
     );
-    assert.equal(checkTimelineEntrySet([entry("one")]).ok, true);
   },
 );

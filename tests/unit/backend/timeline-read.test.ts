@@ -1,3 +1,6 @@
+import { request as httpRequest } from "node:http";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
+
 import {
   AuthorCommunityService,
   CatalogQueryUnavailableError,
@@ -5,11 +8,13 @@ import {
   CommunityNamedConflictError,
   CommunityNotFoundError,
 } from "@moya/api";
+import { ProductionCosStorageUrlResolver } from "@moya/backend-production/internal/production-cos";
 import {
   createBackendApplication,
   createBackendServer,
   startServer,
   stopServer,
+  TimelineSnapshots,
 } from "@moya/backend-runtime";
 import {
   PostgresCommunityDiscoveryAdapter,
@@ -17,8 +22,9 @@ import {
 } from "@moya/community-postgres";
 import { createTimelineEntryCommandSchema } from "@moya/contracts/internal/community-operator";
 import {
-  TIMELINE_ENTRIES_MAXIMUM,
   apiErrorSchema,
+  timelineManifestSchema,
+  timelinePartSchema,
   timelineSchema,
 } from "@moya/contracts/schemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -30,10 +36,11 @@ import type {
   CatalogPublicationPort,
   CommunityDiscoveryPort,
   StorageUrlResolver,
+  TimelinePostsPort,
   TimelineRecord,
 } from "@moya/api";
 import type { CatalogId, MediaId } from "@moya/contracts";
-import type { Server } from "node:http";
+import type { IncomingHttpHeaders, Server } from "node:http";
 
 // home-timeline-v1 over stand-in connections; the SQL itself runs in
 // tests/integration/postgres/timeline-entries.test.ts. Rows are fictional.
@@ -78,7 +85,8 @@ const appAnswering =
   (text: string): readonly unknown[] =>
     text.includes("community.timeline_entries") ? rows : [];
 
-const catalogRow = (id: string) => ({
+/** One eligible record beside its representative image, as the read joins them. */
+const catalogRow = (id: string, media: string | null) => ({
   content_type: "catalog",
   content_id: id,
   kind: "inscription",
@@ -86,18 +94,10 @@ const catalogRow = (id: string) => ({
   aliases: [],
   author_id: null,
   first_published_at: null,
-  filter_metadata: {},
-});
-const mediaRow = (catalogId: string, position: number, media: string) => ({
-  catalog_id: catalogId,
   media_id: media,
-  object_key: `display/${media}`,
-  width: 1200,
-  height: 800,
-  is_representative: position === 0,
-  position,
-  rn: String(position + 1),
-  total: "2",
+  object_key: media === null ? null : `display/${media}`,
+  width: media === null ? null : 1200,
+  height: media === null ? null : 800,
   renditions: null,
   placeholder_color: null,
 });
@@ -133,8 +133,9 @@ describe("timeline discovery adapter", () => {
     const read = app.statements.find((text) =>
       text.includes("community.timeline_entries"),
     )!;
+    // Every visible row: the read sets no maximum.
     expect(read).toMatch(
-      /WHERE hidden_at IS NULL ORDER BY start_year,position,entry_id LIMIT \$1/u,
+      /WHERE hidden_at IS NULL ORDER BY start_year,position,entry_id$/u,
     );
     expect(app.statements).toContain(
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
@@ -143,42 +144,37 @@ describe("timeline discovery adapter", () => {
     expect(app.release).toHaveBeenCalledOnce();
   });
 
-  it("bounds the read just past the contract maximum", async () => {
-    const seen: unknown[] = [];
-    const app = fakePool((text, values) => {
-      if (text.includes("community.timeline_entries")) seen.push(...values);
-      return [];
-    });
-    await new PostgresCommunityDiscoveryAdapter(app.pool).timeline();
-    expect(seen).toEqual([TIMELINE_ENTRIES_MAXIMUM + 1]);
-  });
-
-  it("keeps a link only while its record is published and reads no discovery source", async () => {
+  it("keeps a link only while its record is published, and reads one image a record", async () => {
     const app = fakePool(
       appAnswering([
         row("unlinked"),
         row("published", "catalog-published"),
+        row("textual", "catalog-textual"),
         row("unpublished", "catalog-unpublished"),
       ]),
     );
     const linkedIds: unknown[] = [];
     const catalog = fakePool((text, values) => {
-      if (text.includes("FROM catalog_discovery")) {
-        linkedIds.push(...values);
-        return [catalogRow("catalog-published")];
-      }
-      if (text.includes("FROM catalog_media"))
-        return [
-          mediaRow("catalog-published", 0, "media-one"),
-          mediaRow("catalog-published", 1, "media-two"),
-        ];
-      return [];
+      if (!text.includes("FROM catalog_discovery")) return [];
+      linkedIds.push(...values);
+      return [
+        catalogRow("catalog-published", "media-one"),
+        catalogRow("catalog-textual", null),
+      ];
     });
     const record = await new PostgresCommunityDiscoveryAdapter(app.pool, {
       catalogPool: catalog.pool,
     }).timeline();
-    expect(linkedIds).toEqual([["catalog-published", "catalog-unpublished"]]);
-    expect(catalog.statements.join("\n")).not.toContain("LIMIT 10001");
+    expect(linkedIds).toEqual([
+      ["catalog-published", "catalog-textual", "catalog-unpublished"],
+    ]);
+    // One statement: no discovery source, card text or contributor is read.
+    expect(
+      catalog.statements.filter((text) => text.includes("SELECT")),
+    ).toHaveLength(1);
+    expect(catalog.statements.join("\n")).not.toMatch(
+      /LIMIT 10001|catalog_entries|catalog_contributors/u,
+    );
     expect(catalog.statements).toContain(
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
@@ -186,16 +182,34 @@ describe("timeline discovery adapter", () => {
     expect(record.entries.map(({ id, catalogId }) => [id, catalogId])).toEqual([
       ["unlinked", null],
       ["published", "catalog-published"],
+      ["textual", "catalog-textual"],
       ["unpublished", null],
     ]);
-    // One image per row: the projection's gallery stays out of the record.
-    expect(record.cards).toHaveLength(1);
-    expect(record.cards[0]).toMatchObject({
-      target: { type: "catalog", id: "catalog-published" },
-      media: { type: "catalog", id: "media-one" },
-    });
-    expect(record.cards[0]).not.toHaveProperty("gallery");
-    expect(record.cards[0]).not.toHaveProperty("mediaCount");
+    const identity = {
+      title: "已发布记录",
+      aliases: [],
+      kind: "inscription",
+      authorId: null,
+      firstPublishedAt: null,
+    };
+    expect(record.cards).toEqual([
+      {
+        ...identity,
+        target: { type: "catalog", id: "catalog-published" },
+        media: {
+          type: "catalog",
+          id: "media-one",
+          objectKey: "display/media-one",
+          width: 1200,
+          height: 800,
+        },
+      },
+      {
+        ...identity,
+        target: { type: "catalog", id: "catalog-textual" },
+        media: null,
+      },
+    ]);
   });
 });
 
@@ -252,7 +266,7 @@ describe("timeline service", () => {
           ]),
         ),
     );
-    const timeline = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: [
           entry("plain"),
@@ -309,7 +323,7 @@ describe("timeline service", () => {
       width: 1200,
       height: 800,
     });
-    const timeline = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: [
           entry("plain"),
@@ -368,7 +382,7 @@ describe("timeline service", () => {
         return new Map();
       },
     );
-    const timeline = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: [
           entry("plain"),
@@ -427,7 +441,7 @@ describe("timeline service", () => {
       },
     );
     const ids = Array.from({ length: 60 }, (_, at) => at);
-    const timeline = await serviceFor(
+    const { timeline } = await serviceFor(
       {
         entries: ids.map((at) => entry(`row-${at}`, `catalog-${at}`)),
         cards: ids.map((at) =>
@@ -443,10 +457,185 @@ describe("timeline service", () => {
     expect(resolveMany.mock.calls.length).toBeLessThan(16);
   });
 
+  it("resolves any number of images, a thousand at a time", async () => {
+    const batches: number[] = [];
+    const refused = new Set([1_500, 2_000, 2_001, 2_002]);
+    const resolveMany = vi.fn(
+      async (locators: Parameters<StorageUrlResolver["resolveMany"]>[0]) => {
+        batches.push(locators.length);
+        // The lookups behind a card batch refuse a larger one.
+        if (locators.length > 1_000) throw new Error("batch too large");
+        if (
+          locators.some(({ mediaId }) =>
+            refused.has(Number(mediaId.slice("media-".length))),
+          )
+        )
+          throw new Error("COS object key invalid");
+        return new Map(
+          locators.map(({ mediaId }) => [
+            mediaId,
+            "https://media.example.invalid/approved.webp",
+          ]),
+        );
+      },
+    );
+    const ids = Array.from({ length: 2_003 }, (_, at) => at);
+    const { timeline } = await serviceFor(
+      {
+        entries: ids.map((at) => entry(`row-${at}`, `catalog-${at}`)),
+        cards: ids.map((at) =>
+          card(`catalog-${at}`, linkedImage(`media-${at}`)),
+        ),
+      },
+      { resolveMany },
+    ).timeline();
+    expect(batches[0]).toBe(1_000);
+    // The last batch holds three records, all bad: no outage, because images
+    // resolved before it.
+    expect(
+      timeline.entries.flatMap(({ id, media }) => (media ? [] : [id])),
+    ).toEqual([...refused].map((at) => `row-${at}`));
+  });
+
+  /** Resolves every image but the broken ones, as a fault leaves them. */
+  const resolverWithout = (...broken: string[]) => ({
+    resolveMany: async (
+      locators: Parameters<StorageUrlResolver["resolveMany"]>[0],
+    ) => {
+      if (locators.some(({ mediaId }) => broken.includes(mediaId)))
+        throw new Error("COS object key invalid");
+      return new Map(
+        locators.map(({ mediaId }) => [
+          mediaId,
+          `https://media.example.invalid/${mediaId}.webp`,
+        ]),
+      );
+    },
+  });
+  const linkedPair = {
+    entries: [entry("good", "catalog-good"), entry("bad", "catalog-bad")],
+    cards: [
+      card("catalog-good", linkedImage("media-good")),
+      card("catalog-bad", linkedImage("media-bad")),
+    ],
+  };
+
+  it("borrows an image that does not resolve from the kept ones, and lends it on", async () => {
+    const kept = await serviceFor(linkedPair, resolverWithout()).timeline();
+    expect(kept).toMatchObject({ fellBack: false });
+    // The row was renamed meanwhile: only the image is borrowed.
+    const [good, bad] = linkedPair.entries;
+    const next = {
+      ...linkedPair,
+      entries: [good!, { ...bad!, fullTitle: "虚构改题" }],
+    };
+    let images = kept.images;
+    for (let build = 0; build < 2; build += 1) {
+      const read = await serviceFor(
+        next,
+        resolverWithout("media-bad"),
+      ).timeline(images);
+      expect(read).toMatchObject({ fellBack: true });
+      expect(read.timeline.entries.map(({ media }) => media)).toEqual([
+        kept.timeline.entries[0]!.media,
+        { ...kept.timeline.entries[1]!.media, alt: "虚构改题" },
+      ]);
+      images = read.images;
+    }
+    expect(images).toEqual(kept.images);
+  });
+
+  it("borrows no other image: neither a replaced one nor a withdrawn record's", async () => {
+    const { images } = await serviceFor(
+      linkedPair,
+      resolverWithout(),
+    ).timeline();
+    const read = async (media: TimelineRecord["cards"][number]["media"]) =>
+      serviceFor(
+        {
+          ...linkedPair,
+          cards: [linkedPair.cards[0]!, card("catalog-bad", media)],
+        },
+        resolverWithout("media-bad", "media-new"),
+      ).timeline(images);
+    for (const replacement of [
+      linkedImage("media-new"),
+      // The same media id under another object is another image as well.
+      { ...linkedImage("media-bad"), objectKey: "display/media-new" },
+    ]) {
+      const { timeline, ...assembled } = await read(replacement);
+      expect(timeline.entries[1]!.media).toBeNull();
+      expect(assembled).toMatchObject({ fellBack: false });
+      expect(assembled.images.size).toBe(1);
+    }
+    // A record without an image lacks none, and an unpublished one has no card.
+    for (const cards of [
+      [linkedPair.cards[0]!, card("catalog-bad", null)],
+      [linkedPair.cards[0]!],
+    ]) {
+      const { timeline, ...assembled } = await serviceFor(
+        { ...linkedPair, cards },
+        resolverWithout("media-bad"),
+      ).timeline(images);
+      expect(timeline.entries[1]!.media).toBeNull();
+      expect(assembled).toMatchObject({ fellBack: false });
+    }
+  });
+
+  it("says how long its signed image URLs answer, once it holds one", async () => {
+    const candidates = {
+      ...linkedImage("media-good"),
+      renditions: [
+        {
+          key: "synthetic-display",
+          width: 1200,
+          height: 800,
+          contentType: "image/webp" as const,
+          level: "display" as const,
+        },
+      ],
+    };
+    const lifetime = async (
+      media: TimelineRecord["cards"][number]["media"],
+      resolver: StorageUrlResolver,
+    ) =>
+      (
+        await serviceFor(
+          {
+            entries: [entry("row", "catalog-row")],
+            cards: [card("catalog-row", media)],
+          },
+          resolver,
+        ).timeline()
+      ).urlTtlSeconds;
+    const signing: StorageUrlResolver = {
+      ...resolverWithout(),
+      urlTtlSeconds: 300,
+      resolveKeys: async (keys) =>
+        new Map(
+          keys.map((key) => [key, `https://media.example.invalid/${key}.webp`]),
+        ),
+    };
+    expect(await lifetime(linkedImage("media-good"), signing)).toBe(300);
+    // Published candidates stand under URLs that never end.
+    expect(await lifetime(candidates, signing)).toBeUndefined();
+    // Their delivery is off: the approved image is signed again.
+    expect(
+      await lifetime(candidates, {
+        ...signing,
+        resolveKeys: async () => new Map(),
+      }),
+    ).toBe(300);
+    expect(await lifetime(null, signing)).toBeUndefined();
+    expect(
+      await lifetime(linkedImage("media-good"), resolverWithout()),
+    ).toBeUndefined();
+  });
+
   it("never reaches media resolution for rows without a link", async () => {
     const resolveMany = vi.fn(async () => new Map());
     const catalogFacts = vi.fn(async () => new Map());
-    const timeline = await serviceFor(
+    const { timeline } = await serviceFor(
       { entries: [entry("plain")], cards: [] },
       { resolveMany, catalogFacts } as unknown as StorageUrlResolver,
     ).timeline();
@@ -465,6 +654,63 @@ describe("timeline service", () => {
   });
 });
 
+/** Synthetic signing credentials for this unit test only. */
+const SYNTHETIC_COS_ID = "synthetic_unit_id";
+const SYNTHETIC_COS_KEY = "synthetic_unit_key";
+
+describe("the kept list over the service and the Production signer", () => {
+  it("never answers an image URL with less than half its life left", async () => {
+    const start = 1_788_820_000;
+    let seconds = 0;
+    const service = serviceFor(
+      {
+        entries: [entry("row", "catalog-row")],
+        cards: [
+          card("catalog-row", {
+            type: "catalog",
+            id: "media-one" as MediaId,
+            objectKey: `display/v1/media_${"a".repeat(32)}/${"b".repeat(64)}.webp`,
+            width: 1200,
+            height: 800,
+          }),
+        ],
+      },
+      new ProductionCosStorageUrlResolver(
+        {
+          bucket: "synthetic-example-1250000000",
+          region: "ap-guangzhou",
+          mediaOrigin: "https://media.example.invalid",
+          credentials: async () => ({
+            secretId: SYNTHETIC_COS_ID,
+            secretKey: SYNTHETIC_COS_KEY,
+          }),
+        },
+        { now: () => (start + seconds) * 1_000 },
+      ),
+    );
+    const kept = new TimelineSnapshots(() => seconds * 1_000).buildWith(
+      (images) => service.timeline(images),
+    );
+    /** Seconds the image URL a reader gets now still answers. */
+    const left = async () => {
+      const { list } = await kept.read();
+      const { entries } = timelineSchema.parse(
+        JSON.parse(list.json.toString("utf8")),
+      );
+      const [, end] = new URL(entries[0]!.media!.src).searchParams
+        .get("q-sign-time")!
+        .split(";");
+      return Number(end) - start - seconds;
+    };
+    expect(await left()).toBe(300);
+    // The first reader after a quiet stretch of any length.
+    for (const quiet of [149, 150, 299, 301, 420, 599, 600, 3_600]) {
+      seconds += quiet;
+      expect(await left(), `${quiet} s`).toBeGreaterThan(149);
+    }
+  });
+});
+
 const servers = new Set<Server>();
 afterEach(async () => {
   await Promise.all(
@@ -474,7 +720,10 @@ afterEach(async () => {
     }),
   );
 });
-const backend = async (discoveryPort?: unknown) => {
+const backend = async (
+  discoveryPort?: unknown,
+  timelinePostsPort?: unknown,
+) => {
   const server = createBackendServer(
     createBackendApplication({
       nodeEnv: "development",
@@ -487,6 +736,9 @@ const backend = async (discoveryPort?: unknown) => {
       ...(discoveryPort === undefined
         ? {}
         : { discoveryPort: discoveryPort as CommunityDiscoveryPort }),
+      ...(timelinePostsPort === undefined
+        ? {}
+        : { timelinePostsPort: timelinePostsPort as TimelinePostsPort }),
     }),
   );
   servers.add(server);
@@ -494,59 +746,278 @@ const backend = async (discoveryPort?: unknown) => {
   return `http://${address.address}:${address.port}/v1/community/timeline`;
 };
 
-describe("GET /v1/community/timeline", () => {
-  it("answers a guest with the validated timeline, uncached", async () => {
-    const timeline = vi.fn(async () => ({
-      entries: [entry("plain")],
-      cards: [],
-    }));
-    const response = await fetch(await backend({ timeline }));
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(response.headers.get("vary")).toBe("Authorization");
-    expect(timelineSchema.parse(await response.json())).toEqual({
-      entries: [{ ...entry("plain"), media: null }],
-    });
-    expect(timeline).toHaveBeenCalledOnce();
+/** One answer as it is on the wire: fetch would unpack it. */
+const raw = (url: string, headers: Record<string, string> = {}) =>
+  new Promise<{
+    status: number;
+    headers: IncomingHttpHeaders;
+    body: Buffer;
+  }>((resolve, reject) => {
+    httpRequest(url, { headers }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      response.on("end", () =>
+        resolve({
+          status: response.statusCode!,
+          headers: response.headers,
+          body: Buffer.concat(chunks),
+        }),
+      );
+    })
+      .on("error", reject)
+      .end();
   });
 
-  it("rejects any query string before reading", async () => {
-    const timeline = vi.fn();
-    const response = await fetch(`${await backend({ timeline })}?year=650`);
-    expect(response.status).toBe(422);
-    expect(apiErrorSchema.parse(await response.json()).error.code).toBe(
-      "INVALID_INPUT",
+describe("the timeline reads", () => {
+  const discovery = () => ({
+    timeline: vi.fn(async () => ({
+      entries: [
+        { ...entry("early"), startYear: -300, endYear: -300 },
+        entry("plain"),
+      ],
+      cards: [],
+    })),
+  });
+  /** Every read of the list: its path, its schema and how long it holds. */
+  const reads = async (base: string) => {
+    const manifest = timelineManifestSchema.parse(
+      JSON.parse((await raw(`${base}/manifest`)).body.toString("utf8")),
     );
+    return [
+      {
+        url: base,
+        tag: manifest.version,
+        cache: "private, no-cache",
+        schema: timelineSchema,
+      },
+      {
+        url: `${base}/manifest`,
+        tag: manifest.version,
+        cache: "private, no-cache",
+        schema: timelineManifestSchema,
+      },
+      ...manifest.parts.map(({ id }) => ({
+        url: `${base}/parts/${id}`,
+        tag: id,
+        cache: "private, max-age=2592000, immutable",
+        schema: timelinePartSchema,
+      })),
+    ];
+  };
+
+  it("answer a guest the whole list, or a manifest and parts holding the same rows", async () => {
+    const port = discovery();
+    const base = await backend(port);
+    const whole = await fetch(base);
+    expect(whole.status).toBe(200);
+    // The body installed apps have always read.
+    expect(await whole.text()).toBe(
+      JSON.stringify({
+        entries: [
+          { ...entry("early"), startYear: -300, endYear: -300, media: null },
+          { ...entry("plain"), media: null },
+        ],
+      }),
+    );
+    const listed = timelineManifestSchema.parse(
+      await (await fetch(`${base}/manifest`)).json(),
+    );
+    expect(listed.parts).toHaveLength(1);
+    expect(
+      timelinePartSchema
+        .parse(
+          await (await fetch(`${base}/parts/${listed.parts[0]!.id}`)).json(),
+        )
+        .entries.map(({ id }) => id),
+    ).toEqual(["early", "plain"]);
+    // Assembled once, whoever reads and however often.
+    expect(port.timeline).toHaveBeenCalledOnce();
+  });
+
+  it("carry their entity tag, and a coding only for a request that takes it", async () => {
+    const base = await backend(discovery());
+    for (const { url, tag, cache, schema } of await reads(base)) {
+      const plain = await raw(url);
+      expect(plain.status, url).toBe(200);
+      expect(plain.headers).toMatchObject({
+        etag: `"${tag}"`,
+        "cache-control": cache,
+        vary: "Accept-Encoding",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": String(plain.body.byteLength),
+      });
+      expect(plain.headers).not.toHaveProperty("content-encoding");
+      expect(
+        schema.safeParse(JSON.parse(plain.body.toString("utf8"))).success,
+      ).toBe(true);
+      for (const [accepted, coding, unpack] of [
+        ["gzip, deflate, br, zstd", "br", brotliDecompressSync],
+        ["BR;q=0.1, gzip", "br", brotliDecompressSync],
+        ["gzip;q=0, br", "br", brotliDecompressSync],
+        ["gzip", "gzip", gunzipSync],
+        ["br;q=0, GZIP;q=0.2", "gzip", gunzipSync],
+        // Brotli only for a client that names it.
+        ["deflate, *;q=0.5", "gzip", gunzipSync],
+      ] as const) {
+        const packed = await raw(url, { "accept-encoding": accepted });
+        expect(packed.headers, accepted).toMatchObject({
+          "content-encoding": coding,
+          etag: `"${tag}"`,
+          "cache-control": cache,
+          vary: "Accept-Encoding",
+          "content-length": String(packed.body.byteLength),
+        });
+        expect(unpack(packed.body).equals(plain.body)).toBe(true);
+      }
+      for (const refused of [
+        "gzip;q=0",
+        "identity",
+        "deflate, zstd",
+        "*;q=0",
+        "gzip;q=0, *",
+        "gzip; q=0.0, br;q=0",
+        "gzip;q=high",
+      ]) {
+        const packed = await raw(url, { "accept-encoding": refused });
+        expect(packed.headers, refused).not.toHaveProperty("content-encoding");
+        expect(packed.body.equals(plain.body)).toBe(true);
+      }
+    }
+  });
+
+  it("answer 304 without a body to a reader that names the current tag", async () => {
+    const base = await backend(discovery());
+    for (const { url, tag, cache } of await reads(base)) {
+      for (const header of [
+        `"${tag}"`,
+        `W/"${tag}"`,
+        `"other", W/"${tag}" , "more"`,
+        "*",
+      ]) {
+        const held = await raw(url, {
+          "if-none-match": header,
+          "accept-encoding": "gzip",
+        });
+        expect(held.status, header).toBe(304);
+        expect(held.body.byteLength).toBe(0);
+        expect(held.headers).toMatchObject({
+          etag: `"${tag}"`,
+          "cache-control": cache,
+          vary: "Accept-Encoding",
+        });
+        expect(held.headers).not.toHaveProperty("content-encoding");
+      }
+      expect(
+        (await raw(url, { "if-none-match": `"${"0".repeat(32)}"` })).status,
+      ).toBe(200);
+    }
+  });
+
+  it("answer an empty timeline with an empty list and a manifest without parts", async () => {
+    const base = await backend({
+      timeline: async () => ({ entries: [], cards: [] }),
+    });
+    expect(await (await fetch(base)).text()).toBe('{"entries":[]}');
+    expect(
+      timelineManifestSchema.parse(
+        await (await fetch(`${base}/manifest`)).json(),
+      ).parts,
+    ).toEqual([]);
+  });
+
+  // An entry id may be any slug, so these two name rows as well.
+  it("leave the posts of rows named parts and manifest where they are", async () => {
+    const listTimelinePosts = vi.fn(async () => ({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+    }));
+    const base = await backend(discovery(), { listTimelinePosts });
+    for (const id of ["parts", "manifest"])
+      expect(await (await fetch(`${base}/${id}/posts`)).json()).toMatchObject({
+        items: [],
+        total: 0,
+      });
+    expect(
+      listTimelinePosts.mock.calls.map((call: unknown[]) => call[0]),
+    ).toEqual(["parts", "manifest"]);
+  });
+
+  it("find no part the current list does not hold, and never cache that", async () => {
+    const base = await backend(discovery());
+    const [held] = timelineManifestSchema.parse(
+      await (await fetch(`${base}/manifest`)).json(),
+    ).parts;
+    for (const id of [
+      "0".repeat(32),
+      held!.id.toUpperCase(),
+      "manifest",
+      "constructor",
+      "%ZZ",
+    ]) {
+      const response = await fetch(`${base}/parts/${id}`, {
+        headers: { "if-none-match": "*" },
+      });
+      expect(response.status, id).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(apiErrorSchema.parse(await response.json()).error.code).toBe(
+        "ITEM_NOT_FOUND",
+      );
+    }
+    for (const path of ["/parts", `/parts/${held!.id}/more`, "/manifest/x"])
+      expect((await fetch(`${base}${path}`)).status, path).toBe(404);
+  });
+
+  it("reject any query string before reading", async () => {
+    const timeline = vi.fn();
+    const base = await backend({ timeline });
+    for (const url of [
+      `${base}?year=650`,
+      `${base}/manifest?v=1`,
+      `${base}/parts/${"0".repeat(32)}?v=1`,
+    ]) {
+      const response = await fetch(url);
+      expect(response.status, url).toBe(422);
+      expect(apiErrorSchema.parse(await response.json()).error.code).toBe(
+        "INVALID_INPUT",
+      );
+    }
     expect(timeline).not.toHaveBeenCalled();
   });
 
-  it("answers 503 for a row the contract refuses, without echoing it", async () => {
-    const response = await fetch(
-      await backend({
-        timeline: async () => ({
-          entries: [{ ...entry("broken"), startYear: 0, endYear: 0 }],
-          cards: [],
-        }),
+  it("answer 503 for a row the contract refuses, without echoing it", async () => {
+    const base = await backend({
+      timeline: async () => ({
+        entries: [{ ...entry("broken"), startYear: 0, endYear: 0 }],
+        cards: [],
       }),
-    );
-    expect(response.status).toBe(503);
-    const text = await response.text();
-    expect(apiErrorSchema.parse(JSON.parse(text)).error.code).toBe(
-      "SERVICE_UNAVAILABLE",
-    );
-    expect(text).not.toContain("虚构broken");
-  });
-
-  it("is not a route without a discovery port", async () => {
-    expect((await fetch(await backend())).status).toBe(404);
-  });
-
-  it("is a read: another method is not routed", async () => {
-    const timeline = vi.fn();
-    const response = await fetch(await backend({ timeline }), {
-      method: "POST",
     });
-    expect(response.status).toBeGreaterThanOrEqual(400);
+    for (const path of ["", "/manifest", `/parts/${"0".repeat(32)}`]) {
+      const response = await fetch(`${base}${path}`);
+      expect(response.status, path).toBe(503);
+      const text = await response.text();
+      expect(apiErrorSchema.parse(JSON.parse(text)).error.code).toBe(
+        "SERVICE_UNAVAILABLE",
+      );
+      expect(text).not.toContain("虚构broken");
+    }
+  });
+
+  it("are no routes without a discovery port", async () => {
+    const base = await backend();
+    for (const path of ["", "/manifest", `/parts/${"0".repeat(32)}`])
+      expect((await fetch(`${base}${path}`)).status, path).toBe(404);
+  });
+
+  it("are reads: another method is not routed", async () => {
+    const timeline = vi.fn();
+    const base = await backend({ timeline });
+    for (const path of ["", "/manifest", `/parts/${"0".repeat(32)}`])
+      expect(
+        (await fetch(`${base}${path}`, { method: "POST" })).status,
+        path,
+      ).toBeGreaterThanOrEqual(400);
     expect(timeline).not.toHaveBeenCalled();
   });
 });

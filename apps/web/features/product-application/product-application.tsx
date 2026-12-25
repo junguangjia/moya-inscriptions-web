@@ -285,7 +285,10 @@ const AuthorProduct = ({
                       </DiscoveryFeed>
                     )}
                     renderTimeline={(active) => (
-                      <LiveTimeline active={active} />
+                      <LiveTimeline
+                        active={active}
+                        start={preview.states.home.timelineStart}
+                      />
                     )}
                     settingsHost={
                       <ProductSettingsHost

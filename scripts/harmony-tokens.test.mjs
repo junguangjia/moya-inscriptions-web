@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -49,7 +55,13 @@ test("tracked HarmonyOS generated tokens pass --check and fail on drift", async 
 
   const temp = mkdtempSync(join(tmpdir(), "artvenn-harmony-tokens-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
-  for (const name of ["colors", "layout", "typography", "motion", "materials"]) {
+  for (const name of [
+    "colors",
+    "layout",
+    "typography",
+    "motion",
+    "materials",
+  ]) {
     const src = join("packages/design-tokens/src", `${name}.ts`);
     const dest = join(temp, src);
     mkdirSync(dirname(dest), { recursive: true });
@@ -59,6 +71,9 @@ test("tracked HarmonyOS generated tokens pass --check and fail on drift", async 
   await assert.doesNotReject(() => runHarmonyTokens(["--check"], temp));
 
   const target = join(temp, OUTPUTS.lightColors);
-  writeFileSync(target, readFileSync(target, "utf8").replace("#F4F0E6", "#000000"));
+  writeFileSync(
+    target,
+    readFileSync(target, "utf8").replace("#F4F0E6", "#000000"),
+  );
   await assert.rejects(() => runHarmonyTokens(["--check"], temp), /stale/u);
 });

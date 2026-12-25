@@ -95,6 +95,18 @@ describe("production COS signing without Pilot policy", () => {
     expect(refreshed.pathname).toBe(first.pathname);
   });
 
+  it("says how long its URLs answer, as configured or 300 seconds", () => {
+    expect(new ProductionCosStorageUrlResolver(options()).urlTtlSeconds).toBe(
+      300,
+    );
+    expect(
+      new ProductionCosStorageUrlResolver({
+        ...options(),
+        signedUrlTtlSeconds: 120,
+      }).urlTtlSeconds,
+    ).toBe(120);
+  });
+
   it("binds the official SDK signature to the object, custom host and signed query", async () => {
     const resolver = new ProductionCosStorageUrlResolver(options(), {
       now: () => now,

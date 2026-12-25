@@ -203,6 +203,33 @@ describe("live Catalog delivery locator identity", () => {
     ).toBe(plan.length * 2);
   });
 
+  it("looks at each rendition once, however many pictures a batch holds", async () => {
+    const sources = Array.from({ length: 400 }, (_, at) => pair(`many-${at}`));
+    const { pool, query } = mockProjectionPool();
+    const answer = query.getMockImplementation()!;
+    let identityReads = 0;
+    query.mockImplementation(async (sql, values) => {
+      const { rows } = await answer(sql, values);
+      return {
+        rows: rows.map((row) => ({
+          ...row,
+          get media_id() {
+            identityReads += 1;
+            return row.media_id;
+          },
+        })),
+      };
+    });
+    const result = await readCatalogDeliveryProjection(
+      pool,
+      sources,
+      catalogExpectedRenditions,
+    );
+    expect(result.size).toBe(sources.length);
+    // Every picture against every rendition was 400 times as many.
+    expect(identityReads).toBe(sources.length * plan.length);
+  });
+
   it("retains the input bound before deduplicating repeated locators", async () => {
     const { pool, query } = mockProjectionPool();
     await expect(

@@ -28,6 +28,8 @@ import {
   contentCollectionPageSchema,
   inscriptionFilterOptionsSchema,
   timelineSchema,
+  timelineManifestSchema,
+  timelinePartSchema,
   timelinePostCountsSchema,
   contentTimelineEntrySchema,
   contentStateSchema,
@@ -150,6 +152,11 @@ const request = async <T>(
     signal?: AbortSignal;
     upload?: Blob;
     requestId?: string;
+    /** The answer is the same for every account: a change of it refuses nothing. */
+    everyAccount?: boolean;
+    /** Only an answer for every account may stay in the browser's cache. */
+    cache?: "default" | "no-cache" | "reload";
+    timeoutMs?: number;
   } = {},
 ): Promise<T> => {
   const epoch = accountEpoch;
@@ -165,7 +172,7 @@ const request = async <T>(
     queueRead || (method === "GET" && !options.accountScoped)
       ? {}
       : { "x-author-account": expectedAccount! };
-  const signals = [AbortSignal.timeout(15000)];
+  const signals = [AbortSignal.timeout(options.timeoutMs ?? 15000)];
   if (options.signal) signals.push(options.signal);
   if (method === "GET" || queueRead) {
     const documentSignal = documentReadSignal();
@@ -181,7 +188,7 @@ const request = async <T>(
     signal.throwIfAborted();
     const response = await fetch(`/api/community/${path}`, {
       method: options.method ?? "GET",
-      cache: "no-store",
+      cache: options.cache ?? "no-store",
       credentials: "same-origin",
       redirect: "error",
       signal,
@@ -249,7 +256,7 @@ const request = async <T>(
     const result = schema.parse(
       response.status === 204 ? null : await response.json(),
     );
-    if (epoch !== accountEpoch)
+    if (!options.everyAccount && epoch !== accountEpoch)
       throw new AuthorRequestError(
         401,
         "账户状态已变化，请重试读取",
@@ -384,8 +391,26 @@ export const authorClient = {
       inscriptionFilterOptionsSchema,
       signal ? { signal } : {},
     ),
-  timeline: (signal?: AbortSignal) =>
-    request("timeline", timelineSchema, { ...(signal ? { signal } : {}) }),
+  timeline: () => request("timeline", timelineSchema, { everyAccount: true }),
+  /**
+   * timeline-fast-load-v1: the list's manifest. It is asked for every time,
+   * and an unchanged one costs no body (304).
+   */
+  timelineManifest: () =>
+    request("timeline/manifest", timelineManifestSchema, {
+      everyAccount: true,
+      cache: "no-cache",
+    }),
+  /**
+   * One part of the list. Its id names its content, so the browser keeps it
+   * and a later visit takes it from there. `again` reads past a kept copy.
+   */
+  timelinePart: (id: string, again = false) =>
+    request(`timeline/parts/${encodeURIComponent(id)}`, timelinePartSchema, {
+      everyAccount: true,
+      cache: again ? "reload" : "default",
+      timeoutMs: 45000,
+    }),
   // timeline-posts-v1: posts attached to timeline rows, read per viewer (the
   // viewer's own self-only posts count for them alone), so the answers of one
   // account never stand for another's.

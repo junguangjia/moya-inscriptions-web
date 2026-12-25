@@ -14,7 +14,7 @@ import {
 import path from "node:path";
 
 import { PostgresNotificationAdapter } from "@moya/community-postgres";
-import { NotificationSignals } from "@moya/backend-runtime";
+import { NotificationSignals, TimelineSnapshots } from "@moya/backend-runtime";
 import {
   createDevelopmentPublishingDirectUploads,
   PublishingDirectUploadService,
@@ -163,6 +163,11 @@ export interface PreparedProductionBackend {
   readonly readinessCheck: () => Promise<void>;
   readonly requestListener: RequestListener;
   readonly runtimeConfig: RuntimeConfig;
+  /**
+   * Finishes the Home timeline in memory before the listener opens, so the
+   * first visitor does not wait for it: at most 5 s, and it never rejects.
+   */
+  readonly warmUp: () => Promise<void>;
   /**
    * Starts notifications and, when media is configured, publishing work
    * once the listener is up.
@@ -490,7 +495,13 @@ export const prepareProductionBackend = async (
     ),
   });
   const upstreamCatalogResolver = catalogUrlResolver;
+  // Both wrappers pass on how long the signed URLs of resolveMany answer.
+  const urlTtl =
+    upstreamCatalogResolver.urlTtlSeconds === undefined
+      ? {}
+      : { urlTtlSeconds: upstreamCatalogResolver.urlTtlSeconds };
   catalogUrlResolver = {
+    ...urlTtl,
     resolveMany: (locators) =>
       upstreamCatalogResolver.resolveMany(
         locators.filter(
@@ -517,6 +528,7 @@ export const prepareProductionBackend = async (
   const existingCatalogResolver = catalogUrlResolver;
   if (allowsEdgeDelivery(publicationConfig))
     catalogUrlResolver = {
+      ...urlTtl,
       resolveMany: (locators) => existingCatalogResolver.resolveMany(locators),
       ...(existingCatalogResolver.catalogFacts
         ? { catalogFacts: existingCatalogResolver.catalogFacts }
@@ -807,6 +819,7 @@ export const prepareProductionBackend = async (
         notificationSignals.publish(ids),
       )
     : undefined;
+  const timelineSnapshots = new TimelineSnapshots();
   const closeResources = async (): Promise<void> => {
     // Running jobs finish or give their leases back before the pools close.
     await Promise.all([
@@ -1073,6 +1086,7 @@ export const prepareProductionBackend = async (
             ["listTimelinePosts"],
             deliveryOptions,
           ),
+          timelineSnapshots,
           directMessagePort: new PostgresDirectMessageAdapter(communityPool),
           feedbackPort: new PostgresFeedbackAdapter(communityPool),
           authorCommunityPort: withPublishedReads(
@@ -1149,6 +1163,7 @@ export const prepareProductionBackend = async (
       }),
     ),
     closeResources,
+    warmUp: () => timelineSnapshots.warmUp(),
     startBackgroundWork: () => {
       publishingWorker?.start();
       publicationWorkers.forEach((lane) => lane.start());
@@ -1163,6 +1178,7 @@ export const startProductionBackend = async (
   environment: RuntimeEnvironment,
 ): Promise<BackendProcessHandle> => {
   const prepared = await prepareProductionBackend(environment);
+  await prepared.warmUp();
   const handle = await startBackendProcess({
     closeResources: prepared.closeResources,
     listen: prepared.runtimeConfig,

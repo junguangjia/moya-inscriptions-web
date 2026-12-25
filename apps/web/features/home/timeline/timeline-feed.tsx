@@ -28,8 +28,10 @@ import {
   buildRailCells,
   buildTimelineIndex,
   buildTimelineRows,
+  closedTimelineEras,
   estimateRowHeight,
   estimateTextWidth,
+  measureByRuns,
   railCellIndexOfEra,
   railRowAt,
   rowIndexForEra,
@@ -50,16 +52,18 @@ import {
 import { useTimelineWindow } from "./use-timeline-window";
 import styles from "./timeline.module.css";
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, RefObject } from "react";
 import type { TimelineEntry } from "@moya/contracts";
 import type { AuthorDialogNavigationHandle } from "../../authors/author-dialog";
 import type { PresentationPlatform } from "../../shell/device-platform";
 import type { HomeFeedState } from "../home-feed";
 import type { TimelineDeckActions } from "./timeline-card-deck";
 import type {
+  TimelineEra,
   TimelineGroupRow,
   TimelineRow,
   TimelineRowLayout,
+  TimelineStart,
   TimelineTextMeasure,
 } from "./timeline-model";
 import type { TimelineEntryPostsActions } from "./timeline-entry-posts";
@@ -80,6 +84,10 @@ const RAIL_CELL_MIN = 14;
 const EMPTY_ENTRIES: readonly TimelineEntry[] = [];
 const EMPTY_ROWS: readonly TimelineRow[] = [];
 const NO_POST_COUNTS: ReadonlyMap<string, number> = new Map();
+
+/** The year the address asks for, null for none or one the feed never writes. */
+const readAddressYear = () =>
+  parseYearParam(new URL(window.location.href).searchParams.get("year"));
 
 /**
  * The entry a row should show as opening: its own, or one of an opened
@@ -107,8 +115,12 @@ export const resolveTimelineLayout = (
   return platform === "phone" ? "phone" : "tablet";
 };
 
-/** Canvas width when it is available; the character estimate otherwise. */
-const createTextMeasure = (): TimelineTextMeasure => {
+/**
+ * Canvas width when it is available; the character estimate otherwise. A canvas
+ * is slow on a phone, and every row is measured before the first paint, so it
+ * is asked for the few widths the texts are made of (measureByRuns).
+ */
+export const createTextMeasure = (): TimelineTextMeasure => {
   if (typeof OffscreenCanvas === "undefined" || typeof document === "undefined")
     return estimateTextWidth;
   const context = new OffscreenCanvas(1, 1).getContext("2d");
@@ -131,16 +143,10 @@ const createTextMeasure = (): TimelineTextMeasure => {
     meta: `400 ${metaSize}px ${face}`,
     column: `400 ${TIMELINE_TEXT_SIZES.column}px ${face}`,
   } as const;
-  const widths = new Map<string, number>();
-  return (text, style) => {
-    const key = `${style}\n${text}`;
-    const known = widths.get(key);
-    if (known !== undefined) return known;
+  return measureByRuns((text, style) => {
     context.font = fonts[style];
-    const width = context.measureText(text).width;
-    widths.set(key, width);
-    return width;
-  };
+    return context.measureText(text).width;
+  });
 };
 
 type TimelineSheetState =
@@ -184,6 +190,8 @@ const CardSheet = ({
 
 export const TimelineFeed = ({
   active,
+  beginning,
+  feedRef,
   onMediaFailed,
   onPostsChanged,
   postCounts = NO_POST_COUNTS,
@@ -191,6 +199,14 @@ export const TimelineFeed = ({
   state,
 }: {
   readonly active: boolean;
+  /**
+   * timeline-fast-load-v1: the list's first headings, which came with the
+   * page. They stand here until `state` holds the whole list, which then
+   * takes their place in one step, row for row.
+   */
+  readonly beginning?: TimelineStart | undefined;
+  /** The feed's element, for a caller that has to see what covers it. */
+  readonly feedRef?: RefObject<HTMLDivElement | null> | undefined;
   /** A row's image failed; its URL may have expired. */
   readonly onMediaFailed?: (() => void) | undefined;
   /**
@@ -219,18 +235,31 @@ export const TimelineFeed = ({
     restoreActiveScrollTop,
   } = useProductShell();
   const openPostEditor = useOpenPostEditor();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const ownRef = useRef<HTMLDivElement>(null);
+  const rootRef = feedRef ?? ownRef;
   const listRef = useRef<HTMLDivElement>(null);
 
   // All panels mount and server-render: nothing is built until the feed has
   // been the active one, and the root stays one element across every state
   // because the pager observes `panel.firstElementChild` only once.
   const [activated, setActivated] = useState(false);
+  // `?year=` and the era beside it are read once, when the rows first exist. An
+  // address that still asks for a year goes there with the whole list, and the
+  // beginning is not shown before it.
+  const readUrlYear = useRef(false);
+  const [yearAsked, setYearAsked] = useState(false);
   useEffect(() => {
-    if (active) setActivated(true);
+    if (!active) return;
+    setActivated(true);
+    setYearAsked(!readUrlYear.current && readAddressYear() !== null);
   }, [active]);
 
-  const entries = state.state === "populated" ? state.items : EMPTY_ENTRIES;
+  const whole = state.state === "populated";
+  const start =
+    whole || yearAsked || beginning?.entries.length === 0
+      ? undefined
+      : beginning;
+  const entries = whole ? state.items : (start?.entries ?? EMPTY_ENTRIES);
   const ready = activated && entries.length > 0;
   const failed =
     state.state === "unavailable" ||
@@ -238,13 +267,22 @@ export const TimelineFeed = ({
     state.state === "empty" ||
     (state.state === "populated" && entries.length === 0);
 
+  /** Set while only the beginning is here: the headings it holds whole. */
+  const closed = useMemo(
+    () =>
+      start === undefined ? undefined : closedTimelineEras(start.manifest),
+    [start],
+  );
   const index = useMemo(() => buildTimelineIndex(entries), [entries]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const rows = useMemo(
-    () => (ready ? buildTimelineRows(index, expanded) : EMPTY_ROWS),
-    [expanded, index, ready],
+    () => (ready ? buildTimelineRows(index, expanded, closed) : EMPTY_ROWS),
+    [closed, expanded, index, ready],
   );
-  const cells = useMemo(() => buildRailCells(index, rows), [index, rows]);
+  const cells = useMemo(
+    () => buildRailCells(index, rows, closed),
+    [closed, index, rows],
+  );
 
   // A tablet keeps its platform across the wide width, so that width decides.
   // It is the viewport's: the wide list is narrower than the width it needs.
@@ -279,8 +317,11 @@ export const TimelineFeed = ({
 
   const latest = useRef({
     active,
+    cells,
+    index,
     position: null as ReturnType<typeof timelinePositionAt>,
-    rows: EMPTY_ROWS,
+    rows,
+    whole,
   });
   const writeYearToUrl = useCallback(() => {
     const { active: isActive, position, rows: current } = latest.current;
@@ -318,11 +359,37 @@ export const TimelineFeed = ({
     () => timelinePositionAt(rows, view.topIndex),
     [rows, view.topIndex],
   );
-  latest.current = { active, position, rows };
+  latest.current = { active, cells, index, position, rows, whole };
+
+  /** The reader has moved on: the feed has gone, or another layer is open. */
+  const movedOn = useCallback(
+    () =>
+      !latest.current.active ||
+      (rootRef.current?.closest("[inert]") ?? null) !== null ||
+      document.querySelector("dialog[open]") !== null,
+    [],
+  );
+  /*
+   * timeline-fast-load-v1: a jump and the 纪年 sheet need the whole list. While
+   * only its beginning is here the last one asked for waits, and is done as
+   * soon as the list is whole. Opening an entry or leaving the feed forgets it.
+   */
+  const waiting = useRef<(() => void) | null>(null);
+  const onWholeList = useCallback((act: () => void) => {
+    if (latest.current.whole) act();
+    else waiting.current = act;
+  }, []);
+  useEffect(() => {
+    if (!whole || !ready) return;
+    const act = waiting.current;
+    waiting.current = null;
+    if (act !== null && !movedOn()) act();
+  }, [movedOn, ready, whole]);
 
   // Past the feed, the URL no longer describes what the reader is looking at.
   const wasActive = useRef(active);
   useEffect(() => {
+    if (!active) waiting.current = null;
     if (wasActive.current && !active) {
       const url = new URL(window.location.href);
       const feed = url.searchParams.get("feed");
@@ -337,15 +404,12 @@ export const TimelineFeed = ({
     wasActive.current = active;
   }, [active]);
 
-  // `?year=` and the era beside it are read once, when the rows first exist.
-  const readUrlYear = useRef(false);
   useEffect(() => {
     if (!ready || !active || readUrlYear.current) return;
     readUrlYear.current = true;
-    const { searchParams } = new URL(window.location.href);
-    const year = parseYearParam(searchParams.get("year"));
+    const year = readAddressYear();
     if (year === null) return;
-    const named = searchParams.get("era");
+    const named = new URL(window.location.href).searchParams.get("era");
     const era = [...index.counts.keys()].find((held) => held === named);
     scrollToIndex(
       era === undefined
@@ -369,6 +433,7 @@ export const TimelineFeed = ({
   const [sheetClosing, setSheetClosing] = useState(false);
   const afterClose = useRef<(() => void) | null>(null);
   const openSheet = useCallback((next: TimelineSheetState) => {
+    waiting.current = null;
     afterClose.current = null;
     setSheetClosing(false);
     setSheet(next);
@@ -438,6 +503,7 @@ export const TimelineFeed = ({
   );
   const openEntry = useCallback(
     (entry: TimelineEntry, opener: HTMLElement) => {
+      waiting.current = null;
       const { counts, loaded } = countsRef.current;
       const known = counts.get(entry.id);
       if (entry.catalogId !== null || known !== undefined || loaded) {
@@ -470,12 +536,7 @@ export const TimelineFeed = ({
           if (controller.signal.aborted) return;
           pendingOpen.current = null;
           setOpeningId(null);
-          const gone =
-            !latest.current.active ||
-            !opener.isConnected ||
-            (rootRef.current?.closest("[inert]") ?? null) !== null ||
-            document.querySelector("dialog[open]") !== null;
-          if (gone) return;
+          if (movedOn() || !opener.isConnected) return;
           openSheet({
             kind: timelineDeckOpens(entry, total) ? "deck" : "card",
             entry,
@@ -483,7 +544,7 @@ export const TimelineFeed = ({
           });
         });
     },
-    [openSheet],
+    [movedOn, openSheet],
   );
   const actions = useMemo<TimelineRowActions>(
     () => ({
@@ -513,37 +574,52 @@ export const TimelineFeed = ({
     },
     [],
   );
-  const selectCell = useCallback(
-    (cellIndex: number) => {
-      const cell = cells[cellIndex];
-      if (cell === undefined || cell.count === 0) return;
-      const era = cell.eras.find(
-        (candidate) => (index.counts.get(candidate) ?? 0) > 0,
-      );
-      if (era !== undefined) scrollToIndex(rowIndexForEra(rows, era));
-    },
-    [cells, index, rows, scrollToIndex],
+  const selectEra = useCallback(
+    (era: TimelineEra) =>
+      onWholeList(() => {
+        const { index: held, rows: current } = latest.current;
+        // A heading that waited can turn out to have no rows.
+        if (held.counts.has(era)) scrollToIndex(rowIndexForEra(current, era));
+      }),
+    [onWholeList, scrollToIndex],
   );
+  const selectCell = useCallback(
+    (cellIndex: number) =>
+      onWholeList(() => {
+        const { cells: current, index: held } = latest.current;
+        const era = current[cellIndex]?.eras.find((candidate) =>
+          held.counts.has(candidate),
+        );
+        if (era !== undefined) selectEra(era);
+      }),
+    [onWholeList, selectEra],
+  );
+  const fingerDown = useRef(false);
   const dragHandlers = useMemo<TimelineRailDragHandlers>(
     () => ({
       onDragStart: () => {
         if (mediaTimer.current !== null)
           window.clearTimeout(mediaTimer.current);
         mediaTimer.current = null;
+        fingerDown.current = true;
         setMediaHeld(true);
       },
-      onDragMove: (cellIndex, fraction) => {
-        const cell = cells[cellIndex];
-        if (cell === undefined) return;
-        const rowIndex = railRowAt(cell, fraction);
-        setDrag((current) =>
-          current?.cellIndex === cellIndex && current.rowIndex === rowIndex
-            ? current
-            : { cellIndex, rowIndex },
-        );
-        scrollToIndexDuringDrag(rowIndex);
-      },
+      onDragMove: (cellIndex, fraction) =>
+        onWholeList(() => {
+          const cell = latest.current.cells[cellIndex];
+          if (cell === undefined) return;
+          const rowIndex = railRowAt(cell, fraction);
+          // A drag that waited may have ended: then only its place is kept.
+          if (fingerDown.current)
+            setDrag((current) =>
+              current?.cellIndex === cellIndex && current.rowIndex === rowIndex
+                ? current
+                : { cellIndex, rowIndex },
+            );
+          scrollToIndexDuringDrag(rowIndex);
+        }),
       onDragEnd: (tappedCell) => {
+        fingerDown.current = false;
         setDrag(null);
         mediaTimer.current = window.setTimeout(() => {
           mediaTimer.current = null;
@@ -552,7 +628,7 @@ export const TimelineFeed = ({
         if (tappedCell !== null) selectCell(tappedCell);
       },
     }),
-    [cells, scrollToIndexDuringDrag, selectCell],
+    [onWholeList, scrollToIndexDuringDrag, selectCell],
   );
   const dragPosition = useMemo(
     () => (drag === null ? null : timelinePositionAt(rows, drag.rowIndex)),
@@ -589,11 +665,19 @@ export const TimelineFeed = ({
     ready ? view.width : Number.POSITIVE_INFINITY,
   );
 
-  const barLabel = failed
-    ? "时间轴"
-    : state.state === "loading"
-      ? "正在载入"
-      : (position?.label ?? "");
+  const barLabel = ready
+    ? (position?.label ?? "")
+    : failed
+      ? "时间轴"
+      : state.state === "loading"
+        ? "正在载入"
+        : "";
+  // When the rest of the list fails to come the beginning keeps its rows, the
+  // message stands under them, and the controls are idle as while loading.
+  const usable = ready && !failed;
+  const unavailable = failed && !ready;
+  const openEra = (opener: HTMLElement) =>
+    onWholeList(() => openSheet({ kind: "era", opener }));
   const rendered = [];
   for (let at = view.start; at < view.end; at += 1) {
     const row = rows[at]!;
@@ -611,7 +695,8 @@ export const TimelineFeed = ({
           row.kind === "entry" ? (postCounts.get(row.entry.id) ?? 0) : 0
         }
         row={row}
-        rowCount={rows.length}
+        // -1 says the size is not known yet.
+        rowCount={whole ? rows.length : -1}
         top={view.offsets[at]!}
       />,
     );
@@ -622,18 +707,23 @@ export const TimelineFeed = ({
       actions={actions}
       active={active}
       barLabel={barLabel}
+      closed={closed}
       columns={columns}
       currentEra={position?.era ?? null}
       currentYear={currentYear}
-      failed={failed}
+      failed={unavailable}
       fixedFrame={fixedFrame}
       index={index}
-      onJumpToYear={(year) => scrollToIndex(rowIndexForYear(rows, year))}
-      onOpenEra={(opener) => openSheet({ kind: "era", opener })}
+      onJumpToYear={(year) =>
+        onWholeList(() =>
+          scrollToIndex(rowIndexForYear(latest.current.rows, year)),
+        )
+      }
+      onOpenEra={openEra}
       onOpenLegend={(opener) => openSheet({ kind: "legend", opener })}
-      onSelectEra={(era) => scrollToIndex(rowIndexForEra(rows, era))}
+      onSelectEra={selectEra}
       pinnedGroup={pinnedGroup}
-      ready={ready}
+      ready={usable}
       rulerBottom={portaled || browseOnly ? RULER_CLEARANCE : DOCK_CLEARANCE}
       viewportHeight={view.viewportHeight}
     />
@@ -674,14 +764,12 @@ export const TimelineFeed = ({
             aria-haspopup="dialog"
             className={styles.bar}
             data-timeline-position=""
-            disabled={!ready}
-            onClick={(event) =>
-              openSheet({ kind: "era", opener: event.currentTarget })
-            }
+            disabled={!usable}
+            onClick={(event) => openEra(event.currentTarget)}
             type="button"
           >
             <span>{barLabel}</span>
-            {ready ? (
+            {usable ? (
               <Icon
                 aria-hidden="true"
                 className={styles.chevronDown}
@@ -698,7 +786,7 @@ export const TimelineFeed = ({
               <span>保管</span>
             </div>
           ) : null}
-          {failed ? null : (
+          {unavailable ? null : (
             <div className={styles.railAnchor}>
               <TimelineRail
                 bubble={
@@ -716,7 +804,7 @@ export const TimelineFeed = ({
                 dragging={drag !== null}
                 handlers={dragHandlers}
                 onSelect={selectCell}
-                ready={ready}
+                ready={usable}
               />
             </div>
           )}
@@ -724,6 +812,7 @@ export const TimelineFeed = ({
       )}
       <div
         className={styles.list}
+        data-timeline-beginning={ready && !whole ? "" : undefined}
         data-timeline-list=""
         ref={listRef}
         role="list"
@@ -731,9 +820,15 @@ export const TimelineFeed = ({
       >
         {rendered}
       </div>
+      {ready && !whole && !failed ? (
+        <p className={styles.more} data-timeline-more="" role="status">
+          正在载入
+        </p>
+      ) : null}
       {failed ? (
         <section
           className={styles.failure}
+          data-after-rows={ready ? "" : undefined}
           data-home-feed-state={
             state.state === "populated" ? "empty" : state.state
           }

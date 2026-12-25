@@ -7,10 +7,7 @@ import {
   CommunityNamedConflictError,
   CommunityNotFoundError,
 } from "@moya/api";
-import {
-  TIMELINE_ENTRIES_MAXIMUM,
-  checkTimelineEntryWrite,
-} from "@moya/contracts/schemas";
+import { checkTimelineEntryWrite } from "@moya/contracts/schemas";
 import {
   markForAiOperator,
   operatorTimelineEntrySchema,
@@ -47,12 +44,12 @@ import type { Pool, PoolClient, QueryResultRow } from "pg";
  * Writes follow the receipted command of the Thread adapter: the AI write
  * limit, the shared content-operator lock (the import takes it too), the
  * receipt, the change, one content_operator_events row and the receipt row.
- * Inside the lock each write reads the stored set, applies its change and runs
- * the contract's write check over the set before and after it: a write is
- * refused only for what it makes worse, so a row that fails a text or length
- * rule after direct SQL or a contract change can always be fixed or hidden. A
- * change to the chapter or precision values ships with a data migration, since
- * the table's checks list the same values. Ids and
+ * Inside the lock each write reads what its change needs and runs the
+ * contract's write check over the rows it stores: a write is refused only for
+ * what it makes worse, so a row that fails a text or length rule after direct
+ * SQL or a contract change can always be fixed or hidden, and never for how
+ * many rows there are. A change to the chapter or precision values ships with a
+ * data migration, since the table's checks list the same values. Ids and
  * Catalog links stay unique by the table's keys, named below. The public read
  * itself lives in the discovery adapter.
  *
@@ -96,11 +93,10 @@ interface TimelineEntryRow extends QueryResultRow {
 
 const entryColumns = `entry_id,title,full_title,start_year,end_year,precision,date_label,on_axis,chapter,polity,disputed,
   group_id,group_title,province,holder,catalog_id,position,version,hidden_at,created_by,updated_by,created_at,updated_at`;
-const readOrder = "ORDER BY start_year,position,entry_id";
 /** The gap a new or reordered row leaves, so one row can move between two without renumbering. */
 const POSITION_STEP = 1024;
 
-/** A row's import fields in the contract's order: what the whole-set check reads. */
+/** A row's import fields in the contract's order: what the write check reads. */
 const importFields = (row: TimelineEntryRow) => ({
   id: row.entry_id,
   title: row.title,
@@ -142,25 +138,22 @@ const writtenValues = (entry: ImportFields) => [
 ];
 
 /** The end of a start year: its highest position plus a step, or 0 when it has no row. */
-const endOfYear = (
-  rows: readonly ImportFields[],
+const endOfYear = async (
+  db: PoolClient,
   startYear: number,
-): number => {
-  let highest: number | null = null;
-  for (const row of rows)
-    if (
-      row.startYear === startYear &&
-      (highest === null || row.position > highest)
+): Promise<number> => {
+  const highest = (
+    await db.query<{ position: number }>(
+      "SELECT position FROM community.timeline_entries WHERE start_year=$1 ORDER BY position DESC LIMIT 1",
+      [startYear],
     )
-      highest = row.position;
-  return highest === null ? 0 : highest + POSITION_STEP;
+  ).rows[0];
+  return highest === undefined ? 0 : highest.position + POSITION_STEP;
 };
 
 const refusalMessages: Readonly<Record<TimelineRefusalCode, string>> = {
   ENTRY_EXISTS: "The timeline already holds this entry id",
   CATALOG_ALREADY_LINKED: "Another timeline entry links this Catalog record",
-  TIMELINE_FULL: "The timeline holds its maximum number of entries",
-  TIMELINE_TOO_LARGE: "The timeline response would exceed its size limit",
   ENTRY_INVALID: "The entry as it would be stored fails the contract",
   SET_CHANGED: "The listed entries are not exactly the rows of that year",
 };
@@ -229,11 +222,11 @@ const postOf = (row: TimelinePostRow): OperatorTimelinePost =>
     updatedAt: row.updated_at.toISOString(),
   });
 
-/** The contract's write check over the stored set before and after the write. */
+/** The contract's write check over the rows a write stores. */
 const assertWritable = (
-  write: Parameters<typeof checkTimelineEntryWrite>[0],
+  changes: Parameters<typeof checkTimelineEntryWrite>[0],
 ): void => {
-  const checked = checkTimelineEntryWrite(write);
+  const checked = checkTimelineEntryWrite(changes);
   if (!checked.ok) throw refused(checked.issue.code);
 };
 
@@ -345,23 +338,17 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
     return this.entry(row, await this.published(db, [row]));
   }
 
-  private async storedRows(db: PoolClient): Promise<TimelineEntryRow[]> {
-    return (
-      await db.query<TimelineEntryRow>(
-        `SELECT ${entryColumns} FROM community.timeline_entries ${readOrder} LIMIT $1`,
-        [TIMELINE_ENTRIES_MAXIMUM + 1],
-      )
-    ).rows;
-  }
-
   /**
    * Every stored row in the public read's order, hidden ones included, each
-   * with its link state. The service filters, pages and counts over it; the
-   * set is bounded at one row past the contract's maximum.
+   * with its link state. The service filters, pages and counts over it.
    */
   async operatorTimelineEntries(): Promise<OperatorTimelineEntry[]> {
     return this.run(false, async (db) => {
-      const rows = await this.storedRows(db);
+      const rows = (
+        await db.query<TimelineEntryRow>(
+          `SELECT ${entryColumns} FROM community.timeline_entries ORDER BY start_year,position,entry_id`,
+        )
+      ).rows;
       const published = await this.published(db, rows);
       return rows.map((row) => this.entry(row, published));
     });
@@ -381,8 +368,11 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
     input: { readonly requestId: string },
     /** `unchanged()`: nothing was left to change, so no event; the receipt is kept. */
     change: (db: PoolClient, unchanged: () => void) => Promise<T>,
+    /** Told once the change is committed; a replayed receipt changed nothing. */
+    changed?: () => void,
   ): Promise<T> {
-    return this.run(true, async (db) => {
+    let replayed = false;
+    const answer = await this.run(true, async (db) => {
       await limitAiWrite(operator, (sql) => db.query(sql));
       await db.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('phase4-content-operator',0))",
@@ -403,6 +393,7 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
         // A work's erasure empties the receipt of a post on it.
         if (old.rows[0].result.permanentlyDeleted === true)
           throw new CommunityNotFoundError();
+        replayed = true;
         return markForAiOperator(operator, old.rows[0].result, "replayed");
       }
       let audit = true;
@@ -429,11 +420,14 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
         ? result
         : markForAiOperator(operator, result, "alreadyInPlace");
     });
+    if (!replayed) changed?.();
+    return answer;
   }
 
   async operatorCreateTimelineEntry(
     operator: string,
     input: CreateTimelineEntryCommand,
+    changed?: () => void,
   ): Promise<OperatorTimelineEntry> {
     return this.command(
       operator,
@@ -442,9 +436,11 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
       { type: "timeline_entry", id: input.id },
       input,
       async (db) => {
-        const rows = (await this.storedRows(db)).map(importFields);
-        if (rows.some(({ id }) => id === input.id))
-          throw refused("ENTRY_EXISTS");
+        const existing = await db.query(
+          "SELECT 1 FROM community.timeline_entries WHERE entry_id=$1",
+          [input.id],
+        );
+        if (existing.rows.length > 0) throw refused("ENTRY_EXISTS");
         const entry: ImportFields = {
           id: input.id,
           title: input.title,
@@ -462,13 +458,9 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
           province: input.province,
           holder: input.holder,
           catalogId: input.catalogId,
-          position: input.position ?? endOfYear(rows, input.startYear),
+          position: input.position ?? (await endOfYear(db, input.startYear)),
         };
-        assertWritable({
-          before: rows,
-          after: [...rows, entry],
-          changes: [{ before: null, after: entry, hidden: false }],
-        });
+        assertWritable([{ before: null, after: entry, hidden: false }]);
         const row = (
           await db.query<TimelineEntryRow>(
             `INSERT INTO community.timeline_entries(entry_id,title,full_title,start_year,end_year,precision,date_label,on_axis,
@@ -480,6 +472,7 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
         ).rows[0]!;
         return this.answer(db, row);
       },
+      changed,
     );
   }
 
@@ -487,6 +480,7 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
     operator: string,
     id: string,
     input: UpdateTimelineEntryCommand,
+    changed?: () => void,
   ): Promise<OperatorTimelineEntry> {
     return this.command(
       operator,
@@ -516,9 +510,6 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
         )
           throw new CommunityInputError("Nothing to change");
         const current = importFields(before);
-        const others = (await this.storedRows(db))
-          .filter(({ entry_id }) => entry_id !== id)
-          .map(importFields);
         const startYear = stored(input.startYear, current.startYear);
         const entry: ImportFields = {
           id,
@@ -542,19 +533,15 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
             input.position ??
             (startYear === current.startYear
               ? current.position
-              : endOfYear(others, startYear)),
+              : await endOfYear(db, startYear)),
         };
-        assertWritable({
-          before: [...others, current],
-          after: [...others, entry],
-          changes: [
-            {
-              before: current,
-              after: entry,
-              hidden: input.hidden ?? before.hidden_at !== null,
-            },
-          ],
-        });
+        assertWritable([
+          {
+            before: current,
+            after: entry,
+            hidden: input.hidden ?? before.hidden_at !== null,
+          },
+        ]);
         const row = (
           await db.query<TimelineEntryRow>(
             `UPDATE community.timeline_entries SET
@@ -572,6 +559,7 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
         ).rows[0]!;
         return this.answer(db, row);
       },
+      changed,
     );
   }
 
@@ -584,6 +572,7 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
   async operatorReorderTimeline(
     operator: string,
     input: ReorderTimelineCommand,
+    changed?: () => void,
   ): Promise<TimelineReorderResult> {
     return this.command(
       operator,
@@ -617,20 +606,16 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
         const positions = new Map(
           input.entries.map(({ id }, index) => [id, index * POSITION_STEP]),
         );
-        const placed = (row: TimelineEntryRow): ImportFields => ({
-          ...importFields(row),
-          position: positions.get(row.entry_id) ?? row.position,
-        });
-        const rows = await this.storedRows(db);
-        assertWritable({
-          before: rows.map(importFields),
-          after: rows.map(placed),
-          changes: year.map((row) => ({
+        assertWritable(
+          year.map((row) => ({
             before: importFields(row),
-            after: placed(row),
+            after: {
+              ...importFields(row),
+              position: positions.get(row.entry_id)!,
+            },
             hidden: row.hidden_at !== null,
           })),
-        });
+        );
         await db.query(
           `UPDATE community.timeline_entries t
            SET position = v.position, version = t.version + 1, updated_by = $3, updated_at = CURRENT_TIMESTAMP
@@ -643,6 +628,7 @@ export class PostgresTimelineOperatorAdapter implements TimelineOperatorPort {
           count: input.entries.length,
         });
       },
+      changed,
     );
   }
 

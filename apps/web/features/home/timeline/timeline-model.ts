@@ -5,7 +5,11 @@ import {
   formatYearRange,
 } from "./timeline-format";
 
-import type { TimelineChapter, TimelineEntry } from "@moya/contracts";
+import type {
+  TimelineChapter,
+  TimelineEntry,
+  TimelineManifest,
+} from "@moya/contracts";
 
 /*
  * The Home timeline as pure data: the chapter and era tables, the row list
@@ -281,6 +285,54 @@ export const timelineEraOf = ({
 };
 
 /**
+ * timeline-fast-load-v1: what the home page brings of the list, so that the
+ * feed opens on its first rows: the manifest, and the rows of the beginning
+ * (none when no heading is surely whole, every row when there is one part).
+ */
+export interface TimelineStart {
+  readonly manifest: TimelineManifest;
+  readonly entries: readonly TimelineEntry[];
+}
+
+/**
+ * The first headings, in display order, that take no row from beyond the
+ * manifest's first part. A heading takes the rows of its own chapter and, by
+ * `timelineEraOf`, of any chapter its years overlap, so all of those must end
+ * before the second part begins. The first heading that may still grow ends
+ * the beginning, held or not: nothing is ever added above a row shown early.
+ */
+export const closedTimelineEras = (
+  manifest: TimelineManifest,
+): ReadonlySet<TimelineEra> => {
+  const next = manifest.parts[1]?.fromYear;
+  const closed = new Set<TimelineEra>();
+  for (const info of TIMELINE_ERAS) {
+    const grows =
+      next !== undefined &&
+      TIMELINE_CHAPTERS.some(
+        (span) =>
+          (span.endYear ?? Number.POSITIVE_INFINITY) >= next &&
+          (span.chapter === info.chapter || spansOverlap(info, span)),
+      );
+    if (grows) break;
+    closed.add(info.era);
+  }
+  return closed;
+};
+
+/** The beginning of a list, from its manifest and its first part's rows. */
+export const timelineStartOf = (
+  manifest: TimelineManifest,
+  firstPart: readonly TimelineEntry[],
+): TimelineStart => {
+  const closed = closedTimelineEras(manifest);
+  return {
+    manifest,
+    entries: firstPart.filter((entry) => closed.has(timelineEraOf(entry))),
+  };
+};
+
+/**
  * The regime a row names itself, or null when its heading or its date already
  * says it: 前秦 under 十六国, 后周 under 五代, 大理国 under 宋, 吐蕃 under 唐.
  */
@@ -398,17 +450,19 @@ export const buildTimelineIndex = (
 
 /**
  * The headings a list shows, in display order: every era with rows, and a
- * chapter without a single row once, under its own name.
+ * chapter without a single row once, under its own name. With `closed`, only
+ * the list's beginning is here, and nothing stands for the rest of it.
  */
 export const listedTimelineEras = (
   index: TimelineIndex,
+  closed?: ReadonlySet<TimelineEra>,
 ): readonly TimelineEraInfo[] =>
   TIMELINE_CHAPTERS.flatMap(({ chapter }) => {
     const held = erasOfChapter(chapter).filter(({ era }) =>
       index.counts.has(era),
     );
     return held.length === 0 ? [timelineEraInfo(chapter)] : held;
-  });
+  }).filter(({ era }) => closed?.has(era) ?? true);
 
 const entryMark = (entry: TimelineEntry): TimelineMark => {
   if (entry.disputed) return "ring";
@@ -585,14 +639,16 @@ const pushUndated = (
 
 /**
  * Every row in display order. `expanded` holds the opened group keys; a row's
- * position only ever depends on earlier rows.
+ * position only ever depends on earlier rows, so the rows of the beginning
+ * (`closed`) are the first rows of the whole list.
  */
 export const buildTimelineRows = (
   index: TimelineIndex,
   expanded: ReadonlySet<string> = new Set(),
+  closed?: ReadonlySet<TimelineEra>,
 ): readonly TimelineRow[] => {
   const rows: TimelineRow[] = [];
-  for (const { era } of listedTimelineEras(index)) {
+  for (const { era } of listedTimelineEras(index, closed)) {
     const axis = index.onAxis.get(era) ?? [];
     const offAxis = index.offAxis.get(era) ?? [];
     if (axis.length === 0 && offAxis.length === 0)
@@ -772,12 +828,18 @@ export interface TimelineRailCell {
   readonly firstRow: number;
   /** One past the last row of the cell. */
   readonly endRow: number;
+  /**
+   * timeline-fast-load-v1: the list's beginning does not say yet whether the
+   * cell has rows. Nearly every cell does, so it looks and answers as if.
+   */
+  readonly waits: boolean;
 }
 
 /** The rail's cells partition the rows; a cell without a heading has none. */
 export const buildRailCells = (
   index: TimelineIndex,
   rows: readonly TimelineRow[],
+  closed?: ReadonlySet<TimelineEra>,
 ): readonly TimelineRailCell[] => {
   const end = new Map<TimelineEra, number>();
   rows.forEach((row, at) => end.set(row.era, at + 1));
@@ -798,6 +860,7 @@ export const buildRailCells = (
       ),
       firstRow: from,
       endRow: firstRow,
+      waits: closed !== undefined && !cell.eras.every((era) => closed.has(era)),
     };
   });
 };
@@ -806,7 +869,10 @@ export const railCellIndexOfEra = (era: TimelineEra): number =>
   TIMELINE_RAIL.findIndex(({ eras }) => eras.includes(era));
 
 /** The row a finger selects at `fraction` (0 to 1) down a rail cell. */
-export const railRowAt = (cell: TimelineRailCell, fraction: number): number => {
+export const railRowAt = (
+  cell: Pick<TimelineRailCell, "firstRow" | "endRow">,
+  fraction: number,
+): number => {
   const span = cell.endRow - cell.firstRow;
   if (span <= 0) return cell.firstRow;
   return Math.min(
@@ -1007,6 +1073,41 @@ export const estimateTextWidth: TimelineTextMeasure = (text, style) => {
   for (const character of text)
     units += (character.codePointAt(0) ?? 0) < 0x2e80 ? 0.55 : 1;
   return units * TIMELINE_TEXT_SIZES[style];
+};
+
+/** Anything but Han characters, kana, full-width punctuation and forms. */
+const NOT_FULL_WIDTH =
+  /[^\p{Script=Han}\u3000-\u3029\u3041-\u3096\u30a1-\u30fe\uff01-\uff60]+/gu;
+
+/**
+ * timeline-fast-load-v1: a measure that asks `widthOf` for few texts. A text is
+ * as wide as its full-width characters, each like any one Han character, and
+ * the runs of others between them: a middle dot in its spaces, a quotation
+ * mark, a year. Both recur, so some twenty widths answer for thousands of
+ * texts. On the public list's texts that is the width of the whole text in
+ * Chromium, WebKit and Firefox, but for 〇 in WebKit's interface font (0.8 px).
+ * A drawn row corrects its own height in any case.
+ */
+export const measureByRuns = (
+  widthOf: TimelineTextMeasure,
+): TimelineTextMeasure => {
+  const widths = new Map<string, number>();
+  const widthOnce: TimelineTextMeasure = (text, style) => {
+    const key = `${style}\n${text}`;
+    const known = widths.get(key);
+    if (known !== undefined) return known;
+    const width = widthOf(text, style);
+    widths.set(key, width);
+    return width;
+  };
+  return (text, style) => {
+    const others = text.match(NOT_FULL_WIDTH) ?? [];
+    const fullWidth = [...text].length - [...others.join("")].length;
+    return others.reduce(
+      (sum, run) => sum + widthOnce(run, style),
+      fullWidth * widthOnce("永", style),
+    );
+  };
 };
 
 /*

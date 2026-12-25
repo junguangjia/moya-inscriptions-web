@@ -8,10 +8,12 @@ import type { RuntimeEnvironment } from "@moya/backend-runtime";
  * fields. No Pilot manifest, object limit or upload capability applies.
  */
 export class ProductionCosStorageUrlResolver {
+  readonly urlTtlSeconds: number;
   private readonly signer: CosReadUrlSigner;
 
   constructor(options: CosReadOptions, dependencies: CosReadDependencies = {}) {
     this.signer = new CosReadUrlSigner(options, dependencies);
+    this.urlTtlSeconds = this.signer.ttl;
     if (
       /(?:^|\.)(?:myqcloud\.com|tencentcos\.cn)$/i.test(
         new URL(options.mediaOrigin).hostname,

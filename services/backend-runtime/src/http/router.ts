@@ -9,6 +9,7 @@ import { handleArticleAuthoringRequest } from "../community/article-authoring-ha
 import { handleArticleDelegationHttpRequest } from "../community/article-delegation-handler.js";
 import type { BackendApplicationOptions } from "../application.js";
 import type { NotificationStreams } from "../community/notification-stream.js";
+import type { TimelineSnapshots } from "../community/timeline-snapshots.js";
 import type { NotificationService } from "@moya/api";
 import { ANALYTICS_INSIGHTS_PATH } from "@moya/contracts/internal/admin-mcp";
 import type { RequestListener, ServerResponse } from "node:http";
@@ -109,6 +110,8 @@ export interface CommunityRouterDependencies {
   readonly authService?: CommunityAuthService;
   readonly authRequestSource?: AuthRequestSource;
   readonly authorService?: AuthorCommunityService;
+  /** The kept Home timeline; composed with the author service's discovery reads. */
+  readonly timelineSnapshots?: TimelineSnapshots;
   /** Work publishing author routes; composed with the author service. */
   readonly publishingService?: WorkPublishingService;
   /** Work publishing operator routes behind the private operator boundary. */
@@ -457,6 +460,7 @@ export const createRouter =
           community.authorService,
           community.sessionService,
           community.publishingService,
+          community.timelineSnapshots,
         ),
         apiFailure,
       );

@@ -40,15 +40,17 @@ Production must name its mode: without one the Backend does not start.
   `/docs/prototypes` are served only with access. If the Backend cannot be
   asked, Web shows "temporarily unavailable" rather than the product.
 
-No protected Production answer may be stored: the Backend answers `no-store`,
-and session-dependent Web pages, relays and prototype documents are
+Apart from two exceptions, profile images and the Home timeline, no protected
+Production answer may be stored: the Backend answers `no-store`, and
+session-dependent Web pages, relays and prototype documents are
 `private, no-store`. Catalog JSON, search, comment and prototype responses also
 set `Vary: Cookie`; Next pages and RSC responses retain the framework's `Vary`
 headers. `no-store` is the cache barrier, independently of `Vary`. Next
 Development pages instead use its `no-cache, must-revalidate` behavior; their
-access checks still run for each request. Two kinds of relay answer are
-revalidated instead of unstored, both `private, no-cache` with `Vary: Cookie`
-and a strong `ETag`:
+access checks still run for each request.
+
+**Profile images.** Two kinds of relay answer are revalidated instead of
+unstored, both `private, no-cache` with `Vary: Cookie` and a strong `ETag`:
 
 - A `200 image/png` for `/api/community/media/user-media-<id>`, the original
   profile image. Its `ETag` is the SHA-256 of its bytes, and such an id names
@@ -69,15 +71,39 @@ and only an unchanged body is answered `304` without bytes. Owner-only rendition
 reads (a replaced avatar, a cleared cover) carry no `ETag` and stay
 `private, no-store`, as entry 5 of the
 [unified media pipeline amendment](../governance/amendments/2026-10-04-unified-media-pipeline.md)
-requires; so do errors and every other answer. Browsers may still reuse a cached
-image without asking on back/forward or session-restore loads while the session
-cookie is unchanged (`Vary: Cookie` forces revalidation after a cookie change),
-and the bytes stay in the device's browser cache after sign-out until they are
-evicted or refused on a later load (Owner decisions, 2026-10-13,
-profile-media-startup-relief-v1 and, for renditions, profile-media-renditions-v1
-D4). Nginx has no cache. The unused Next.js image optimizer is closed for every
-source, so its cookie-blind shared cache cannot retain a protected image across
-a mode or eligibility change.
+requires; so do errors and every other answer of these relays. Browsers may
+still reuse a cached image without asking on back/forward or session-restore
+loads while the session cookie is unchanged (`Vary: Cookie` forces revalidation
+after a cookie change), and the bytes stay in the device's browser cache after
+sign-out until they are evicted or refused on a later load (Owner decisions,
+2026-10-13, profile-media-startup-relief-v1 and, for renditions,
+profile-media-renditions-v1 D4). Nginx has no cache. The unused Next.js image
+optimizer is closed for every source, so its cookie-blind shared cache cannot
+retain a protected image across a mode or eligibility change.
+
+**The Home timeline** (timeline-fast-load-v1, section 3 of the
+[2026-12-24 amendment](../governance/amendments/2026-12-24-timeline-without-ceilings.md)).
+A `200` or `304` of its three reads may be kept by the reader's own browser or
+app, never by a shared cache. They hold the same rows for every admitted account
+and nothing about any account, so they vary by `Accept-Encoding` alone, with a
+strong `ETag`:
+
+- The manifest and the whole list are `private, no-cache`. The device asks again
+  on every load, and the Backend decides access each time. On the Web origin the
+  whole list stays `private, no-store`.
+- A part, `/v1/community/timeline/parts/{partId}`, is
+  `private, max-age=2592000, immutable`: its id names its content. The device
+  may use it for 30 days without asking.
+
+So the parts a device has read stay in its browser cache after sign-out, after
+the account is removed from the allowlist and after one of their rows was hidden
+or withdrawn, for 30 days at most or until the browser evicts them. The page
+shows only what the Backend still answers: it asks for the manifest first, which
+is refused to an account that is not admitted, and which stops naming a part
+once a row in it changes. But whoever uses that browser can still open a part it
+holds by its address, without a request to the Backend. The signed image links
+in a part end like every other. Every refusal, and every other answer, stays
+`no-store`.
 
 In both modes the root page and the prototype documents are rendered only after
 the Backend has answered; without a reachable Backend, Web serves neither.
@@ -159,6 +185,10 @@ What a removal does, and when:
   signed links (`COS_SIGNED_URL_TTL_SECONDS`, 300 seconds in the template, never
   above 600). A link issued before the removal keeps working until it expires;
   nothing can recall it or anything already downloaded.
+- **Timeline rows:** the parts of the Home timeline that the account's devices
+  have read stay readable in their browser cache for up to 30 days, as described
+  [above](#where-it-is-enforced). Their next request for the timeline is
+  refused.
 
 If the file is missing, unreadable, too open or malformed, the Backend denies
 every account and logs that once; it never keeps serving an older list. Fix the
@@ -174,8 +204,10 @@ Not part of Issue #212. When the Owner decides to open:
 
 Nothing else changes: no release, no migration, no Web or Nginx change. The
 allowlist file may stay where it is; it is ignored in `public` mode. To return
-to a closed beta, set the mode back and restart; protected answers were never
-cacheable, so no earlier public answer can be replayed.
+to a closed beta, set the mode back and restart. A device can then replay only
+what the two exceptions [above](#where-it-is-enforced) let it keep, among them
+the timeline parts it read while the product was public; every other protected
+answer was never cacheable.
 
 ## Rollback that keeps access restricted
 

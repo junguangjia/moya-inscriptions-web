@@ -1409,7 +1409,10 @@ export class PostgresMediaPublicationAdapter implements MediaPublicationPort {
           JOIN community.media_renditions r ON r.id=p.rendition_id
           JOIN community.media_blobs b ON b.id=r.blob_id AND b.state='committed' AND b.sha256=p.sha256 AND b.byte_size=p.byte_size
           JOIN community.catalog_media_assets a ON a.id=r.catalog_asset_id AND a.state='ready'
-          WHERE p.state='published' AND p.rendition_id=ANY($1::text[]) AND ($2::text[] IS NULL OR a.id=ANY($2::text[]))
+          -- The asset list is held against the rendition, not the joined asset:
+          -- there it became an index condition searched again for every
+          -- rendition, and a batch of 1,000 images took close to a second.
+          WHERE p.state='published' AND p.rendition_id=ANY($1::text[]) AND ($2::text[] IS NULL OR r.catalog_asset_id=ANY($2::text[]))
           -- An editorial set a re-render released keeps resolving while it is
           -- still published: the projection serves it until its replacement is.
           AND (r.state='ready' OR EXISTS(SELECT 1 FROM community.catalog_delivery_rendition_pins pin WHERE pin.rendition_id=r.id AND pin.public_generation_id=p.id AND pin.public_generation_version=p.version)

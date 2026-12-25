@@ -9,6 +9,7 @@ import {
   NotificationSignals,
   NotificationStreams,
 } from "./community/notification-stream.js";
+import { TimelineSnapshots } from "./community/timeline-snapshots.js";
 import {
   createDevelopmentCatalogFixtureQueryPort,
   createDevelopmentCatalogFixtureSearchPort,
@@ -188,6 +189,12 @@ export interface BackendApplicationOptions {
    * on the work publishing port.
    */
   readonly timelinePostsPort?: TimelinePostsPort;
+  /**
+   * The finished Home timeline in memory (timeline-fast-load-v1). A
+   * composition root that builds it before it listens creates exactly one,
+   * passes it here and awaits its `warmUp()`; a private one otherwise.
+   */
+  readonly timelineSnapshots?: TimelineSnapshots;
   /** Private settings feedback. */
   readonly feedbackPort?: FeedbackPort;
   /** Direct messages. */
@@ -390,6 +397,31 @@ const resolveCommunity = (
     )
       throw new Error("Production Article delegation requires HTTPS");
   }
+  const authorService =
+    options.authorCommunityPort === undefined
+      ? undefined
+      : new AuthorCommunityService(
+          options.authorCommunityPort,
+          catalogPublicationPort,
+          options.discussionPort,
+          options.discoveryPort,
+          storageUrlResolver,
+          options.editorialContentPort === undefined
+            ? undefined
+            : new EditorialContentReadService(
+                options.editorialContentPort,
+                storageUrlResolver,
+              ),
+          threadService,
+          directMessageService,
+          options.timelinePostsPort,
+        );
+  const timelineSnapshots =
+    authorService?.discovery === undefined
+      ? undefined
+      : (options.timelineSnapshots ?? new TimelineSnapshots()).buildWith(
+          (kept) => authorService.timeline(kept),
+        );
   const operatorServices = (label: string) =>
     createOperatorServices(
       label,
@@ -461,32 +493,15 @@ const resolveCommunity = (
           ),
         }
       : {}),
-    ...(options.authorCommunityPort !== undefined
-      ? {
-          authorService: new AuthorCommunityService(
-            options.authorCommunityPort,
-            catalogPublicationPort,
-            options.discussionPort,
-            options.discoveryPort,
-            storageUrlResolver,
-            options.editorialContentPort === undefined
-              ? undefined
-              : new EditorialContentReadService(
-                  options.editorialContentPort,
-                  storageUrlResolver,
-                ),
-            threadService,
-            directMessageService,
-            options.timelinePostsPort,
-          ),
-        }
-      : {}),
+    ...(authorService === undefined ? {} : { authorService }),
+    ...(timelineSnapshots === undefined ? {} : { timelineSnapshots }),
     ...(threadService === undefined ? {} : { threadService }),
     ...(options.timelineOperatorPort === undefined
       ? {}
       : {
           timelineService: new TimelineOperatorService(
             options.timelineOperatorPort,
+            () => timelineSnapshots?.changed(),
           ),
         }),
     ...(feedbackService === undefined ? {} : { feedbackService }),

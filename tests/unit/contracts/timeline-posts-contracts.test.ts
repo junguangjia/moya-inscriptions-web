@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  TIMELINE_ENTRIES_MAXIMUM,
   contentTimelineEntrySchema,
   timelineEntryIdSchema,
   timelineEntrySchema,
@@ -137,7 +136,7 @@ describe("the entry on drafts and submissions", () => {
 });
 
 describe("timeline post reads", () => {
-  it("count only rows with posts, by row id, at most one count per row", () => {
+  it("count only rows with posts, by row id, however many rows there are", () => {
     expect(
       timelinePostCountsSchema.parse({ counts: { "row-1": 3, "row-2": 1 } }),
     ).toEqual({ counts: { "row-1": 3, "row-2": 1 } });
@@ -156,14 +155,11 @@ describe("timeline post reads", () => {
     expect(
       timelinePostCountsSchema.safeParse({ counts: {}, total: 0 }).success,
     ).toBe(false);
-    const full = Object.fromEntries(
-      Array.from({ length: TIMELINE_ENTRIES_MAXIMUM + 1 }, (_, index) => [
-        `row-${index}`,
-        1,
-      ]),
+    const many = Object.fromEntries(
+      Array.from({ length: 6_000 }, (_, index) => [`row-${index}`, 1]),
     );
-    expect(timelinePostCountsSchema.safeParse({ counts: full }).success).toBe(
-      false,
+    expect(timelinePostCountsSchema.safeParse({ counts: many }).success).toBe(
+      true,
     );
   });
 
