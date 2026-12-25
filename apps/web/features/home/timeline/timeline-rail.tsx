@@ -26,7 +26,7 @@ export interface TimelineRailBubble {
 }
 
 /**
- * The right-edge era rail. A tap jumps to a chapter's head; a long press turns
+ * The right-edge era rail. A tap jumps to an era's head; a long press turns
  * the rail into a per-row scrubber. `data-local-horizontal` keeps the home
  * pager out of touches that start here, and the touchmove listener is
  * non-passive so it can stop scrolling, but only after the long press fired: a

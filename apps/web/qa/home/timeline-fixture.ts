@@ -293,15 +293,21 @@ const createRows = (): MutableEntry[] => {
     dateLabel: "传统著录玄平二年，立碑年代另有虚延说",
   });
   addYears("南北朝", spread(460, 510, 14));
+  // A group is the work of one dynasty, so it folds under one heading.
   addGroup("南北朝", "qa-tl-yunfeng-511", "虚构云峰诸山摩崖", 23, {
     startYear: 511,
+    polity: "北魏",
   });
   add("南北朝", 511, { precision: "year", endYear: 511, disputed: false });
   addGroup("南北朝", "qa-tl-yunfeng-512", "虚构云峰诸山摩崖", 3, {
     startYear: 512,
+    polity: "北魏",
   });
   // Two members share an id and stay plain rows.
-  addGroup("南北朝", "qa-tl-pair", "虚构双阙", 2, { startYear: 520 });
+  addGroup("南北朝", "qa-tl-pair", "虚构双阙", 2, {
+    startYear: 520,
+    polity: "北魏",
+  });
   addYears("南北朝", spread(525, 588, 20));
   addUndated("南北朝", 420, 589, 10);
   addGroup("南北朝", "qa-tl-undated-caves", "虚构石窟诸题记", 5, {
@@ -309,6 +315,7 @@ const createRows = (): MutableEntry[] => {
     startYear: 500,
     endYear: 530,
     precision: "period",
+    polity: "北魏",
     province: PROVINCES[0]!,
   });
 
