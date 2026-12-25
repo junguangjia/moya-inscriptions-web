@@ -278,7 +278,9 @@ export function checkHarmonyParity(rows, openApi, readSource) {
         row.evidence !== undefined) &&
       !line(row.evidence)
     )
-      errors.push(`${id}: a PR, Issue, or test evidence reference is required.`);
+      errors.push(
+        `${id}: a PR, Issue, or test evidence reference is required.`,
+      );
   }
 
   for (const [source, operation] of operations) {

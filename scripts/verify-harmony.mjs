@@ -9,7 +9,10 @@ import { setTimeout, clearTimeout } from "node:timers";
 import { pathToFileURL } from "node:url";
 import { FEEDBACK_LABEL, freshOutput } from "./verify-task.mjs";
 import { GRACE_MS, STARTUP_MARGIN_MS } from "./verify.mjs";
-import { effectiveCeiling, takeProfileOptions } from "./validation-profiles.mjs";
+import {
+  effectiveCeiling,
+  takeProfileOptions,
+} from "./validation-profiles.mjs";
 
 // Frozen local HarmonyOS validation profiles under HD12
 // (docs/governance/amendments/2026-12-25-harmony-native-client.md).
@@ -93,9 +96,7 @@ export function inspectHarmony(root, env = process.env) {
   const javaHome = env.JAVA_HOME || "";
 
   const hvigorBin = findOnPath(
-    process.platform === "win32"
-      ? ["hvigorw.bat", "hvigorw"]
-      : ["hvigorw"],
+    process.platform === "win32" ? ["hvigorw.bat", "hvigorw"] : ["hvigorw"],
     env,
   );
   const hvigorJs = hvigorBin ? join(dirname(hvigorBin), "hvigorw.js") : null;
@@ -109,7 +110,11 @@ export function inspectHarmony(root, env = process.env) {
   const ohpmBin =
     (ohpmHome &&
       existsSync(
-        join(ohpmHome, "bin", process.platform === "win32" ? "ohpm.bat" : "ohpm"),
+        join(
+          ohpmHome,
+          "bin",
+          process.platform === "win32" ? "ohpm.bat" : "ohpm",
+        ),
       ) &&
       join(
         ohpmHome,
@@ -134,11 +139,7 @@ export function inspectHarmony(root, env = process.env) {
   if (!ohpmCommand) missing.push("OHPM");
 
   const javaExe = javaHome
-    ? join(
-        javaHome,
-        "bin",
-        process.platform === "win32" ? "java.exe" : "java",
-      )
+    ? join(javaHome, "bin", process.platform === "win32" ? "java.exe" : "java")
     : null;
   if (!javaExe || !existsSync(javaExe)) missing.push("JDK_21");
 
@@ -174,17 +175,25 @@ export function inspectHarmony(root, env = process.env) {
 
 export function harmonyPhaseCommands(mode, root, toolchain) {
   const { project, testableModules } = toolchain;
-  const hvigorCmd =
-    toolchain.hvigorCommand ?? [process.execPath, toolchain.hvigorScript];
-  const ohpmCmd =
-    toolchain.ohpmCommand ?? [process.execPath, toolchain.ohpmScript];
+  const hvigorCmd = toolchain.hvigorCommand ?? [
+    process.execPath,
+    toolchain.hvigorScript,
+  ];
+  const ohpmCmd = toolchain.ohpmCommand ?? [
+    process.execPath,
+    toolchain.ohpmScript,
+  ];
   const phases = [];
 
   for (const name of HARMONY_GENERATORS) {
     phases.push({
       name: `harmony-${name}`,
       cwd: root,
-      command: [process.execPath, join(root, `scripts/harmony-${name}.mjs`), "--check"],
+      command: [
+        process.execPath,
+        join(root, `scripts/harmony-${name}.mjs`),
+        "--check",
+      ],
     });
   }
 
@@ -248,12 +257,16 @@ export async function runBoundedPhase(
   if (childEnv.JAVA_HOME) {
     const javaBin = join(childEnv.JAVA_HOME, "bin");
     const pathKey =
-      process.platform === "win32" && !Object.hasOwn(childEnv, "PATH") && Object.hasOwn(childEnv, "Path")
+      process.platform === "win32" &&
+      !Object.hasOwn(childEnv, "PATH") &&
+      Object.hasOwn(childEnv, "Path")
         ? "Path"
         : "PATH";
     const currentPath = childEnv[pathKey] || "";
     if (!currentPath.split(delimiter).includes(javaBin))
-      childEnv[pathKey] = currentPath ? `${javaBin}${delimiter}${currentPath}` : javaBin;
+      childEnv[pathKey] = currentPath
+        ? `${javaBin}${delimiter}${currentPath}`
+        : javaBin;
   }
   return await new Promise((resolve) => {
     let settled = false;
@@ -276,14 +289,17 @@ export async function runBoundedPhase(
       });
     };
 
-    const softTimer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill("SIGINT");
-      } catch {
-        /* child may already have exited */
-      }
-    }, Math.max(1, safeBudgetMs - graceMs));
+    const softTimer = setTimeout(
+      () => {
+        timedOut = true;
+        try {
+          child.kill("SIGINT");
+        } catch {
+          /* child may already have exited */
+        }
+      },
+      Math.max(1, safeBudgetMs - graceMs),
+    );
 
     const hardTimer = setTimeout(() => {
       timedOut = true;
