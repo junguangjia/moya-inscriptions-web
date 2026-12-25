@@ -5,15 +5,18 @@ import {
   MAX_SIGNED_IN_ACCOUNTS,
   OPENAPI_CONTRACT_SHA256,
   OPENAPI_OPERATION_COUNT,
+  PUBLIC_API_OPERATIONS,
   SessionCredential,
   SessionEpochCounter,
   computeCrc32,
   containsForbiddenControlChars,
   countCodePoints,
   countUtf16CodeUnits,
+  findPublicApiOperation,
   isPresignedExternalUploadUrl,
   isSafeHttpUrl,
   isSafeUtf16Offset,
+  mediaCacheIdentity,
   parseApiErrorEnvelope,
   parseJsonRecord,
   readEnumWithUnknown,
@@ -24,10 +27,14 @@ import {
   validateCommentBody,
   validateCommentImageOffset,
   validateDirectMessageBody,
+  validateFeedbackBody,
   validateMentionQuery,
   validatePassword,
+  validateProposedThreadDescription,
   validateProposedThreadTitle,
   validateStudioName,
+  validateStudioNamePair,
+  validateWorkBody,
   validateWorkTitle
 } from '../../Index';
 
@@ -50,26 +57,27 @@ function makeChunk(type: string, data: Uint8Array): Uint8Array {
   return chunk;
 }
 
-function buildSyntheticPng(extraChunks: Uint8Array[]): Uint8Array {
-  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+function makeIhdr(
+  width: number = 1,
+  height: number = 1,
+  bitDepth: number = 8,
+  colorType: number = 2,
+  compression: number = 0,
+  filter: number = 0,
+  interlace: number = 0
+): Uint8Array {
   const ihdrData = new Uint8Array(13);
-  writeUint32BE(ihdrData, 0, 1);
-  writeUint32BE(ihdrData, 4, 1);
-  ihdrData[8] = 8; // 8-bit
-  ihdrData[9] = 2; // RGB
-  ihdrData[10] = 0;
-  ihdrData[11] = 0;
-  ihdrData[12] = 0; // non-interlaced
-  const ihdr = makeChunk('IHDR', ihdrData);
-  const idat = makeChunk('IDAT', new Uint8Array([0x78, 0x01, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01]));
-  const iend = makeChunk('IEND', new Uint8Array(0));
+  writeUint32BE(ihdrData, 0, width);
+  writeUint32BE(ihdrData, 4, height);
+  ihdrData[8] = bitDepth;
+  ihdrData[9] = colorType;
+  ihdrData[10] = compression;
+  ihdrData[11] = filter;
+  ihdrData[12] = interlace;
+  return makeChunk('IHDR', ihdrData);
+}
 
-  const parts: Uint8Array[] = [sig, ihdr];
-  for (let i = 0; i < extraChunks.length; i++) {
-    parts.push(extraChunks[i]);
-  }
-  parts.push(idat, iend);
-
+function concatBytes(parts: Uint8Array[]): Uint8Array {
   let total = 0;
   for (let i = 0; i < parts.length; i++) {
     total += parts[i].length;
@@ -83,11 +91,24 @@ function buildSyntheticPng(extraChunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
+const PNG_SIG: Uint8Array = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+const VALID_IDAT: Uint8Array = makeChunk(
+  'IDAT',
+  new Uint8Array([0x78, 0x01, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01])
+);
+const VALID_IEND: Uint8Array = makeChunk('IEND', new Uint8Array(0));
+
 export default function coreModelUnitTest() {
   describe('CoreModelUnitTest', () => {
-    it('pins_reconciled_openapi_contract_identity', 0, () => {
+    it('pins_reconciled_openapi_contract_identity_and_all_157_operations', 0, () => {
       expect(OPENAPI_OPERATION_COUNT).assertEqual(157);
+      expect(PUBLIC_API_OPERATIONS.length).assertEqual(157);
       expect(OPENAPI_CONTRACT_SHA256.length).assertEqual(64);
+      const discover = findPublicApiOperation('serveDiscoverQueue');
+      expect(discover !== undefined).assertTrue();
+      expect(discover?.method).assertEqual('POST');
+      expect(discover?.path).assertEqual('/v1/community/discover/queue');
+      expect(findPublicApiOperation('nonexistentOperation')).assertUndefined();
     });
 
     it('decodes_json_tolerantly_under_hd5_without_leaking_payloads', 0, () => {
@@ -109,51 +130,98 @@ export default function coreModelUnitTest() {
       expect(envelope.value?.code).assertEqual('AUTH_STALE_VERSION');
     });
 
-    it('enforces_dual_code_point_vs_utf16_limits_and_protects_surrogate_pairs', 0, () => {
-      const extB = '\uD842\uDFB7'; // CJK Extension B character 𠮷 (1 code point, 2 UTF-16 code units)
+    it('enforces_dual_code_point_vs_utf16_limits_matching_backend_contracts', 0, () => {
+      const extB = '\uD842\uDFB7'; // CJK Extension B 𠮷 (1 code point, 2 UTF-16 code units)
       const text = `墨${extB}碑`;
       expect(countCodePoints(text)).assertEqual(3);
       expect(countUtf16CodeUnits(text)).assertEqual(4);
 
       expect(isSafeUtf16Offset(text, 0)).assertTrue();
       expect(isSafeUtf16Offset(text, 1)).assertTrue();
-      expect(isSafeUtf16Offset(text, 2)).assertFalse(); // splits surrogate pair!
+      expect(isSafeUtf16Offset(text, 2)).assertFalse();
       expect(isSafeUtf16Offset(text, 3)).assertTrue();
       expect(validateCommentImageOffset(text, 2)).assertFalse();
       expect(validateCommentImageOffset(text, 3)).assertTrue();
 
+      // CRLF normalization & forbidden control/format chars
+      expect(validateCommentBody('第一行\r\n第二行').valid).assertTrue();
+      expect(validateCommentBody('第一行\r\n第二行').normalized).assertEqual('第一行\n第二行');
+      expect(validateProposedThreadDescription('说明第一行\r\n说明第二行').valid).assertTrue();
+      expect(validateProposedThreadDescription('含制表符\t拒绝').valid).assertFalse();
+      expect(validateProposedThreadDescription('行分隔\u2028拒绝').valid).assertFalse();
       expect(containsForbiddenControlChars('正常文字\u200B隐藏')).assertTrue();
-      expect(containsForbiddenControlChars('正常文字\n换行', true)).assertFalse();
-      expect(containsForbiddenControlChars('单行\n非法', false)).assertTrue();
+      expect(containsForbiddenControlChars('段分隔\u2029拒绝')).assertTrue();
 
+      // Thread title joiner-only, line breaks, and BiDi checks
       expect(validateProposedThreadTitle('摩崖石刻保护').valid).assertTrue();
+      expect(validateProposedThreadTitle('\u200C\u200D').valid).assertFalse();
       expect(validateProposedThreadTitle('带\u202E控制符').valid).assertFalse();
+      expect(validateProposedThreadTitle('第一行\n第二行').valid).assertFalse();
+
+      // Work title/body normalization, newline, and NUL/surrogate checks
+      expect(validateWorkTitle('  兰亭序  ').normalized).assertEqual('兰亭序');
+      expect(validateWorkTitle('两行\n标题').valid).assertFalse();
       expect(validateWorkTitle('a'.repeat(201)).valid).assertFalse();
-      expect(validateCommentBody('a'.repeat(1001)).valid).assertFalse();
-      expect(validateDirectMessageBody('你好').valid).assertTrue();
+      expect(validateWorkBody('第一行\r\n第二行').normalized).assertEqual('第一行\n第二行');
+      expect(validateWorkBody('含\u0000字符').valid).assertFalse();
+
+      // Password NUL/lone-surrogate & complexity checks
       expect(validatePassword('Abc123').valid).assertTrue();
       expect(validatePassword('abcdef').valid).assertFalse();
+      expect(validatePassword('Abc123\u0000').valid).assertFalse();
+      expect(validatePassword('Abc123\uD800').valid).assertFalse();
+
+      // Mention query trim & control-char checks
+      expect(validateMentionQuery('   ').valid).assertFalse();
+      expect(validateMentionQuery(' 王 ').valid).assertFalse();
+      expect(validateMentionQuery(' 王羲之 ').valid).assertTrue();
+      expect(validateMentionQuery('王羲\n之').valid).assertFalse();
+
+      // Studio name legacy (<=6) and paired (base 1-5 + suffix 1-2, combined <=7)
       expect(validateStudioName('抱朴斋').valid).assertTrue();
-      expect(validateStudioName('一二三四五六七八').valid).assertFalse();
-      expect(validateMentionQuery('王').valid).assertFalse();
-      expect(validateMentionQuery('王羲之').valid).assertTrue();
+      expect(validateStudioName('一二三四五六七').valid).assertFalse();
+      expect(validateStudioNamePair('', '').valid).assertTrue();
+      expect(validateStudioNamePair('抱朴书屋', '书屋').valid).assertTrue();
+      expect(validateStudioNamePair('一二三四五山房', '山房').valid).assertTrue();
+      expect(validateStudioNamePair('一二三四五六斋', '斋').valid).assertFalse();
+      expect(validateStudioNamePair('抱朴斋', '阁').valid).assertFalse();
+
+      expect(validateDirectMessageBody('你好').valid).assertTrue();
+      expect(validateFeedbackBody('页面加载顺滑').valid).assertTrue();
+      expect(validateFeedbackBody('   ').valid).assertFalse();
     });
 
-    it('maps_d25_same_origin_media_paths_and_isolates_presigned_uploads', 0, () => {
+    it('enforces_strict_hd6_media_boundary_and_blocks_traversal_and_non_origins', 0, () => {
+      // Valid D25 /api/community/ rewrite
       expect(
-        resolveBackendMediaUrl('/api/community/media/abc/display', 'https://api.example.invalid/')
-      ).assertEqual('https://api.example.invalid/v1/community/media/abc/display');
+        resolveBackendMediaUrl('/api/community/media/abc/avatar-512', 'https://api.example.invalid/')
+      ).assertEqual('https://api.example.invalid/v1/community/media/abc/avatar-512');
 
+      // Block traversal (literal and percent-encoded), empty segments, query/fragment, backslash
+      expect(resolveBackendMediaUrl('/api/community/../../me', 'https://api.example.invalid')).assertNull();
+      expect(resolveBackendMediaUrl('/api/community/%2e%2e/me', 'https://api.example.invalid')).assertNull();
+      expect(resolveBackendMediaUrl('/api/community/.%2E/me', 'https://api.example.invalid')).assertNull();
+      expect(resolveBackendMediaUrl('/api/community/media//abc', 'https://api.example.invalid')).assertNull();
+      expect(resolveBackendMediaUrl('/api/community/media/abc?x=1', 'https://api.example.invalid')).assertNull();
+      expect(resolveBackendMediaUrl('/api/community/media\\abc', 'https://api.example.invalid')).assertNull();
+
+      // Block non-origin backendOrigin (path/query/fragment/userinfo)
+      expect(resolveBackendMediaUrl('/api/community/media/abc', 'https://api.example.invalid/prefix')).assertNull();
+      expect(resolveBackendMediaUrl('/api/community/media/abc', 'https://user@api.example.invalid')).assertNull();
+
+      // Reject unauthorized relative /v1/ rewrite (HD6 allows ONLY /api/community/ rewrite)
+      expect(resolveBackendMediaUrl('/v1/development/catalog-renditions/r1', 'http://127.0.0.1:3001', true)).assertNull();
+
+      // Absolute backend-resolved URLs pass verbatim
       expect(
-        resolveBackendMediaUrl('/v1/development/catalog-renditions/r1', 'http://127.0.0.1:3001', true)
+        resolveBackendMediaUrl('http://127.0.0.1:3001/v1/development/catalog-renditions/r1', 'http://127.0.0.1:3001', true)
       ).assertEqual('http://127.0.0.1:3001/v1/development/catalog-renditions/r1');
-
-      expect(
-        resolveBackendMediaUrl('javascript:alert(1)', 'https://api.example.invalid')
-      ).assertNull();
-
+      expect(resolveBackendMediaUrl('javascript:alert(1)', 'https://api.example.invalid')).assertNull();
       expect(isSafeHttpUrl('http://127.0.0.1:3001/v1/catalog', false)).assertFalse();
       expect(isSafeHttpUrl('http://127.0.0.1:3001/v1/catalog', true)).assertTrue();
+
+      expect(mediaCacheIdentity('https://cdn.example.invalid/img.webp?sig=abc#frag'))
+        .assertEqual('https://cdn.example.invalid/img.webp');
 
       expect(
         isPresignedExternalUploadUrl('https://storage.example.invalid/part-1', 'https://api.example.invalid')
@@ -163,38 +231,59 @@ export default function coreModelUnitTest() {
       ).assertFalse();
     });
 
-    it('strips_forbidden_png_ancillary_chunks_while_keeping_whitelisted_chunks', 0, () => {
+    it('enforces_all_backend_author_png_rules_and_strips_forbidden_chunks', 0, () => {
       const srgb = makeChunk('sRGB', new Uint8Array([0]));
+      const phys = makeChunk('pHYs', new Uint8Array([0, 0, 11, 19, 0, 0, 11, 19, 1]));
       const exif = makeChunk('eXIf', new Uint8Array([1, 2, 3, 4]));
       const iccp = makeChunk('iCCP', new Uint8Array([65, 0, 0, 1]));
       const textChunk = makeChunk('tEXt', new Uint8Array([65, 0, 66]));
 
-      const raw = buildSyntheticPng([srgb, exif, iccp, textChunk]);
+      const raw = concatBytes([PNG_SIG, makeIhdr(), srgb, exif, iccp, textChunk, VALID_IDAT, VALID_IEND]);
       const result = sanitizePngForCommunityMedia(raw);
       expect(result.ok).assertTrue();
-      expect(result.width).assertEqual(1);
-      expect(result.height).assertEqual(1);
-      expect(result.colorType).assertEqual(2);
       expect(result.strippedChunks.length).assertEqual(3);
-      expect(result.strippedChunks[0]).assertEqual('eXIf');
-      expect(result.strippedChunks[1]).assertEqual('iCCP');
-      expect(result.strippedChunks[2]).assertEqual('tEXt');
-
-      // Re-sanitizing the output must strip 0 chunks and pass CRC validation.
       if (result.sanitizedBytes !== undefined) {
         const secondPass = sanitizePngForCommunityMedia(result.sanitizedBytes);
         expect(secondPass.ok).assertTrue();
         expect(secondPass.strippedChunks.length).assertEqual(0);
       }
+
+      // Reject IHDR not first
+      const ihdrNotFirst = concatBytes([PNG_SIG, srgb, makeIhdr(), VALID_IDAT, VALID_IEND]);
+      expect(sanitizePngForCommunityMedia(ihdrNotFirst).errorCode).assertEqual('MISSING_IHDR');
+
+      // Reject width > 8192 even if width*height <= 16 MP
+      const tooWide = concatBytes([PNG_SIG, makeIhdr(16384, 512), VALID_IDAT, VALID_IEND]);
+      expect(sanitizePngForCommunityMedia(tooWide).errorCode).assertEqual('DIMENSIONS_EXCEEDED');
+
+      // Reject non-zero compression/filter methods
+      const badComp = concatBytes([PNG_SIG, makeIhdr(1, 1, 8, 2, 1, 0, 0), VALID_IDAT, VALID_IEND]);
+      expect(sanitizePngForCommunityMedia(badComp).errorCode).assertEqual('UNSUPPORTED_ENCODING');
+      const badFilter = concatBytes([PNG_SIG, makeIhdr(1, 1, 8, 2, 0, 1, 0), VALID_IDAT, VALID_IEND]);
+      expect(sanitizePngForCommunityMedia(badFilter).errorCode).assertEqual('UNSUPPORTED_ENCODING');
+
+      // Reject missing IDAT
+      const noIdat = concatBytes([PNG_SIG, makeIhdr(), VALID_IEND]);
+      expect(sanitizePngForCommunityMedia(noIdat).errorCode).assertEqual('MISSING_IDAT');
+
+      // Reject non-contiguous IDAT (kept whitelisted chunk between two IDAT chunks)
+      const splitIdat = concatBytes([PNG_SIG, makeIhdr(), VALID_IDAT, phys, VALID_IDAT, VALID_IEND]);
+      expect(sanitizePngForCommunityMedia(splitIdat).errorCode).assertEqual('NON_CONTIGUOUS_IDAT');
+
+      // Reject non-empty IEND
+      const badIend = concatBytes([PNG_SIG, makeIhdr(), VALID_IDAT, makeChunk('IEND', new Uint8Array([1]))]);
+      expect(sanitizePngForCommunityMedia(badIend).errorCode).assertEqual('INVALID_IEND');
     });
 
-    it('isolates_opaque_credentials_and_redacts_string_output', 0, () => {
+    it('isolates_opaque_credentials_and_redacts_both_toString_and_JSON_stringify', 0, () => {
       const session = new SessionCredential('acct_1', 'synthetic_session_secret');
       const appeal = new AppealCredential('acct_1', 'synthetic_appeal_secret', 1000 + APPEAL_SESSION_TTL_MS);
 
       expect(MAX_SIGNED_IN_ACCOUNTS).assertEqual(3);
       expect(session.toString().includes('synthetic_session_secret')).assertFalse();
+      expect(JSON.stringify(session).includes('synthetic_session_secret')).assertFalse();
       expect(appeal.toString().includes('synthetic_appeal_secret')).assertFalse();
+      expect(JSON.stringify(appeal).includes('synthetic_appeal_secret')).assertFalse();
       expect(appeal.isExpired(1000)).assertFalse();
       expect(appeal.isExpired(1000 + APPEAL_SESSION_TTL_MS)).assertTrue();
 

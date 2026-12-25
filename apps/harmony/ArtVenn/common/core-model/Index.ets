@@ -1,4 +1,6 @@
 export {
+  HttpMethod,
+  PublicApiOperationDescriptor,
   OPENAPI_CONTRACT_VERSION,
   OPENAPI_CONTRACT_SHA256,
   OPENAPI_PATH_COUNT,
@@ -7,7 +9,9 @@ export {
   X_YOYI_COMMENT_IMAGES_HEADER,
   COMMENT_IMAGES_PROTOCOL_VERSION,
   API_PATHS,
-  PublicApiPaths
+  PublicApiPaths,
+  PUBLIC_API_OPERATIONS,
+  findPublicApiOperation
 } from './src/main/ets/contract/PublicApiContract';
 
 export {
@@ -30,6 +34,8 @@ export {
   TextValidationResult,
   TEXT_LIMITS,
   TextDomainLimits,
+  normalizeLineBreaks,
+  hasNulOrLoneSurrogate,
   countCodePoints,
   countUtf16CodeUnits,
   isSafeUtf16Offset,
@@ -43,21 +49,25 @@ export {
   validateDirectMessageBody,
   validatePassword,
   validateStudioName,
+  validateStudioNamePair,
   validateArticleTitle,
   validateArticleBody,
   validateCatalogSearchQuery,
-  validateMentionQuery
+  validateMentionQuery,
+  validateFeedbackBody
 } from './src/main/ets/validation/TextLimits';
 
 export {
   isSafeHttpUrl,
   resolveBackendMediaUrl,
+  mediaCacheIdentity,
   isPresignedExternalUploadUrl
 } from './src/main/ets/url/UrlBoundary';
 
 export {
   PNG_MAX_BYTES,
   PNG_MAX_PIXELS,
+  PNG_MAX_DIMENSION,
   PNG_ALLOWED_ANCILLARY_CHUNKS,
   PngSanitizeErrorCode,
   PngSanitizeResult,

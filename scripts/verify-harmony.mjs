@@ -98,9 +98,13 @@ export function inspectHarmony(root, env = process.env) {
       : ["hvigorw"],
     env,
   );
-  const hvigorScript = hvigorBin
-    ? join(dirname(hvigorBin), "hvigorw.js")
-    : null;
+  const hvigorJs = hvigorBin ? join(dirname(hvigorBin), "hvigorw.js") : null;
+  const hvigorCommand =
+    hvigorJs && existsSync(hvigorJs)
+      ? [process.execPath, hvigorJs]
+      : hvigorBin && process.platform !== "win32"
+        ? [hvigorBin]
+        : null;
 
   const ohpmBin =
     (ohpmHome &&
@@ -116,12 +120,18 @@ export function inspectHarmony(root, env = process.env) {
       process.platform === "win32" ? ["ohpm.bat", "ohpm"] : ["ohpm"],
       env,
     );
-  const ohpmScript = ohpmBin ? join(dirname(ohpmBin), "pm-cli.js") : null;
+  const ohpmJs = ohpmBin ? join(dirname(ohpmBin), "pm-cli.js") : null;
+  const ohpmCommand =
+    ohpmJs && existsSync(ohpmJs)
+      ? [process.execPath, ohpmJs]
+      : ohpmBin && process.platform !== "win32"
+        ? [ohpmBin]
+        : null;
 
   const missing = [];
   if (!sdkHome || !existsSync(sdkHome)) missing.push("DEVECO_SDK_HOME");
-  if (!hvigorScript || !existsSync(hvigorScript)) missing.push("HVIGORW");
-  if (!ohpmScript || !existsSync(ohpmScript)) missing.push("OHPM");
+  if (!hvigorCommand) missing.push("HVIGORW");
+  if (!ohpmCommand) missing.push("OHPM");
 
   const javaExe = javaHome
     ? join(
@@ -136,8 +146,8 @@ export function inspectHarmony(root, env = process.env) {
     node: process.version,
     platform: process.platform,
     sdkConfigured: Boolean(sdkHome && existsSync(sdkHome)),
-    hvigorConfigured: Boolean(hvigorScript && existsSync(hvigorScript)),
-    ohpmConfigured: Boolean(ohpmScript && existsSync(ohpmScript)),
+    hvigorConfigured: Boolean(hvigorCommand),
+    ohpmConfigured: Boolean(ohpmCommand),
     javaConfigured: Boolean(javaExe && existsSync(javaExe)),
     modules: modules.map((m) => m.name),
   };
@@ -154,8 +164,8 @@ export function inspectHarmony(root, env = process.env) {
 
   return {
     project,
-    hvigorScript,
-    ohpmScript,
+    hvigorCommand,
+    ohpmCommand,
     modules: modules.map((m) => m.name),
     testableModules,
     toolVersions,
@@ -163,7 +173,11 @@ export function inspectHarmony(root, env = process.env) {
 }
 
 export function harmonyPhaseCommands(mode, root, toolchain) {
-  const { project, hvigorScript, ohpmScript, testableModules } = toolchain;
+  const { project, testableModules } = toolchain;
+  const hvigorCmd =
+    toolchain.hvigorCommand ?? [process.execPath, toolchain.hvigorScript];
+  const ohpmCmd =
+    toolchain.ohpmCommand ?? [process.execPath, toolchain.ohpmScript];
   const phases = [];
 
   for (const name of HARMONY_GENERATORS) {
@@ -177,15 +191,14 @@ export function harmonyPhaseCommands(mode, root, toolchain) {
   phases.push({
     name: "ohpm-install",
     cwd: project,
-    command: [process.execPath, ohpmScript, "install", "--all"],
+    command: [...ohpmCmd, "install", "--all"],
   });
 
   phases.push({
     name: "assemble-debug-hap",
     cwd: project,
     command: [
-      process.execPath,
-      hvigorScript,
+      ...hvigorCmd,
       "assembleHap",
       "--mode",
       "module",
@@ -204,8 +217,7 @@ export function harmonyPhaseCommands(mode, root, toolchain) {
         name: `hypium-test-${moduleName}`,
         cwd: project,
         command: [
-          process.execPath,
-          hvigorScript,
+          ...hvigorCmd,
           "test",
           "--mode",
           "module",

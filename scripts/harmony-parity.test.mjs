@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   checkHarmonyParity,
+  generatePublicApiContractSource,
   loadHarmonyParity,
   summarizeHarmonyParity,
 } from "./harmony-parity.mjs";
@@ -23,6 +24,7 @@ const behaviorRow = {
   increment: "H1",
 };
 const doc = {
+  info: { version: "1.0.0" },
   paths: {
     "/v1/item": {
       get: { operationId: "getItem", summary: "Read an item" },
@@ -34,12 +36,22 @@ const readSource = (file) =>
 const check = (rows, openApi = doc) =>
   checkHarmonyParity(rows, openApi, readSource);
 
-test("the tracked HarmonyOS matrix covers all 157 published operations and cites valid headings", () => {
-  const { rows, errors } = loadHarmonyParity();
+test("the tracked HarmonyOS matrix covers all 157 published operations, valid headings, and fresh PublicApiContract.ets", () => {
+  const { rows, errors, expectedContract } = loadHarmonyParity();
   assert.deepEqual(errors, []);
   const summary = summarizeHarmonyParity(rows);
   assert.equal(summary.api, 157);
   assert.ok(summary.behavior >= 120);
+  assert.match(expectedContract, /OPENAPI_OPERATION_COUNT: number = 157/u);
+  assert.match(expectedContract, /PUBLIC_API_OPERATIONS:/u);
+});
+
+test("generatePublicApiContractSource pins exact SHA-256 and every operation descriptor", () => {
+  const raw = Buffer.from(JSON.stringify(doc));
+  const generated = generatePublicApiContractSource(doc, raw);
+  assert.match(generated, /id: "getItem", method: 'GET', path: "\/v1\/item"/u);
+  assert.match(generated, /OPENAPI_OPERATION_COUNT: number = 1/u);
+  assert.match(generated, /OPENAPI_CONTRACT_SHA256: string = "[a-f0-9]{64}"/u);
 });
 
 test("reports missing operations, duplicates, and invalid HarmonyOS decisions or increments", () => {

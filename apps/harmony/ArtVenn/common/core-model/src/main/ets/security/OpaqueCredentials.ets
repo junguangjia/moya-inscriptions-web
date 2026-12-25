@@ -31,6 +31,10 @@ export class SessionCredential {
   toString(): string {
     return `SessionCredential(accountId=${this.accountId}, brand=${this.sessionBrand}, redacted=true)`;
   }
+
+  toJSON(): string {
+    return this.toString();
+  }
 }
 
 export class AppealCredential {
@@ -58,6 +62,10 @@ export class AppealCredential {
 
   toString(): string {
     return `AppealCredential(accountId=${this.accountId}, brand=${this.appealBrand}, redacted=true)`;
+  }
+
+  toJSON(): string {
+    return this.toString();
   }
 }
 

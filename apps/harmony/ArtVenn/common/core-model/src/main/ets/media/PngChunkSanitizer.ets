@@ -1,13 +1,19 @@
 /**
  * Strict 8-bit PNG ancillary-chunk whitelist sanitizer (HD8).
  *
- * `POST /v1/community/media` accepts only 8-bit non-interlaced RGB (colorType=2)
- * or RGBA (colorType=6) PNGs (<=4 MiB, <=16 MP) whose ancillary chunks are
- * strictly limited to `sRGB`, `gAMA`, `pHYs`, `cHRM`. Any `eXIf`, `iCCP`,
- * `tEXt`, `zTXt`, `iTXt`, `tIME`, etc. triggers HTTP 422.
+ * Mirrors `services/backend-runtime/src/community/author-png.ts`:
+ * - Signature `89 50 4E 47 0D 0A 1A 0A`, total `<= 4 MiB`
+ * - `IHDR` strictly first chunk (`offset === 8`), `dataLength === 13`
+ * - `1 <= width <= 8192`, `1 <= height <= 8192`, `width * height <= 16 MP`
+ * - `bitDepth === 8`, `colorType === 2` (RGB) or `6` (RGBA),
+ *   `compressionMethod === 0`, `filterMethod === 0`, `interlace === 0`
+ * - At least one `IDAT` chunk and all `IDAT` chunks contiguous
+ * - Only `sRGB`, `gAMA`, `pHYs`, `cHRM` ancillary chunks kept (all others stripped)
+ * - `IEND` must have `dataLength === 0` and terminate the stream cleanly
  */
 export const PNG_MAX_BYTES: number = 4 * 1024 * 1024;
 export const PNG_MAX_PIXELS: number = 16 * 1024 * 1024;
+export const PNG_MAX_DIMENSION: number = 8192;
 export const PNG_ALLOWED_ANCILLARY_CHUNKS: ReadonlyArray<string> = [
   'sRGB',
   'gAMA',
@@ -20,9 +26,13 @@ export type PngSanitizeErrorCode =
   | 'TRUNCATED_CHUNK'
   | 'CRC_MISMATCH'
   | 'MISSING_IHDR'
+  | 'MISSING_IDAT'
+  | 'NON_CONTIGUOUS_IDAT'
   | 'MISSING_IEND'
+  | 'INVALID_IEND'
   | 'UNSUPPORTED_COLOR_TYPE'
   | 'UNSUPPORTED_BIT_DEPTH'
+  | 'UNSUPPORTED_ENCODING'
   | 'INTERLACED_NOT_ALLOWED'
   | 'DIMENSIONS_EXCEEDED'
   | 'SIZE_EXCEEDED'
@@ -124,6 +134,8 @@ export function sanitizePngForCommunityMedia(input: Uint8Array): PngSanitizeResu
   let height = 0;
   let colorType = 0;
   let sawIhdr = false;
+  let idatCount = 0;
+  let dataEnded = false;
   let sawIend = false;
   const keptRanges: number[][] = [];
   const strippedChunks: string[] = [];
@@ -151,17 +163,29 @@ export function sanitizePngForCommunityMedia(input: Uint8Array): PngSanitizeResu
     const chunkType = readChunkType(input, typeOffset);
     const isCritical = (input[typeOffset] & 0x20) === 0;
 
+    if (offset === 8 && chunkType !== 'IHDR') {
+      return failPng('MISSING_IHDR', width, height, colorType, strippedChunks);
+    }
+
     if (chunkType === 'IHDR') {
-      if (dataLength !== 13 || sawIhdr) {
+      if (offset !== 8 || dataLength !== 13 || sawIhdr) {
         return failPng('MISSING_IHDR', width, height, colorType, strippedChunks);
       }
       width = readUint32BE(input, dataOffset);
       height = readUint32BE(input, dataOffset + 4);
       const bitDepth = input[dataOffset + 8];
       colorType = input[dataOffset + 9];
+      const compressionMethod = input[dataOffset + 10];
+      const filterMethod = input[dataOffset + 11];
       const interlace = input[dataOffset + 12];
 
-      if (width === 0 || height === 0 || width * height > PNG_MAX_PIXELS) {
+      if (
+        width === 0 ||
+        height === 0 ||
+        width > PNG_MAX_DIMENSION ||
+        height > PNG_MAX_DIMENSION ||
+        width * height > PNG_MAX_PIXELS
+      ) {
         return failPng('DIMENSIONS_EXCEEDED', width, height, colorType, strippedChunks);
       }
       if (bitDepth !== 8) {
@@ -170,24 +194,42 @@ export function sanitizePngForCommunityMedia(input: Uint8Array): PngSanitizeResu
       if (colorType !== 2 && colorType !== 6) {
         return failPng('UNSUPPORTED_COLOR_TYPE', width, height, colorType, strippedChunks);
       }
+      if (compressionMethod !== 0 || filterMethod !== 0) {
+        return failPng('UNSUPPORTED_ENCODING', width, height, colorType, strippedChunks);
+      }
       if (interlace !== 0) {
         return failPng('INTERLACED_NOT_ALLOWED', width, height, colorType, strippedChunks);
       }
       sawIhdr = true;
       keptRanges.push([offset, offset + chunkTotalLength]);
       outputLength += chunkTotalLength;
+    } else if (chunkType === 'IDAT') {
+      if (dataEnded) {
+        return failPng('NON_CONTIGUOUS_IDAT', width, height, colorType, strippedChunks);
+      }
+      idatCount += 1;
+      keptRanges.push([offset, offset + chunkTotalLength]);
+      outputLength += chunkTotalLength;
+    } else if (chunkType === 'IEND') {
+      if (dataLength !== 0 || offset + chunkTotalLength !== input.length) {
+        return failPng('INVALID_IEND', width, height, colorType, strippedChunks);
+      }
+      if (idatCount === 0) {
+        return failPng('MISSING_IDAT', width, height, colorType, strippedChunks);
+      }
+      keptRanges.push([offset, offset + chunkTotalLength]);
+      outputLength += chunkTotalLength;
+      sawIend = true;
+      offset += chunkTotalLength;
+      break;
     } else if (isCritical) {
       if (!isInList(chunkType, ALLOWED_CRITICAL_CHUNKS)) {
         return failPng('FORBIDDEN_CRITICAL_CHUNK', width, height, colorType, strippedChunks);
       }
-      keptRanges.push([offset, offset + chunkTotalLength]);
-      outputLength += chunkTotalLength;
-      if (chunkType === 'IEND') {
-        sawIend = true;
-        offset += chunkTotalLength;
-        break;
-      }
     } else if (isInList(chunkType, PNG_ALLOWED_ANCILLARY_CHUNKS)) {
+      if (idatCount > 0) {
+        dataEnded = true;
+      }
       keptRanges.push([offset, offset + chunkTotalLength]);
       outputLength += chunkTotalLength;
     } else {
@@ -199,6 +241,9 @@ export function sanitizePngForCommunityMedia(input: Uint8Array): PngSanitizeResu
 
   if (!sawIhdr) {
     return failPng('MISSING_IHDR', width, height, colorType, strippedChunks);
+  }
+  if (idatCount === 0) {
+    return failPng('MISSING_IDAT', width, height, colorType, strippedChunks);
   }
   if (!sawIend) {
     return failPng('MISSING_IEND', width, height, colorType, strippedChunks);

@@ -48,8 +48,6 @@ export const HARMONY_AESTHETIC_EXTENSIONS = Object.freeze({
     colophonColumnVp: 42,
     colophonReplyFp: 16,
     colophonReplyColumnVp: 30,
-    bodyFp: 16,
-    bodyLineHeight: 1.75,
     hairlineBoldStrokeEm: 0.003,
   }),
   rhythm: Object.freeze({

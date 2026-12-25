@@ -1,5 +1,6 @@
 /**
- * Dual Backend domain text limit rules:
+ * Dual Backend domain text limit rules aligned byte-for-byte with
+ * `packages/contracts/src/{schemas,auth-schemas,work-publishing-text}.ts`:
  * - Unicode code-point limits (surrogate-pair aware) for works, DMs, passwords,
  *   studio names, articles, mentions, and feedback.
  * - UTF-16 code-unit limits (never splitting surrogate pairs) for comments,
@@ -13,10 +14,14 @@ export interface TextDomainLimits {
   readonly threadTitleMinUtf16Units: number;
   readonly threadTitleMaxUtf16Units: number;
   readonly threadDescriptionMaxUtf16Units: number;
+  readonly threadRawFactor: number;
   readonly dmMinCodePoints: number;
   readonly dmMaxCodePoints: number;
   readonly passwordMinCodePoints: number;
   readonly passwordMaxCodePoints: number;
+  readonly studioNameLegacyMaxCodePoints: number;
+  readonly studioNameBaseMaxCodePoints: number;
+  readonly studioNameSuffixMaxCodePoints: number;
   readonly studioNameMaxCodePoints: number;
   readonly articleTitleMaxCodePoints: number;
   readonly articleBodyMaxCodePoints: number;
@@ -42,10 +47,14 @@ export const TEXT_LIMITS: TextDomainLimits = {
   threadTitleMinUtf16Units: 1,
   threadTitleMaxUtf16Units: 120,
   threadDescriptionMaxUtf16Units: 2000,
+  threadRawFactor: 4,
   dmMinCodePoints: 1,
   dmMaxCodePoints: 2000,
   passwordMinCodePoints: 6,
   passwordMaxCodePoints: 20,
+  studioNameLegacyMaxCodePoints: 6,
+  studioNameBaseMaxCodePoints: 5,
+  studioNameSuffixMaxCodePoints: 2,
   studioNameMaxCodePoints: 7,
   articleTitleMaxCodePoints: 120,
   articleBodyMaxCodePoints: 40000,
@@ -66,15 +75,16 @@ export const TEXT_LIMITS: TextDomainLimits = {
 export interface TextValidationResult {
   readonly valid: boolean;
   readonly count: number;
+  readonly normalized: string;
   readonly reason: string | undefined;
 }
 
-function okResult(count: number): TextValidationResult {
-  return { valid: true, count, reason: undefined };
+function okResult(count: number, normalized: string): TextValidationResult {
+  return { valid: true, count, normalized, reason: undefined };
 }
 
-function failResult(count: number, reason: string): TextValidationResult {
-  return { valid: false, count, reason };
+function failResult(count: number, normalized: string, reason: string): TextValidationResult {
+  return { valid: false, count, normalized, reason };
 }
 
 function isHighSurrogate(codeUnit: number): boolean {
@@ -83,6 +93,32 @@ function isHighSurrogate(codeUnit: number): boolean {
 
 function isLowSurrogate(codeUnit: number): boolean {
   return codeUnit >= 0xDC00 && codeUnit <= 0xDFFF;
+}
+
+/** CRLF and lone CR normalize to LF (matches `normalizePublishingLineBreaks`). */
+export function normalizeLineBreaks(raw: string): string {
+  return raw.replace(/\r\n?/g, '\n');
+}
+
+/** True when `raw` contains NUL or any unpaired UTF-16 surrogate. */
+export function hasNulOrLoneSurrogate(raw: string): boolean {
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code === 0x0000) {
+      return true;
+    }
+    if (isHighSurrogate(code)) {
+      if (i + 1 >= raw.length || !isLowSurrogate(raw.charCodeAt(i + 1))) {
+        return true;
+      }
+      i += 1;
+      continue;
+    }
+    if (isLowSurrogate(code)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Counts Unicode scalar/code points (CJK Ext-B & emoji count as 1). */
@@ -119,27 +155,29 @@ export function isSafeUtf16Offset(value: string, offset: number): boolean {
 }
 
 /**
- * Detects NUL, lone surrogates, disallowed C0/C1 control chars, ZWSP, and BiDi
- * override/isolate controls (required by Thread proposal & safe text rules).
+ * Checks C0/C1 control characters and invisible format characters on normalized
+ * text (after CRLF/CR -> LF):
+ * - Always rejects NUL, lone surrogates, 0x0001..0x0008, 0x000B..0x001F, 0x007F..0x009F.
+ * - Rejects `\t` (0x0009) unless `allowTab` is true (Thread rules forbid `\t`).
+ * - Rejects `\n` (0x000A) unless `allowNewline` is true.
+ * - Rejects ZWSP (U+200B), BiDi marks/overrides/isolates (U+200E/F, U+202A..E, U+2066..9),
+ *   and line/paragraph separators (U+2028, U+2029).
  */
-export function containsForbiddenControlChars(value: string, allowNewline: boolean = true): boolean {
+export function containsForbiddenControlChars(
+  value: string,
+  allowNewline: boolean = true,
+  allowTab: boolean = false
+): boolean {
+  if (hasNulOrLoneSurrogate(value)) {
+    return true;
+  }
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
-    if (code === 0x0000) {
-      return true;
-    }
-    if (isHighSurrogate(code)) {
-      if (i + 1 >= value.length || !isLowSurrogate(value.charCodeAt(i + 1))) {
-        return true;
-      }
-      i += 1;
-      continue;
-    }
-    if (isLowSurrogate(code)) {
-      return true;
-    }
     if (code < 0x0020) {
-      if (allowNewline && (code === 0x000A || code === 0x0009)) {
+      if (allowNewline && code === 0x000A) {
+        continue;
+      }
+      if (allowTab && code === 0x0009) {
         continue;
       }
       return true;
@@ -151,6 +189,8 @@ export function containsForbiddenControlChars(value: string, allowNewline: boole
       code === 0x200B ||
       code === 0x200E ||
       code === 0x200F ||
+      code === 0x2028 ||
+      code === 0x2029 ||
       (code >= 0x202A && code <= 0x202E) ||
       (code >= 0x2066 && code <= 0x2069)
     ) {
@@ -160,28 +200,46 @@ export function containsForbiddenControlChars(value: string, allowNewline: boole
   return false;
 }
 
-export function validateWorkTitle(title: string): TextValidationResult {
-  const count = countCodePoints(title);
-  return count <= TEXT_LIMITS.workTitleMaxCodePoints
-    ? okResult(count)
-    : failResult(count, 'WORK_TITLE_TOO_LONG');
+function stripJoiners(value: string): string {
+  return value.replace(/[\u200C\u200D]/g, '');
 }
 
-export function validateWorkBody(body: string): TextValidationResult {
-  const count = countCodePoints(body);
-  return count <= TEXT_LIMITS.workBodyMaxCodePoints
-    ? okResult(count)
-    : failResult(count, 'WORK_BODY_TOO_LONG');
+export function validateWorkTitle(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw).trim();
+  const count = countCodePoints(value);
+  if (hasNulOrLoneSurrogate(raw)) {
+    return failResult(count, value, 'INVALID_CHARACTERS');
+  }
+  if (count > TEXT_LIMITS.workTitleMaxCodePoints) {
+    return failResult(count, value, 'WORK_TITLE_TOO_LONG');
+  }
+  if (value.includes('\n')) {
+    return failResult(count, value, 'LINE_BREAK_NOT_ALLOWED');
+  }
+  return okResult(count, value);
 }
 
-export function validateCommentBody(body: string): TextValidationResult {
-  const count = countUtf16CodeUnits(body);
-  if (containsForbiddenControlChars(body, true)) {
-    return failResult(count, 'FORBIDDEN_CONTROL_CHAR');
+export function validateWorkBody(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw).trim();
+  const count = countCodePoints(value);
+  if (hasNulOrLoneSurrogate(raw)) {
+    return failResult(count, value, 'INVALID_CHARACTERS');
+  }
+  if (count > TEXT_LIMITS.workBodyMaxCodePoints) {
+    return failResult(count, value, 'WORK_BODY_TOO_LONG');
+  }
+  return okResult(count, value);
+}
+
+export function validateCommentBody(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw);
+  const count = countUtf16CodeUnits(value);
+  if (hasNulOrLoneSurrogate(raw) || containsForbiddenControlChars(value, true, true)) {
+    return failResult(count, value, 'FORBIDDEN_CONTROL_CHAR');
   }
   return count <= TEXT_LIMITS.commentMaxUtf16Units
-    ? okResult(count)
-    : failResult(count, 'COMMENT_TOO_LONG');
+    ? okResult(count, value)
+    : failResult(count, value, 'COMMENT_TOO_LONG');
 }
 
 export function validateCommentImageOffset(body: string, offset: number): boolean {
@@ -191,48 +249,65 @@ export function validateCommentImageOffset(body: string, offset: number): boolea
   return isSafeUtf16Offset(body, offset);
 }
 
-export function validateProposedThreadTitle(title: string): TextValidationResult {
-  const trimmed = title.trim();
-  const count = countUtf16CodeUnits(trimmed);
-  if (containsForbiddenControlChars(trimmed, false)) {
-    return failResult(count, 'FORBIDDEN_CONTROL_CHAR');
+export function validateProposedThreadTitle(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw).trim();
+  const count = countUtf16CodeUnits(value);
+  if (hasNulOrLoneSurrogate(raw) || containsForbiddenControlChars(value, true, false)) {
+    return failResult(count, value, 'FORBIDDEN_CONTROL_CHAR');
   }
-  if (count < TEXT_LIMITS.threadTitleMinUtf16Units) {
-    return failResult(count, 'THREAD_TITLE_EMPTY');
+  if (
+    count > TEXT_LIMITS.threadTitleMaxUtf16Units ||
+    raw.length > TEXT_LIMITS.threadTitleMaxUtf16Units * TEXT_LIMITS.threadRawFactor
+  ) {
+    return failResult(count, value, 'THREAD_TITLE_TOO_LONG');
   }
-  if (count > TEXT_LIMITS.threadTitleMaxUtf16Units) {
-    return failResult(count, 'THREAD_TITLE_TOO_LONG');
+  if (value.includes('\n')) {
+    return failResult(count, value, 'LINE_BREAK_NOT_ALLOWED');
   }
-  return okResult(count);
+  if (stripJoiners(value).length < TEXT_LIMITS.threadTitleMinUtf16Units) {
+    return failResult(count, value, 'THREAD_TITLE_EMPTY');
+  }
+  return okResult(count, value);
 }
 
-export function validateProposedThreadDescription(description: string): TextValidationResult {
-  const count = countUtf16CodeUnits(description);
-  if (containsForbiddenControlChars(description, true)) {
-    return failResult(count, 'FORBIDDEN_CONTROL_CHAR');
+export function validateProposedThreadDescription(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw).trim();
+  const count = countUtf16CodeUnits(value);
+  if (hasNulOrLoneSurrogate(raw) || containsForbiddenControlChars(value, true, false)) {
+    return failResult(count, value, 'FORBIDDEN_CONTROL_CHAR');
   }
-  if (count > TEXT_LIMITS.threadDescriptionMaxUtf16Units) {
-    return failResult(count, 'THREAD_DESCRIPTION_TOO_LONG');
+  if (
+    count > TEXT_LIMITS.threadDescriptionMaxUtf16Units ||
+    raw.length > TEXT_LIMITS.threadDescriptionMaxUtf16Units * TEXT_LIMITS.threadRawFactor
+  ) {
+    return failResult(count, value, 'THREAD_DESCRIPTION_TOO_LONG');
   }
-  return okResult(count);
+  return okResult(count, value);
 }
 
-export function validateDirectMessageBody(body: string): TextValidationResult {
-  const trimmed = body.trim();
-  const count = countCodePoints(trimmed);
+export function validateDirectMessageBody(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw).trim();
+  const count = countCodePoints(value);
+  if (hasNulOrLoneSurrogate(raw)) {
+    return failResult(count, value, 'INVALID_CHARACTERS');
+  }
   if (count < TEXT_LIMITS.dmMinCodePoints) {
-    return failResult(count, 'DM_EMPTY');
+    return failResult(count, value, 'DM_EMPTY');
   }
   if (count > TEXT_LIMITS.dmMaxCodePoints) {
-    return failResult(count, 'DM_TOO_LONG');
+    return failResult(count, value, 'DM_TOO_LONG');
   }
-  return okResult(count);
+  return okResult(count, value);
 }
 
+/** 6–20 code points, ASCII uppercase + digit, no trim/normalize, no NUL or lone surrogate. */
 export function validatePassword(password: string): TextValidationResult {
   const count = countCodePoints(password);
+  if (hasNulOrLoneSurrogate(password)) {
+    return failResult(count, password, 'INVALID_CHARACTERS');
+  }
   if (count < TEXT_LIMITS.passwordMinCodePoints || count > TEXT_LIMITS.passwordMaxCodePoints) {
-    return failResult(count, 'PASSWORD_LENGTH_OUT_OF_RANGE');
+    return failResult(count, password, 'PASSWORD_LENGTH_OUT_OF_RANGE');
   }
   let hasUpper = false;
   let hasDigit = false;
@@ -245,52 +320,117 @@ export function validatePassword(password: string): TextValidationResult {
     }
   }
   if (!hasUpper || !hasDigit) {
-    return failResult(count, 'PASSWORD_COMPLEXITY_REQUIRED');
+    return failResult(count, password, 'PASSWORD_COMPLEXITY_REQUIRED');
   }
-  return okResult(count);
+  return okResult(count, password);
 }
 
+/** Legacy unpaired studio name: trimmed <= 6 code points, no NUL or lone surrogate. */
 export function validateStudioName(studioName: string): TextValidationResult {
   const trimmed = studioName.trim();
   const count = countCodePoints(trimmed);
-  return count <= TEXT_LIMITS.studioNameMaxCodePoints
-    ? okResult(count)
-    : failResult(count, 'STUDIO_NAME_TOO_LONG');
+  if (hasNulOrLoneSurrogate(studioName)) {
+    return failResult(count, trimmed, 'INVALID_CHARACTERS');
+  }
+  return count <= TEXT_LIMITS.studioNameLegacyMaxCodePoints
+    ? okResult(count, trimmed)
+    : failResult(count, trimmed, 'STUDIO_NAME_TOO_LONG');
 }
 
-export function validateArticleTitle(title: string): TextValidationResult {
-  const count = countCodePoints(title.trim());
+/**
+ * Paired studio name + suffix (`auth-schemas.ts` `studioNameInputSchema`):
+ * - Both empty is valid (clearing studio name).
+ * - Otherwise suffix is 1–2 code points, studioName ends with suffix, combined <= 7,
+ *   and base (studioName without suffix) is trimmed and 1–5 code points.
+ */
+export function validateStudioNamePair(studioName: string, studioNameSuffix: string): TextValidationResult {
+  const name = studioName.trim();
+  const suffix = studioNameSuffix.trim();
+  const count = countCodePoints(name);
+  if (hasNulOrLoneSurrogate(studioName) || hasNulOrLoneSurrogate(studioNameSuffix)) {
+    return failResult(count, name, 'INVALID_CHARACTERS');
+  }
+  if (name === '' && suffix === '') {
+    return okResult(0, '');
+  }
+  const suffixCount = countCodePoints(suffix);
+  if (suffixCount < 1 || suffixCount > TEXT_LIMITS.studioNameSuffixMaxCodePoints) {
+    return failResult(count, name, 'STUDIO_SUFFIX_INVALID');
+  }
+  if (count > TEXT_LIMITS.studioNameMaxCodePoints || !name.endsWith(suffix)) {
+    return failResult(count, name, 'STUDIO_NAME_PAIR_INVALID');
+  }
+  const base = name.slice(0, name.length - suffix.length);
+  const baseCount = countCodePoints(base);
+  if (base !== base.trim() || baseCount < 1 || baseCount > TEXT_LIMITS.studioNameBaseMaxCodePoints) {
+    return failResult(count, name, 'STUDIO_NAME_BASE_INVALID');
+  }
+  return okResult(count, name);
+}
+
+export function validateArticleTitle(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw).trim();
+  const count = countCodePoints(value);
+  if (hasNulOrLoneSurrogate(raw)) {
+    return failResult(count, value, 'INVALID_CHARACTERS');
+  }
   return count <= TEXT_LIMITS.articleTitleMaxCodePoints
-    ? okResult(count)
-    : failResult(count, 'ARTICLE_TITLE_TOO_LONG');
+    ? okResult(count, value)
+    : failResult(count, value, 'ARTICLE_TITLE_TOO_LONG');
 }
 
-export function validateArticleBody(text: string): TextValidationResult {
-  const count = countCodePoints(text);
+export function validateArticleBody(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw);
+  const count = countCodePoints(value);
+  if (hasNulOrLoneSurrogate(raw)) {
+    return failResult(count, value, 'INVALID_CHARACTERS');
+  }
   return count <= TEXT_LIMITS.articleBodyMaxCodePoints
-    ? okResult(count)
-    : failResult(count, 'ARTICLE_BODY_TOO_LONG');
+    ? okResult(count, value)
+    : failResult(count, value, 'ARTICLE_BODY_TOO_LONG');
 }
 
-export function validateCatalogSearchQuery(query: string): TextValidationResult {
-  const trimmed = query.trim();
+export function validateCatalogSearchQuery(raw: string): TextValidationResult {
+  const trimmed = raw.trim();
   const count = countUtf16CodeUnits(trimmed);
+  if (hasNulOrLoneSurrogate(raw)) {
+    return failResult(count, trimmed, 'INVALID_CHARACTERS');
+  }
   if (count < TEXT_LIMITS.catalogSearchMinUtf16Units) {
-    return failResult(count, 'SEARCH_QUERY_EMPTY');
+    return failResult(count, trimmed, 'SEARCH_QUERY_EMPTY');
   }
   if (count > TEXT_LIMITS.catalogSearchMaxUtf16Units) {
-    return failResult(count, 'SEARCH_QUERY_TOO_LONG');
+    return failResult(count, trimmed, 'SEARCH_QUERY_TOO_LONG');
   }
-  return okResult(count);
+  return okResult(count, trimmed);
 }
 
-export function validateMentionQuery(query: string): TextValidationResult {
-  const count = countCodePoints(query);
+/** 2–40 Unicode code points after trimming, with no control characters. */
+export function validateMentionQuery(raw: string): TextValidationResult {
+  const trimmed = raw.trim();
+  const count = countCodePoints(trimmed);
+  if (hasNulOrLoneSurrogate(raw) || containsForbiddenControlChars(trimmed, false, false)) {
+    return failResult(count, trimmed, 'FORBIDDEN_CONTROL_CHAR');
+  }
   if (count < TEXT_LIMITS.mentionQueryMinCodePoints) {
-    return failResult(count, 'MENTION_QUERY_TOO_SHORT');
+    return failResult(count, trimmed, 'MENTION_QUERY_TOO_SHORT');
   }
   if (count > TEXT_LIMITS.mentionQueryMaxCodePoints) {
-    return failResult(count, 'MENTION_QUERY_TOO_LONG');
+    return failResult(count, trimmed, 'MENTION_QUERY_TOO_LONG');
   }
-  return okResult(count);
+  return okResult(count, trimmed);
+}
+
+export function validateFeedbackBody(raw: string): TextValidationResult {
+  const value = normalizeLineBreaks(raw).trim();
+  const count = countCodePoints(value);
+  if (hasNulOrLoneSurrogate(raw)) {
+    return failResult(count, value, 'INVALID_CHARACTERS');
+  }
+  if (count === 0) {
+    return failResult(count, value, 'FEEDBACK_EMPTY');
+  }
+  return count <= TEXT_LIMITS.feedbackMaxCodePoints
+    ? okResult(count, value)
+    : failResult(count, value, 'FEEDBACK_TOO_LONG');
 }
