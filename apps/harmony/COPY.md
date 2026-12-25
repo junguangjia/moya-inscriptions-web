@@ -31,6 +31,18 @@ recorded below for Owner review at acceptance (HD2, HD12).
 | 发布后立即公开，不显示发起人，暂不能修改或撤回。 | Propose Thread footer | Canonical thread-proposal notice. |
 | 收藏不产生通知 | Inbox › 赞和收藏 header | Clarifies notification semantics per Community V1. |
 
+## H1 reading-loop & Stele-Wall strings
+
+| String | Location | Reason |
+| --- | --- | --- |
+| 择所好 / 略过 / 按此偏好更新发现 | Discover in-feed interest card | On-device interest picker shown after card 6 when `>=4` options exist (HM04). |
+| 已览尽此卷 / 再看一轮 | Discover queue end state | Restrained editorial end-of-queue affordance to start a new round (HM04). |
+| 碑林 / 双列 / 字格筛选 / 应用筛选 | Catalog Stele-Wall & Word-Cell filter sheet | Switches between uncropped Stele-Wall rows and 2-column grid; single-page word-cell filter sheet (HM05). |
+| 切横排 / 切竖排 | WorkPage transcription header | Toggles classical RTL vertical text engine and horizontal reading (HM06). |
+| 已收藏到本机 / 已取消本机收藏 | WorkPage inline notice (guest) | In-place guest favorite feedback with zero toast spam (HD2). |
+| 个性化发现推荐 / 清除偏好 | Settings › 发现推荐 | Device-local recommendation toggle and explicit preference reset (HM04). |
+| 尚未开放 / 这部分内容将在后续版本中提供。 | Interim `近闻` & `时间轴` surfaces (H1) | Honest placeholder copy before H3/H5 feeds land. |
+
 ## Policy & rule documents (HD12)
 
 Policy, terms, community rules, and privacy pages remain hosted Web documents

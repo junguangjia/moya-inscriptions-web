@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "feature_workpage",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

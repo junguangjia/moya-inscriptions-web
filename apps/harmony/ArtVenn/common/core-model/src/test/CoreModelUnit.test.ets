@@ -12,12 +12,16 @@ import {
   containsForbiddenControlChars,
   countCodePoints,
   countUtf16CodeUnits,
+  decodeCatalogDetail,
   findPublicApiOperation,
+  formatCatalogPeriodLine,
   isPresignedExternalUploadUrl,
+  isQaSyntheticId,
   isSafeHttpUrl,
   isSafeUtf16Offset,
   mediaCacheIdentity,
   parseApiErrorEnvelope,
+  parseAppDeepLink,
   parseJsonRecord,
   readEnumWithUnknown,
   readOptionalString,
@@ -290,6 +294,25 @@ export default function coreModelUnitTest() {
       const epoch = new SessionEpochCounter();
       expect(epoch.current()).assertEqual(1);
       expect(epoch.advance()).assertEqual(2);
+    });
+
+    it('parses_web_url_shapes_into_native_routes_and_deduplicates_catalog_periods', 0, () => {
+      expect(parseAppDeepLink('https://artvenn.example.invalid/catalog/cat-42').kind).assertEqual('catalog_detail');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/catalog/cat-42').targetId).assertEqual('cat-42');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/works/work-0001').kind).assertEqual('work_detail');
+      expect(parseAppDeepLink('https://artvenn.example.invalid/search?q=%E5%85%B0%E4%BA%AD%E5%BA%8F').searchQuery).assertEqual('兰亭序');
+      expect(parseAppDeepLink('artvenn://inscriptions').kind).assertEqual('catalog_inscriptions');
+      expect(isQaSyntheticId('qa-synthetic-visual-1')).assertTrue();
+      expect(isQaSyntheticId('cat-real-1')).assertFalse();
+
+      const decoded = decodeCatalogDetail(
+        '{"id":"cat-period","kind":"inscription","title":"曹全碑","periodLabel":"东汉 · 中平二年","dynasty":"东汉","dateText":"185年","description":"东汉隶书佳品","media":[]}'
+      );
+      expect(decoded.ok).assertTrue();
+      if (decoded.value !== undefined) {
+        expect(formatCatalogPeriodLine(decoded.value)).assertEqual('东汉 · 中平二年');
+        expect(decoded.value.description).assertEqual('东汉隶书佳品');
+      }
     });
   });
 }

@@ -1,11 +1,18 @@
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
+import { ArtVennHaptics } from '@artvenn/design-system';
 import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
-import { BootstrapShellState, connectBootstrapShellState } from '../adaptive/BootstrapShellState';
+import { HarmonyVibratorSink } from '../runtime/HarmonyHapticsSink';
+import { PreferencesKeyValueDriver } from '../runtime/PreferencesKeyValueDriver';
+import {
+  AppShellState,
+  configureAppShellStorageDriver,
+  connectAppShellState
+} from '../state/AppShellState';
 
 const DOMAIN = 0x0000;
-const TAG = 'ArtVennBootstrap';
+const TAG = 'ArtVennHarmony';
 
 function describeFoldStatus(status: display.FoldStatus): string {
   switch (status) {
@@ -24,55 +31,77 @@ export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
   private windowSizeCallback: ((size: window.Size) => void) | undefined = undefined;
   private foldStatusCallback: ((status: display.FoldStatus) => void) | undefined = undefined;
-  private shellState: BootstrapShellState | undefined = undefined;
+  private shellState: AppShellState | undefined = undefined;
 
-  onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onCreate');
-    this.shellState = connectBootstrapShellState();
+  onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onCreate');
+    ArtVennHaptics.attachSink(new HarmonyVibratorSink());
+    const driver = PreferencesKeyValueDriver.openSync(this.context);
+    if (driver !== undefined) {
+      configureAppShellStorageDriver(driver);
+    } else {
+      hilog.warn(DOMAIN, TAG, '%{public}s', 'Preferences unavailable, falling back to memory store');
+    }
+    this.shellState = connectAppShellState();
+    this.syncSystemColorMode(this.context.config);
+    this.consumeIncomingWant(want);
+  }
+
+  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    this.consumeIncomingWant(want);
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    this.syncSystemColorMode(newConfig);
   }
 
   onDestroy(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onDestroy');
+    hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onDestroy');
+    if (this.shellState !== undefined) {
+      this.shellState.close();
+    }
+    ArtVennHaptics.resetSink();
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onWindowStageCreate');
-    this.shellState = connectBootstrapShellState();
+    hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onWindowStageCreate');
+    this.shellState = connectAppShellState();
 
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
+      hilog.error(DOMAIN, TAG, 'Failed to set colorMode: %{public}s', JSON.stringify(err));
     }
 
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
-        hilog.error(DOMAIN, TAG, 'Failed to load content. Cause: %{public}s', JSON.stringify(err));
+        hilog.error(DOMAIN, TAG, 'Failed to load Index: %{public}s', JSON.stringify(err));
         return;
       }
-      hilog.info(DOMAIN, TAG, '%{public}s', 'Succeeded in loading adaptive bootstrap page.');
       this.attachWindowAndFoldObservers(windowStage);
     });
   }
 
   onWindowStageDestroy(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onWindowStageDestroy');
     this.detachObservers();
   }
 
-  onForeground(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onForeground');
-  }
-
-  onBackground(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onBackground');
-  }
-
-  private getShellState(): BootstrapShellState {
+  private getShellState(): AppShellState {
     if (this.shellState === undefined) {
-      this.shellState = connectBootstrapShellState();
+      this.shellState = connectAppShellState();
     }
     return this.shellState;
+  }
+
+  private syncSystemColorMode(config: Configuration): void {
+    const state = this.getShellState();
+    state.systemIsDark = config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+  }
+
+  private consumeIncomingWant(want: Want): void {
+    if (want.uri !== undefined && want.uri.length > 0) {
+      this.getShellState().handleDeepLink(want.uri);
+    }
   }
 
   private attachWindowAndFoldObservers(windowStage: window.WindowStage): void {
@@ -85,44 +114,31 @@ export default class EntryAbility extends UIAbility {
       const rect = win.getWindowProperties().windowRect;
 
       const initialBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
-      state.updateWindowGeometry(uiContext.px2vp(rect.width), uiContext.px2vp(rect.height), initialBp, false);
+      state.updateWindowGeometry(uiContext.px2vp(rect.width), uiContext.px2vp(rect.height), initialBp);
 
       this.windowSizeCallback = (size: window.Size) => {
         const nextW = uiContext.px2vp(size.width);
         const nextH = uiContext.px2vp(size.height);
         const nextBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
-        const transitioned = state.updateWindowGeometry(nextW, nextH, nextBp, true);
-        if (transitioned) {
-          hilog.info(
-            DOMAIN,
-            TAG,
-            'Window geometry updated: %{public}s x %{public}s vp (bp=%{public}s, transitions=%{public}d)',
-            state.windowWidthVp.toFixed(1),
-            state.windowHeightVp.toFixed(1),
-            state.systemWidthBreakpoint,
-            state.geometryTransitions
-          );
-        }
+        state.updateWindowGeometry(nextW, nextH, nextBp);
       };
       win.on('windowSizeChange', this.windowSizeCallback);
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'Failed to attach window size observer: %{public}s', JSON.stringify(err));
+      hilog.error(DOMAIN, TAG, 'Failed to attach window observer: %{public}s', JSON.stringify(err));
     }
 
     try {
       if (display.isFoldable()) {
         state.updateFoldPosture(describeFoldStatus(display.getFoldStatus()));
         this.foldStatusCallback = (status: display.FoldStatus) => {
-          const posture = describeFoldStatus(status);
-          state.updateFoldPosture(posture);
-          hilog.info(DOMAIN, TAG, 'Diagnostic fold posture observed: %{public}s', posture);
+          state.updateFoldPosture(describeFoldStatus(status));
         };
         display.on('foldStatusChange', this.foldStatusCallback);
       } else {
         state.updateFoldPosture('non-foldable');
       }
     } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'Fold status observer unavailable: %{public}s', JSON.stringify(err));
+      hilog.warn(DOMAIN, TAG, 'Fold observer unavailable: %{public}s', JSON.stringify(err));
       state.updateFoldPosture('unavailable');
     }
   }
@@ -131,8 +147,8 @@ export default class EntryAbility extends UIAbility {
     if (this.mainWindow && this.windowSizeCallback) {
       try {
         this.mainWindow.off('windowSizeChange', this.windowSizeCallback);
-      } catch (err) {
-        hilog.warn(DOMAIN, TAG, 'Failed to detach windowSizeChange: %{public}s', JSON.stringify(err));
+      } catch {
+        // Ignore detach errors.
       }
     }
     this.windowSizeCallback = undefined;
@@ -141,8 +157,8 @@ export default class EntryAbility extends UIAbility {
     if (this.foldStatusCallback) {
       try {
         display.off('foldStatusChange', this.foldStatusCallback);
-      } catch (err) {
-        hilog.warn(DOMAIN, TAG, 'Failed to detach foldStatusChange: %{public}s', JSON.stringify(err));
+      } catch {
+        // Ignore detach errors.
       }
     }
     this.foldStatusCallback = undefined;

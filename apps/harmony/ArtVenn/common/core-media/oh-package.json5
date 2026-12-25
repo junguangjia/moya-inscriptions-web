@@ -1,0 +1,11 @@
+{
+  "name": "@artvenn/core-media",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS rendition selection, slow-network adaptation, and HP4 single-flight media request manager.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/core-model": "file:../core-model"
+  }
+}

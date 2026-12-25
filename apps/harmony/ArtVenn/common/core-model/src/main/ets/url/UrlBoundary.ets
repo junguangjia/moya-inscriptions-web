@@ -43,7 +43,7 @@ function parseHttpOrigin(rawUrl: string): ParsedOriginResult | null {
     }
   }
   const authority = rest.slice(0, authorityEnd);
-  if (authority.length === 0 || authority.includes('@') || /\s/.test(authority)) {
+  if (authority.length === 0 || authority.includes('@') || authority.includes('\\') || /\s/.test(authority)) {
     return null;
   }
   return {
@@ -123,7 +123,7 @@ export function resolveBackendMediaUrl(
     const segments = rest.split('/');
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
-      if (seg.length === 0 || isDotSegment(seg)) {
+      if (seg.length === 0 || isDotSegment(seg) || /%2f|%5c/i.test(seg)) {
         return null;
       }
     }

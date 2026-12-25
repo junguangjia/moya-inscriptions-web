@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "feature_qa",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

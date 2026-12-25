@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "feature_catalog",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}
