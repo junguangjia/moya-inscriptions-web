@@ -7,6 +7,8 @@
  * Associating links with the Production host belongs to Shared task S4.
  */
 
+import { ArticleApprovalCandidate } from '../models/ArticleAuthoringModels';
+
 export type AppDeepLinkKind =
   | 'discover'
   | 'catalog_all'
@@ -19,6 +21,8 @@ export type AppDeepLinkKind =
   | 'news'
   | 'threads'
   | 'articles'
+  | 'article_agent_consent'
+  | 'article_agent_approval'
   | 'profile'
   | 'settings'
   | 'unknown';
@@ -30,6 +34,7 @@ export interface AppDeepLinkRoute {
   readonly openViewer: boolean;
   readonly searchQuery: string | undefined;
   readonly timelineYear: number | undefined;
+  readonly approvalCandidate?: ArticleApprovalCandidate;
 }
 
 const MAX_BOUNDED_DIRECT_ID_LEN: number = 128;
@@ -40,9 +45,10 @@ function makeRoute(
   mediaId: string | undefined = undefined,
   openViewer: boolean = false,
   searchQuery: string | undefined = undefined,
-  timelineYear: number | undefined = undefined
+  timelineYear: number | undefined = undefined,
+  approvalCandidate: ArticleApprovalCandidate | undefined = undefined
 ): AppDeepLinkRoute {
-  return { kind, targetId, mediaId, openViewer, searchQuery, timelineYear };
+  return { kind, targetId, mediaId, openViewer, searchQuery, timelineYear, approvalCandidate };
 }
 
 function strictDecodeComponent(segment: string): string | undefined {
@@ -333,6 +339,33 @@ export function parseAppDeepLink(rawUrl: string): AppDeepLinkRoute {
   }
   if (head === 'articles') {
     return makeRoute('articles', segments.length === 2 ? segments[1] : undefined);
+  }
+  if (head === 'article-authoring') {
+    if (segments.length === 3 && segments[1] === 'consents' && isValidBoundedId(segments[2])) {
+      return makeRoute('article_agent_consent', segments[2]);
+    }
+    if (segments.length === 2 && segments[1] === 'approvals') {
+      const conn = readSingleQueryParam(parts.query, 'connectionId');
+      const art = readSingleQueryParam(parts.query, 'articleId');
+      const ver = readSingleQueryParam(parts.query, 'expectedVersion');
+      const fp = readSingleQueryParam(parts.query, 'fingerprint');
+      const verNum = ver.value !== undefined ? Number(ver.value) : NaN;
+      if (
+        conn.present && !conn.duplicate && isValidBoundedId(conn.value) &&
+        art.present && !art.duplicate && isValidPrefixedId(art.value, 'article') &&
+        ver.present && !ver.duplicate && Number.isInteger(verNum) && verNum >= 1 &&
+        fp.present && !fp.duplicate && fp.value !== undefined && /^[0-9a-f]{64}$/.test(fp.value)
+      ) {
+        const cand: ArticleApprovalCandidate = {
+          connectionId: conn.value!,
+          articleId: art.value!,
+          expectedVersion: verNum,
+          fingerprint: fp.value
+        };
+        return makeRoute('article_agent_approval', art.value, undefined, false, undefined, undefined, cand);
+      }
+      return makeRoute('unknown');
+    }
   }
   if (head === 'authors' || head === 'profile' || head === 'me') {
     return makeRoute('profile', segments.length === 2 ? segments[1] : undefined);

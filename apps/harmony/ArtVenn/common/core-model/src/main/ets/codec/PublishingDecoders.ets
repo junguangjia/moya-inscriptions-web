@@ -340,7 +340,7 @@ function decodeMediaItemRecord(rec: JsonRecord): PublishingMediaItem | undefined
   };
 }
 
-function decodeMediaItemList(raw: Object | null | undefined): PublishingMediaItem[] {
+export function decodeMediaItemList(raw: Object | null | undefined): PublishingMediaItem[] {
   const out: PublishingMediaItem[] = [];
   if (!Array.isArray(raw)) {
     return out;

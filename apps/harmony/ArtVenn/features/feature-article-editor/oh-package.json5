@@ -1,0 +1,15 @@
+{
+  "name": "@artvenn/feature-article-editor",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS pure-native BlockNote v1 Xuan-paper article editor, 6-icon toolbar, image resize/crop, validate/preview/publish/withdraw, and isolated Agent OAuth.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/core-storage": "file:../../common/core-storage",
+    "@artvenn/article-editor": "file:../../engines/article-editor"
+  }
+}

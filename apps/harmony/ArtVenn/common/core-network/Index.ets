@@ -45,3 +45,7 @@ export {
   ConditionalReadResult,
   TimelineEditorialClient
 } from './src/main/ets/api/TimelineEditorialClient';
+
+export {
+  ArticleAuthoringClient
+} from './src/main/ets/api/ArticleAuthoringClient';

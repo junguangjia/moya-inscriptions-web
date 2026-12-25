@@ -2,6 +2,7 @@ import { AppStorageV2 } from '@kit.ArkUI';
 import {
   AccountSessionSlot,
   AppDeepLinkRoute,
+  ArticleApprovalCandidate,
   AuthSessionPayload,
   ContentTargetRef,
   DiscoverItem,
@@ -13,6 +14,7 @@ import {
   parseAppDeepLink
 } from '@artvenn/core-model';
 import {
+  ArticleAuthoringClient,
   CommunityAuthProfileClient,
   CommunityInteractionClient,
   DEFAULT_DEV_NETWORK_CONFIG,
@@ -24,7 +26,9 @@ import {
   TimelineEditorialClient
 } from '@artvenn/core-network';
 import {
+  ArticleDraftCryptoStore,
   DevicePreferencesStore,
+  DraftCipherDriver,
   FeedLayoutPreference,
   KeyValueDriver,
   MemoryCredentialVault,
@@ -33,6 +37,7 @@ import {
   PublishingRecoveryStore,
   ReadingCacheStore,
   SecureCredentialVault,
+  TestDraftCipherDriver,
   ThemePreference,
   TimelinePartCacheStore
 } from '@artvenn/core-storage';
@@ -64,6 +69,10 @@ import {
 import { ComposerStore } from '@artvenn/feature-publish';
 import { TimelineStore } from '@artvenn/feature-timeline';
 import { NewsStore } from '@artvenn/feature-news';
+import {
+  AgentOAuthStore,
+  ArticleAuthoringStore
+} from '@artvenn/feature-article-editor';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
@@ -111,6 +120,8 @@ export class AppShellState {
   @Trace appealSignInSheetOpen: boolean = false;
   @Trace accountDeletionSheetOpen: boolean = false;
   @Trace composerOpen: boolean = false;
+  @Trace articleEditorOpen: boolean = false;
+  @Trace agentOAuthSheetOpen: boolean = false;
   @Trace statusBanner: string = '';
 
   readonly config: NetworkConfig;
@@ -119,10 +130,12 @@ export class AppShellState {
   readonly interactionClient: CommunityInteractionClient;
   readonly publishingClient: PublishingClient;
   readonly timelineEditorialClient: TimelineEditorialClient;
+  readonly articleAuthoringClient: ArticleAuthoringClient;
   readonly prefs: DevicePreferencesStore;
   readonly cache: ReadingCacheStore;
   readonly timelineCache: TimelinePartCacheStore;
   readonly publishingRecovery: PublishingRecoveryStore;
+  readonly articleDraftCryptoStore: ArticleDraftCryptoStore;
   readonly sessionStore: MultiAccountSessionStore;
   readonly discoverStore: DiscoverFeedStore;
   readonly catalogStore: CatalogBrowseStore;
@@ -144,6 +157,8 @@ export class AppShellState {
   readonly composerStore: ComposerStore;
   readonly timelineStore: TimelineStore;
   readonly newsStore: NewsStore;
+  readonly articleAuthoringStore: ArticleAuthoringStore;
+  readonly agentOAuthStore: AgentOAuthStore;
 
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
@@ -157,13 +172,15 @@ export class AppShellState {
     config: NetworkConfig = DEFAULT_DEV_NETWORK_CONFIG,
     driver: KeyValueDriver = new MemoryKeyValueDriver(),
     transport: HttpTransport = new RcpHttpTransport(),
-    vault: SecureCredentialVault = new MemoryCredentialVault()
+    vault: SecureCredentialVault = new MemoryCredentialVault(),
+    draftCipher: DraftCipherDriver = new TestDraftCipherDriver()
   ) {
     this.config = config;
     this.prefs = new DevicePreferencesStore(driver);
     this.cache = new ReadingCacheStore(driver);
     this.timelineCache = new TimelinePartCacheStore(driver);
     this.publishingRecovery = new PublishingRecoveryStore(driver);
+    this.articleDraftCryptoStore = new ArticleDraftCryptoStore(driver, draftCipher);
     this.sessionStore = new MultiAccountSessionStore(driver, vault);
 
     const sessionProvider = () => this.sessionStore.activeSessionCredential();
@@ -172,6 +189,7 @@ export class AppShellState {
     this.interactionClient = new CommunityInteractionClient(config, transport, sessionProvider);
     this.publishingClient = new PublishingClient(config, transport, sessionProvider);
     this.timelineEditorialClient = new TimelineEditorialClient(config, transport, sessionProvider);
+    this.articleAuthoringClient = new ArticleAuthoringClient(config, transport, sessionProvider);
 
     this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
       const activeId = this.sessionStore.activeAccountId();
@@ -224,9 +242,15 @@ export class AppShellState {
       this.interactionClient,
       this.sessionStore,
       (deletedAccountId: string) => {
-        // Stop foreground SSE stream and erase ONLY the deleted account's bound Discover queue, caches & upload checkpoints.
+        // Stop foreground SSE stream and erase ONLY the deleted account's bound Discover queue, caches, upload checkpoints & HUKS article drafts.
         this.inboxStore.stopForegroundStream();
         this.publishingRecovery.clearAccountRecovery(deletedAccountId);
+        this.articleDraftCryptoStore.clearAccountDrafts(deletedAccountId);
+        this.articleAuthoringStore.resetForAccountChange();
+        this.agentOAuthStore.reset();
+        this.articleEditorOpen = false;
+        this.agentOAuthSheetOpen = false;
+        this.closeEditorialOverlays();
         this.cache.clearAllAccountScopedCaches();
         this.discoverStore.clearItemsAndResetForAccountChange();
         this.syncAccountHeaderState();
@@ -241,6 +265,8 @@ export class AppShellState {
     );
     this.timelineStore = new TimelineStore(this.timelineEditorialClient, this.timelineCache);
     this.newsStore = new NewsStore(this.timelineEditorialClient);
+    this.articleAuthoringStore = new ArticleAuthoringStore(this.articleAuthoringClient, this.articleDraftCryptoStore);
+    this.agentOAuthStore = new AgentOAuthStore(this.articleAuthoringClient, [config.backendOrigin, config.webOrigin]);
 
     // HP5 synchronous cold-start hydration (zero network, zero QA).
     this.hydrateFirstFrame();
@@ -361,10 +387,18 @@ export class AppShellState {
   }
 
   private onAccountTopologyChanged(reason: 'switch' | 'sign_out' | 'reauth'): void {
+    const previousAccountId = this.activeAccount?.accountId ?? '';
     this.inboxStore.stopForegroundStream();
     this.syncAccountHeaderState();
     // HM07 / behavior-account-bounded-media-cache: clear account-scoped caches on switch or sign-out.
     this.cache.clearAllAccountScopedCaches();
+    if (reason === 'sign_out' && previousAccountId.length > 0) {
+      this.articleDraftCryptoStore.clearAccountDrafts(previousAccountId);
+    }
+    this.articleAuthoringStore.resetForAccountChange();
+    this.agentOAuthStore.reset();
+    this.articleEditorOpen = false;
+    this.agentOAuthSheetOpen = false;
     this.closeEditorialOverlays();
     this.workPageOpen = false;
     this.ownProfileLoadedForAccount = '';
@@ -629,6 +663,53 @@ export class AppShellState {
     this.composerOpen = false;
   }
 
+  openArticleEditor(): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    const acctId = this.activeAccount?.accountId ?? '';
+    this.settingsSheetOpen = false;
+    this.closeEditorialOverlays();
+    this.workPageOpen = false;
+    this.articleEditorOpen = true;
+    this.articleAuthoringStore.openNewDraft(acctId);
+  }
+
+  closeArticleEditor(): void {
+    this.articleEditorOpen = false;
+  }
+
+  openAgentOAuthConnections(): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.agentOAuthSheetOpen = true;
+    this.agentOAuthStore.loadConnections();
+  }
+
+  openAgentOAuthConsent(uid: string): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.agentOAuthSheetOpen = true;
+    this.agentOAuthStore.openConsentReview(uid);
+  }
+
+  openAgentOAuthApproval(candidate: ArticleApprovalCandidate): void {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.agentOAuthSheetOpen = true;
+    this.agentOAuthStore.openCandidateApprovalReview(candidate);
+  }
+
   openColophonForCurrentWork(): void {
     const title = this.workPageStore.detail?.title ?? this.workPageStore.publishedWork?.title ?? this.workPageStore.titleHint;
     this.colophonStore.openDiscussion(this.workPageStore.targetType, this.workPageStore.catalogId, title);
@@ -844,6 +925,25 @@ export class AppShellState {
         this.workPageOpen = false;
         this.discussionSubTab = 'articles';
         this.selectTab('news');
+        if (route.targetId !== undefined && route.targetId.length > 0) {
+          if (route.targetId.startsWith('collection-')) {
+            this.newsStore.openCollection(route.targetId);
+          } else {
+            this.newsStore.openArticle(route.targetId, false);
+          }
+        }
+        break;
+      case 'article_agent_consent':
+        this.workPageOpen = false;
+        if (route.targetId !== undefined && route.targetId.length > 0) {
+          this.openAgentOAuthConsent(route.targetId);
+        }
+        break;
+      case 'article_agent_approval':
+        this.workPageOpen = false;
+        if (route.approvalCandidate !== undefined) {
+          this.openAgentOAuthApproval(route.approvalCandidate);
+        }
         break;
       case 'profile':
         this.workPageOpen = false;
@@ -883,6 +983,7 @@ export class AppShellState {
 
 let activeDriver: KeyValueDriver = new MemoryKeyValueDriver();
 let activeVault: SecureCredentialVault = new MemoryCredentialVault();
+let activeDraftCipher: DraftCipherDriver = new TestDraftCipherDriver();
 
 export function configureAppShellStorageDriver(driver: KeyValueDriver): void {
   activeDriver = driver;
@@ -892,13 +993,29 @@ export function configureAppShellCredentialVault(vault: SecureCredentialVault): 
   activeVault = vault;
 }
 
+export function configureAppShellDraftCipherDriver(cipher: DraftCipherDriver): void {
+  activeDraftCipher = cipher;
+}
+
 export function connectAppShellState(): AppShellState {
   const connected = AppStorageV2.connect(
     AppShellState,
     APP_SHELL_STORAGE_KEY,
-    () => new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, activeDriver, new RcpHttpTransport(), activeVault)
+    () => new AppShellState(
+      DEFAULT_DEV_NETWORK_CONFIG,
+      activeDriver,
+      new RcpHttpTransport(),
+      activeVault,
+      activeDraftCipher
+    )
   );
   return connected !== undefined
     ? connected
-    : new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, activeDriver, new RcpHttpTransport(), activeVault);
+    : new AppShellState(
+      DEFAULT_DEV_NETWORK_CONFIG,
+      activeDriver,
+      new RcpHttpTransport(),
+      activeVault,
+      activeDraftCipher
+    );
 }

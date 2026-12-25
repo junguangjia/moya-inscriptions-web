@@ -489,3 +489,56 @@ export {
   decodeArticleCollectionPage,
   decodeArticleCollectionDetail
 } from './src/main/ets/codec/TimelineEditorialDecoders';
+
+export {
+  ArticleDraftStatus,
+  ArticleDraft,
+  ArticleDraftSummary,
+  ArticleDraftPage,
+  CreateArticleDraftCommand,
+  UpdateArticleDraftCommand,
+  DeleteArticleDraftCommand,
+  ArticleDraftDeletionResult,
+  ArticleCandidateCommand,
+  ArticleValidationIssueCode,
+  ArticleValidationIssue,
+  ArticleValidationResult,
+  ArticlePreview,
+  ArticlePublicationStatus,
+  ArticlePublishResult,
+  ArticleBlockEditType,
+  ArticleBlockEdit,
+  ArticleBlockEditsCommand,
+  ArticleOwnMediaPage,
+  ArticleAuthoringScope,
+  ArticleGrantEnvironment,
+  ArticleGrantStatus,
+  ArticleAuthoringGrant,
+  ArticleAuthoringConnections,
+  CreateArticleAuthoringGrantCommand,
+  ArticleConsentReview,
+  ArticleConsentDecisionKind,
+  ArticleConsentDecision,
+  RevokeArticleAuthoringGrantCommand,
+  ArticleApprovalCandidate,
+  ArticleApprovalChanges,
+  ArticleApprovalReview,
+  ArticleCandidateApprovalSubmission,
+  ArticleApprovalResult,
+  createEmptyArticleDocument
+} from './src/main/ets/models/ArticleAuthoringModels';
+
+export {
+  decodeArticleDraftPage,
+  decodeArticleDraft,
+  decodeArticleDraftDeletionResult,
+  decodeArticleValidationResult,
+  decodeArticlePreview,
+  decodeArticlePublishResult,
+  decodeArticleOwnMediaPage,
+  decodeArticleAuthoringConnections,
+  decodeArticleConsentReview,
+  decodeArticleConsentDecision,
+  decodeArticleApprovalReview,
+  decodeArticleApprovalResult
+} from './src/main/ets/codec/ArticleAuthoringDecoders';
