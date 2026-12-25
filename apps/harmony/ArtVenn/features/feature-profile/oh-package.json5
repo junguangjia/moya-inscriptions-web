@@ -1,0 +1,12 @@
+{
+  "name": "@artvenn/feature-profile",
+  "version": "1.0.0",
+  "description": "HarmonyOS native two-screen Profile, full Avatar Editor, and Profile Cover Editor HAR",
+  "main": "Index.ets",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/core-storage": "file:../../common/core-storage"
+  }
+}

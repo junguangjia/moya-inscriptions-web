@@ -5,6 +5,7 @@ export interface HttpRequestSpec {
   readonly url: string;
   readonly headers: Record<string, string>;
   readonly body: string | undefined;
+  readonly bodyBytes?: Uint8Array;
   readonly timeoutMs: number;
 }
 

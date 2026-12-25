@@ -5,8 +5,10 @@ import { ArtVennHaptics } from '@artvenn/design-system';
 import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
 import { HarmonyVibratorSink } from '../runtime/HarmonyHapticsSink';
 import { PreferencesKeyValueDriver } from '../runtime/PreferencesKeyValueDriver';
+import { AssetStoreVaultDriver } from '../runtime/AssetStoreVaultDriver';
 import {
   AppShellState,
+  configureAppShellCredentialVault,
   configureAppShellStorageDriver,
   connectAppShellState
 } from '../state/AppShellState';
@@ -36,6 +38,7 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onCreate');
     ArtVennHaptics.attachSink(new HarmonyVibratorSink());
+    configureAppShellCredentialVault(new AssetStoreVaultDriver());
     const driver = PreferencesKeyValueDriver.openSync(this.context);
     if (driver !== undefined) {
       configureAppShellStorageDriver(driver);
@@ -53,6 +56,10 @@ export default class EntryAbility extends UIAbility {
 
   onConfigurationUpdate(newConfig: Configuration): void {
     this.syncSystemColorMode(newConfig);
+  }
+
+  onForeground(): void {
+    this.getShellState().onForegroundResume();
   }
 
   onDestroy(): void {

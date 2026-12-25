@@ -14,6 +14,7 @@ import {
   CatalogMediaItem,
   CatalogSourceCitation,
   CitationScope,
+  PublishedWorkItem,
   formatCatalogPeriodLine,
   formatCatalogRegionLine,
   formatCitationScopeLabel
@@ -42,6 +43,8 @@ export struct WorkPageScreen {
   @Param onBack: () => void = () => {};
   @Param onShare: (title: string, catalogId: string) => void = () => {};
   @Param onOpenUrl: (url: string) => void = () => {};
+  @Param onOpenAuthor: (authorId: string) => void = () => {};
+  @Param onRequireSignIn: () => void = () => {};
 
   private readonly swiperController: SwiperController = new SwiperController();
   private pinchStartScale: number = 1.0;
@@ -163,16 +166,20 @@ export struct WorkPageScreen {
       // Strict HD2 bottom bar order: 喜欢 · 题跋 · 收藏 | 释文 | 分享
       Row() {
         Row({ space: 18 }) {
-          Text('喜欢')
+          Text(this.store.likeCount > 0 ? `喜欢 ${this.store.likeCount}` : '喜欢')
             .fontSize(14)
-            .fontColor(this.palette.ink)
+            .fontWeight(this.store.liked ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.store.liked ? this.palette.seal : this.palette.ink)
             .padding({ top: 10, bottom: 10 })
-            .onClick(() => {
-              ArtVennHaptics.trigger('selection_tick');
-              this.store.notifyGuestLikeRequiresSignIn();
+            .onClick(async () => {
+              ArtVennHaptics.trigger('toggle_on');
+              const ok = await this.store.toggleLike();
+              if (!ok && this.store.inlineNotice === '登录后可以喜欢内容') {
+                this.onRequireSignIn();
+              }
             })
 
-          Text('题跋')
+          Text(this.store.commentCount > 0 ? `题跋 ${this.store.commentCount}` : '题跋')
             .fontSize(14)
             .fontColor(this.palette.ink)
             .padding({ top: 10, bottom: 10 })
@@ -186,9 +193,9 @@ export struct WorkPageScreen {
             .fontWeight(this.store.favorited ? FontWeight.Medium : FontWeight.Normal)
             .fontColor(this.store.favorited ? this.palette.seal : this.palette.ink)
             .padding({ top: 10, bottom: 10 })
-            .onClick(() => {
+            .onClick(async () => {
               ArtVennHaptics.trigger('toggle_on');
-              this.store.toggleGuestFavorite();
+              await this.store.toggleFavorite();
             })
         }
 
@@ -297,6 +304,7 @@ export struct WorkPageScreen {
             .height('100%')
           }, (media: CatalogMediaItem) => `wp_${media.id}`)
         }
+        .index(this.store.currentMediaIndex)
         .direction(Direction.Rtl)
         .loop(false)
         .indicator(false)
@@ -593,6 +601,82 @@ export struct WorkPageScreen {
   }
 
   @Builder
+  PublishedWorkArchiveBody(work: PublishedWorkItem) {
+    Scroll() {
+      Column({ space: 18 }) {
+        Text(work.title.length > 0 ? work.title : '无题作品')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(HARMONY_TYPOGRAPHY.workTitleFp)
+          .fontColor(this.palette.ink)
+          .width('100%')
+
+        Row({ space: 8 }) {
+          Text(work.authorName)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(15)
+            .fontColor(this.palette.ink)
+          if (work.authorStudioName !== undefined && work.authorStudioName.length > 0) {
+            Text(work.authorStudioName)
+              .fontSize(11)
+              .fontColor(this.palette.seal)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(HARMONY_RADII.sealStampVp)
+              .border({ width: 0.6, color: this.palette.seal })
+          }
+          Blank()
+          Text('查看主页 →')
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+        }
+        .width('100%')
+        .padding({ top: 6, bottom: 10 })
+        .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+        .onClick(() => {
+          this.store.closeSheet();
+          this.onOpenAuthor(work.authorId);
+        })
+
+        if (work.authorship !== undefined) {
+          Column({ space: 4 }) {
+            Text(
+              work.authorship.kind === 'original'
+                ? '创作方式：原创'
+                : work.authorship.kind === 'copy'
+                  ? '创作方式：临摹 / 仿作'
+                  : '创作方式：录文 / 署名说明'
+            )
+              .fontSize(13)
+              .fontColor(this.palette.inkSecond)
+            if (work.authorship.originalAuthor !== undefined) {
+              Text(`原作者：${work.authorship.originalAuthor}`).fontSize(13).fontColor(this.palette.inkThird)
+            }
+            if (work.authorship.referenceTitle !== undefined) {
+              Text(`参考碑帖：${work.authorship.referenceTitle}`).fontSize(13).fontColor(this.palette.inkThird)
+            }
+            if (work.authorship.sourceNote !== undefined) {
+              Text(work.authorship.sourceNote).fontSize(13).fontColor(this.palette.inkThird)
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        }
+
+        if (work.text.length > 0) {
+          Text(work.text)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(HARMONY_TYPOGRAPHY.bodyFp)
+            .lineHeight(28)
+            .fontColor(this.palette.ink)
+            .width('100%')
+        }
+      }
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 36 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
   WorkSheetContent() {
     Column() {
       if (this.store.sheetMode === 'colophon') {
@@ -614,6 +698,8 @@ export struct WorkPageScreen {
         .alignItems(HorizontalAlign.Center)
       } else if (this.store.detail !== undefined) {
         this.ArchiveContentBody(this.store.detail)
+      } else if (this.store.publishedWork !== undefined) {
+        this.PublishedWorkArchiveBody(this.store.publishedWork)
       } else {
         Column() {
           Text('暂无档案内容').fontSize(14).fontColor(this.palette.inkThird)

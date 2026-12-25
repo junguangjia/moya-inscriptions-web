@@ -1,0 +1,331 @@
+import { computeCrc32, sanitizePngForCommunityMedia } from '@artvenn/core-model';
+
+export type ProfileTonePreset = 'original' | 'xuan_paper' | 'clear_ink' | 'warm_scroll';
+
+export interface ProfileToneOption {
+  readonly id: ProfileTonePreset;
+  readonly label: string;
+}
+
+export const PROFILE_TONE_OPTIONS: ProfileToneOption[] = [
+  { id: 'original', label: '原图' },
+  { id: 'xuan_paper', label: '素宣' },
+  { id: 'clear_ink', label: '清墨' },
+  { id: 'warm_scroll', label: '暖宣' }
+];
+
+export interface ProfileImageAdjustments {
+  readonly zoom: number; // 1.0 .. 4.0
+  readonly panX: number; // -1.0 .. 1.0
+  readonly panY: number; // -1.0 .. 1.0
+  readonly rotationQuarterTurns: number; // 0 | 1 | 2 | 3
+  readonly fineAngleDeg: number; // -45 .. 45
+  readonly tonePreset: ProfileTonePreset;
+  readonly exposure: number; // -1.0 .. 1.0
+  readonly contrast: number; // -1.0 .. 1.0
+}
+
+export const DEFAULT_PROFILE_ADJUSTMENTS: ProfileImageAdjustments = {
+  zoom: 1.0,
+  panX: 0,
+  panY: 0,
+  rotationQuarterTurns: 0,
+  fineAngleDeg: 0,
+  tonePreset: 'original',
+  exposure: 0,
+  contrast: 0
+};
+
+export interface RgbaSourceBitmap {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly sourceUri: string;
+}
+
+export interface CoverDimensionStep {
+  readonly width: number;
+  readonly height: number;
+}
+
+export const AVATAR_CANONICAL_SIZE_PX: number = 512;
+export const MAX_COMMUNITY_MEDIA_BYTES: number = 5 * 1024 * 1024; // 5 MiB
+
+/** Stepped 4:3 cover export dimensions from highest fidelity down to guaranteed-safe byte cap. */
+export const COVER_STEPPED_DIMENSIONS: ReadonlyArray<CoverDimensionStep> = [
+  { width: 1600, height: 1200 },
+  { width: 1440, height: 1080 },
+  { width: 1280, height: 960 },
+  { width: 1024, height: 768 }
+];
+
+export const HEIC_UNSUPPORTED_COPY: string =
+  '当前设备无法打开这张 HEIC 照片，请在相册中导出为 JPG 后再选择';
+
+export function isUnsupportedHeicPathOrError(uri: string, errorMessage: string = ''): boolean {
+  const lowerUri = uri.toLowerCase();
+  const lowerErr = errorMessage.toLowerCase();
+  return (
+    lowerUri.endsWith('.heic') ||
+    lowerUri.endsWith('.heif') ||
+    lowerErr.includes('heic') ||
+    lowerErr.includes('heif')
+  );
+}
+
+function writeU32BE(buf: Uint8Array, offset: number, val: number): void {
+  buf[offset] = (val >>> 24) & 0xFF;
+  buf[offset + 1] = (val >>> 16) & 0xFF;
+  buf[offset + 2] = (val >>> 8) & 0xFF;
+  buf[offset + 3] = val & 0xFF;
+}
+
+function computeAdler32(data: Uint8Array): number {
+  let a = 1;
+  let b = 0;
+  const MOD = 65521;
+  for (let i = 0; i < data.length; i++) {
+    a = (a + data[i]) % MOD;
+    b = (b + a) % MOD;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+
+function buildPngChunk(type: string, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + payload.length);
+  writeU32BE(out, 0, payload.length);
+  for (let i = 0; i < 4; i++) {
+    out[4 + i] = type.charCodeAt(i);
+  }
+  out.set(payload, 8);
+  const crc = computeCrc32(out, 4, 4 + payload.length);
+  writeU32BE(out, 8 + payload.length, crc);
+  return out;
+}
+
+/**
+ * Wraps raw scanlines into a valid RFC 1950 zlib stream using uncompressed
+ * DEFLATE blocks (BTYPE=00), producing 100% standard PNG IDAT bytes with zero
+ * native C++ dependencies and passing `sanitizePngForCommunityMedia`.
+ */
+function zlibStoreCompress(raw: Uint8Array): Uint8Array {
+  const maxBlock = 65535;
+  const blockCount = Math.max(1, Math.ceil(raw.length / maxBlock));
+  const outLen = 2 + raw.length + blockCount * 5 + 4;
+  const out = new Uint8Array(outLen);
+  // Zlib header: CMF=0x78 (deflate, 32K window), FLG=0x01 (check bits valid)
+  out[0] = 0x78;
+  out[1] = 0x01;
+  let pos = 2;
+  let srcOff = 0;
+  for (let b = 0; b < blockCount; b++) {
+    const remaining = raw.length - srcOff;
+    const len = Math.min(maxBlock, remaining);
+    const isFinal = b === blockCount - 1;
+    out[pos++] = isFinal ? 0x01 : 0x00;
+    out[pos++] = len & 0xFF;
+    out[pos++] = (len >>> 8) & 0xFF;
+    const nlen = (~len) & 0xFFFF;
+    out[pos++] = nlen & 0xFF;
+    out[pos++] = (nlen >>> 8) & 0xFF;
+    if (len > 0) {
+      out.set(raw.subarray(srcOff, srcOff + len), pos);
+      pos += len;
+      srcOff += len;
+    }
+  }
+  writeU32BE(out, pos, computeAdler32(raw));
+  return out;
+}
+
+/**
+ * Pure ArkTS lossless PNG encoder (RGBA -> RGB 24-bit clean PNG).
+ * Output contains ONLY `IHDR`, `sRGB`, single contiguous `IDAT`, and empty `IEND`
+ * (zero EXIF/GPS/iCCP/tEXt metadata) and is validated through `sanitizePngForCommunityMedia`.
+ */
+export function encodeRgbaToSanitizedPng(width: number, height: number, rgba: Uint8Array): Uint8Array {
+  const safeW = Math.max(1, Math.min(8192, Math.floor(width)));
+  const safeH = Math.max(1, Math.min(8192, Math.floor(height)));
+  const stride = safeW * 3 + 1;
+  const scanlines = new Uint8Array(stride * safeH);
+
+  for (let y = 0; y < safeH; y++) {
+    const rowStart = y * stride;
+    scanlines[rowStart] = 0; // Filter type 0 (None)
+    for (let x = 0; x < safeW; x++) {
+      const srcIdx = (y * safeW + x) * 4;
+      const dstIdx = rowStart + 1 + x * 3;
+      if (srcIdx + 2 < rgba.length) {
+        scanlines[dstIdx] = rgba[srcIdx];
+        scanlines[dstIdx + 1] = rgba[srcIdx + 1];
+        scanlines[dstIdx + 2] = rgba[srcIdx + 2];
+      } else {
+        // Xuan paper fallback #F4F0E6
+        scanlines[dstIdx] = 0xF4;
+        scanlines[dstIdx + 1] = 0xF0;
+        scanlines[dstIdx + 2] = 0xE6;
+      }
+    }
+  }
+
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdrPayload = new Uint8Array(13);
+  writeU32BE(ihdrPayload, 0, safeW);
+  writeU32BE(ihdrPayload, 4, safeH);
+  ihdrPayload[8] = 8; // 8-bit depth
+  ihdrPayload[9] = 2; // Truecolor RGB
+  ihdrPayload[10] = 0; // Compression 0
+  ihdrPayload[11] = 0; // Filter 0
+  ihdrPayload[12] = 0; // Non-interlaced
+
+  const ihdr = buildPngChunk('IHDR', ihdrPayload);
+  const srgb = buildPngChunk('sRGB', new Uint8Array([0]));
+  const idat = buildPngChunk('IDAT', zlibStoreCompress(scanlines));
+  const iend = buildPngChunk('IEND', new Uint8Array(0));
+
+  const totalLen = sig.length + ihdr.length + srgb.length + idat.length + iend.length;
+  const combined = new Uint8Array(totalLen);
+  let off = 0;
+  combined.set(sig, off); off += sig.length;
+  combined.set(ihdr, off); off += ihdr.length;
+  combined.set(srgb, off); off += srgb.length;
+  combined.set(idat, off); off += idat.length;
+  combined.set(iend, off);
+
+  const sanitized = sanitizePngForCommunityMedia(combined);
+  if (!sanitized.ok || sanitized.sanitizedBytes === undefined) {
+    throw new Error(`PNG_EXPORT_FAILED:${sanitized.errorCode ?? 'UNKNOWN'}`);
+  }
+  return sanitized.sanitizedBytes;
+}
+
+function clampByte(v: number): number {
+  return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+/**
+ * Resamples an RGBA source bitmap with crop zoom, pan, 90°+fine rotation,
+ * exposure, contrast, and calligraphic tone preset into target `(outW, outH)`.
+ */
+export function renderAdjustedRgba(
+  source: RgbaSourceBitmap,
+  outW: number,
+  outH: number,
+  adj: ProfileImageAdjustments
+): Uint8Array {
+  const out = new Uint8Array(outW * outH * 4);
+  const safeZoom = Math.max(1.0, Math.min(4.0, adj.zoom));
+  const totalAngleRad = -(((adj.rotationQuarterTurns % 4) * 90 + adj.fineAngleDeg) * Math.PI) / 180;
+  const cosA = Math.cos(totalAngleRad);
+  const sinA = Math.sin(totalAngleRad);
+  const scaleSrc = Math.min(source.width, source.height) / safeZoom;
+  const centerSrcX = source.width * 0.5 - adj.panX * source.width * 0.35;
+  const centerSrcY = source.height * 0.5 - adj.panY * source.height * 0.35;
+
+  const expGain = Math.pow(2, adj.exposure * 0.8);
+  const contrastFactor = 1.0 + adj.contrast * 0.55;
+
+  for (let y = 0; y < outH; y++) {
+    const ny = (y + 0.5) / outH - 0.5;
+    for (let x = 0; x < outW; x++) {
+      const nx = (x + 0.5) / outW - 0.5;
+      const rx = nx * cosA - ny * sinA;
+      const ry = nx * sinA + ny * cosA;
+      const sx = Math.max(0, Math.min(source.width - 1, Math.floor(centerSrcX + rx * scaleSrc * (outW / Math.min(outW, outH)))));
+      const sy = Math.max(0, Math.min(source.height - 1, Math.floor(centerSrcY + ry * scaleSrc * (outH / Math.min(outW, outH)))));
+      const srcIdx = (sy * source.width + sx) * 4;
+
+      let r = source.rgba[srcIdx];
+      let g = source.rgba[srcIdx + 1];
+      let b = source.rgba[srcIdx + 2];
+
+      // Exposure & contrast
+      r = (r * expGain - 128) * contrastFactor + 128;
+      g = (g * expGain - 128) * contrastFactor + 128;
+      b = (b * expGain - 128) * contrastFactor + 128;
+
+      // Calligraphic paper/ink tone presets
+      if (adj.tonePreset === 'xuan_paper') {
+        r = r * 0.96 + 10;
+        g = g * 0.94 + 8;
+        b = b * 0.88 + 4;
+      } else if (adj.tonePreset === 'clear_ink') {
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = luma * 0.98;
+        g = luma * 0.97;
+        b = luma * 0.94;
+      } else if (adj.tonePreset === 'warm_scroll') {
+        r = r * 1.04 + 6;
+        g = g * 0.98 + 2;
+        b = b * 0.86;
+      }
+
+      const dstIdx = (y * outW + x) * 4;
+      out[dstIdx] = clampByte(r);
+      out[dstIdx + 1] = clampByte(g);
+      out[dstIdx + 2] = clampByte(b);
+      out[dstIdx + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** Synthesizes a clean Xuan-ink preview canvas when user edits before picking a file or in tests. */
+export function buildXuanSampleBitmap(width: number = 64, height: number = 48): RgbaSourceBitmap {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const shade = Math.round(((x + y) / (width + height)) * 34);
+      rgba[idx] = 244 - shade;
+      rgba[idx + 1] = 240 - shade;
+      rgba[idx + 2] = 230 - shade;
+      rgba[idx + 3] = 255;
+    }
+  }
+  return { width, height, rgba, sourceUri: 'memory://xuan-sample' };
+}
+
+export interface SteppedCoverExportResult {
+  readonly ok: boolean;
+  readonly pngBytes: Uint8Array | undefined;
+  readonly width: number;
+  readonly height: number;
+  readonly stepIndex: number;
+  readonly errorMessage: string;
+}
+
+/**
+ * Exports a 4:3 profile cover PNG using stepped dimensions until sanitized bytes
+ * satisfy `maxBytes` (default 5 MiB). Accepts custom `steps` for fast unit tests.
+ */
+export function exportSteppedCoverPng(
+  source: RgbaSourceBitmap,
+  adj: ProfileImageAdjustments,
+  maxBytes: number = MAX_COMMUNITY_MEDIA_BYTES,
+  steps: ReadonlyArray<CoverDimensionStep> = COVER_STEPPED_DIMENSIONS
+): SteppedCoverExportResult {
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const rgba = renderAdjustedRgba(source, step.width, step.height, adj);
+    const pngBytes = encodeRgbaToSanitizedPng(step.width, step.height, rgba);
+    if (pngBytes.length <= maxBytes) {
+      return {
+        ok: true,
+        pngBytes,
+        width: step.width,
+        height: step.height,
+        stepIndex: i,
+        errorMessage: ''
+      };
+    }
+  }
+  return {
+    ok: false,
+    pngBytes: undefined,
+    width: 0,
+    height: 0,
+    stepIndex: steps.length - 1,
+    errorMessage: '图片体积超出限制，请裁剪或更换较小的照片后重试。'
+  };
+}

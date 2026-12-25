@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { EMPTY_INTEREST_SELECTION } from '@artvenn/core-model';
+import { EMPTY_INTEREST_SELECTION, SessionCredential } from '@artvenn/core-model';
 import {
+  CommunityAuthProfileClient,
   DEFAULT_DEV_NETWORK_CONFIG,
   HttpCancellationToken,
   InMemoryMockTransport,
@@ -144,6 +145,49 @@ export default function coreNetworkUnitTest() {
       expect(cardRes.ok).assertTrue();
       expect(cardRes.data?.target.id).assertEqual('cat-list-1');
       expect(cardRes.data?.title).assertEqual('石门颂');
+    });
+
+    it('attaches_bearer_and_author_account_headers_for_h2_community_client', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const sess = new SessionCredential('user-0123456789abcdef0123456789abcdef', 'sess-h2-val');
+      const client = new CommunityAuthProfileClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/me',
+        statusCode: 200,
+        bodyText: '{"id":"user-0123456789abcdef0123456789abcdef","handle":"yoyi_user","displayName":"书友"}'
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/media',
+        statusCode: 201,
+        bodyText: '{"id":"med-1","src":"/api/community/media/med-1/avatar-512","width":512,"height":512}'
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/auth/sign-out',
+        statusCode: 204,
+        bodyText: ''
+      });
+
+      const meRes = await client.getCurrentUser();
+      expect(meRes.ok).assertTrue();
+      expect(meRes.data?.displayName).assertEqual('书友');
+      expect(mock.recordedRequests[0].headers['Authorization']).assertEqual('Bearer sess-h2-val');
+
+      const uploadRes = await client.uploadOwnedMedia(new Uint8Array([137, 80, 78, 71]), '00000000-0000-4000-8000-000000000001');
+      expect(uploadRes.ok).assertTrue();
+      expect(mock.recordedRequests[1].headers['Content-Type']).assertEqual('image/png');
+      expect(mock.recordedRequests[1].headers['x-request-id']).assertEqual('00000000-0000-4000-8000-000000000001');
+      expect(mock.recordedRequests[1].headers['x-author-account']).assertEqual('user-0123456789abcdef0123456789abcdef');
+
+      const outRes = await client.signOutPublicSession(sess);
+      expect(outRes.ok).assertTrue();
+      expect(outRes.statusCode).assertEqual(204);
+
+      expect(client.resolveProfileMediaRenditionUrl('med-1', 'avatar-512'))
+        .assertEqual('http://127.0.0.1:3001/v1/community/media/med-1/avatar-512');
     });
   });
 }

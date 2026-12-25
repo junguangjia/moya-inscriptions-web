@@ -21,5 +21,11 @@ export {
 export {
   ApiCallResult,
   DiscoverScopedQuery,
+  SessionProvider,
   PublicApiClient
 } from './src/main/ets/api/PublicApiClient';
+
+export {
+  AuthorListQuery,
+  CommunityAuthProfileClient
+} from './src/main/ets/api/CommunityAuthProfileClient';

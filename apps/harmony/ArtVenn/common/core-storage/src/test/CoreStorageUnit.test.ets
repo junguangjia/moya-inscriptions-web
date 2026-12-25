@@ -2,7 +2,9 @@ import { describe, it, expect } from '@ohos/hypium';
 import { CatalogDetail, countDiscoverInterests } from '@artvenn/core-model';
 import {
   DevicePreferencesStore,
+  MemoryCredentialVault,
   MemoryKeyValueDriver,
+  MultiAccountSessionStore,
   ReadingCacheStore
 } from '../../Index';
 
@@ -94,6 +96,67 @@ export default function coreStorageUnitTest() {
 
       cache.saveScrollAnchor('discover', 420);
       expect(cache.readScrollAnchor('discover')).assertEqual(420);
+
+      // Folding sparse passed list exceeding 200 entries into passedPrefix
+      const sparseNums: number[] = [];
+      for (let n = 20; n < 240; n += 2) {
+        sparseNums.push(n);
+      }
+      for (let n = 241; n < 480; n += 2) {
+        sparseNums.push(n);
+      }
+      const bounded = cache.recordPassedOrdinals(sparseNums);
+      expect(bounded.passed.length <= 200).assertTrue();
+      expect(bounded.passedPrefix > 6).assertTrue();
+
+      // Account-scoped cache clearing removes Discover snapshot and passed state
+      cache.clearAllAccountScopedCaches();
+      expect(cache.readDiscoverSnapshot()).assertUndefined();
+      expect(cache.readPassedState().passedPrefix).assertEqual(0);
+    });
+
+    it('manages_three_vaulted_accounts_with_epoch_isolation_and_reauth_state', 0, () => {
+      const vault = new MemoryCredentialVault();
+      const store = new MultiAccountSessionStore(new MemoryKeyValueDriver(), vault);
+
+      for (let i = 1; i <= 3; i++) {
+        const res = store.upsertSignedInSession({
+          credentialValue: `opaque-sess-${i}`,
+          expiresAt: '2027-01-01T00:00:00Z',
+          profile: { id: `user-${i}`, handle: `h_${i}`, displayName: `名 ${i}`, studioName: undefined }
+        });
+        expect(res.ok).assertTrue();
+      }
+      expect(store.listAccounts().length).assertEqual(3);
+      expect(vault.size()).assertEqual(3);
+
+      const fourth = store.upsertSignedInSession({
+        credentialValue: 'opaque-sess-4',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: 'user-4', handle: 'h_4', displayName: '名 4', studioName: undefined }
+      });
+      expect(fourth.ok).assertFalse();
+      expect(fourth.reason).assertEqual('limit_reached');
+
+      const epoch1 = store.currentEpoch();
+      expect(store.switchAccount('user-1')).assertTrue();
+      expect(store.currentEpoch() > epoch1).assertTrue();
+      expect(store.activeSessionCredential()?.accountId).assertEqual('user-1');
+
+      store.markReauthRequired('user-1');
+      expect(store.activeAccountSlot()?.status).assertEqual('reauth_required');
+      expect(store.activeSessionCredential()).assertUndefined();
+
+      store.removeAccount('user-1');
+      expect(store.activeAccountId()).assertEqual('user-2');
+
+      store.enterGuestMode();
+      expect(store.activeAccountId()).assertUndefined();
+      expect(store.listAccounts().length).assertEqual(2);
+
+      store.clearAllAccounts();
+      expect(store.listAccounts().length).assertEqual(0);
+      expect(vault.size()).assertEqual(0);
     });
   });
 }
