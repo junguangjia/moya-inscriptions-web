@@ -33,6 +33,7 @@ import {
   workPublishingFailureCodeSchema,
 } from "@moya/contracts/schemas";
 import { sendApiError } from "../http/api-error-response.js";
+import { sendEncodedJson } from "../http/encoded-json.js";
 import { ifNoneMatchIncludes, strongEntityTag } from "../http/entity-tag.js";
 import { JsonBodyError, readJsonBody } from "../http/json-body.js";
 import { sendJson } from "../http/json-response.js";
@@ -45,6 +46,7 @@ import { handleWorkPublishingRequest } from "./work-publishing-handler.js";
 import { handleEditorialRequest } from "./editorial-handler.js";
 import { handleThreadRequest } from "./thread-handler.js";
 import { handleDirectMessageRequest } from "./direct-message-handler.js";
+import type { TimelineSnapshots } from "./timeline-snapshots.js";
 import type {
   AuthorCommunityService,
   CommunitySessionService,
@@ -53,6 +55,13 @@ import type {
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const noStore = { "cache-control": "private, no-store", vary: "Authorization" };
+/** The timeline may change at any time: a reader asks again, by its entity tag. */
+const revalidated = "private, no-cache";
+/**
+ * A timeline part is named by its content, so its answer never changes. The 30
+ * days bound how long a device shows a row that has since left the list.
+ */
+const immutable = "private, max-age=2592000, immutable";
 const publishingFailureCodes: ReadonlySet<string> = new Set(
   workPublishingFailureCodeSchema.options,
 );
@@ -75,6 +84,7 @@ export const handleAuthorRequest = async (
   service: AuthorCommunityService,
   sessions: CommunitySessionService,
   publishing?: WorkPublishingService,
+  timeline?: TimelineSnapshots,
 ): Promise<void> => {
   // A component transfer whose body may still be arriving when its session
   // is refused.
@@ -259,19 +269,9 @@ export const handleAuthorRequest = async (
       reply(await service.discovery.filterOptions(kind));
       return;
     }
-    // home-timeline-v1: the service's mapper validates this response.
-    if (
-      method === "GET" &&
-      path.join("/") === "timeline" &&
-      service.discovery
-    ) {
-      if (url.search) throw new InvalidInput();
-      reply(await service.timeline());
-      return;
-    }
-    // timeline-posts-v1: the posts attached to timeline rows, per viewer. The
-    // response above stays as it is. `post-counts` is itself a valid entry id,
-    // so it is reserved: no `timeline/{entryId}` route may join it.
+    // timeline-posts-v1: the posts attached to timeline rows, per viewer.
+    // `post-counts` is itself a valid entry id, so it is reserved, as
+    // `manifest` below is: no `timeline/{entryId}` route may join them.
     if (method === "GET" && path[0] === "timeline") {
       if (path.length === 2 && path[1] === "post-counts") {
         if (url.search) throw new InvalidInput();
@@ -281,6 +281,32 @@ export const handleAuthorRequest = async (
       if (path.length === 3 && path[2] === "posts") {
         const entryId = parsed(timelineEntryIdSchema, path[1]);
         reply(await service.timelineEntryPosts(entryId, viewer, query()));
+        return;
+      }
+    }
+    // home-timeline-v1, timeline-fast-load-v1: the list itself, the same for
+    // every admitted viewer and finished in memory; the service's mapper
+    // validated it. Whole for installed apps, else a manifest and the parts it
+    // names; a part that is not in the current list is not found.
+    if (method === "GET" && path[0] === "timeline" && timeline !== undefined) {
+      const kept = () => {
+        if (url.search) throw new InvalidInput();
+        return timeline.read();
+      };
+      if (path.length === 1) {
+        const { list } = await kept();
+        sendEncodedJson(request, response, list, revalidated);
+        return;
+      }
+      if (path.length === 2 && path[1] === "manifest") {
+        const { manifest } = await kept();
+        sendEncodedJson(request, response, manifest, revalidated);
+        return;
+      }
+      if (path.length === 3 && path[1] === "parts") {
+        const part = (await kept()).parts.get(path[2]!);
+        if (part === undefined) throw new CommunityNotFoundError();
+        sendEncodedJson(request, response, part, immutable);
         return;
       }
     }

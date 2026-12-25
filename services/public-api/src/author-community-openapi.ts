@@ -125,6 +125,7 @@ const pathSchema = (name: string) => {
   if (name === "requestId") return { type: "string", format: "uuid" };
   if (name === "entryId")
     return { type: "string", pattern: "^[a-z0-9-]{1,64}$" };
+  if (name === "partId") return { type: "string", pattern: "^[0-9a-f]{32}$" };
   if (name === "role")
     return { type: "string", enum: ["still", "motion", "package"] };
   // The relay serves every media variant, the `viewer` zoom still included.
@@ -217,7 +218,11 @@ const discoveryParameters = [
 /** Routes served in Production too carry their own description. */
 const timelineReadPaths: Readonly<Record<string, string>> = {
   "/v1/community/timeline":
-    "Read-only reference rows of the Home timeline, the same for every admitted viewer. The whole timeline has at most 5,000 rows and accepts no query. A row links a Catalog record and its image only while that record is published. Private, no-store.",
+    "Every reference row of the Home timeline in one answer, in order and the same for every admitted viewer. The number of rows has no maximum: a client that can should read the manifest and its parts instead, which hold the same rows. A row links a Catalog record and its image only while that record is published. The Backend answers from a finished list, so an operator's edit shows within about two seconds and any other change within about a minute of the next read. Accepts no query. Private, no-cache, with an ETag; Brotli or gzip where Accept-Encoding takes it.",
+  "/v1/community/timeline/manifest":
+    "The parts that make up the Home timeline, in order: each part's id, the first year of its range and its number of rows. The rows of every part in this order are the whole timeline, as readTimeline answers it. The version changes whenever the timeline does. Accepts no query. Private, no-cache, with the version as ETag; Brotli or gzip where Accept-Encoding takes it.",
+  "/v1/community/timeline/parts/{partId}":
+    "One part of the Home timeline, by the id the manifest gives it. An id names its content, so a part never changes and may be kept for 30 days without asking again. An id the current timeline does not hold, or no longer holds, answers 404 and is never cached: read the manifest again. Show a list only once all its parts are there. Accepts no query. Private, immutable, with the id as ETag; Brotli or gzip where Accept-Encoding takes it.",
   "/v1/community/timeline/post-counts":
     "Counts of the posts each visible Home timeline row shows this viewer. Rows without visible posts are omitted. A count equals the post list total for that viewer. Accepts no query. Private, no-store.",
   "/v1/community/timeline/{entryId}/posts":
@@ -409,6 +414,22 @@ const routes: readonly [
     false,
   ],
   ["/v1/community/timeline", "get", "readTimeline", "Timeline", null, false],
+  [
+    "/v1/community/timeline/manifest",
+    "get",
+    "readTimelineManifest",
+    "TimelineManifest",
+    null,
+    false,
+  ],
+  [
+    "/v1/community/timeline/parts/{partId}",
+    "get",
+    "readTimelinePart",
+    "TimelinePart",
+    null,
+    false,
+  ],
   [
     "/v1/community/timeline/post-counts",
     "get",
@@ -689,6 +710,70 @@ for (const [path, method, name, output, input, privateOnly, list] of routes) {
     privateOnly,
     list,
   );
+}
+// timeline-fast-load-v1: the list's three reads are finished answers, each
+// named by its content, so a reader may hold one and ask by its tag.
+for (const [path, output, cacheControl, notFound] of [
+  [
+    "/v1/community/timeline",
+    "Timeline",
+    "private, no-cache",
+    "This Backend serves no timeline",
+  ],
+  [
+    "/v1/community/timeline/manifest",
+    "TimelineManifest",
+    "private, no-cache",
+    "This Backend serves no manifest: read the whole timeline",
+  ],
+  [
+    "/v1/community/timeline/parts/{partId}",
+    "TimelinePart",
+    "private, max-age=2592000, immutable",
+    "The current timeline holds no part of this id. Never cached",
+  ],
+] as const) {
+  const read = authorCommunityPaths[path]!.get as {
+    readonly parameters: readonly object[];
+    readonly responses: Readonly<Record<string, object>>;
+  };
+  const headers = {
+    ETag: {
+      description: "The quoted name of this content.",
+      schema: { type: "string" },
+    },
+    "Cache-Control": { schema: { const: cacheControl } },
+    Vary: { schema: { const: "Accept-Encoding" } },
+  };
+  authorCommunityPaths[path]!.get = {
+    ...read,
+    parameters: [
+      ...read.parameters,
+      {
+        name: "if-none-match",
+        in: "header",
+        required: false,
+        description: "Entity tags compared weakly, as a list or *.",
+        schema: { type: "string" },
+      },
+    ],
+    responses: {
+      "200": {
+        description: "The current content under its ETag.",
+        headers,
+        content: { "application/json": { schema: reference(output) } },
+      },
+      "304": {
+        description: "If-None-Match names the current ETag. No body.",
+        headers,
+      },
+      "401": read.responses["401"],
+      "403": closedBetaRestricted,
+      "404": failure(notFound),
+      "422": failure("A query string was supplied"),
+      "503": read.responses["503"],
+    },
+  };
 }
 authorCommunityPaths["/v1/community/media"] = {
   post: {

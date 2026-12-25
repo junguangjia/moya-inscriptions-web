@@ -816,12 +816,6 @@ describe("Home timeline Owner routes", () => {
     posts: { total: 2, entries: 1 },
     updatedBy: { import: 0, owner: 1, "ai-admin": 0 },
     issues: { contract: 0, group: 0, chapterYear: 0, notPublished: 0 },
-    limits: {
-      entries: 1,
-      entriesMaximum: 5000,
-      responseBytes: 400,
-      responseBytesMaximum: 4000000,
-    },
     lastUpdatedAt: "2026-11-06T00:00:00.000Z",
   };
   const created = {

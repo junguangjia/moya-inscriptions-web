@@ -245,9 +245,22 @@ server {
         proxy_pass http://yoyi_admin;
     }
     # The approved Web retains all existing Public API forwarding routes.
-    location = /api/catalog { proxy_pass http://yoyi_web; }
-    location ^~ /api/catalog/ { proxy_pass http://yoyi_web; }
-    location = /api/catalog-search { proxy_pass http://yoyi_web; }
+    # The public JSON lists, here and under /api/community/, leave compressed.
+    # Each location turns it on for itself, so that sign-in, account, message and
+    # MCP answers stay as they are. An answer that arrives compressed, as the
+    # timeline's parts do, passes unchanged with its own ETag.
+    location = /api/catalog {
+        gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;
+        proxy_pass http://yoyi_web;
+    }
+    location ^~ /api/catalog/ {
+        gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;
+        proxy_pass http://yoyi_web;
+    }
+    location = /api/catalog-search {
+        gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;
+        proxy_pass http://yoyi_web;
+    }
     # Dedicated Nginx -> Web proof; only this auth family receives it. Render
     # the marker from protected AUTH_INGRESS_TOKEN during authorized deployment.
     location ^~ /api/community/auth/ {
@@ -342,6 +355,23 @@ server {
     location ~ "^/api/community/reports/report-[0-9a-f]{32}/evidence$" {
         client_max_body_size 12m;
         proxy_cache off;
+        proxy_pass http://yoyi_web;
+    }
+    # The public lists of Home: compressed, otherwise as /api/community/ below.
+    location = /api/community/timeline {
+        gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;
+        proxy_pass http://yoyi_web;
+    }
+    location ^~ /api/community/timeline/ {
+        gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;
+        proxy_pass http://yoyi_web;
+    }
+    location = /api/community/discover {
+        gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;
+        proxy_pass http://yoyi_web;
+    }
+    location ^~ /api/community/discover/ {
+        gzip on; gzip_comp_level 5; gzip_proxied any; gzip_types application/json; gzip_vary on;
         proxy_pass http://yoyi_web;
     }
     location /api/community/ { proxy_pass http://yoyi_web; }

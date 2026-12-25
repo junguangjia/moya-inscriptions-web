@@ -10,6 +10,7 @@ import {
   CommunityNamedConflictError,
   CommunityNotFoundError,
 } from "@moya/api";
+import { TimelineSnapshots } from "@moya/backend-runtime";
 import {
   createPostgresPool,
   parsePostgresConfig,
@@ -19,18 +20,12 @@ import {
   PostgresTimelineOperatorAdapter,
   runCommunityMigrations,
 } from "@moya/community-postgres";
-import {
-  TIMELINE_ENTRIES_MAXIMUM,
-  TIMELINE_RESPONSE_BYTES_MAXIMUM,
-  estimateTimelineResponseBytes,
-  timelineSchema,
-} from "@moya/contracts/schemas";
+import { timelineSchema } from "@moya/contracts/schemas";
 import {
   createTimelineEntryCommandSchema,
-  timelineImportFieldsOf,
   updateTimelineEntryCommandSchema,
 } from "@moya/contracts/internal/community-operator";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   assertSyntheticTestDatabaseUrl,
@@ -40,6 +35,7 @@ import {
 import type {
   AuthorCommunityPort,
   CatalogPublicationPort,
+  DiscoveryCardRecord,
   StorageUrlResolver,
 } from "@moya/api";
 
@@ -49,9 +45,10 @@ import type {
  * grants and no other suite meets its rows: the migration's checks and indexes,
  * the App role's column grants, the public read over both connections (linked
  * published, linked unpublished, unlinked, ordering, hidden rows left out), the
- * operator writes (receipts, versions, named refusals, the whole-set limits)
- * and the guarded import. Each case seeds the rows it reads, so it passes alone.
- * The published Catalog relations are stand-in tables. Content is synthetic.
+ * operator writes (receipts, versions, named refusals, any number of rows),
+ * the Backend's kept list over them and the guarded import. Each case seeds the
+ * rows it reads, so it passes alone. The published Catalog relations are
+ * stand-in tables. Content is synthetic.
  */
 
 type Pool = ReturnType<typeof createPostgresPool>;
@@ -559,15 +556,15 @@ describe("timeline read and import", () => {
           ]),
         ),
     };
-    const timeline = timelineSchema.parse(
-      await new AuthorCommunityService(
-        {} as AuthorCommunityPort,
-        {} as CatalogPublicationPort,
-        undefined,
-        adapter(),
-        resolver,
-      ).timeline(),
-    );
+    const assembled = await new AuthorCommunityService(
+      {} as AuthorCommunityPort,
+      {} as CatalogPublicationPort,
+      undefined,
+      adapter(),
+      resolver,
+    ).timeline();
+    expect(assembled.complete).toBe(true);
+    const timeline = timelineSchema.parse(assembled.timeline);
     const byId = new Map(timeline.entries.map((item) => [item.id, item]));
     expect(byId.get("linked-published")).toMatchObject({
       catalogId: published,
@@ -623,6 +620,192 @@ describe("timeline read and import", () => {
   });
 });
 
+// timeline-fast-load-v1: the timeline reads one image a linked record in one
+// statement of its own. What it gives for a record is what the card read gives.
+describe("one image a linked record", () => {
+  const run = hex(4);
+  const id = (name: string) => `one-image-${name}-${run}`;
+  const image = (name: string, at: number) => ({
+    mediaId: `media-${name}-${at}-${run}`,
+    objectKey: `display/v1/media_${hex(16)}/${hex(32)}.webp`,
+  });
+  type Image = ReturnType<typeof image>;
+  /** A published image of a record, at a position. */
+  const listed = (
+    name: string,
+    { mediaId, objectKey }: Image,
+    position: number,
+    representative: boolean,
+  ) =>
+    setup.query(
+      "INSERT INTO public.catalog_media(catalog_id,media_id,object_key,width,height,is_representative,position) VALUES($1,$2,$3,4096,2731,$4,$5)",
+      [id(name), mediaId, objectKey, representative, position],
+    );
+  /** Its App asset (the key ends in its bytes' SHA-256) with card renditions. */
+  const rendered = async (
+    { mediaId, objectKey }: Image,
+    state: "ready" | "pending" = "ready",
+  ) => {
+    const asset = (
+      await setup.query<{ id: string }>(
+        `INSERT INTO community.catalog_media_assets(id,media_id,source_object_key,source_sha256,state,master_sha256,master_width,master_height,placeholder_color)
+         VALUES('catalog-asset-'||md5($1||':'||$2),$1,$2,$3,$4,
+           CASE WHEN $4='ready' THEN $3 END,CASE WHEN $4='ready' THEN 4096 END,CASE WHEN $4='ready' THEN 2731 END,'#3a2f28')
+         RETURNING id`,
+        [mediaId, objectKey, objectKey.slice(-69, -5), state],
+      )
+    ).rows[0]!.id;
+    for (const [role, width, height] of [
+      ["thumb", 480, 320],
+      ["cover", 1080, 720],
+      ["display", 2048, 1365],
+    ] as const) {
+      const blob = `media-blob-${hex()}`;
+      await setup.query(
+        `INSERT INTO community.media_blobs(id,owner_id,purpose,storage_key,byte_size,sha256,content_type,state)
+         VALUES($1,NULL,'catalog_derivative',$2,2048,$3,'image/webp','committed')`,
+        [blob, `blobs/${hex(1)}/${hex(1)}/${hex()}`, hex(32)],
+      );
+      await setup.query(
+        `INSERT INTO community.media_renditions(id,catalog_asset_id,edit_key,role,recipe_version,recipe_digest,blob_id,width,height,content_type,state)
+         VALUES($1,$2,'base',$3,1,'0123456789abcdef',$4,$5,$6,'image/webp','ready')`,
+        [`media-rendition-${hex()}`, asset, role, blob, width, height],
+      );
+    }
+  };
+  const published = [
+    "several",
+    "late",
+    "two-marked",
+    "none-marked",
+    "no-image",
+    "not-deliverable",
+    "withdrawn",
+  ];
+  const several = Array.from({ length: 12 }, (_, at) => image("several", at));
+  const late = Array.from({ length: 12 }, (_, at) => image("late", at));
+  const marked = [1, 2, 3].map((at) => image("two-marked", at));
+
+  beforeAll(async () => {
+    for (const name of published)
+      await setup.query(
+        "INSERT INTO public.catalog_discovery(catalog_id,kind,title,aliases,first_published_at,filter_metadata) VALUES($1,'calligraphy',$2,ARRAY['合成别名','又名']::varchar[],'2026-01-02T03:04:05Z','{}'::jsonb)",
+        [id(name), `合成${name}`],
+      );
+    for (const [at, one] of several.entries())
+      await listed("several", one, at, at === 3);
+    // Past the ten images a card's gallery reads.
+    for (const [at, one] of late.entries())
+      await listed("late", one, at, at === 11);
+    // Stored out of order: the first by position is the one a card shows.
+    await listed("two-marked", marked[2]!, 9, true);
+    await listed("two-marked", marked[1]!, 4, true);
+    await listed("two-marked", marked[0]!, 0, false);
+    await listed("none-marked", image("none-marked", 0), 0, false);
+    const pending = image("not-deliverable", 0);
+    await listed("not-deliverable", pending, 0, true);
+    await listed("unpublished", image("unpublished", 0), 0, true);
+    // Its image was withdrawn from the record; the App still holds the asset.
+    const withdrawn = image("withdrawn", 0);
+    await listed("withdrawn", withdrawn, 0, true);
+    for (const one of [several[3]!, late[11]!, ...marked, withdrawn])
+      await rendered(one);
+    await rendered(pending, "pending");
+    await setup.query("DELETE FROM public.catalog_media WHERE media_id=$1", [
+      withdrawn.mediaId,
+    ]);
+  }, SLOW);
+
+  it.each([
+    [
+      "over its own Catalog connection",
+      () =>
+        new PostgresCommunityDiscoveryAdapter(app, { catalogPool: publicRead }),
+    ],
+    [
+      "beside the community tables",
+      () => new PostgresCommunityDiscoveryAdapter(app),
+    ],
+  ])(
+    "is exactly what the card read gives, %s",
+    async (_name, discovery) => {
+      const names = [...published, "unpublished"];
+      await seed(
+        names.map((name, position) =>
+          entry(name, { catalogId: id(name), position }),
+        ),
+      );
+      const { entries, cards } = await discovery().timeline();
+      expect(entries.map(({ catalogId }) => catalogId)).toEqual([
+        ...published.map(id),
+        null,
+      ]);
+      /** A card without what only a card shows. */
+      const identity = ({
+        target,
+        title,
+        aliases,
+        kind,
+        authorId,
+        firstPublishedAt,
+        media,
+      }: DiscoveryCardRecord) => ({
+        target,
+        title,
+        aliases,
+        kind,
+        authorId,
+        firstPublishedAt,
+        media,
+      });
+      const byId = new Map(cards.map((card) => [card.target.id, card]));
+      expect(byId.size).toBe(published.length);
+      for (const name of published)
+        expect(byId.get(id(name)), name).toEqual(
+          identity(
+            await discovery().card({ type: "catalog", id: id(name) }, null),
+          ),
+        );
+      await expect(
+        discovery().card({ type: "catalog", id: id("unpublished") }, null),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
+      expect(
+        published.map((name) => byId.get(id(name))!.media?.id ?? null),
+      ).toEqual([
+        several[3]!.mediaId,
+        late[11]!.mediaId,
+        marked[1]!.mediaId,
+        null,
+        null,
+        `media-not-deliverable-0-${run}`,
+        null,
+      ]);
+    },
+    SLOW,
+  );
+
+  it("carries the delivery facts of the shown image alone", async () => {
+    await seed([
+      entry("several", { catalogId: id("several") }),
+      entry("pending", { catalogId: id("not-deliverable"), position: 1 }),
+    ]);
+    const { cards } = await new PostgresCommunityDiscoveryAdapter(
+      app,
+    ).timeline();
+    const media = new Map(cards.map((card) => [card.target.id, card.media]));
+    expect(media.get(id("several"))).toMatchObject({
+      id: several[3]!.mediaId,
+      renditions: [
+        { width: 480, level: "card" },
+        { width: 1080, level: "card" },
+        { width: 2048, level: "display" },
+      ],
+      placeholderColor: "#3a2f28",
+    });
+    expect(media.get(id("not-deliverable"))).not.toHaveProperty("renditions");
+  });
+});
+
 // The operator side: what the Backend's Owner and AI routes call.
 const operator = () =>
   new PostgresTimelineOperatorAdapter(app, { catalogPool: publicRead });
@@ -632,8 +815,8 @@ const publicIds = async () =>
       catalogPool: publicRead,
     }).timeline()
   ).entries.map(({ id }) => id);
-/** The public read as the Backend answers it: one visible row that fails the contract fails it. */
-const publicTimeline = () =>
+/** The public list as the Backend assembles it: one visible row that fails the contract fails it. */
+const assembled = () =>
   new AuthorCommunityService(
     {} as AuthorCommunityPort,
     {} as CatalogPublicationPort,
@@ -641,6 +824,7 @@ const publicTimeline = () =>
     new PostgresCommunityDiscoveryAdapter(app, { catalogPool: publicRead }),
     { resolveMany: async () => new Map() },
   ).timeline();
+const publicTimeline = async () => (await assembled()).timeline;
 /** A create command as the route parses it, from an import row without its position. */
 const createOf = (row: ImportEntry, extra: Record<string, unknown> = {}) =>
   createTimelineEntryCommandSchema.parse({
@@ -1374,137 +1558,185 @@ describe("timeline operator writes", () => {
   });
 });
 
-describe("timeline whole-set limits", () => {
-  const long = "长".repeat(200);
-  const sized = (index: number) =>
-    entry(`size-${String(index).padStart(5, "0")}`, {
-      title: long,
-      fullTitle: long,
-      catalogId: `size-catalog-${String(index).padStart(5, "0")}`,
+// timeline-fast-load-v1: a stored write is told once, after its commit, so the
+// finished public list can be built again.
+describe("what tells that the rows changed", () => {
+  it("is each committed create, update and reorder, never its replay", async () => {
+    await seed([tang("tang-a", 0), tang("tang-b", 1024)]);
+    // What another connection reads once it is told: the change is committed.
+    let seen: Promise<string[]> | undefined;
+    const changed = vi.fn(() => {
+      seen = publicIds();
     });
-  // Rows of one byte length: the most that fit, so one more does not.
-  const one = estimateTimelineResponseBytes([sized(0)]) - 2;
-  const fitting = Math.floor((TIMELINE_RESPONSE_BYTES_MAXIMUM - 1) / (one + 1));
-  const sizedRows = (count: number) =>
-    Array.from({ length: count }, (_, index) => sized(index));
-  const storedBytes = async () =>
-    estimateTimelineResponseBytes(
-      (await operator().operatorTimelineEntries()).map(timelineImportFieldsOf),
-    );
-
-  it(
-    "refuses a row past the maximum, keeps every row, and lets a set already past it change",
-    async () => {
-      await seed(
-        Array.from({ length: TIMELINE_ENTRIES_MAXIMUM }, (_, index) =>
-          entry(`row-${index}`, { position: index }),
-        ),
-      );
-      expect(
-        await refusal(
-          operator().operatorCreateTimelineEntry(
-            "owner",
-            createOf(entry("one-more")),
-          ),
-        ),
-      ).toBe("TIMELINE_FULL");
-      // A change that adds no row still fits.
-      await expect(
+    const create = createOf(entry("tang-c"));
+    const update = updateOf({ expectedVersion: 1, hidden: true });
+    const reorder = {
+      requestId: randomUUID(),
+      startYear: 618,
+      entries: [
+        { id: "tang-c", expectedVersion: 1 },
+        { id: "tang-b", expectedVersion: 1 },
+        { id: "tang-a", expectedVersion: 2 },
+      ],
+    };
+    const writes = [
+      () => operator().operatorCreateTimelineEntry("owner", create, changed),
+      () =>
         operator().operatorUpdateTimelineEntry(
           "owner",
-          "row-0",
-          updateOf({ expectedVersion: 1, hidden: true }),
+          "tang-a",
+          update,
+          changed,
         ),
-      ).resolves.toMatchObject({ hidden: true });
-      expect(await storedIds()).toHaveLength(TIMELINE_ENTRIES_MAXIMUM);
-      // Direct SQL takes the set one past the maximum: a change that adds no
-      // row still passes, and a new row is still refused.
+      () => operator().operatorReorderTimeline("owner", reorder, changed),
+    ];
+    const read: (string[] | undefined)[] = [];
+    for (const write of writes) {
+      await write();
+      read.push(await seen);
+    }
+    expect(read).toEqual([
+      ["tang-a", "tang-b", "tang-c"],
+      ["tang-b", "tang-c"],
+      ["tang-c", "tang-b"],
+    ]);
+    for (const write of writes) await write();
+    expect(changed).toHaveBeenCalledTimes(3);
+  });
+
+  it("is no refused write", async () => {
+    await seed([tang("tang-a", 0)]);
+    const changed = vi.fn();
+    const refusals = [
+      () =>
+        operator().operatorCreateTimelineEntry(
+          "ai-admin",
+          createOf(entry("tang-a")),
+          changed,
+        ),
+      () =>
+        operator().operatorUpdateTimelineEntry(
+          "owner",
+          "tang-a",
+          updateOf({ expectedVersion: 7, hidden: true }),
+          changed,
+        ),
+      () =>
+        operator().operatorReorderTimeline(
+          "owner",
+          {
+            requestId: randomUUID(),
+            startYear: 618,
+            entries: [{ id: "tang-b", expectedVersion: 1 }],
+          },
+          changed,
+        ),
+    ];
+    for (const attempt of refusals)
+      expect(await failure(attempt())).toBeInstanceOf(CommunityConflictError);
+    expect(changed).not.toHaveBeenCalled();
+  });
+});
+
+describe("the kept list over these tables", () => {
+  it(
+    "follows an operator's edit at once, and a withdrawn record after its minute",
+    async () => {
+      const catalogId = `kept-${hex(4)}`;
       await setup.query(
-        "INSERT INTO community.timeline_entries(entry_id,title,full_title,start_year,end_year,precision,on_axis,chapter,disputed,position) VALUES('row-extra','合成','合成',618,618,'year',true,'唐',false,0)",
+        "INSERT INTO public.catalog_discovery(catalog_id,kind,title,aliases,first_published_at,filter_metadata) VALUES($1,'inscription','合成发布碑',ARRAY[]::varchar[],'2026-01-01','{}'::jsonb)",
+        [catalogId],
       );
+      await seed([
+        entry("tang-a", { catalogId }),
+        tang("tang-b", 1024),
+        tang("tang-c", 2048),
+      ]);
+      let now = 0;
+      const kept = new TimelineSnapshots(() => now).buildWith(assembled);
+      /** What a reader gets now, without waiting for a build. */
+      const listed = async () =>
+        timelineSchema
+          .parse(JSON.parse((await kept.read()).list.json.toString("utf8")))
+          .entries.map((row) => [row.id, row.catalogId]);
+      expect(await listed()).toEqual([
+        ["tang-a", catalogId],
+        ["tang-b", null],
+        ["tang-c", null],
+      ]);
+
+      now += 1_000;
+      await operator().operatorUpdateTimelineEntry(
+        "owner",
+        "tang-b",
+        updateOf({ expectedVersion: 1, hidden: true }),
+        () => kept.changed(),
+      );
+      await vi.waitFor(async () =>
+        expect(await listed()).toEqual([
+          ["tang-a", catalogId],
+          ["tang-c", null],
+        ]),
+      );
+
+      await setup.query(
+        "DELETE FROM public.catalog_discovery WHERE catalog_id=$1",
+        [catalogId],
+      );
+      now += 59_999;
+      expect((await listed())[0]).toEqual(["tang-a", catalogId]);
+      now += 1;
+      // This reader still gets the last list; its read starts the next one.
+      expect((await listed())[0]).toEqual(["tang-a", catalogId]);
+      await vi.waitFor(async () =>
+        expect((await listed())[0]).toEqual(["tang-a", null]),
+      );
+    },
+    SLOW,
+  );
+});
+
+// Amendment 2026-12-24-timeline-without-ceilings: neither the number of rows
+// nor the size of the list refuses a write or shortens a read.
+describe("a timeline of any size", () => {
+  it(
+    "takes rows, links and longer texts past the retired limits, and reads every row",
+    async () => {
+      const long = "长".repeat(200);
+      // 5,000 linked rows with the longest titles: the old row maximum, and
+      // several times the old limit of the response estimate.
+      const rows = Array.from({ length: 5_000 }, (_, index) =>
+        entry(`row-${index}`, {
+          title: long,
+          fullTitle: long,
+          catalogId: `size-catalog-${index}`,
+          position: index,
+        }),
+      );
+      await seed(rows);
+      await expect(
+        operator().operatorCreateTimelineEntry(
+          "ai-admin",
+          createOf(
+            entry("one-more", {
+              title: long,
+              fullTitle: long,
+              catalogId: "size-catalog-one-more",
+            }),
+          ),
+        ),
+      ).resolves.toMatchObject({ id: "one-more", position: 4_999 + 1_024 });
       await expect(
         operator().operatorUpdateTimelineEntry(
           "owner",
           "row-0",
-          updateOf({ expectedVersion: 2, hidden: false }),
+          updateOf({ expectedVersion: 1, dateLabel: long }),
         ),
-      ).resolves.toMatchObject({ hidden: false, version: 3 });
-      expect(
-        await refusal(
-          operator().operatorCreateTimelineEntry(
-            "owner",
-            createOf(entry("one-more")),
-          ),
-        ),
-      ).toBe("TIMELINE_FULL");
-      expect(await storedIds()).toHaveLength(TIMELINE_ENTRIES_MAXIMUM + 1);
-    },
-    SLOW,
-  );
-
-  it(
-    "refuses a row that would take the response past its size estimate",
-    async () => {
-      const rows = sizedRows(fitting);
-      expect(estimateTimelineResponseBytes(rows)).toBeLessThanOrEqual(
-        TIMELINE_RESPONSE_BYTES_MAXIMUM,
-      );
-      expect(
-        estimateTimelineResponseBytes([...rows, sized(fitting)]),
-      ).toBeGreaterThan(TIMELINE_RESPONSE_BYTES_MAXIMUM);
-      await seed(rows);
-      const next = sized(fitting);
-      expect(
-        await refusal(
-          operator().operatorCreateTimelineEntry(
-            "owner",
-            createOf(next, { position: next.position }),
-          ),
-        ),
-      ).toBe("TIMELINE_TOO_LARGE");
-      expect(await storedIds()).toHaveLength(fitting);
-    },
-    SLOW,
-  );
-
-  it(
-    "lets a write shrink a set already past its size estimate, and refuses one that grows it",
-    async () => {
-      // The import writes what it is given: three rows past the most that fit.
-      await seed(sizedRows(fitting + 3));
-      expect(await storedBytes()).toBeGreaterThan(
-        TIMELINE_RESPONSE_BYTES_MAXIMUM,
-      );
-      await expect(
-        operator().operatorUpdateTimelineEntry(
-          "owner",
-          "size-00000",
-          updateOf({ expectedVersion: 1, title: "合成" }),
-        ),
-      ).resolves.toMatchObject({ title: "合成", version: 2 });
-      // Still past the limit, so a change that grows it is refused.
-      expect(await storedBytes()).toBeGreaterThan(
-        TIMELINE_RESPONSE_BYTES_MAXIMUM,
-      );
-      expect(
-        await refusal(
-          operator().operatorUpdateTimelineEntry(
-            "owner",
-            "size-00001",
-            updateOf({ expectedVersion: 1, dateLabel: "合成纪年" }),
-          ),
-        ),
-      ).toBe("TIMELINE_TOO_LARGE");
-      const next = sized(fitting + 3);
-      expect(
-        await refusal(
-          operator().operatorCreateTimelineEntry(
-            "owner",
-            createOf(next, { position: next.position }),
-          ),
-        ),
-      ).toBe("TIMELINE_TOO_LARGE");
-      expect(await storedIds()).toHaveLength(fitting + 3);
+      ).resolves.toMatchObject({ dateLabel: long, version: 2 });
+      expect(await operator().operatorTimelineEntries()).toHaveLength(5_001);
+      const { entries } = await publicTimeline();
+      expect(entries).toHaveLength(5_001);
+      expect(entries.at(-1)?.id).toBe("one-more");
     },
     SLOW,
   );

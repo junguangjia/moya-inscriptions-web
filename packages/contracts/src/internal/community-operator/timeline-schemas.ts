@@ -2,8 +2,6 @@ import { z } from "zod";
 
 import { AI_OPERATOR_LABEL } from "../admin-mcp/ai-routes.js";
 import {
-  TIMELINE_ENTRIES_MAXIMUM,
-  TIMELINE_RESPONSE_BYTES_MAXIMUM,
   timelineChapterSchema,
   timelineImportEntrySchema,
   timelinePrecisionSchema,
@@ -13,8 +11,8 @@ import { operatorExactIdSchema } from "./query-filters.js";
 /*
  * home-timeline-v1 (Issue #384 r3): the operator routes of the Home timeline,
  * one shape for the Owner's route and the AI's. The database holds the rows;
- * every write is checked against the import row and the stored set before and
- * after it (`checkTimelineEntryWrite`) inside the shared content-operator lock.
+ * every write checks the rows it stores against the import row
+ * (`checkTimelineEntryWrite`) inside the shared content-operator lock.
  *
  * The commands are fresh objects over the import row's field schemas: the row
  * schema itself is refined, and a refined object can neither be narrowed nor
@@ -45,15 +43,11 @@ export const timelineLinkStateSchema = z.enum([
  * the contract (issue=contract) never refuses it.
  * ENTRY_INVALID: a row the write changes, or leaves visible, fails the import
  * row as it would be stored; a write that only hides a row passes.
- * TIMELINE_FULL, TIMELINE_TOO_LARGE: the write adds rows past the maximum, or
- * grows a response estimate that would be past its limit.
  * SET_CHANGED: a reorder did not list exactly the rows of its start year.
  */
 export const timelineRefusalCodeSchema = z.enum([
   "ENTRY_EXISTS",
   "CATALOG_ALREADY_LINKED",
-  "TIMELINE_FULL",
-  "TIMELINE_TOO_LARGE",
   "ENTRY_INVALID",
   "SET_CHANGED",
 ]);
@@ -105,8 +99,7 @@ export const operatorTimelineListEntrySchema =
 
 /**
  * A row's import fields in the contract's order, as the import file holds
- * them: what `timelineImportEntrySchema` (issue=contract) and the response
- * estimate read.
+ * them: what `timelineImportEntrySchema` (issue=contract) reads.
  */
 export const timelineImportFieldsOf = (entry: OperatorTimelineEntry) => ({
   id: entry.id,
@@ -207,8 +200,7 @@ const count = z.number().int().nonnegative();
  * hidden ones among them. Groups count over visible rows, as the Web folds
  * them: `folding` groups have at least three visible members. `posts`
  * (timeline-posts-v1) counts public posts attached to any stored row, and the
- * rows holding at least one, as `postCount` does. The response estimate is
- * the one every write is held to.
+ * rows holding at least one, as `postCount` does.
  */
 export const operatorTimelineSummarySchema = z.strictObject({
   entries: z.strictObject({
@@ -247,12 +239,6 @@ export const operatorTimelineSummarySchema = z.strictObject({
     group: count,
     chapterYear: count,
     notPublished: count,
-  }),
-  limits: z.strictObject({
-    entries: count,
-    entriesMaximum: z.literal(TIMELINE_ENTRIES_MAXIMUM),
-    responseBytes: count,
-    responseBytesMaximum: z.literal(TIMELINE_RESPONSE_BYTES_MAXIMUM),
   }),
   lastUpdatedAt: z.iso.datetime().nullable(),
 });

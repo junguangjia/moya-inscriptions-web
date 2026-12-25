@@ -163,7 +163,8 @@ Home Discover:
 real Public Catalog first page
 
 Home Timeline:
-read-only rows from /v1/community/timeline, requested when the feed first opens;
+read-only rows; the first come with the page, the whole list in parts
+(/v1/community/timeline/manifest and /v1/community/timeline/parts/{partId});
 truthful unavailable when the read fails or returns no rows
 
 Home Topics:

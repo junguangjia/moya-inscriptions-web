@@ -187,6 +187,8 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "/v1/community/discover/interests",
         "/v1/community/filter-options",
         "/v1/community/timeline",
+        "/v1/community/timeline/manifest",
+        "/v1/community/timeline/parts/{partId}",
         "/v1/community/timeline/post-counts",
         "/v1/community/timeline/{entryId}/posts",
         "/v1/community/content/{type}/{id}/card",
@@ -299,6 +301,8 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/discover": ["get"],
       "/v1/community/filter-options": ["get"],
       "/v1/community/timeline": ["get"],
+      "/v1/community/timeline/manifest": ["get"],
+      "/v1/community/timeline/parts/{partId}": ["get"],
       "/v1/community/timeline/post-counts": ["get"],
       "/v1/community/timeline/{entryId}/posts": ["get"],
       "/v1/community/content/{type}/{id}/card": ["get"],
@@ -461,6 +465,8 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/development/catalog-renditions/{renditionId}",
       "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
       "/v1/community/timeline",
+      "/v1/community/timeline/manifest",
+      "/v1/community/timeline/parts/{partId}",
       "/v1/community/timeline/post-counts",
       "/v1/community/timeline/{entryId}/posts",
       "/v1/community/content/{type}/{id}/timeline-entry",
@@ -2072,6 +2078,70 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(description).toContain("Only a current image");
     expect(description).toContain("strong ETag");
     expect(description).toContain("Private, no-store with Vary: Authorization");
+  });
+
+  it("documents the timeline reads by entity tag, with no maximum of rows", () => {
+    for (const [path, operationId, schema, cacheControl] of [
+      [
+        "/v1/community/timeline",
+        "readTimeline",
+        "Timeline",
+        "private, no-cache",
+      ],
+      [
+        "/v1/community/timeline/manifest",
+        "readTimelineManifest",
+        "TimelineManifest",
+        "private, no-cache",
+      ],
+      [
+        "/v1/community/timeline/parts/{partId}",
+        "readTimelinePart",
+        "TimelinePart",
+        "private, max-age=2592000, immutable",
+      ],
+    ] as const) {
+      const read = getOperation(path);
+      expect(read.operationId).toBe(operationId);
+      const responses = asObject(read.responses);
+      expect(Object.keys(responses)).toEqual([
+        "200",
+        "304",
+        "401",
+        "403",
+        "404",
+        "422",
+        "503",
+      ]);
+      expect(responses["200"]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        },
+      });
+      expect(responses["304"]).not.toHaveProperty("content");
+      for (const status of ["200", "304"])
+        expect(asObject(responses[status]).headers).toMatchObject({
+          ETag: { schema: { type: "string" } },
+          "Cache-Control": { schema: { const: cacheControl } },
+          Vary: { schema: { const: "Accept-Encoding" } },
+        });
+      expect(parameterMapFor(path).get("if-none-match")).toMatchObject({
+        in: "header",
+        required: false,
+      });
+    }
+    expect(
+      parameterMapFor("/v1/community/timeline/parts/{partId}").get("partId"),
+    ).toMatchObject({
+      in: "path",
+      required: true,
+      schema: { type: "string", pattern: "^[0-9a-f]{32}$" },
+    });
+    expect(schemaProperty(schemas.Timeline, "entries")).not.toHaveProperty(
+      "maxItems",
+    );
   });
 
   it("uses stable public error codes", () => {

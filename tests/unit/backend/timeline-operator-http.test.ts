@@ -21,17 +21,23 @@ import {
 import {
   TIMELINE_CHAPTER_SPANS,
   timelineChapterSchema,
+  timelineSchema,
 } from "@moya/contracts/schemas";
 import { MappedStorageUrlResolver } from "@moya/image";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TIMELINE_CHAPTERS } from "../../../apps/web/features/home/timeline/timeline-model";
 
 import { InMemoryCommunityCommentPort } from "./community-comment-fixture.js";
 import { InMemoryCommunityIdentityPort } from "./community-identity-fixture.js";
 
-import type { AuthorCommunityPort, TimelineOperatorPort } from "@moya/api";
-import type { TimelineChapter } from "@moya/contracts";
+import type {
+  AuthorCommunityPort,
+  CommunityDiscoveryPort,
+  StorageUrlResolver,
+  TimelineOperatorPort,
+} from "@moya/api";
+import type { CatalogId, MediaId, TimelineChapter } from "@moya/contracts";
 import type { AiOperatorReader } from "@moya/contracts/internal/admin-mcp";
 import type {
   CreateTimelineEntryCommand,
@@ -148,30 +154,55 @@ class FixturePort implements TimelineOperatorPort {
     if (this.failure !== null) throw this.failure;
     return post({ updatedBy: operator as "owner", version: 2 });
   }
-  private answer(call: unknown[], id: string, operator: string) {
+  /** As the adapter: told after the change, never for a replayed receipt. */
+  private stored(changed?: () => void) {
+    if (!this.replaying) changed?.();
+  }
+  replaying = false;
+  private answer(
+    call: unknown[],
+    id: string,
+    operator: string,
+    changed?: () => void,
+  ) {
     this.calls.push(call);
     if (this.failure !== null) throw this.failure;
+    this.stored(changed);
     return row(id, { createdBy: "owner", updatedBy: operator as "owner" });
   }
   async operatorCreateTimelineEntry(
     operator: string,
     command: CreateTimelineEntryCommand,
+    changed?: () => void,
   ) {
-    return this.answer(["create", operator, command], command.id, operator);
+    return this.answer(
+      ["create", operator, command],
+      command.id,
+      operator,
+      changed,
+    );
   }
   async operatorUpdateTimelineEntry(
     operator: string,
     id: string,
     command: UpdateTimelineEntryCommand,
+    changed?: () => void,
   ) {
-    return this.answer(["update", operator, id, command], id, operator);
+    return this.answer(
+      ["update", operator, id, command],
+      id,
+      operator,
+      changed,
+    );
   }
   async operatorReorderTimeline(
     operator: string,
     command: ReorderTimelineCommand,
+    changed?: () => void,
   ) {
     this.calls.push(["reorder", operator, command]);
     if (this.failure !== null) throw this.failure;
+    this.stored(changed);
     return { startYear: command.startYear, count: command.entries.length };
   }
 }
@@ -179,6 +210,10 @@ class FixturePort implements TimelineOperatorPort {
 const start = async (
   port?: TimelineOperatorPort,
   aiOperatorReader?: AiOperatorReader,
+  timeline?: CommunityDiscoveryPort["timeline"],
+  storageUrlResolver: StorageUrlResolver = new MappedStorageUrlResolver(
+    new Map(),
+  ),
 ) => {
   const identity = new InMemoryCommunityIdentityPort();
   const server = createBackendServer(
@@ -187,7 +222,7 @@ const start = async (
       communityIdentityPort: identity,
       communityCommentPort: new InMemoryCommunityCommentPort(),
       authorCommunityPort: {} as unknown as AuthorCommunityPort,
-      storageUrlResolver: new MappedStorageUrlResolver(new Map()),
+      storageUrlResolver,
       catalogQueryPort: {
         list: async () => ({
           items: [],
@@ -200,6 +235,9 @@ const start = async (
       },
       ...(port ? { timelineOperatorPort: port } : {}),
       ...(aiOperatorReader ? { aiOperatorReader } : {}),
+      ...(timeline
+        ? { discoveryPort: { timeline } as unknown as CommunityDiscoveryPort }
+        : {}),
       communityOperatorCredential: ownerToken,
       operatorAiCommunityCredential: communityToken,
       operatorAiBaseCredential: baseToken,
@@ -243,7 +281,7 @@ const start = async (
     } & Record<string, unknown>;
     return { status: response.status, json, code: json.error?.code };
   };
-  return { send };
+  return { send, base: `http://127.0.0.1:${address.port}` };
 };
 
 const requestId = "00000000-0000-4000-8000-000000000001";
@@ -442,7 +480,7 @@ describe("the timeline operator read", () => {
     ).toMatchObject({ page: 2, pageSize: 5, yearFrom: -3000, yearTo: 0 });
   });
 
-  it("counts every row, its issues and the limits in the summary", async () => {
+  it("counts every row and its issues in the summary", async () => {
     const { send } = await start(seeded());
     const read = await send("timeline-summary");
     expect(read.status).toBe(200);
@@ -491,12 +529,6 @@ describe("the timeline operator read", () => {
       chapterYear: 1,
       notPublished: 1,
     });
-    expect(summary.limits).toMatchObject({
-      entries: 11,
-      entriesMaximum: 5000,
-      responseBytesMaximum: 4_000_000,
-    });
-    expect(summary.limits.responseBytes).toBeGreaterThan(3000);
     expect(summary.lastUpdatedAt).toBe("2026-11-06T08:00:00.000Z");
     expect(await send("timeline-summary?range=30d")).toMatchObject({
       status: 400,
@@ -545,7 +577,6 @@ describe("the timeline operator read", () => {
     );
     expect(summary.entries.total).toBe(0);
     expect(summary.posts).toEqual({ total: 0, entries: 0 });
-    expect(summary.limits.responseBytes).toBe(2);
     expect(summary.lastUpdatedAt).toBeNull();
   });
 
@@ -791,6 +822,177 @@ describe("the timeline operator commands", () => {
     expect(
       await send("timeline-entries", { method: "POST", body: create }),
     ).toMatchObject({ status: 404, code: "NOT_FOUND" });
+  });
+});
+
+// timeline-fast-load-v1: the public list is finished in memory.
+describe("the public list after an operator write", () => {
+  const visible = (title: string) => ({
+    entries: [
+      {
+        id: "tang-a",
+        title,
+        fullTitle: "合成朝合成碑",
+        startYear: 618,
+        endYear: 618,
+        precision: "year" as const,
+        dateLabel: null,
+        onAxis: true,
+        chapter: "唐" as const,
+        polity: null,
+        disputed: false,
+        groupId: null,
+        groupTitle: null,
+        province: null,
+        holder: null,
+        catalogId: null,
+      },
+    ],
+    cards: [],
+  });
+  const setUp = async () => {
+    const port = new FixturePort();
+    let title = "合成旧题";
+    const timeline = vi.fn(async () => visible(title));
+    const { send, base } = await start(port, undefined, timeline);
+    return {
+      port,
+      send,
+      timeline,
+      rename: (next: string) => {
+        title = next;
+      },
+      titles: async () =>
+        timelineSchema
+          .parse(await (await fetch(`${base}/v1/community/timeline`)).json())
+          .entries.map((entry) => entry.title),
+    };
+  };
+  const update = { requestId, expectedVersion: 1, title: "合成新题" };
+  const reorder = {
+    requestId,
+    startYear: 618,
+    entries: [{ id: "tang-a", expectedVersion: 1 }],
+  };
+
+  it.each([
+    ["timeline-entries", create],
+    ["timeline-entries/tang-a", update],
+    ["timeline-order", reorder],
+  ])("shows what %s stored within two seconds", async (route, body) => {
+    const { send, timeline, rename, titles } = await setUp();
+    expect(await titles()).toEqual(["合成旧题"]);
+    rename("合成新题");
+    // Nothing says the row changed yet: the reader gets the kept list.
+    expect(await titles()).toEqual(["合成旧题"]);
+    const stored = performance.now();
+    expect((await send(route, { method: "POST", body })).status).toBe(200);
+    await vi.waitFor(async () => expect(await titles()).toEqual(["合成新题"]), {
+      timeout: 2_000,
+      interval: 20,
+    });
+    expect(performance.now() - stored).toBeLessThan(2_000);
+    expect(timeline).toHaveBeenCalledTimes(2);
+  });
+
+  // Hiding a row is how one is taken down, for a rights request for example.
+  it("leaves out a hidden row within two seconds while another row's image does not resolve", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const [plain] = visible("合成旧题").entries;
+    const linked = {
+      ...plain!,
+      id: "tang-b",
+      catalogId: "catalog-b" as CatalogId,
+    };
+    let taken = false;
+    const { send, base } = await start(
+      new FixturePort(),
+      undefined,
+      async () => ({
+        entries: taken ? [linked] : [plain!, linked],
+        cards: [
+          {
+            target: { type: "catalog", id: "catalog-b" },
+            title: "合成记录",
+            aliases: [],
+            kind: "inscription",
+            authorId: null,
+            firstPublishedAt: null,
+            media: {
+              type: "catalog",
+              id: "media-b" as MediaId,
+              objectKey: "display/media-b",
+              width: 1200,
+              height: 800,
+            },
+          },
+        ],
+      }),
+      {
+        resolveMany: async (locators) => {
+          if (taken) throw new Error("synthetic signing fault");
+          return new Map(
+            locators.map(({ mediaId }) => [
+              mediaId,
+              "https://media.example.invalid/b.webp",
+            ]),
+          );
+        },
+      },
+    );
+    const rows = async () =>
+      timelineSchema
+        .parse(await (await fetch(`${base}/v1/community/timeline`)).json())
+        .entries.map(({ id, media }) => [id, media?.src ?? null]);
+    const image = ["tang-b", "https://media.example.invalid/b.webp"];
+    expect(await rows()).toEqual([["tang-a", null], image]);
+    // Both at once: the row is hidden, and the other row's image fails.
+    taken = true;
+    const stored = await send("timeline-entries/tang-a", {
+      method: "POST",
+      body: { requestId, expectedVersion: 1, hidden: true },
+    });
+    expect(stored.status).toBe(200);
+    await vi.waitFor(async () => expect(await rows()).toEqual([image]), {
+      timeout: 2_000,
+      interval: 20,
+    });
+    // The other row kept its image, and the log names the fault.
+    expect(warn.mock.calls).toEqual([["[timeline] linked_image_fallback"]]);
+    warn.mockRestore();
+  });
+
+  it("is not built again for a replayed receipt, a refusal or a post", async () => {
+    const { port, send, timeline, titles } = await setUp();
+    await titles();
+    port.replaying = true;
+    for (const token of [ownerToken, communityToken])
+      expect(
+        (
+          await send("timeline-entries", {
+            method: "POST",
+            body: create,
+            token,
+          })
+        ).status,
+      ).toBe(200);
+    port.replaying = false;
+    port.failure = new CommunityNamedConflictError("ENTRY_EXISTS");
+    expect(
+      (await send("timeline-entries", { method: "POST", body: create })).status,
+    ).toBe(422);
+    port.failure = null;
+    expect(
+      (
+        await send(`timeline-posts/${workId}`, {
+          method: "POST",
+          body: { requestId, expectedVersion: 0, entryId: "tang-a" },
+        })
+      ).status,
+    ).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(await titles()).toEqual(["合成旧题"]);
+    expect(timeline).toHaveBeenCalledOnce();
   });
 });
 

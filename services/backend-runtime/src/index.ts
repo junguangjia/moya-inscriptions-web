@@ -52,6 +52,7 @@ export type {
 export type { InternalListenOptions, ShutdownOptions } from "./server.js";
 
 export { NotificationSignals } from "./community/notification-stream.js";
+export { TimelineSnapshots } from "./community/timeline-snapshots.js";
 
 export { createArticleMcpHandler } from "./community/article-mcp.js";
 export type { ArticleMcpDependencies } from "./community/article-mcp.js";

@@ -83,17 +83,22 @@ const matches = (
 
 /**
  * Application boundary for the operator side of the Home timeline. The adapter
- * owns transactions, receipts and the whole-set check; reads load every stored
- * row (at most one past the contract's maximum) and filter, page and count
- * here, because `issue=contract` is a contract parse no SQL can run. Each row
- * carries its public post count (timeline-posts-v1), read beside the rows: an
- * attach between the two reads moves a count by one, never a row.
+ * owns transactions, receipts and the check of what a write stores; reads load
+ * every stored row and filter, page and count here, because `issue=contract` is
+ * a contract parse no SQL can run. Each row carries its public post count
+ * (timeline-posts-v1), read beside the rows: an attach between the two reads
+ * moves a count by one, never a row.
  *
  * Posts on the rows (timeline-posts-v1) page in SQL. Their read takes the
- * operator's label, so AI never reads a self-only work there.
+ * operator's label, so AI never reads a self-only work there. A post changes no
+ * row, so only the three writes of rows tell `changed`.
  */
 export class TimelineOperatorService {
-  constructor(private readonly port: TimelineOperatorPort) {}
+  constructor(
+    private readonly port: TimelineOperatorPort,
+    /** Told after each committed write of rows (timeline-fast-load-v1). */
+    private readonly changed?: () => void,
+  ) {}
 
   private id(value: string): string {
     const parsed = createTimelineEntryCommandSchema.shape.id.safeParse(value);
@@ -136,7 +141,7 @@ export class TimelineOperatorService {
     };
   }
 
-  /** Counts, issues and limits over every stored row. */
+  /** Counts and issues over every stored row. */
   async operatorSummary(): Promise<OperatorTimelineSummary> {
     return timelineSummaryOf(await this.listed());
   }
@@ -145,18 +150,25 @@ export class TimelineOperatorService {
     return this.port.operatorCreateTimelineEntry(
       operator,
       command(createTimelineEntryCommandSchema, input),
+      this.changed,
     );
   }
 
   operatorUpdate(operator: string, id: string, input: unknown) {
     const parsed = command(updateTimelineEntryCommandSchema, input);
-    return this.port.operatorUpdateTimelineEntry(operator, this.id(id), parsed);
+    return this.port.operatorUpdateTimelineEntry(
+      operator,
+      this.id(id),
+      parsed,
+      this.changed,
+    );
   }
 
   operatorReorder(operator: string, input: unknown) {
     return this.port.operatorReorderTimeline(
       operator,
       command(reorderTimelineCommandSchema, input),
+      this.changed,
     );
   }
 

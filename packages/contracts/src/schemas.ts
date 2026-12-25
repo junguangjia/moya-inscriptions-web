@@ -1711,9 +1711,9 @@ export const inscriptionFilterOptionsSchema = z.strictObject({
  * not a Catalog record: most entries have no Catalog page, and `catalogId` plus
  * `media` appear only when the row links a published Catalog record. Years are
  * signed with no year 0 (-475 is 前475); an entry that cannot be placed
- * precisely has `onAxis` false and lives on its chapter's shelf.
+ * precisely has `onAxis` false and lives on its chapter's shelf. The number of
+ * entries has no maximum (amendment 2026-12-24-timeline-without-ceilings).
  */
-export const TIMELINE_ENTRIES_MAXIMUM = 5_000;
 export const timelineChapterSchema = z.enum([
   "商",
   "西周",
@@ -1846,7 +1846,7 @@ export const timelineEntrySchema = z
   })
   .superRefine(addTimelineEntryIssues);
 export const timelineSchema = z.strictObject({
-  entries: z.array(timelineEntrySchema).max(TIMELINE_ENTRIES_MAXIMUM),
+  entries: z.array(timelineEntrySchema),
 });
 /**
  * timeline-fast-load-v1: the same rows, cut for transport only. A part holds
@@ -1889,15 +1889,10 @@ export const timelinePartSchema = z.strictObject({
  * response.
  */
 export const timelinePostCountsSchema = z.strictObject({
-  counts: z
-    .record(
-      timelineEntryIdSchema,
-      z.number().int().positive().max(2_147_483_647),
-    )
-    .refine(
-      (counts) => Object.keys(counts).length <= TIMELINE_ENTRIES_MAXIMUM,
-      { message: "One count per timeline row at most" },
-    ),
+  counts: z.record(
+    timelineEntryIdSchema,
+    z.number().int().positive().max(2_147_483_647),
+  ),
 });
 /**
  * timeline-posts-v1: the visible timeline row a work is attached to, or the
@@ -1914,9 +1909,10 @@ export const contentTimelineEntrySchema = z.strictObject({
     .nullable(),
 });
 /**
- * The validated bulk file behind `scripts/import-timeline.mjs`. `position`
- * orders entries of one start year; the file itself never enters Git or the
- * Web bundle.
+ * The validated bulk file behind `scripts/import-timeline.mjs`: every row
+ * parses, and no id or Catalog link appears twice. `position` orders entries of
+ * one start year; the file itself never enters Git or the Web bundle. Group and
+ * chapter consistency are reported by the operator read, never refused.
  */
 export const timelineImportEntrySchema = z
   .strictObject({
@@ -1927,10 +1923,7 @@ export const timelineImportEntrySchema = z
 export const timelineImportFileSchema = z
   .strictObject({
     version: z.literal(1),
-    entries: z
-      .array(timelineImportEntrySchema)
-      .min(1)
-      .max(TIMELINE_ENTRIES_MAXIMUM),
+    entries: z.array(timelineImportEntrySchema).min(1),
   })
   .superRefine((file, context) => {
     const ids = new Set<string>();
@@ -1954,62 +1947,6 @@ export const timelineImportFileSchema = z
     });
   });
 /**
- * The one response carrying every row passes the Web relay's 4.5 MB cap only
- * with room for each linked row's image candidates. Measured over the import
- * shape of every stored row, hidden ones included: any of them may be shown.
- */
-export const TIMELINE_RESPONSE_BYTES_MAXIMUM = 4_000_000;
-const TIMELINE_LINKED_ROW_MEDIA_BYTES = 1_500;
-export const estimateTimelineResponseBytes = (
-  entries: readonly { readonly catalogId: string | null }[],
-): number =>
-  new TextEncoder().encode(JSON.stringify(entries)).byteLength +
-  entries.filter((entry) => entry.catalogId !== null).length *
-    TIMELINE_LINKED_ROW_MEDIA_BYTES;
-/** Why a whole set may not be stored; `index` names the row in the set given. */
-export type TimelineEntrySetIssue =
-  | { readonly code: "TIMELINE_FULL" }
-  | { readonly code: "ENTRY_INVALID"; readonly index: number }
-  | { readonly code: "ENTRY_EXISTS"; readonly index: number }
-  | { readonly code: "CATALOG_ALREADY_LINKED"; readonly index: number }
-  | { readonly code: "TIMELINE_TOO_LARGE" };
-/**
- * The import's check over the whole file it is about to store: each row parses as an import row, the set holds at most
- * TIMELINE_ENTRIES_MAXIMUM rows with distinct ids and distinct Catalog links,
- * and its response estimate stays within the limit. A file must be wholly
- * valid. Operator writes run `checkTimelineEntryWrite` instead. Group and
- * chapter consistency are reported, never refused.
- */
-export const checkTimelineEntrySet = (
-  entries: readonly unknown[],
-):
-  | { readonly ok: true; readonly entries: readonly TimelineImportEntry[] }
-  | { readonly ok: false; readonly issue: TimelineEntrySetIssue } => {
-  if (entries.length > TIMELINE_ENTRIES_MAXIMUM)
-    return { ok: false, issue: { code: "TIMELINE_FULL" } };
-  const parsed: TimelineImportEntry[] = [];
-  const ids = new Set<string>();
-  const catalogs = new Set<string>();
-  for (const [index, candidate] of entries.entries()) {
-    const result = timelineImportEntrySchema.safeParse(candidate);
-    if (!result.success)
-      return { ok: false, issue: { code: "ENTRY_INVALID", index } };
-    const entry = result.data;
-    if (ids.has(entry.id))
-      return { ok: false, issue: { code: "ENTRY_EXISTS", index } };
-    ids.add(entry.id);
-    if (entry.catalogId !== null) {
-      if (catalogs.has(entry.catalogId))
-        return { ok: false, issue: { code: "CATALOG_ALREADY_LINKED", index } };
-      catalogs.add(entry.catalogId);
-    }
-    parsed.push(entry);
-  }
-  if (estimateTimelineResponseBytes(parsed) > TIMELINE_RESPONSE_BYTES_MAXIMUM)
-    return { ok: false, issue: { code: "TIMELINE_TOO_LARGE" } };
-  return { ok: true, entries: parsed };
-};
-/**
  * A stored row's import fields as stored. A row stored before a rule tightened,
  * or by direct SQL, may fail the import row.
  */
@@ -2025,43 +1962,28 @@ export interface TimelineEntryChange {
   readonly hidden: boolean;
 }
 /** Why an operator write may not be stored; `index` names the row in `changes`. */
-export type TimelineEntryWriteIssue =
-  | { readonly code: "TIMELINE_FULL" }
-  | { readonly code: "ENTRY_INVALID"; readonly index: number }
-  | { readonly code: "TIMELINE_TOO_LARGE" };
+export type TimelineEntryWriteIssue = {
+  readonly code: "ENTRY_INVALID";
+  readonly index: number;
+};
 const timelineImportFieldNames = Object.keys(
   timelineImportEntrySchema.shape,
 ) as readonly (keyof TimelineImportEntry)[];
 /**
- * The check every operator write runs inside the shared lock, over the stored
- * set before the write and after it. A write is refused only for what it makes
- * worse, so a row that fails the contract can always be fixed, one at a time,
- * and taken off the public read at once:
- * - a changed row must parse as an import row (ENTRY_INVALID) when it is
- *   visible after the write or the write changed one of its import fields; a
- *   write that only hides a row passes, and showing an invalid row is refused;
- * - other stored rows never refuse a write, whether they pass or not;
- * - TIMELINE_FULL only when the write adds rows past TIMELINE_ENTRIES_MAXIMUM;
- * - TIMELINE_TOO_LARGE only when the response estimate after the write is past
- *   its limit and above the estimate before it.
- * Ids and Catalog links stay unique by the table's keys. `limits` is for tests.
+ * The check every operator write runs inside the shared lock, over the rows it
+ * stores. A write is refused only for what it makes worse, so a row that fails
+ * the contract can always be fixed, one at a time, and taken off the public
+ * read at once: a changed row must parse as an import row (ENTRY_INVALID) when
+ * it is visible after the write or the write changed one of its import fields;
+ * a write that only hides a row passes, and showing an invalid row is refused.
+ * Other stored rows never refuse a write, and neither does their number. Ids
+ * and Catalog links stay unique by the table's keys.
  */
 export const checkTimelineEntryWrite = (
-  write: {
-    readonly before: readonly StoredTimelineEntry[];
-    readonly after: readonly StoredTimelineEntry[];
-    readonly changes: readonly TimelineEntryChange[];
-  },
-  limits: { readonly entries: number; readonly responseBytes: number } = {
-    entries: TIMELINE_ENTRIES_MAXIMUM,
-    responseBytes: TIMELINE_RESPONSE_BYTES_MAXIMUM,
-  },
+  changes: readonly TimelineEntryChange[],
 ):
   | { readonly ok: true }
   | { readonly ok: false; readonly issue: TimelineEntryWriteIssue } => {
-  const { before, after, changes } = write;
-  if (after.length > limits.entries && after.length > before.length)
-    return { ok: false, issue: { code: "TIMELINE_FULL" } };
   for (const [index, change] of changes.entries()) {
     const old = change.before;
     const changed =
@@ -2073,12 +1995,6 @@ export const checkTimelineEntryWrite = (
     )
       return { ok: false, issue: { code: "ENTRY_INVALID", index } };
   }
-  const bytes = estimateTimelineResponseBytes(after);
-  if (
-    bytes > limits.responseBytes &&
-    bytes > estimateTimelineResponseBytes(before)
-  )
-    return { ok: false, issue: { code: "TIMELINE_TOO_LARGE" } };
   return { ok: true };
 };
 export const contentStateQuerySchema = z.strictObject({

@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 
-import { prepareProductionBackend as prepareProductionBackendImplementation } from "@moya/backend-production";
+import {
+  prepareProductionBackend as prepareProductionBackendImplementation,
+  startProductionBackend,
+} from "@moya/backend-production";
 import { currentCatalogRecipePolicy } from "@moya/backend-production/internal/catalog-delivery";
 import { ProductionCosStorageUrlResolver } from "@moya/backend-production/internal/production-cos";
 import {
@@ -600,6 +604,36 @@ describe("non-Pilot production public media composition", () => {
       ),
     ).toBe(404);
   });
+
+  // timeline-fast-load-v1: the kept timeline has to know when they end.
+  it.each([
+    ["without edge delivery", {}],
+    [
+      "with edge delivery",
+      {
+        MEDIA_PUBLIC_DELIVERY: "edge",
+        MEDIA_PUBLISHED_ORIGIN: "https://published.synthetic.test",
+        MEDIA_PUBLISHED_COS_BUCKET: "synthetic-published-12345",
+        MEDIA_PUBLISHED_COS_REGION: "ap-guangzhou",
+        MEDIA_PUBLISHER_ROLE_ARN:
+          "qcs::cam::uin/12345:roleName/synthetic-publisher",
+        MEDIA_EDGE_ZONE_ID: "zone-synthetic",
+      },
+    ],
+  ])(
+    "tells the application how long signed image URLs answer, %s",
+    async (_name, delivery) => {
+      await prepareProductionBackend({
+        ...environment,
+        ...delivery,
+        COS_SIGNED_URL_TTL_SECONDS: "120",
+      });
+      const [application] = vi
+        .mocked(createBackendApplication)
+        .mock.calls.at(-1)!;
+      expect(application.storageUrlResolver!.urlTtlSeconds).toBe(120);
+    },
+  );
 
   it("omits new editorial originals without a published rendition family", async () => {
     database.mediaKey = `editorial/${"a".repeat(64)}/${"b".repeat(64)}-${"c".repeat(64)}.webp`;
@@ -1368,6 +1402,63 @@ describe("non-Pilot production public media composition", () => {
       expect(sql).toBe(publishedCatalogPairsSql);
     expect(preparePool.query).not.toHaveBeenCalled();
     expect(preparePool.connect).not.toHaveBeenCalled();
+  });
+});
+
+// timeline-fast-load-v1: after a restart the finished list is ready before the
+// first visitor can ask for it.
+describe("the Home timeline at the start of the Production Backend", () => {
+  const unusedPort = async () => {
+    const probe = createServer();
+    await new Promise<void>((resolve) => {
+      probe.listen(0, "127.0.0.1", resolve);
+    });
+    const { port } = probe.address() as { port: number };
+    await new Promise((resolve) => probe.close(resolve));
+    return port;
+  };
+  const assembled = () =>
+    vi.spyOn(PostgresCommunityDiscoveryAdapter.prototype, "timeline");
+
+  it("is finished before the listener opens, and answers from memory after it", async () => {
+    const port = await unusedPort();
+    const url = `http://127.0.0.1:${port}/v1/community/timeline/manifest`;
+    const answeredMeanwhile: boolean[] = [];
+    const timeline = assembled().mockImplementation(async () => {
+      answeredMeanwhile.push(
+        await fetch(url).then(
+          () => true,
+          () => false,
+        ),
+      );
+      return { entries: [], cards: [] };
+    });
+    handles.add(
+      await startProductionBackend({ ...environment, PORT: String(port) }),
+    );
+    expect(answeredMeanwhile).toEqual([false]);
+    expect((await fetch(url)).status).toBe(200);
+    expect(timeline).toHaveBeenCalledOnce();
+  });
+
+  it("does not hold up a start it fails, and is built for the first visitor instead", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const port = await unusedPort();
+    const timeline = assembled()
+      .mockRejectedValueOnce(new Error("synthetic private database text"))
+      .mockResolvedValue({ entries: [], cards: [] });
+    handles.add(
+      await startProductionBackend({ ...environment, PORT: String(port) }),
+    );
+    expect(warn.mock.calls).toEqual([
+      ["[timeline] build_failed"],
+      ["[timeline] not_ready_at_start"],
+    ]);
+    const read = await fetch(
+      `http://127.0.0.1:${port}/v1/community/timeline/manifest`,
+    );
+    expect(read.status).toBe(200);
+    expect(timeline).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -12,6 +12,11 @@
   separate Owner approval under the 2026-08-24 amendment.
 - Record: `docs/development/home-timeline-v1.md`. Scope and the frozen Behavior
   Matrix are in Issue #384 r3.
+- Partly replaced by the
+  [2026-12-24 amendment](2026-12-24-timeline-without-ceilings.md), once the
+  Owner signs it; the text below is kept as signed. It removes the row and size
+  limits with `TIMELINE_FULL` and `TIMELINE_TOO_LARGE`, and states how soon the
+  public list follows a change (sections 2 and 3).
 
 ## 1. Owner instruction
 

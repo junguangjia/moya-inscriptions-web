@@ -1291,6 +1291,24 @@
     "increment": "A5"
   },
   {
+    "id": "readTimelineManifest",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/manifest",
+    "summary": "Read Timeline Manifest",
+    "status": "pending",
+    "increment": "A5",
+    "reason": "The app reads the whole list, which stays. Reading it in parts is a later Android task."
+  },
+  {
+    "id": "readTimelinePart",
+    "kind": "api",
+    "source": "GET /v1/community/timeline/parts/{partId}",
+    "summary": "Read Timeline Part",
+    "status": "pending",
+    "increment": "A5",
+    "reason": "The app reads the whole list, which stays. Reading it in parts is a later Android task."
+  },
+  {
     "id": "readTimelineEntryPosts",
     "kind": "api",
     "source": "GET /v1/community/timeline/{entryId}/posts",

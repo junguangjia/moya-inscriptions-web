@@ -69,7 +69,7 @@ readFormalRequestContext()
 +
 loadProductionProductStates()
   ├── Home Discover
-  ├── Timeline loading (its rows load in the client when the feed first opens)
+  ├── Timeline manifest and first rows (the client loads the parts)
   ├── Topics unavailable
   ├── inscription page 1
   └── calligraphy page 1
