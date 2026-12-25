@@ -73,6 +73,18 @@ import {
   operatorReportReviewRequestSchema,
   operatorReportMetadataRequestSchema,
   operatorReportForwardRequestSchema,
+  adminUpdateTimelineEntryRequestSchema,
+  createTimelineEntryCommandSchema,
+  operatorTimelineEntrySchema,
+  operatorTimelinePageSchema,
+  operatorTimelineQuerySchema,
+  operatorTimelineSummarySchema,
+  reorderTimelineCommandSchema,
+  timelineReorderResultSchema,
+  adminSetTimelinePostRequestSchema,
+  operatorTimelinePostPageSchema,
+  operatorTimelinePostQuerySchema,
+  operatorTimelinePostSchema,
 } from "@moya/contracts/internal/community-operator";
 import { z } from "zod";
 import {
@@ -80,11 +92,7 @@ import {
   commentImagePayloadFor,
 } from "@moya/contracts/comment-images-protocol";
 
-import { isOwner } from "../editorial/access";
-import {
-  agentAdminOperationNames,
-  agentAdminOperations,
-} from "./agent-operations";
+import { canViewAdmin, isHumanReviewer, isOwner } from "../editorial/access";
 import {
   callCommunityOperator,
   CommunityOperatorError,
@@ -144,12 +152,75 @@ export type OperatorCall = <Result>(
 ) => Promise<Result>;
 
 /**
- * These routes are the Owner's interface, and `automation` never moderates. AI runs
- * the same definitions through apps/admin/src/admin-mcp, on its own credential.
+ * What a reviewer may call (Issue #441): every read on the Owner route, named one
+ * by one, and nothing else. A new route is refused until it is added here. The
+ * Development-only agent routes stay the Owner's.
  */
-const requireOwner = (req: PayloadRequest): void => {
-  if (!isOwner(req))
+export const REVIEWER_COMMUNITY_READS: ReadonlySet<string> = new Set([
+  "read-reports",
+  "read-report",
+  "read-feedback",
+  "read-works",
+  "read-users",
+  "read-featured",
+  "read-dm-conversation",
+  "lookup-dm-conversation",
+  "read-threads",
+  "read-feature-catalogs",
+  "read-policy",
+  "read-comments",
+  "read-comment",
+  "read-events",
+  "read-summary",
+  "read-work-publishing-settings",
+  "read-article-submissions",
+  "read-article-submission",
+  "read-work-submissions",
+  "read-work-submission",
+  "read-account-capacity",
+  "read-publishing-jobs",
+  "read-timeline",
+  "read-timeline-summary",
+  "read-timeline-posts",
+]);
+
+/**
+ * These routes are the Owner's interface, and `automation` never moderates. AI runs
+ * the same definitions through apps/admin/src/admin-mcp, on its own credential. A
+ * reviewer only reads.
+ */
+const requireOwnerOrReviewerRead = (req: PayloadRequest, name: string) => {
+  if (isOwner(req)) return;
+  if (isHumanReviewer(req)) {
+    if (REVIEWER_COMMUNITY_READS.has(name)) return;
+    throw new CommunityOperatorError("REVIEWER_READ_ONLY", 403);
+  }
+  throw new CommunityOperatorError("COMMUNITY_OWNER_ONLY", 403);
+};
+
+/** The binary relays only read. */
+const requireViewer = (req: PayloadRequest): void => {
+  if (!canViewAdmin(req))
     throw new CommunityOperatorError("COMMUNITY_OWNER_ONLY", 403);
+};
+
+/**
+ * Each DM read writes a Backend audit row under the one operator label. A
+ * reviewer's purpose names the account, so the row says who read (Issue #441).
+ * Anything the schema would refuse is left for it to refuse.
+ */
+const REVIEWER_DM_READS: ReadonlySet<string> = new Set([
+  "read-dm-conversation",
+  "lookup-dm-conversation",
+]);
+const reviewerDmPurpose = (req: PayloadRequest, input: unknown): unknown => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const { purpose } = input as { purpose?: unknown };
+  if (typeof purpose !== "string" || purpose.trim() === "") return input;
+  return {
+    ...input,
+    purpose: `审核员 #${String(req.user?.id)}：${purpose.trim()}`,
+  };
 };
 
 const readJson = async (req: PayloadRequest): Promise<unknown> => {
@@ -172,7 +243,10 @@ const parse = <Schema extends { parse: (input: unknown) => unknown }>(
   }
 };
 
-/** Validated query fields only, in a fixed order, each URL-encoded once. */
+/**
+ * The whole validated query, each field URL-encoded once. No field is named here, so a
+ * filter the schema takes always reaches the Backend, which refuses one it does not.
+ */
 const toQuery = (
   values: Readonly<Record<string, string | number | undefined>>,
 ): string => {
@@ -449,22 +523,7 @@ export const communityOperationDefinitions = {
     input: operatorCommentQuerySchema,
     output: { ai: operatorCommentPageSchema },
     body: "optional",
-    run: (query, call) =>
-      call(
-        "GET",
-        `comments${toQuery({
-          moderation: query.moderation,
-          kind: query.kind,
-          catalogId: query.catalogId,
-          search: query.search,
-          authorId: query.authorId,
-          from: query.from,
-          to: query.to,
-          order: query.order,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `comments${toQuery(query)}`),
   }),
   "read-comment": define({
     input: adminReadCommentRequestSchema,
@@ -490,23 +549,13 @@ export const communityOperationDefinitions = {
     input: moderationEventQuerySchema,
     output: { ai: moderationEventPageSchema },
     body: "optional",
-    run: (query, call) =>
-      call(
-        "GET",
-        `moderation-events${toQuery({
-          subjectId: query.subjectId,
-          action: query.action,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `moderation-events${toQuery(query)}`),
   }),
   "read-summary": define({
     input: moderationSummaryQuerySchema,
     output: { ai: moderationSummarySchema },
     body: "optional",
-    run: (query, call) =>
-      call("GET", `summary${toQuery({ range: query.range })}`),
+    run: (query, call) => call("GET", `summary${toQuery(query)}`),
   }),
   // Work publishing (Development): the independent work publication policy
   // and limits, explicit submissions, account capacity and job outcomes.
@@ -523,14 +572,7 @@ export const communityOperationDefinitions = {
   "read-article-submissions": define({
     input: articlePendingListQuerySchema,
     output: { owner: articlePendingPageSchema },
-    run: (query, call) =>
-      call(
-        "GET",
-        `articles/submissions${toQuery({
-          cursor: query.cursor,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `articles/submissions${toQuery(query)}`),
   }),
   "read-article-submission": define({
     input: adminReadArticleSubmissionRequestSchema,
@@ -550,16 +592,7 @@ export const communityOperationDefinitions = {
     input: operatorWorkSubmissionQuerySchema,
     output: { owner: operatorWorkSubmissionPageSchema },
     run: (query, call) =>
-      call(
-        "GET",
-        `publishing/submissions${toQuery({
-          state: query.state,
-          authorId: query.authorId,
-          workId: query.workId,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+      call("GET", `publishing/submissions${toQuery(query)}`),
   }),
   "read-work-submission": define({
     input: adminReadWorkSubmissionRequestSchema,
@@ -591,18 +624,7 @@ export const communityOperationDefinitions = {
   "read-publishing-jobs": define({
     input: operatorPublishingJobQuerySchema,
     output: { owner: operatorPublishingJobPageSchema },
-    run: (query, call) =>
-      call(
-        "GET",
-        `publishing/jobs${toQuery({
-          state: query.state,
-          kind: query.kind,
-          subjectId: query.subjectId,
-          id: query.id,
-          page: query.page,
-          pageSize: query.pageSize,
-        })}`,
-      ),
+    run: (query, call) => call("GET", `publishing/jobs${toQuery(query)}`),
   }),
   "retry-publishing-job": define({
     input: adminPublishingJobActionRequestSchema,
@@ -615,6 +637,59 @@ export const communityOperationDefinitions = {
     output: { owner: operatorPublishingJobSchema },
     run: ({ id, ...command }, call) =>
       call("POST", `publishing/jobs/${segment(id)}/abandon`, command),
+  }),
+  // home-timeline-v1 (Issue #384 r3): the Home timeline's rows, which the
+  // database holds. The Backend checks every row a write stores.
+  "read-timeline": define({
+    input: operatorTimelineQuerySchema,
+    output: { owner: operatorTimelinePageSchema },
+    // `posts=any` is the default, and a Backend before timeline-posts-v1 knows
+    // no such key, so it is sent only when it narrows.
+    run: ({ ids, onAxis, disputed, posts, ...query }, call) =>
+      call(
+        "GET",
+        `timeline-entries${toQuery({
+          ...query,
+          ids: ids?.join(","),
+          onAxis: onAxis === undefined ? undefined : String(onAxis),
+          disputed: disputed === undefined ? undefined : String(disputed),
+          posts: posts === "any" ? undefined : posts,
+        })}`,
+      ),
+  }),
+  "read-timeline-summary": define({
+    input: noParameters,
+    output: { owner: operatorTimelineSummarySchema },
+    run: (_query, call) => call("GET", "timeline-summary"),
+  }),
+  "create-timeline-entry": define({
+    input: createTimelineEntryCommandSchema,
+    output: { owner: operatorTimelineEntrySchema },
+    run: (command, call) => call("POST", "timeline-entries", command),
+  }),
+  "update-timeline-entry": define({
+    input: adminUpdateTimelineEntryRequestSchema,
+    output: { owner: operatorTimelineEntrySchema },
+    run: ({ id, ...command }, call) =>
+      call("POST", `timeline-entries/${segment(id)}`, command),
+  }),
+  "reorder-timeline": define({
+    input: reorderTimelineCommandSchema,
+    output: { owner: timelineReorderResultSchema },
+    run: (command, call) => call("POST", "timeline-order", command),
+  }),
+  // timeline-posts-v1: users' posts on the Home timeline's rows. AI never
+  // reads a self-only work here, and a write on one answers its refusal.
+  "read-timeline-posts": define({
+    input: operatorTimelinePostQuerySchema,
+    output: { owner: operatorTimelinePostPageSchema },
+    run: (query, call) => call("GET", `timeline-posts${toQuery(query)}`),
+  }),
+  "set-timeline-post": define({
+    input: adminSetTimelinePostRequestSchema,
+    output: { owner: operatorTimelinePostSchema },
+    run: ({ id, ...command }, call) =>
+      call("POST", `timeline-posts/${segment(id)}`, command),
   }),
 };
 
@@ -643,11 +718,6 @@ export const communityOperations = (
       ],
     ),
   );
-
-// Machine administration remains a separate Development-only boundary.
-const developmentOnlyOperations: ReadonlySet<string> = new Set(
-  agentAdminOperationNames,
-);
 
 /** A single well-formed byte range is relayed; anything else reads the whole derivative. */
 const byteRange = (value: string | null | undefined): string | null => {
@@ -684,13 +754,12 @@ const endpoint = (name: string, operation: CommunityOperation): Endpoint => ({
   method: "post",
   handler: async (req) => {
     try {
-      requireOwner(req);
-      if (
-        developmentOnlyOperations.has(name) &&
-        process.env.NODE_ENV !== "development"
-      )
-        throw new CommunityOperatorError("NOT_FOUND", 404);
-      const input = await readJson(req);
+      requireOwnerOrReviewerRead(req, name);
+      const body = await readJson(req);
+      const input =
+        isHumanReviewer(req) && REVIEWER_DM_READS.has(name)
+          ? reviewerDmPurpose(req, body)
+          : body;
       const result = await operation(req, input);
       const commentJson = name === "read-comments" || name === "read-comment";
       return Response.json(
@@ -732,7 +801,7 @@ const workSubmissionMediaEndpoint = (
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const params = req.routeParams ?? {};
       const { revisionId, itemId, variant, editKey } = parse(
         workSubmissionMediaRequestSchema,
@@ -777,7 +846,7 @@ const articleSubmissionMediaEndpoint = (
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const { id } = parse(adminReadArticleSubmissionRequestSchema, {
         id: req.routeParams?.id,
       });
@@ -821,7 +890,7 @@ const reportEvidenceEndpoint = (openEvidence: OperatorMediaCall): Endpoint => ({
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const { id, evidenceId } = parse(reportEvidenceRequestSchema, {
         id: req.routeParams?.id,
         evidenceId: req.routeParams?.evidenceId,
@@ -859,7 +928,7 @@ const feedbackMediaEndpoint = (openMedia: OperatorMediaCall): Endpoint => ({
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const params = req.routeParams ?? {};
       const { feedbackId, itemId, variant } = parse(
         operatorFeedbackMediaRequestSchema,
@@ -907,7 +976,7 @@ const commentMediaEndpoint = (openMedia: OperatorMediaCall): Endpoint => ({
   method: "get",
   handler: async (req) => {
     try {
-      requireOwner(req);
+      requireViewer(req);
       const params = req.routeParams ?? {};
       const { commentId, itemId, variant } = parse(
         operatorCommentMediaRequestSchema,
@@ -963,10 +1032,9 @@ export const createCommunityEndpoints = (
   openMedia: OperatorMediaCall = openCommunityOperatorMedia,
   openEvidence: OperatorMediaCall = openCommunityOperatorEvidence,
 ): Endpoint[] => [
-  ...Object.entries({
-    ...communityOperations(call),
-    ...agentAdminOperations(call),
-  }).map(([name, operation]) => endpoint(name, operation)),
+  ...Object.entries(communityOperations(call)).map(([name, operation]) =>
+    endpoint(name, operation),
+  ),
   workSubmissionMediaEndpoint(openMedia),
   articleSubmissionMediaEndpoint(openMedia),
   reportEvidenceEndpoint(openEvidence),

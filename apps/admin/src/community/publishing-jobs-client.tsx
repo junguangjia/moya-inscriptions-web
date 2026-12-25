@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -104,6 +105,8 @@ export const PublishingJobsClient = () => {
   const searchParams = useSearchParams();
   const query = useMemo(() => readQuery(searchParams), [searchParams]);
   const { openModal, closeModal } = useModal();
+  // A reviewer only reads: no re-queue or abandon actions, confirmation or retry are offered.
+  const readOnly = useReadOnly();
 
   const [page, setPage] = useState<OperatorPublishingJobPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -282,7 +285,7 @@ export const PublishingJobsClient = () => {
       {receipt === null ? null : (
         <p className={styles.receipt} data-tone={receipt.tone} role="status">
           {receipt.text}
-          {retry === null ? null : (
+          {retry === null || readOnly ? null : (
             <>
               {" "}
               <button
@@ -342,7 +345,7 @@ export const PublishingJobsClient = () => {
                   <th scope="col">次数</th>
                   <th scope="col">最近错误</th>
                   <th scope="col">时间</th>
-                  <th scope="col">操作</th>
+                  {readOnly ? null : <th scope="col">操作</th>}
                 </tr>
               </thead>
               <tbody>
@@ -421,30 +424,32 @@ export const PublishingJobsClient = () => {
                         </span>
                       )}
                     </td>
-                    <td>
-                      <div className={styles.actions}>
-                        {publishingJobActions(job.state).map((action) => (
-                          <button
-                            className={styles.actionButton}
-                            data-danger={action === "abandon"}
-                            data-publishing-job-action={action}
-                            disabled={busy || retry !== null}
-                            key={action}
-                            onClick={() => {
-                              setConfirmation({
-                                job,
-                                action,
-                                requestId: crypto.randomUUID(),
-                              });
-                              openModal(CONFIRM_SLUG);
-                            }}
-                            type="button"
-                          >
-                            {actionLabels[action]}…
-                          </button>
-                        ))}
-                      </div>
-                    </td>
+                    {readOnly ? null : (
+                      <td>
+                        <div className={styles.actions}>
+                          {publishingJobActions(job.state).map((action) => (
+                            <button
+                              className={styles.actionButton}
+                              data-danger={action === "abandon"}
+                              data-publishing-job-action={action}
+                              disabled={busy || retry !== null}
+                              key={action}
+                              onClick={() => {
+                                setConfirmation({
+                                  job,
+                                  action,
+                                  requestId: crypto.randomUUID(),
+                                });
+                                openModal(CONFIRM_SLUG);
+                              }}
+                              type="button"
+                            >
+                              {actionLabels[action]}…
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -483,49 +488,51 @@ export const PublishingJobsClient = () => {
         )}
       </section>
 
-      <ConfirmationModal
-        body={
-          confirmation === null ? (
-            <p />
-          ) : (
-            <div>
-              <p>
-                将对任务「{jobKindLabels[confirmation.job.kind]}」（对象{" "}
-                <span className={styles.mono}>
-                  {confirmation.job.subjectId}
-                </span>
-                ，已执行 {confirmation.job.attempts} 次）执行「
-                {actionLabels[confirmation.action]}」。
-              </p>
-              <p>
-                {confirmation.action === "retry"
-                  ? "任务会重新排队，由后台按顺序执行；清理类任务执行前仍会重新检查引用，不会删除仍被草稿、版本或会话引用的内容。"
-                  : "任务将不再自动执行，相关对象保持当前状态。"}
-              </p>
-              <p>
-                只有任务届时仍为{applicableStates[confirmation.action]}
-                时才会执行；否则不会执行，列表会刷新。
-              </p>
-            </div>
-          )
-        }
-        cancelLabel="取消"
-        confirmLabel={
-          confirmation?.action === "abandon" ? "确认放弃" : "确认重新排队"
-        }
-        confirmingLabel="处理中…"
-        heading={
-          confirmation?.action === "abandon" ? "确认放弃任务" : "确认重新排队"
-        }
-        modalSlug={CONFIRM_SLUG}
-        onCancel={() => setConfirmation(null)}
-        onConfirm={async () => {
-          closeModal(CONFIRM_SLUG);
-          const target = confirmation;
-          if (target !== null) await run(target);
-          setConfirmation(null);
-        }}
-      />
+      {readOnly ? null : (
+        <ConfirmationModal
+          body={
+            confirmation === null ? (
+              <p />
+            ) : (
+              <div>
+                <p>
+                  将对任务「{jobKindLabels[confirmation.job.kind]}」（对象{" "}
+                  <span className={styles.mono}>
+                    {confirmation.job.subjectId}
+                  </span>
+                  ，已执行 {confirmation.job.attempts} 次）执行「
+                  {actionLabels[confirmation.action]}」。
+                </p>
+                <p>
+                  {confirmation.action === "retry"
+                    ? "任务会重新排队，由后台按顺序执行；清理类任务执行前仍会重新检查引用，不会删除仍被草稿、版本或会话引用的内容。"
+                    : "任务将不再自动执行，相关对象保持当前状态。"}
+                </p>
+                <p>
+                  只有任务届时仍为{applicableStates[confirmation.action]}
+                  时才会执行；否则不会执行，列表会刷新。
+                </p>
+              </div>
+            )
+          }
+          cancelLabel="取消"
+          confirmLabel={
+            confirmation?.action === "abandon" ? "确认放弃" : "确认重新排队"
+          }
+          confirmingLabel="处理中…"
+          heading={
+            confirmation?.action === "abandon" ? "确认放弃任务" : "确认重新排队"
+          }
+          modalSlug={CONFIRM_SLUG}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={async () => {
+            closeModal(CONFIRM_SLUG);
+            const target = confirmation;
+            if (target !== null) await run(target);
+            setConfirmation(null);
+          }}
+        />
+      )}
     </div>
   );
 };

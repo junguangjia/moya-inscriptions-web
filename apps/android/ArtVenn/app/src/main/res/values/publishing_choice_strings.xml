@@ -1,0 +1,7 @@
+<resources>
+    <string name="publishing_photos_short">照片</string>
+    <string name="publishing_paste_short">粘贴</string>
+    <string name="publishing_write_short">起稿</string>
+    <string name="publishing_write_action">起稿，先写标题和正文</string>
+    <string name="publishing_collapse_more">收起更多操作</string>
+</resources>

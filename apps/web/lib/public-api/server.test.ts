@@ -56,6 +56,68 @@ describe("Public API server wiring", () => {
     expect(response.status).toBe(200);
     expect(upstream).toHaveBeenCalledOnce();
   });
+  const component = `media-component-${"a".repeat(32)}`;
+  it.each([
+    ["GET", "publishing/direct-upload-capabilities", 404],
+    ["GET", "%70ublishing/direct%2dupload%2Dcapabilities", 404],
+    ["GET", "publishing/direct-upload-capabilities/", 404],
+    ["HEAD", "publishing/direct-upload-capabilities", 405],
+    ["POST", `publishing/direct-uploads/${component}`, 404],
+    ["POST", `publishing/direct-uploads/${component}/parts`, 404],
+    ["POST", `publishing/direct-uploads/${component}/complete`, 404],
+    ["POST", `publishing/direct-uploads/${component}/parts/`, 404],
+    ["POST", "publishing/direct-uploads/invalid-component/complete", 404],
+    ["POST", `publishing/direct%2Duploads/${component}/%70arts`, 404],
+    ["POST", `publishing/direct-uploads/${component}/%63omplete`, 404],
+  ] as const)(
+    "keeps the native Original request %s %s off the Web relay",
+    async (method, route, status) => {
+      vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
+      const upstream = vi.fn<typeof fetch>();
+      vi.stubGlobal("fetch", upstream);
+      const response = await relayServerAuthorCommunity(
+        new Request(`https://web.example.invalid/api/community/${route}`, {
+          method,
+          headers: {
+            cookie: `yoyi-session=${"S".repeat(43)}`,
+            "x-author-account": `user-${"b".repeat(32)}`,
+            "content-type": "application/json",
+          },
+          ...(method === "POST" ? { body: "{}" } : {}),
+        }),
+      );
+      expect(response.status).toBe(status);
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["GET", "publishing/limits"],
+    ["POST", "publishing/items"],
+    ["POST", `publishing/uploads/${component}`],
+  ] as const)(
+    "keeps relaying the existing publishing request %s %s",
+    async (method, route) => {
+      vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
+      const upstream = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ ok: true }));
+      vi.stubGlobal("fetch", upstream);
+      const response = await relayServerAuthorCommunity(
+        new Request(`https://web.example.invalid/api/community/${route}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          ...(method === "POST" ? { body: "{}" } : {}),
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(upstream).toHaveBeenCalledOnce();
+      expect(String(upstream.mock.calls[0]?.[0])).toBe(
+        `http://127.0.0.1:3411/v1/community/${route}`,
+      );
+    },
+  );
+
   it.each(["https://foreign.invalid", "null", "http://127.0.0.1:3410/path"])(
     "rejects foreign or malformed mutation origin %s even with a forwarded host",
     async (origin) => {
@@ -302,6 +364,59 @@ describe("Community relay with a Session the Backend no longer accepts", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(upstream).toHaveBeenCalledOnce();
   });
+});
+
+describe("Community relay and the size of an answer", () => {
+  /** More than any limit of the relay, in pieces as a long list comes. */
+  const pieces = 9;
+  const pieceBytes = 1_000_000;
+  const read = async (path: string) => {
+    vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
+    let sent = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              if (sent === pieces) controller.close();
+              else {
+                sent += 1;
+                controller.enqueue(new Uint8Array(pieceBytes).fill(32));
+              }
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+    return relayServerAuthorCommunity(
+      new Request(`http://127.0.0.1:3410/api/community/${path}`, {
+        headers: { host: "127.0.0.1:3410" },
+      }),
+    );
+  };
+
+  it.each(["timeline", "timeline/post-counts"])(
+    "sets none for %s, which grows with the timeline",
+    async (path) => {
+      const response = await read(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect((await response.arrayBuffer()).byteLength).toBe(
+        pieces * pieceBytes,
+      );
+    },
+  );
+
+  it.each(["threads", "timeline/row-1/posts"])(
+    "still refuses %s past 4.5 MB",
+    async (path) => {
+      const response = await read(path);
+      expect(response.status).toBe(502);
+      expect(await response.text()).toBe("");
+    },
+  );
 });
 
 /*

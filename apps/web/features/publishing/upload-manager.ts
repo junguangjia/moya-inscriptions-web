@@ -481,6 +481,10 @@ const isAbort = (error: unknown) =>
   error !== null &&
   (error as { name?: unknown }).name === "AbortError";
 
+/** False only when the browser reports itself offline. */
+const isOnline = () =>
+  typeof navigator === "undefined" || navigator.onLine !== false;
+
 const defaultTimers: UploadTimers = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
   clearTimeout: (handle) =>
@@ -688,6 +692,11 @@ export class UploadManager {
           recoverable: !!(record.prepared || record.source),
         });
     }
+    // A restore that interrupted nothing (no restored item waits, no
+    // component was stopped) leaves nothing for Continue to resume: photos
+    // picked next must not inherit the pause (#461).
+    if (this.pauseReason === "offline" && this.guardAccount())
+      this.resumeIfIdle();
     this.publish();
   }
 
@@ -726,8 +735,15 @@ export class UploadManager {
 
   // -- adding items --------------------------------------------------------
 
-  /** Adds confirmed staging entries; preprocessing starts in bounded slots. */
-  addConfirmed(confirmed: readonly ConfirmedSource[]): void {
+  /**
+   * Adds confirmed staging entries; preprocessing starts in bounded slots.
+   * `authorSelection` marks a pick the author just made (not a selection a
+   * restore replays): only that may lift a connection or restore pause.
+   */
+  addConfirmed(
+    confirmed: readonly ConfirmedSource[],
+    { authorSelection = false }: { readonly authorSelection?: boolean } = {},
+  ): void {
     if (this.status === "disposed") return;
     for (const entry of confirmed) {
       if (this.records.has(entry.key)) continue;
@@ -769,6 +785,19 @@ export class UploadManager {
       this.order.push(entry.key);
       this.preprocessQueue.push(entry.key);
     }
+    // The author's new selection is an explicit intent to upload: it lifts a
+    // pause that came from a restore or a lost connection, once the browser
+    // is online and the account is unchanged. An account pause and the pause
+    // held while the draft is being deleted stay (#461).
+    if (
+      authorSelection &&
+      !this.holderChanging &&
+      this.status === "paused" &&
+      this.pauseReason === "offline" &&
+      isOnline() &&
+      this.guardAccount()
+    )
+      this.resume();
     this.publish();
     this.pumpPreprocess();
   }
@@ -2729,6 +2758,17 @@ export class UploadManager {
     if (this.status !== "paused") return;
     this.status = "active";
     this.pauseReason = null;
+    // pause() emptied the preprocessing queue: every item still waiting with
+    // local bytes goes back on it, whichever path resumed (#461).
+    for (const key of this.order) {
+      const record = this.records.get(key);
+      if (
+        record?.view.phase === "waiting" &&
+        (record.source !== null || record.prepared !== null) &&
+        !this.preprocessQueue.includes(key)
+      )
+        this.preprocessQueue.push(key);
+    }
     for (const record of this.records.values())
       if (
         record.view.phase === "uploaded" ||
@@ -2738,6 +2778,7 @@ export class UploadManager {
         this.schedulePoll(record);
     this.publish();
     this.pumpTransfers();
+    this.pumpPreprocess();
   }
 
   private alive(record: ItemRecord, epoch: number): boolean {

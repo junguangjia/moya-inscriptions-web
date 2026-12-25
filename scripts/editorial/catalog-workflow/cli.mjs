@@ -1,7 +1,7 @@
 import process from "node:process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { privateJSON } from "../../curation/adapter.mjs";
+import { privateJSON } from "./private-json.mjs";
 import { withOfflineCheckpointStore } from "./checkpoint-store.mjs";
 import { digest, fail, targetIdentity, validateManifest } from "./identity.mjs";
 

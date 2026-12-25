@@ -34,6 +34,7 @@ body:
       options:
         - Web
         - Apple
+        - Android
         - Shared
     validations:
       required: true

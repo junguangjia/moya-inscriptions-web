@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -20,12 +21,17 @@ const runtime = await vi.hoisted(async () => {
   return {
     ui: realpathSync(require.resolve("@payloadcms/ui")),
     catalogDocumentId: 10 as number | undefined,
+    hasSavePermission: true as boolean | undefined,
+    formDisabled: false,
+    formProcessing: false,
+    formInitializing: false,
     fields: {} as Record<string, { value?: unknown; rows?: { id: string }[] }>,
     fetch: vi.fn(),
     dispatchFields: vi.fn(),
     setModified: vi.fn(),
     addFieldRow: vi.fn(),
     select: null as null | ((args: { doc: { id: number } }) => void),
+    save: null as null | ((args: { doc: Record<string, unknown> }) => void),
   };
 });
 
@@ -42,8 +48,15 @@ vi.mock(runtime.ui, () => ({
     return createElement("button", props, children);
   },
   useConfig: () => ({ config: { routes: { api: "/api" } } }),
-  useDocumentInfo: () => ({ id: runtime.catalogDocumentId }),
-  useField: () => ({ value: "synthetic-catalog" }),
+  useDocumentInfo: () => ({
+    id: runtime.catalogDocumentId,
+    hasSavePermission: runtime.hasSavePermission,
+  }),
+  useField: () => ({
+    value: "synthetic-catalog",
+    formProcessing: runtime.formProcessing,
+    formInitializing: runtime.formInitializing,
+  }),
   useFormFields: (selector: (args: [typeof runtime.fields]) => unknown) =>
     selector([runtime.fields]),
   useForm: () => ({
@@ -60,6 +73,10 @@ vi.mock(runtime.ui, () => ({
     getFields: () => runtime.fields,
     dispatchFields: runtime.dispatchFields,
     setModified: runtime.setModified,
+    // Read live: Payload updates the form context in place without re-rendering the field.
+    get disabled() {
+      return runtime.formDisabled;
+    },
   }),
   useListDrawer: () => [
     ({ onSelect }: { onSelect: typeof runtime.select }) => {
@@ -70,7 +87,10 @@ vi.mock(runtime.ui, () => ({
     { openDrawer: vi.fn(), closeDrawer: vi.fn() },
   ],
   useDocumentDrawer: () => [
-    () => null,
+    ({ onSave }: { onSave: typeof runtime.save }) => {
+      runtime.save = onSave;
+      return null;
+    },
     "upload",
     { openDrawer: vi.fn(), closeDrawer: vi.fn() },
   ],
@@ -81,6 +101,12 @@ const Picker = MediaSnapshotPicker as ComponentType;
 
 beforeEach(() => {
   runtime.catalogDocumentId = 10;
+  runtime.hasSavePermission = true;
+  runtime.formDisabled = false;
+  runtime.formProcessing = false;
+  runtime.formInitializing = false;
+  runtime.select = null;
+  runtime.save = null;
   runtime.fields = {
     media: { rows: [{ id: "row-one" }, { id: "row-two" }] },
     "media.0.mediaId": { value: "synthetic-image-one" },
@@ -234,4 +260,130 @@ it("replaces a failed thumbnail with a placeholder and keeps image controls usab
       .hasAttribute("disabled"),
   ).toBe(false);
   expect(document.querySelector('img[src*="/api/media/file/"]')).toBeNull();
+});
+
+describe("Catalog media picker read-only mode (Issue #441 reviewer)", () => {
+  const FieldPicker = MediaSnapshotPicker as ComponentType<{
+    readOnly?: boolean;
+  }>;
+  const attachableDocument = {
+    mediaId: "synthetic-image-three",
+    catalogId: "synthetic-catalog",
+    objectKey: "synthetic/three.webp",
+    width: 300,
+    height: 400,
+    alt: "第三张图片",
+  };
+  const toolbar = [/选择已有图片/, /上传原图/, /同步图片顺序/];
+  const expectNoWrites = () => {
+    expect(runtime.addFieldRow).not.toHaveBeenCalled();
+    expect(runtime.dispatchFields).not.toHaveBeenCalled();
+    expect(runtime.setModified).not.toHaveBeenCalled();
+  };
+
+  it.each([
+    ["the UI field readOnly prop", () => ({ readOnly: true })],
+    [
+      "a missing save permission",
+      () => ((runtime.hasSavePermission = false), {}),
+    ],
+    [
+      "a disabled form outside save or initialize",
+      () => ((runtime.formDisabled = true), {}),
+    ],
+  ])(
+    "hides or disables every write control under %s while showing the pictures",
+    async (_source, arrange) => {
+      render(createElement(FieldPicker, arrange()));
+      await screen.findByAltText("第二张图片");
+      expect(screen.getByAltText("第一张图片")).toBeTruthy();
+      expect(screen.getByText("1. 第一张图片")).toBeTruthy();
+      expect(screen.getByText("2. 第二张图片")).toBeTruthy();
+      for (const name of toolbar)
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.queryByRole("button", { name: /设为代表图/ })).toBeNull();
+      const current = screen.getByRole("button", {
+        name: "当前代表图：第一张图片",
+      });
+      const other = screen.getByRole("button", {
+        name: "非代表图：第二张图片",
+      });
+      expect(current.getAttribute("aria-pressed")).toBe("true");
+      expect(current.hasAttribute("disabled")).toBe(true);
+      expect(other.hasAttribute("disabled")).toBe(true);
+      fireEvent.click(current);
+      fireEvent.click(other);
+      expect(runtime.select).toBeNull();
+      expect(runtime.save).toBeNull();
+      expectNoWrites();
+      expect(runtime.fetch).toHaveBeenCalled();
+      for (const [url, init] of runtime.fetch.mock.calls) {
+        expect(String(url)).toMatch(/^\/api\/media\?/);
+        expect((init as RequestInit | undefined)?.method ?? "GET").toBe("GET");
+      }
+    },
+  );
+
+  it("drops the editing hints for a reviewer when previews fail on an unsaved Catalog", async () => {
+    runtime.hasSavePermission = false;
+    runtime.catalogDocumentId = undefined;
+    runtime.fetch.mockRejectedValue(new Error("unavailable"));
+    render(createElement(FieldPicker));
+    await screen.findByText("图片预览暂不可用。");
+    expect(
+      screen.queryByText("图片预览暂不可用，可继续编辑下方图片信息。"),
+    ).toBeNull();
+    expect(screen.queryByText("请先保存草稿，再添加图片。")).toBeNull();
+  });
+
+  it("keeps every write control for the Owner on the same fixture", async () => {
+    render(createElement(FieldPicker, { readOnly: false }));
+    await screen.findByAltText("第二张图片");
+    for (const name of toolbar)
+      expect(
+        screen.getByRole("button", { name }).hasAttribute("disabled"),
+      ).toBe(false);
+    expect(runtime.select).toBeTypeOf("function");
+    expect(runtime.save).toBeTypeOf("function");
+    fireEvent.click(
+      screen.getByRole("button", { name: "设为代表图：第二张图片" }),
+    );
+    expect(runtime.dispatchFields).toHaveBeenCalledTimes(1);
+    expect(runtime.setModified).toHaveBeenCalledWith(true);
+    act(() => runtime.save?.({ doc: attachableDocument }));
+    expect(runtime.addFieldRow).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["formProcessing"], ["formInitializing"]] as const)(
+    "does not treat a form disabled during %s as read-only",
+    async (phase) => {
+      runtime.formDisabled = true;
+      runtime[phase] = true;
+      render(createElement(FieldPicker));
+      await screen.findByAltText("第二张图片");
+      for (const name of toolbar)
+        expect(screen.getByRole("button", { name })).toBeTruthy();
+      expect(
+        screen
+          .getByRole("button", { name: "设为代表图：第二张图片" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+    },
+  );
+
+  it("re-checks a lock taken over after render before any handler writes", async () => {
+    render(createElement(FieldPicker));
+    await screen.findByAltText("第二张图片");
+    const representative = screen.getByRole("button", {
+      name: "设为代表图：第二张图片",
+    });
+    const order = screen.getByRole("button", { name: /同步图片顺序/ });
+    expect(representative.hasAttribute("disabled")).toBe(false);
+    expect(order.hasAttribute("disabled")).toBe(false);
+    runtime.formDisabled = true;
+    fireEvent.click(representative);
+    fireEvent.click(order);
+    act(() => runtime.save?.({ doc: attachableDocument }));
+    expectNoWrites();
+  });
 });

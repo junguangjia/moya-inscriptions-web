@@ -637,6 +637,601 @@ describe("Production Thread and direct-message administration", () => {
       else expect(call).toHaveBeenCalledWith(method, path);
     },
   );
+
+  // contextual-publish-entry-v1 (Issue #390 r2): a member's Thread names its
+  // proposer for the Owner, and the list narrows by origin and by proposer.
+  const threadBase = {
+    description: "",
+    tags: [],
+    status: "open",
+    hidden: false,
+    position: 0,
+    version: 1,
+    postCount: 0,
+    createdAt: "2026-11-29T00:00:00.000Z",
+    updatedAt: "2026-11-29T00:00:00.000Z",
+  };
+  const proposedThread = {
+    ...threadBase,
+    id: `thread-${"d".repeat(32)}`,
+    title: "Synthetic proposed thread",
+    createdBy: "user",
+    proposer: {
+      id: userId,
+      handle: "synthetic-proposer",
+      displayName: "Synthetic proposer",
+      status: "active",
+    },
+  };
+  const operatorThread = {
+    ...threadBase,
+    id: `thread-${"e".repeat(32)}`,
+    title: "Synthetic operator thread",
+    createdBy: "owner",
+  };
+  const threadPage = (items: readonly object[]) => ({
+    items,
+    total: items.length,
+    page: 1,
+    pageSize: 20,
+  });
+
+  it.each([
+    [{ origin: "user" }, "&origin=user"],
+    [{ origin: "operator" }, "&origin=operator"],
+    [{ proposerId: userId }, `&proposerId=${userId}`],
+    [
+      { origin: "user", proposerId: userId, includeHidden: false },
+      `&origin=user&proposerId=${userId}`,
+    ],
+  ])(
+    "forwards the read-threads filters %j to the Backend",
+    async (input, filters) => {
+      vi.stubEnv("NODE_ENV", "production");
+      const call = vi.fn(async () =>
+        threadPage([proposedThread]),
+      ) as unknown as OperatorCall;
+      const endpoints = createCommunityEndpoints(call);
+      expect(await invoke(endpoints, "read-threads", request(input))).toEqual({
+        status: 200,
+        body: { ok: true, result: threadPage([proposedThread]) },
+      });
+      const hidden = "includeHidden" in input ? "false" : "true";
+      expect(call).toHaveBeenCalledWith(
+        "GET",
+        `threads?page=1&pageSize=20&includeHidden=${hidden}${filters}`,
+      );
+    },
+  );
+
+  it.each([
+    { origin: "member" },
+    { origin: "" },
+    { proposerId: "synthetic-proposer" },
+    { proposerId: `thread-${"d".repeat(32)}` },
+  ])("refuses the read-threads filter %j before any call", async (input) => {
+    vi.stubEnv("NODE_ENV", "production");
+    const call = vi.fn(async () => threadPage([])) as unknown as OperatorCall;
+    expect(
+      (
+        await invoke(
+          createCommunityEndpoints(call),
+          "read-threads",
+          request(input),
+        )
+      ).status,
+    ).toBe(400);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("reads a proposed Thread with its proposer, and an operator Thread without one", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const answer = threadPage([proposedThread, operatorThread]);
+    const call = vi.fn(async () => answer) as unknown as OperatorCall;
+    expect(
+      await invoke(createCommunityEndpoints(call), "read-threads", request({})),
+    ).toEqual({ status: 200, body: { ok: true, result: answer } });
+    // The same row answers update-thread, so a withdrawal reads back whole.
+    const updated = { ...proposedThread, hidden: true, version: 2 };
+    const update = vi.fn(async () => updated) as unknown as OperatorCall;
+    expect(
+      await invoke(
+        createCommunityEndpoints(update),
+        "update-thread",
+        request({
+          id: proposedThread.id,
+          requestId: "00000000-0000-4000-8000-0000000000bb",
+          expectedVersion: 1,
+          hidden: true,
+        }),
+      ),
+    ).toEqual({ status: 200, body: { ok: true, result: updated } });
+  });
+
+  it.each([
+    ["an unknown proposer key", { ...proposedThread.proposer, email: "x" }],
+    ["an unknown account state", { ...proposedThread.proposer, status: "x" }],
+    ["a proposer with no handle", { ...proposedThread.proposer, handle: 1 }],
+    [
+      "a proposer id that names no user",
+      { ...proposedThread.proposer, id: "x" },
+    ],
+  ])("never shows the Owner a Thread with %s", async (_label, proposer) => {
+    vi.stubEnv("NODE_ENV", "production");
+    const call = vi.fn(async () =>
+      threadPage([{ ...proposedThread, proposer }]),
+    ) as unknown as OperatorCall;
+    expect(
+      await invoke(createCommunityEndpoints(call), "read-threads", request({})),
+    ).toEqual({
+      status: 502,
+      body: { ok: false, error: { code: "OPERATOR_RESPONSE_INVALID" } },
+    });
+  });
+});
+
+// home-timeline-v1 (Issue #384 r3): the Owner's timeline routes are the same
+// definitions AI runs, so each is held to its Backend route and its answer.
+describe("Home timeline Owner routes", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const requestId = "00000000-0000-4000-8000-0000000000aa";
+  const entry = {
+    id: "synthetic-entry",
+    title: "Synthetic stele",
+    fullTitle: "Synthetic stele, full title",
+    startYear: 148,
+    endYear: 148,
+    precision: "year",
+    dateLabel: null,
+    onAxis: true,
+    chapter: "东汉",
+    polity: null,
+    disputed: false,
+    groupId: null,
+    groupTitle: null,
+    province: null,
+    holder: null,
+    catalogId: null,
+    position: 0,
+    version: 1,
+    hidden: false,
+    linkState: "unlinked",
+    createdBy: "owner",
+    updatedBy: "owner",
+    createdAt: "2026-11-06T00:00:00.000Z",
+    updatedAt: "2026-11-06T00:00:00.000Z",
+  };
+  const summary = {
+    entries: {
+      total: 1,
+      visible: 1,
+      hidden: 0,
+      onAxis: 1,
+      shelf: 0,
+      disputed: 0,
+    },
+    chapters: [{ chapter: "东汉", total: 1, hidden: 0, onAxis: 1, shelf: 0 }],
+    links: { unlinked: 1, published: 0, notPublished: 0 },
+    groups: { total: 0, folding: 0 },
+    posts: { total: 2, entries: 1 },
+    updatedBy: { import: 0, owner: 1, "ai-admin": 0 },
+    issues: { contract: 0, group: 0, chapterYear: 0, notPublished: 0 },
+    lastUpdatedAt: "2026-11-06T00:00:00.000Z",
+  };
+  const created = {
+    requestId,
+    id: entry.id,
+    title: entry.title,
+    fullTitle: entry.fullTitle,
+    startYear: 148,
+    endYear: 148,
+    precision: "year",
+    onAxis: true,
+    chapter: "东汉",
+  };
+  // timeline-posts-v1: one post's row, attached by its author.
+  const workId = `work-${"0f".repeat(16)}`;
+  const post = {
+    workId,
+    title: "Synthetic post",
+    authorId: userId,
+    workState: "visible",
+    publiclyVisible: true,
+    entryId: entry.id,
+    withheldEntryId: null,
+    state: "attached",
+    attachedBy: "author",
+    updatedBy: "author",
+    version: 1,
+    attachedAt: "2026-11-07T00:00:00.000Z",
+    updatedAt: "2026-11-07T00:00:00.000Z",
+  };
+
+  it.each([
+    {
+      name: "read-timeline-summary",
+      input: {},
+      method: "GET",
+      path: "timeline-summary",
+      forwarded: undefined,
+      answer: summary,
+    },
+    {
+      name: "create-timeline-entry",
+      input: created,
+      method: "POST",
+      path: "timeline-entries",
+      // Parsed, so every nullable field the Owner left out goes as null.
+      forwarded: {
+        ...created,
+        dateLabel: null,
+        polity: null,
+        disputed: false,
+        groupId: null,
+        groupTitle: null,
+        province: null,
+        holder: null,
+        catalogId: null,
+      },
+      answer: entry,
+    },
+    {
+      name: "update-timeline-entry",
+      input: { id: entry.id, requestId, expectedVersion: 1, hidden: true },
+      method: "POST",
+      path: `timeline-entries/${entry.id}`,
+      forwarded: { requestId, expectedVersion: 1, hidden: true },
+      answer: { ...entry, version: 2, hidden: true },
+    },
+    {
+      name: "reorder-timeline",
+      input: {
+        requestId,
+        startYear: 148,
+        entries: [{ id: entry.id, expectedVersion: 2 }],
+      },
+      method: "POST",
+      path: "timeline-order",
+      forwarded: {
+        requestId,
+        startYear: 148,
+        entries: [{ id: entry.id, expectedVersion: 2 }],
+      },
+      answer: { startYear: 148, count: 1 },
+    },
+    {
+      name: "read-timeline-posts",
+      input: { entryId: entry.id, state: "attached" },
+      method: "GET",
+      path: `timeline-posts?page=1&pageSize=20&entryId=${entry.id}&state=attached`,
+      forwarded: undefined,
+      answer: { items: [post], total: 1, page: 1, pageSize: 20 },
+    },
+    {
+      name: "set-timeline-post",
+      input: {
+        id: workId,
+        requestId,
+        expectedVersion: 1,
+        entryId: null,
+        state: "withheld",
+      },
+      method: "POST",
+      path: `timeline-posts/${workId}`,
+      forwarded: {
+        requestId,
+        expectedVersion: 1,
+        entryId: null,
+        state: "withheld",
+      },
+      answer: {
+        ...post,
+        entryId: null,
+        withheldEntryId: entry.id,
+        state: "withheld",
+        updatedBy: "owner",
+        version: 2,
+      },
+    },
+  ])(
+    "forwards $name only for the Owner, and checks its answer",
+    async ({ name, input, method, path, forwarded, answer }) => {
+      vi.stubEnv("NODE_ENV", "production");
+      const { call, calls } = recorder();
+      const answered = vi.fn(async (...args: Parameters<OperatorCall>) => {
+        await call(...args);
+        return answer;
+      }) as unknown as OperatorCall;
+      const endpoints = createCommunityEndpoints(answered);
+      for (const role of ["automation", null] as const)
+        expect(
+          (await invoke(endpoints, name, request(input, role))).status,
+        ).toBe(403);
+      expect(
+        (await invoke(endpoints, name, request({ ...input, actor: "owner" })))
+          .status,
+      ).toBe(400);
+      expect(calls).toEqual([]);
+      expect(await invoke(endpoints, name, request(input))).toEqual({
+        status: 200,
+        body: { ok: true, result: answer },
+      });
+      expect(calls).toEqual([
+        {
+          method,
+          path,
+          ...(forwarded === undefined ? {} : { body: forwarded }),
+        },
+      ]);
+      // An answer the contract refuses never reaches the Owner's view.
+      const odd = vi.fn(async () => ({
+        ...answer,
+        extra: true,
+      })) as unknown as OperatorCall;
+      expect(
+        await invoke(createCommunityEndpoints(odd), name, request(input)),
+      ).toEqual({
+        status: 502,
+        body: { ok: false, error: { code: "OPERATOR_RESPONSE_INVALID" } },
+      });
+    },
+  );
+
+  // The Backend answers a refusal by rule with 422 so that this transport keeps
+  // its code; a 409 still narrows to STATE_CONFLICT.
+  it("shows the Owner a timeline refusal by its code, as AI sees it", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", "http://127.0.0.1:3999");
+    vi.stubEnv("COMMUNITY_OPERATOR_TOKEN", "t".repeat(40));
+    try {
+      for (const [status, code, shown] of [
+        [422, "ENTRY_EXISTS", "ENTRY_EXISTS"],
+        [422, "SET_CHANGED", "SET_CHANGED"],
+        [409, "STATE_CONFLICT", "STATE_CONFLICT"],
+        [409, "IDEMPOTENCY_CONFLICT", "STATE_CONFLICT"],
+      ] as const) {
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () =>
+            Response.json({ error: { status, code } }, { status }),
+          ),
+        );
+        expect(
+          await invoke(
+            createCommunityEndpoints(),
+            "create-timeline-entry",
+            request(created),
+          ),
+          code,
+        ).toEqual({ status, body: { ok: false, error: { code: shown } } });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("sends a read's ids comma-joined and its flags as text, and never a view", async () => {
+    const page = {
+      items: [{ ...entry, postCount: 0 }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    };
+    const { calls } = recorder();
+    const call = vi.fn(async (method: string, path: string) => {
+      calls.push({ method, path });
+      return page;
+    }) as unknown as OperatorCall;
+    const endpoints = createCommunityEndpoints(call);
+    for (const ids of [
+      ["synthetic-entry", "other-entry"],
+      "synthetic-entry,other-entry",
+    ])
+      expect(
+        await invoke(
+          endpoints,
+          "read-timeline",
+          request({ ids, onAxis: false, disputed: true, hidden: "only" }),
+        ),
+      ).toEqual({ status: 200, body: { ok: true, result: page } });
+    expect(calls).toHaveLength(2);
+    for (const { method, path } of calls) {
+      expect(method).toBe("GET");
+      const url = new URL(path, "http://route.invalid/");
+      expect(url.pathname).toBe("/timeline-entries");
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        page: "1",
+        pageSize: "20",
+        ids: "synthetic-entry,other-entry",
+        onAxis: "false",
+        disputed: "true",
+        linked: "any",
+        hidden: "only",
+      });
+    }
+    for (const body of [
+      { view: "full" },
+      { pageSize: 51 },
+      { ids: ["Not A Slug"] },
+      { yearFrom: 0.5 },
+    ])
+      expect(
+        await invoke(endpoints, "read-timeline", request(body)),
+        JSON.stringify(body),
+      ).toEqual({
+        status: 400,
+        body: { ok: false, error: { code: "COMMAND_INVALID" } },
+      });
+    expect(calls).toHaveLength(2);
+  });
+
+  // timeline-posts-v1: a Backend before it knows no `posts` key, so `any` stays home.
+  it("sends a row's post filter only when it narrows, and reads each row's count", async () => {
+    const page = {
+      items: [{ ...entry, postCount: 3 }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    };
+    const { calls } = recorder();
+    const call = vi.fn(async (method: string, path: string) => {
+      calls.push({ method, path });
+      return page;
+    }) as unknown as OperatorCall;
+    const endpoints = createCommunityEndpoints(call);
+    for (const posts of [undefined, "any", "with", "without"])
+      expect(
+        await invoke(
+          endpoints,
+          "read-timeline",
+          request(posts === undefined ? {} : { posts }),
+        ),
+      ).toEqual({ status: 200, body: { ok: true, result: page } });
+    expect(
+      calls.map(({ path }) =>
+        new URL(path, "http://route.invalid/").searchParams.get("posts"),
+      ),
+    ).toEqual([null, null, "with", "without"]);
+    expect(
+      await invoke(endpoints, "read-timeline", request({ posts: "some" })),
+    ).toEqual({
+      status: 400,
+      body: { ok: false, error: { code: "COMMAND_INVALID" } },
+    });
+    // A row without its count is not this contract's.
+    const countless = vi.fn(async () => ({
+      ...page,
+      items: [entry],
+    })) as unknown as OperatorCall;
+    expect(
+      await invoke(
+        createCommunityEndpoints(countless),
+        "read-timeline",
+        request({}),
+      ),
+    ).toEqual({
+      status: 502,
+      body: { ok: false, error: { code: "OPERATOR_RESPONSE_INVALID" } },
+    });
+  });
+
+  it("sends every post filter by name, and only the ones given", async () => {
+    const { calls } = recorder();
+    const call = vi.fn(async (method: string, path: string) => {
+      calls.push({ method, path });
+      return { items: [], total: 0, page: 2, pageSize: 5 };
+    }) as unknown as OperatorCall;
+    const filters = {
+      page: 2,
+      pageSize: 5,
+      entryId: entry.id,
+      workId,
+      authorId: userId,
+      state: "withheld",
+      attachedBy: "ai-admin",
+      from: "2026-11-01T00:00:00.000Z",
+      to: "2026-11-07T00:00:00.000Z",
+    };
+    expect(
+      (
+        await invoke(
+          createCommunityEndpoints(call),
+          "read-timeline-posts",
+          request(filters),
+        )
+      ).status,
+    ).toBe(200);
+    const url = new URL(calls[0]!.path, "http://route.invalid/");
+    expect(url.pathname).toBe("/timeline-posts");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      ...filters,
+      page: "2",
+      pageSize: "5",
+    });
+  });
+
+  it.each([
+    ["read-timeline-summary", { page: 1 }],
+    ["read-timeline-posts", { pageSize: 51 }],
+    ["read-timeline-posts", { entryId: "Not A Slug" }],
+    ["read-timeline-posts", { workId: "work-1" }],
+    ["read-timeline-posts", { state: "hidden" }],
+    ["read-timeline-posts", { attachedBy: "import" }],
+    [
+      "read-timeline-posts",
+      { from: "2026-11-07T00:00:00.000Z", to: "2026-11-01T00:00:00.000Z" },
+    ],
+    ["read-timeline-posts", { view: "full" }],
+    [
+      "set-timeline-post",
+      { id: "work-1", requestId, expectedVersion: 0, entryId: entry.id },
+    ],
+    [
+      "set-timeline-post",
+      { id: workId, requestId, expectedVersion: -1, entryId: entry.id },
+    ],
+    ["set-timeline-post", { id: workId, requestId, expectedVersion: 0 }],
+    [
+      "set-timeline-post",
+      { id: workId, expectedVersion: 0, entryId: entry.id },
+    ],
+    [
+      "set-timeline-post",
+      {
+        id: workId,
+        requestId,
+        expectedVersion: 0,
+        entryId: null,
+        state: "detached",
+      },
+    ],
+    [
+      "set-timeline-post",
+      {
+        id: workId,
+        requestId,
+        expectedVersion: 0,
+        entryId: entry.id,
+        reason: "Synthetic",
+      },
+    ],
+    ["create-timeline-entry", { ...created, requestId: undefined }],
+    ["create-timeline-entry", { ...created, version: 1 }],
+    [
+      "update-timeline-entry",
+      { id: "Not A Slug", requestId, expectedVersion: 1 },
+    ],
+    ["update-timeline-entry", { id: entry.id, requestId, expectedVersion: 0 }],
+    [
+      "update-timeline-entry",
+      { id: entry.id, requestId, expectedVersion: 1, createdBy: "owner" },
+    ],
+    [
+      "reorder-timeline",
+      {
+        requestId,
+        startYear: 148,
+        entries: [
+          { id: entry.id, expectedVersion: 1 },
+          { id: entry.id, expectedVersion: 1 },
+        ],
+      },
+    ],
+    ["reorder-timeline", { requestId, startYear: 148, entries: [] }],
+  ])(
+    "rejects a malformed %s envelope before any Backend call",
+    async (name, body) => {
+      const { call, calls } = recorder();
+      expect(
+        await invoke(createCommunityEndpoints(call), name, request(body)),
+      ).toEqual({
+        status: 400,
+        body: { ok: false, error: { code: "COMMAND_INVALID" } },
+      });
+      expect(calls).toEqual([]);
+    },
+  );
 });
 
 describe("Work publishing Owner envelopes", () => {
@@ -2101,200 +2696,6 @@ describe("Work submission media relay", () => {
       "image/webp",
       "video/mp4",
     ]);
-  });
-});
-
-describe("Agent administration Owner envelopes (Development)", () => {
-  const principal = {
-    label: "agent-reviewer",
-    displayName: "评审代理",
-    scopes: ["comments:read", "comments:moderate"],
-    enabled: true,
-    version: 1,
-    createdAt: "2026-09-16T20:00:00.000Z",
-    updatedAt: "2026-09-16T20:00:00.000Z",
-    revokedAt: null,
-  };
-  const operation = {
-    id: "10000000-0000-4000-8000-000000000001",
-    principal: "agent-reviewer",
-    requestId: "10000000-0000-4000-8000-000000000002",
-    kind: "comments.moderate",
-    action: "hide",
-    state: "prepared",
-    approval: null,
-    undoOf: null,
-    criteria: null,
-    targetCount: 1,
-    nextIndex: 0,
-    results: [],
-    tally: { applied: 0, conflicts: 0, notFound: 0, failed: 0, cancelled: 0 },
-    version: 1,
-    createdAt: "2026-09-16T20:00:00.000Z",
-    expiresAt: "2026-09-17T20:00:00.000Z",
-    approvedAt: null,
-    startedAt: null,
-    finishedAt: null,
-    cancelRequestedAt: null,
-    leaseHeld: false,
-  };
-  const answering = (answer: unknown) => {
-    const calls: { method: string; path: string; body?: unknown }[] = [];
-    const call = vi.fn(
-      async (
-        method: string,
-        path: string,
-        body?: unknown,
-      ): Promise<unknown> => {
-        calls.push({ method, path, ...(body === undefined ? {} : { body }) });
-        return answer;
-      },
-    ) as unknown as OperatorCall;
-    return { call, calls };
-  };
-
-  it("keeps Agent administration Owner-only and Development-only", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const { call, calls } = answering({ items: [principal] });
-    const endpoints = createCommunityEndpoints(call);
-    for (const role of [null, "automation"] as const)
-      expect(
-        (await invoke(endpoints, "agent-principals-read", request({}, role)))
-          .status,
-      ).toBe(403);
-    expect(calls).toHaveLength(0);
-    expect(
-      (await invoke(endpoints, "agent-principals-read", request({}))).status,
-    ).toBe(200);
-    expect(calls).toEqual([{ method: "GET", path: "agent/principals" }]);
-    vi.stubEnv("NODE_ENV", "production");
-    expect(
-      (await invoke(endpoints, "agent-principals-read", request({}))).status,
-    ).toBe(404);
-    expect(calls).toHaveLength(1);
-  });
-
-  it("validates the registry, delegation and operation envelopes strictly and maps them onto the agent routes", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const { call, calls } = answering(operation);
-    const endpoints = createCommunityEndpoints(call);
-    const command = {
-      requestId: "10000000-0000-4000-8000-000000000003",
-      operationId: operation.id,
-    };
-    expect(
-      (
-        await invoke(
-          endpoints,
-          "agent-operation-approve",
-          request({ ...command, principal: "agent-x" }),
-        )
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await invoke(
-          endpoints,
-          "agent-operation-approve",
-          request({ ...command, operationId: "not-a-uuid" }),
-        )
-      ).status,
-    ).toBe(400);
-    expect(calls).toHaveLength(0);
-    for (const [name, path] of [
-      ["agent-operation-approve", "approve"],
-      ["agent-operation-cancel", "cancel"],
-    ] as const) {
-      expect((await invoke(endpoints, name, request(command))).status).toBe(
-        200,
-      );
-      expect(calls.at(-1)).toEqual({
-        method: "POST",
-        path: `agent/operations/${operation.id}/${path}`,
-        body: { requestId: command.requestId },
-      });
-    }
-    const { call: pageCall, calls: pageCalls } = answering({
-      items: [operation],
-      total: 1,
-      page: 2,
-      pageSize: 10,
-    });
-    const paged = createCommunityEndpoints(pageCall);
-    expect(
-      (
-        await invoke(
-          paged,
-          "agent-operations-read",
-          request({ state: "prepared", page: 2, pageSize: 10 }),
-        )
-      ).status,
-    ).toBe(200);
-    expect(pageCalls).toEqual([
-      {
-        method: "GET",
-        path: "agent/operations?state=prepared&page=2&pageSize=10",
-      },
-    ]);
-    const { call: delegationCall, calls: delegationCalls } = answering({
-      id: "10000000-0000-4000-8000-000000000009",
-      principal: "agent-reviewer",
-      kind: "comments.moderate",
-      maxTargets: 50,
-      expiresAt: "2026-09-17T20:00:00.000Z",
-      createdBy: "owner",
-      createdAt: "2026-09-16T20:00:00.000Z",
-      revokedAt: null,
-      revokedBy: null,
-    });
-    const delegations = createCommunityEndpoints(delegationCall);
-    const create = {
-      requestId: "10000000-0000-4000-8000-000000000004",
-      principal: "agent-reviewer",
-      kind: "comments.moderate",
-      maxTargets: 50,
-      expiresAt: "2026-09-17T20:00:00.000Z",
-    };
-    expect(
-      (
-        await invoke(
-          delegations,
-          "agent-delegation-create",
-          request({ ...create, maxTargets: 501 }),
-        )
-      ).status,
-    ).toBe(400);
-    expect(
-      (await invoke(delegations, "agent-delegation-create", request(create)))
-        .status,
-    ).toBe(200);
-    expect(delegationCalls).toEqual([
-      { method: "POST", path: "agent/delegations", body: create },
-    ]);
-  });
-
-  it("passes the agent boundary's forbidden answer through as a final code", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const call = vi.fn(async () => {
-      throw new CommunityOperatorError("AGENT_FORBIDDEN", 403);
-    }) as unknown as OperatorCall;
-    const endpoints = createCommunityEndpoints(call);
-    const response = await invoke(
-      endpoints,
-      "agent-operation-execute",
-      request({
-        requestId: "10000000-0000-4000-8000-000000000005",
-        operationId: operation.id,
-      }),
-    );
-    expect(response.status).toBe(403);
-    expect(response.body).toEqual({
-      ok: false,
-      error: { code: "AGENT_FORBIDDEN" },
-    });
-    expect(
-      outcomeUnknown(new OperatorFailure("AGENT_FORBIDDEN", "x", 403)),
-    ).toBe(false);
   });
 });
 

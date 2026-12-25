@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Development QA harness (debug build only, M32). The launcher label is approved by A1 ruling 4;
+     the other labels are the Web harness's (apps/web/features/qa/t02p-qa-harness.tsx: the
+     "QA Catalog scenario" and "QA Search scenario" labels, catalogScenarioOptions and
+     searchScenarioLabels). The release variant contains none of them. -->
+<resources>
+    <string name="qa_launcher_label">由于艺 QA</string>
+    <string name="qa_catalog_scenario">QA Catalog scenario</string>
+    <string name="qa_search_scenario">QA Search scenario</string>
+    <string name="qa_catalog_visual">Visual</string>
+    <string name="qa_catalog_small_populated">Small populated</string>
+    <string name="qa_catalog_empty">Empty</string>
+    <string name="qa_catalog_unavailable">Unavailable</string>
+    <string name="qa_catalog_unexpected_error">Unexpected error</string>
+    <string name="qa_search_default">Search default</string>
+    <string name="qa_search_open">Search open</string>
+    <string name="qa_search_typing">Search typing</string>
+    <string name="qa_search_empty">Search empty</string>
+    <!-- A2b slice 4: the sign-in layer's QA entries (Android-only, listed in apps/android/COPY.md). -->
+    <string name="qa_sign_in_section">QA Sign-in</string>
+    <string name="qa_sign_in">Sign in</string>
+    <string name="qa_add_account">Add account</string>
+</resources>

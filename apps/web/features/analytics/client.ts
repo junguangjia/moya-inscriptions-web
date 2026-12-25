@@ -135,6 +135,14 @@ export const trackAnalytics = (event: AnalyticsInput) => {
   }
 };
 
+const rankingContext = (element: HTMLElement) => {
+  const version = element.closest<HTMLElement>("[data-discover-version]")
+    ?.dataset.discoverVersion;
+  return version === "d1:open" || version === "d1:tags"
+    ? { rankingVersion: version }
+    : {};
+};
+
 export const readAnalyticsContext = (
   element: HTMLElement,
 ): Partial<AnalyticsInput> => {
@@ -152,6 +160,7 @@ export const readAnalyticsContext = (
       ? { position }
       : {}),
     ...(sequence ? { sequenceId: sequence } : {}),
+    ...rankingContext(element),
     ...(search?.analyticsSearchRequest
       ? { requestId: search.analyticsSearchRequest }
       : {}),

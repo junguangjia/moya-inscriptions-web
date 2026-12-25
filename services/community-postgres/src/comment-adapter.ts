@@ -4,9 +4,12 @@ import {
   type StaffReportingDb,
 } from "./staff-moderation-reporting.js";
 import { PostgresDiscussionStore } from "./discussion-store.js";
-import { assertExecutionFence } from "./execution-fence.js";
-import { CommunityConflictError, CommunityReadTimedOutError } from "@moya/api";
+import {
+  CommunityIdempotencyConflictError,
+  CommunityReadTimedOutError,
+} from "@moya/api";
 
+import { limitAiWrite } from "./ai-write-limit.js";
 import { asCommunityOperationError } from "./availability.js";
 import {
   applyCommentModerationSql,
@@ -27,16 +30,15 @@ import {
   insertReplySql,
   listEmbeddedRepliesSql,
   listModerationEventsSql,
-  listOperatorCommentsNewestSql,
-  listOperatorCommentsOldestSql,
+  listOperatorCommentsSql,
   listVisibleCommentsSql,
   listVisibleRepliesSql,
   readPublicationSettingSql,
   recentModerationEventsSql,
   selectHotCommentsSql,
-  toSearchPattern,
   writePublicationSettingSql,
 } from "./comment-queries.js";
+import { OPERATOR_SOURCES } from "./operator-filters.js";
 import {
   mapCommentRow,
   mapModerationEventRow,
@@ -69,6 +71,7 @@ import type {
   OperatorCommentRecord,
   OperatorQueueCountsRecord,
   CommandReceipt,
+  PublicationPolicyWrite,
   ReplyInsert,
   ReplyPageQuery,
 } from "@moya/api";
@@ -78,6 +81,7 @@ import type {
   ModerationEventAction,
   PublicationPolicy,
 } from "@moya/contracts/internal/community-operator";
+import { markForAiOperator } from "@moya/contracts/internal/community-operator";
 import type { OperatorReadScope } from "@moya/contracts/internal/community-operator";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
@@ -106,6 +110,29 @@ const toQueueCounts = (
       counts[row.moderation] = parseCommentTotal(row.total);
   }
   return { ...counts, all: counts.pending + counts.visible + counts.hidden };
+};
+
+type PublicationSettingRow = {
+  policy: unknown;
+  updated_at: unknown;
+  updated_by: unknown;
+} & QueryResultRow;
+
+const publicationStateOf = (
+  row: PublicationSettingRow | undefined,
+): PublicationPolicyWrite => {
+  if (
+    row === undefined ||
+    (row.policy !== "PRE_MODERATION" && row.policy !== "DIRECT_PUBLICATION") ||
+    !(row.updated_at instanceof Date) ||
+    typeof row.updated_by !== "string"
+  )
+    throw new Error("Invalid PostgreSQL publication setting row");
+  return {
+    policy: row.policy,
+    updatedAt: row.updated_at,
+    updatedBy: row.updated_by,
+  };
 };
 
 /** Runs one parameterized statement on whichever connection the caller holds. */
@@ -262,9 +289,11 @@ export class PostgresCommunityCommentAdapter
       id: unknown;
       moderation: unknown;
       kind: unknown;
+      replayed?: unknown;
     } & QueryResultRow;
     type Receipt = { fingerprint: unknown; result: unknown } & QueryResultRow;
     const rows = await this.transaction(async (run) => {
+      await limitAiWrite(operatorLabel, (sql) => run(sql, []));
       // The receipt is read, the transition applied, the audit row and
       // the receipt written, all on this one connection inside this one
       // transaction: a committed moderation always carries the receipt
@@ -278,25 +307,17 @@ export class PostgresCommunityCommentAdapter
         const row = prior[0];
         if (row === undefined) return null;
         if (row.fingerprint !== receipt.fingerprint)
-          throw new CommunityConflictError(
+          throw new CommunityIdempotencyConflictError(
             "Reused command identity with other content",
           );
-        return [row.result as Changed];
+        return [
+          markForAiOperator(operatorLabel, row.result as Changed, "replayed"),
+        ];
       };
       // The replay comes first: returning a receipt creates no effect, so
-      // an executor that lost its lease must still be able to read back
-      // what it already committed rather than have it reported as a
-      // conflict.
+      // a repeated identical command reads back what it already committed.
       const replay = await stored();
       if (replay !== null) return replay;
-      // Only a NEW transition needs the right to execute, and it is
-      // checked inside this transaction, which holds the operation row
-      // until it ends. An executor that lost its lease while stalled
-      // cannot commit behind a cancellation's back, and a cancellation
-      // arriving mid-flight waits for this transaction rather than
-      // racing it.
-      if (receipt?.fence !== undefined)
-        await assertExecutionFence(run, receipt.fence);
       const staffDb: StaffReportingDb = {
         query: async <Row extends QueryResultRow>(
           sql: string,
@@ -368,24 +389,8 @@ export class PostgresCommunityCommentAdapter
       id: row.id as CatalogCommentId,
       kind: row.kind,
       moderation: row.moderation as CommentModerationState,
+      ...(row.replayed === true ? { replayed: true as const } : {}),
     };
-  }
-
-  async findCommandReceipt(
-    operatorLabel: string,
-    receipt: CommandReceipt,
-  ): Promise<ModeratedSubject | null> {
-    // A plain read of the exact key. The fingerprint decides whether the stored
-    // result belongs to this command: a different command under the same
-    // identity is not this one's result and is not reported as applied.
-    const rows = await this.query<{
-      fingerprint: string;
-      result: ModeratedSubject;
-    }>(findCommandReceiptSql, [operatorLabel, receipt.requestId]);
-    const row = rows[0];
-    if (row === undefined || row.fingerprint !== receipt.fingerprint)
-      return null;
-    return row.result;
   }
 
   /**
@@ -397,16 +402,8 @@ export class PostgresCommunityCommentAdapter
     query: OperatorCommentQueryInput,
     scope?: OperatorReadScope,
   ): Promise<OperatorCommentListing> {
-    const filters = [
-      query.moderation ?? null,
-      query.kind ?? null,
-      query.catalogId ?? null,
-      query.search === undefined ? null : toSearchPattern(query.search),
-      query.authorId ?? null,
-      query.from ?? null,
-      query.to ?? null,
-      scope?.withholdSelfOnly === true,
-    ];
+    const comments = OPERATOR_SOURCES.comments;
+    const filters = comments.values(query, scope);
     return this.scopedSnapshot(scope, async (run) => {
       const totals = await run<{ total: unknown } & QueryResultRow>(
         countOperatorCommentsSql,
@@ -414,11 +411,12 @@ export class PostgresCommunityCommentAdapter
       );
       const byState = await run<
         { moderation: unknown; total: unknown } & QueryResultRow
-      >(countOperatorCommentsByStateSql, [null, ...filters.slice(1)]);
+      >(
+        countOperatorCommentsByStateSql,
+        comments.values({ ...query, moderation: undefined }, scope),
+      );
       const rows = await run<OperatorCommentRow>(
-        query.order === "oldest"
-          ? listOperatorCommentsOldestSql
-          : listOperatorCommentsNewestSql,
+        listOperatorCommentsSql(query.order, filters),
         [...filters, query.pageSize, offset(query.page, query.pageSize)],
       );
       return {
@@ -480,16 +478,10 @@ export class PostgresCommunityCommentAdapter
     return this.scopedSnapshot(scope, async (run) => {
       const byState = await run<
         { moderation: unknown; total: unknown } & QueryResultRow
-      >(countOperatorCommentsByStateSql, [
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        withhold,
-      ]);
+      >(
+        countOperatorCommentsByStateSql,
+        OPERATOR_SOURCES.comments.values({}, scope),
+      );
       const byAction = await run<
         { action: unknown; total: unknown } & QueryResultRow
       >(countModerationActionsInRangeSql, [range.from, range.to, withhold]);
@@ -525,45 +517,58 @@ export class PostgresCommunityCommentAdapter
     readonly updatedAt: Date;
     readonly updatedBy: string;
   }> {
-    const rows = await this.query<
-      {
-        policy: unknown;
-        updated_at: unknown;
-        updated_by: unknown;
-      } & QueryResultRow
-    >(readPublicationSettingSql, []);
-    const row = rows[0];
-    if (
-      row === undefined ||
-      (row.policy !== "PRE_MODERATION" &&
-        row.policy !== "DIRECT_PUBLICATION") ||
-      !(row.updated_at instanceof Date) ||
-      typeof row.updated_by !== "string"
-    )
-      throw new Error("Invalid PostgreSQL publication setting row");
-    return {
-      policy: row.policy,
-      updatedAt: row.updated_at,
-      updatedBy: row.updated_by,
-    };
+    const rows = await this.query<PublicationSettingRow>(
+      readPublicationSettingSql,
+      [],
+    );
+    return publicationStateOf(rows[0]);
   }
 
   /**
    * The switch and its audit row commit together; a write of the mode already
-   * in force matches no row and records nothing.
+   * in force matches no row and records nothing. Under a receipt the replay
+   * comes first, and the receipt commits on both paths, as on a user's status.
    */
   async writePublicationPolicy(
     policy: PublicationPolicy,
     operatorLabel: string,
     at: Date,
     audit?: ModerationEventDraft,
-  ): Promise<void> {
+    receipt?: CommandReceipt,
+  ): Promise<PublicationPolicyWrite | null> {
     const values = [policy, operatorLabel, at];
     if (audit === undefined) {
       await this.query(writePublicationSettingSql, values);
-      return;
+      return null;
     }
-    await this.transaction(async (run) => {
+    return this.transaction(async (run) => {
+      await limitAiWrite(operatorLabel, (sql) => run(sql, []));
+      const stored = async (): Promise<PublicationPolicyWrite | null> => {
+        if (receipt === undefined) return null;
+        const prior = (
+          await run<{ fingerprint: unknown; result: unknown } & QueryResultRow>(
+            findCommandReceiptSql,
+            [operatorLabel, receipt.requestId],
+          )
+        )[0];
+        if (prior === undefined) return null;
+        if (prior.fingerprint !== receipt.fingerprint)
+          throw new CommunityIdempotencyConflictError(
+            "Reused command identity with other content",
+          );
+        const state = prior.result as {
+          policy: PublicationPolicy;
+          updatedAt: string;
+          updatedBy: string;
+        };
+        return {
+          ...state,
+          updatedAt: new Date(state.updatedAt),
+          replayed: true,
+        };
+      };
+      const replay = await stored();
+      if (replay !== null) return replay;
       const changed = await run(writePublicationSettingSql, values);
       if (changed.length > 0)
         await run(insertModerationEventSql, [
@@ -575,6 +580,24 @@ export class PostgresCommunityCommentAdapter
           "publication",
           audit.detail ?? null,
         ]);
+      if (receipt === undefined) return null;
+      // Nothing changed: a holder of this very key may have committed it while
+      // this one waited on the row, and the receipt decides, not a guess.
+      if (changed.length === 0) {
+        const concurrent = await stored();
+        if (concurrent !== null) return concurrent;
+      }
+      const state = publicationStateOf(
+        (await run<PublicationSettingRow>(readPublicationSettingSql, []))[0],
+      );
+      await run(insertCommandReceiptSql, [
+        operatorLabel,
+        receipt.requestId,
+        receipt.fingerprint,
+        JSON.stringify(state),
+        at,
+      ]);
+      return changed.length === 0 ? { ...state, unchanged: true } : state;
     });
   }
 

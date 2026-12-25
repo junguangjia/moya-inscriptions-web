@@ -33,6 +33,9 @@ import {
 
 const SECRET = "synthetic-signer-secret";
 const ACCESS = "SYNTHETICSIGNERKEY";
+const DATA_ACCESS = "SYNTHETICSTORAGEKEY";
+const DATA_SECRET = "synthetic-storage-secret";
+const signingCredentials = { accessKeyId: ACCESS, secretAccessKey: SECRET };
 const REGION = "synthetic-region";
 const BUCKET = "synthetic-ingest-1250000000";
 const uploadEndpoint = new URL("https://cos.upload.example.test");
@@ -50,12 +53,10 @@ const headers = (extra: Record<string, string> = {}) => ({
 // Presigning is local: the signing client never sends a request.
 const signer = () =>
   stagingSigner({
-    endpoint: new URL("https://cos.admin-intranet.example.test"),
     uploadEndpoint,
     region: REGION,
     bucket: BUCKET,
-    accessKeyId: ACCESS,
-    secretAccessKey: SECRET,
+    signingCredentials,
   });
 const sign = (
   request: Partial<Parameters<typeof signStagingPut>[1]> = {},
@@ -253,8 +254,9 @@ describe("the staging PUT signer", () => {
       uploadEndpoint,
       region: REGION,
       bucket: BUCKET,
-      accessKeyId: ACCESS,
-      secretAccessKey: SECRET,
+      accessKeyId: DATA_ACCESS,
+      secretAccessKey: DATA_SECRET,
+      signingCredentials,
       stagingTag: false,
     });
     const now = new Date(Date.now() + 750);
@@ -441,8 +443,10 @@ describe("ingest settings", () => {
     CMS_COS_ENDPOINT: "https://cos.admin.example.test",
     CMS_COS_REGION: REGION,
     CMS_COS_BUCKET: BUCKET,
-    CMS_COS_ACCESS_KEY_ID: ACCESS,
-    CMS_COS_SECRET_ACCESS_KEY: SECRET,
+    CMS_COS_ACCESS_KEY_ID: DATA_ACCESS,
+    CMS_COS_SECRET_ACCESS_KEY: DATA_SECRET,
+    CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID: ACCESS,
+    CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY: SECRET,
     CMS_CATALOG_INGEST_UPLOAD_ENDPOINT: uploadEndpoint.origin,
   };
 
@@ -463,7 +467,12 @@ describe("ingest settings", () => {
     expect(settings.uploadEndpoint.origin).toBe(uploadEndpoint.origin);
     expect(settings.serverSha256).toBe(true);
     expect(settings.stagingTag).toBe(false);
-    expect(settings.storage).toMatchObject({ mode: "cos", bucket: BUCKET });
+    expect(settings.storage).toMatchObject({
+      mode: "cos",
+      bucket: BUCKET,
+      accessKeyId: DATA_ACCESS,
+      signingCredentials,
+    });
     expect(
       catalogIngestSettings({
         ...cos,
@@ -471,6 +480,18 @@ describe("ingest settings", () => {
         CMS_CATALOG_INGEST_STAGING_TAG: "on",
       }),
     ).toMatchObject({ serverSha256: false, stagingTag: true });
+  });
+
+  it("requires a distinct COS signer credential pair before composing ingest", () => {
+    for (const [name, value] of [
+      ["CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID", undefined],
+      ["CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY", undefined],
+      ["CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID", DATA_ACCESS],
+      ["CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY", DATA_SECRET],
+    ] as const)
+      expect(() => catalogIngestSettings({ ...cos, [name]: value })).toThrow(
+        `CMS_CATALOG_INGEST_SETTING_INVALID:${name}`,
+      );
   });
 
   it("refuses a malformed endpoint or toggle, naming the setting and never the value", () => {

@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 
 import type { Field } from "payload";
 
-import type { EditorialStatefulField } from "@moya/contracts/internal/editorial";
+import {
+  CATALOG_EVIDENCE_MAX,
+  CATALOG_EVIDENCE_TEXT_MAX_LENGTH,
+  CATALOG_PHOTO_PARTS_MAX,
+  CATALOG_PHOTO_PART_MAX_LENGTH,
+  CATALOG_PHOTO_SCOPES,
+  CATALOG_PHOTO_SCOPE_LABELS,
+  PRIVATE_OBJECT_KIND,
+  type EditorialStatefulField,
+} from "@moya/contracts/internal/editorial";
 
 const stateLabels = {
   VALUE: "有值",
@@ -66,7 +75,7 @@ const filterMetadataField: Field = {
   admin: {
     hideGutter: true,
     description:
-      "仅用于碑刻筛选，原始资料保持原文。原始地点不得填写现藏地；历史作者不是上传账号。未知和未提供须分别记录。",
+      "仅用于碑刻筛选，原始资料保持原文。某一项保持“未提供”时，网页筛选自动取自本条的朝代、撰文者、书写者（含“传”）、省级地域和书体；在这里填写的值优先。原始地点不得填写现藏地；历史作者不是上传账号。",
   },
   fields: filterDimensions.map(([name, label]) => ({
     name,
@@ -137,7 +146,12 @@ const catalogFields: Field[] = [
     options: [
       { label: "碑刻", value: "inscription" },
       { label: "书法", value: "calligraphy" },
+      { label: "物件（未入目录，不公开）", value: PRIVATE_OBJECT_KIND },
     ],
+    admin: {
+      description:
+        "物件用于暂无目录条目的东西（环境、绘画、石兽等）：只在后台保存，不能发布。",
+    },
   },
   {
     name: "title",
@@ -243,6 +257,16 @@ const catalogFields: Field[] = [
           { label: "撰文者", value: "textAuthor" },
           { label: "书写者", value: "calligrapher" },
         ],
+      },
+      {
+        name: "attribution",
+        type: "select",
+        label: "传",
+        options: [{ label: "传（相传为此人）", value: "traditional" }],
+        admin: {
+          description:
+            "选“传”时条目显示「传」加姓名，筛选按此人。姓名原文不要再写“传”。",
+        },
       },
     ],
   },
@@ -371,6 +395,28 @@ const catalogFields: Field[] = [
           { label: "低（保留不确定性）", value: "LOW" },
         ],
       },
+      {
+        name: "scope",
+        type: "select",
+        label: "拍摄范围",
+        options: CATALOG_PHOTO_SCOPES.map((value) => ({
+          label: CATALOG_PHOTO_SCOPE_LABELS[value],
+          value,
+        })),
+        admin: { description: "可留空（未指定）。不公开。" },
+      },
+      {
+        name: "parts",
+        type: "text",
+        label: "物件部位",
+        hasMany: true,
+        maxRows: CATALOG_PHOTO_PARTS_MAX,
+        maxLength: CATALOG_PHOTO_PART_MAX_LENGTH,
+        admin: {
+          description:
+            "自由标签，如碑阳、碑阴、碑额、志盖、卷首、题跋、印章。可留空。不公开。",
+        },
+      },
     ],
   },
   {
@@ -379,6 +425,26 @@ const catalogFields: Field[] = [
     label: "内部备注",
     maxLength: 2_000,
     admin: { description: "仅供内部编辑，不进入 Public API。" },
+  },
+  {
+    name: "evidence",
+    type: "array",
+    label: "依据（不公开）",
+    labels: { singular: "依据", plural: "依据" },
+    maxRows: CATALOG_EVIDENCE_MAX,
+    admin: {
+      description:
+        "例如「年代读自展签」。只供日后查证和整理，不进入 Public API。",
+    },
+    fields: [
+      {
+        name: "text",
+        type: "textarea",
+        label: "依据",
+        required: true,
+        maxLength: CATALOG_EVIDENCE_TEXT_MAX_LENGTH,
+      },
+    ],
   },
 ];
 
@@ -459,7 +525,12 @@ export const editorialFields: Field[] = [
       { label: "图片", fields: fieldsNamed("mediaPicker", "media") },
       {
         label: "资料来源",
-        fields: fieldsNamed("provenance", "sourceCitations", "ownerNote"),
+        fields: fieldsNamed(
+          "provenance",
+          "sourceCitations",
+          "ownerNote",
+          "evidence",
+        ),
       },
       { label: "筛选信息", fields: fieldsNamed("filterMetadata") },
     ],

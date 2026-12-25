@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ThreadPage, ThreadSummary, UserWork } from "@moya/contracts";
 import { useAuthors } from "../authors/author-context";
 import { authorClient, AuthorRequestError } from "./thread-data";
+import { THREADS_CHANGED_EVENT } from "./thread-events";
 
 export type ThreadsState =
   | { readonly state: "loading" }
@@ -70,6 +71,16 @@ export const useThreads = () => {
       epoch.current++;
     };
   }, [run, account, author.revision]);
+  // contextual-publish-entry-v1 (#390 r2): a member's new Thread re-reads the
+  // first page at a fresh anchor, so the list includes it.
+  useEffect(() => {
+    const reread = () => {
+      anchor.current = undefined;
+      void run(1);
+    };
+    window.addEventListener(THREADS_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(THREADS_CHANGED_EVENT, reread);
+  }, [run]);
   return {
     state,
     busy,
@@ -125,7 +136,11 @@ export type ThreadPostsState =
 
 export const useThreadPosts = (id: string, revision: number) => {
   const author = useAuthors();
-  const [state, setState] = useState<ThreadPostsState>({ state: "loading" });
+  const scope = `${id}:${author.viewer?.id ?? "guest"}`;
+  const [snapshot, setSnapshot] = useState<{
+    scope: string;
+    state: ThreadPostsState;
+  }>({ scope, state: { state: "loading" } });
   const [busy, setBusy] = useState(false);
   const items = useRef<UserWork[]>([]);
   const page = useRef(1);
@@ -140,39 +155,46 @@ export const useThreadPosts = (id: string, revision: number) => {
         items.current =
           next === 1 ? [...result.items] : [...items.current, ...result.items];
         page.current = next;
-        setState(
-          items.current.length === 0
-            ? { state: "empty" }
-            : {
-                state: "populated",
-                items: items.current,
-                total: result.total,
-                hasMore: next * result.pageSize < result.total,
-              },
-        );
+        setSnapshot({
+          scope,
+          state:
+            items.current.length === 0
+              ? { state: "empty" }
+              : {
+                  state: "populated",
+                  items: items.current,
+                  total: result.total,
+                  hasMore: next * result.pageSize < result.total,
+                },
+        });
       } catch (error) {
         if (current !== epoch.current) return;
-        setState(
-          error instanceof AuthorRequestError && error.status === 404
-            ? { state: "empty" }
-            : { state: "unavailable" },
-        );
+        setSnapshot({
+          scope,
+          state:
+            error instanceof AuthorRequestError && error.status === 404
+              ? { state: "empty" }
+              : { state: "unavailable" },
+        });
       } finally {
         if (current === epoch.current) setBusy(false);
       }
     },
-    [id],
+    [id, scope],
   );
   useEffect(() => {
     items.current = [];
-    setState({ state: "loading" });
+    setSnapshot({ scope, state: { state: "loading" } });
     void run(1);
     return () => {
       epoch.current++;
     };
-  }, [run, author.viewer?.id, revision]);
+  }, [run, scope, revision]);
   return {
-    state,
+    state:
+      snapshot.scope === scope
+        ? snapshot.state
+        : ({ state: "loading" } as const),
     busy,
     refresh: () => void run(1),
     loadMore: () => void run(page.current + 1),

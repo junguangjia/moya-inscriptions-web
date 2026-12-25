@@ -15,7 +15,17 @@ const { author, shell, progress, upload, account, client } = vi.hoisted(() => ({
   shell: {
     openEditor: vi.fn(),
     openProfile: vi.fn(),
+    openTopic: vi.fn(),
+    readActiveScrollTop: () => 0,
     platform: "pc" as PresentationPlatform,
+    activeDestination: "home" as PrimaryDestination,
+    activeEditor: null as unknown,
+    activeTopicId: null as string | null,
+    activeContent: null as unknown,
+    activeProfile: null as unknown,
+    activeFeedViewer: null as unknown,
+    activeViewerMediaId: null as string | null,
+    settingsOpen: false,
   },
   progress: { current: null as unknown },
   upload: { current: null as unknown },
@@ -57,17 +67,70 @@ vi.mock(
   }),
 );
 
+// The sheet's search and transition have their own tests (timeline-detail);
+// here it offers one fixed entry, 不关联词条 and 取消, and closes as the sheet
+// does: `onClose` first, then the choice.
+vi.mock("../home/timeline/timeline-detail", () => ({
+  TimelineEntryPickerSheet: ({
+    onChoose,
+    onClose,
+    selectedId,
+  }: {
+    onChoose: (entry: unknown) => void;
+    onClose: () => void;
+    selectedId: string | null;
+  }) => (
+    <div data-test-entry-picker={selectedId ?? ""} role="dialog">
+      <button
+        onClick={() => {
+          onClose();
+          onChoose({
+            id: "row-yongping",
+            title: "永平碑",
+            fullTitle: "北魏虚构永平碑",
+          });
+        }}
+        type="button"
+      >
+        选永平碑
+      </button>
+      <button
+        onClick={() => {
+          onClose();
+          onChoose(null);
+        }}
+        type="button"
+      >
+        不关联词条
+      </button>
+      <button onClick={onClose} type="button">
+        取消
+      </button>
+    </div>
+  ),
+}));
+// The composer has its own tests (thread-proposal-composer.test.tsx).
+vi.mock("../threads/thread-proposal-composer", () => ({
+  ThreadProposalComposer: () => <div data-test-thread-composer="" />,
+}));
+
 import { ArticleRequestError } from "../../lib/public-api/article-authoring-client";
 import { ArticleAvailability } from "../editorial-content/article-authoring/article-availability";
 import { ArticleCreateEntry } from "../editorial-content/article-authoring/article-create-entry";
+import {
+  ActiveHomeFeedProvider,
+  createActiveHomeFeed,
+} from "../home/active-home-feed";
 import { CreateWorkAction, createActionRing } from "./create-action";
 import { PublishingEntryProvider } from "./publishing-entry";
 
 import type { ArticleDraft, CreateArticleDraftCommand } from "@moya/contracts";
 import type { ComponentProps } from "react";
 import type { Root } from "react-dom/client";
+import type { ActiveHomeFeed } from "../home/active-home-feed";
 import type { EditorTarget } from "../product-shell/product-history";
 import type { PresentationPlatform } from "../shell/device-platform";
+import type { PrimaryDestination } from "../shell/primary-shell";
 import type { useGlobalUploadProgress } from "./publishing-provider";
 import type { EditorSessionView } from "./publishing-runtime";
 import type {
@@ -218,6 +281,14 @@ beforeEach(() => {
   author.checking = false;
   author.viewer = null;
   shell.platform = "pc";
+  shell.activeDestination = "home";
+  shell.activeEditor = null;
+  shell.activeTopicId = null;
+  shell.activeContent = null;
+  shell.activeProfile = null;
+  shell.activeFeedViewer = null;
+  shell.activeViewerMediaId = null;
+  shell.settingsOpen = false;
   // The shell reports whether the editor opened.
   shell.openEditor.mockReturnValue(true);
   progress.current = idle;
@@ -227,6 +298,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
+  delete document.documentElement.dataset.yoyiBoot;
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -456,26 +529,39 @@ describe("CreateWorkAction", () => {
 const OWNER = `user-${"a".repeat(32)}`;
 const ARTICLE_ID = `article-${"e".repeat(32)}`;
 
-/** The 发布内容 composition (articles enabled unless said otherwise). */
-const renderEntry = (articles = true) => {
+/**
+ * The 发布内容 composition (articles enabled unless said otherwise), under the
+ * author composition's Home feed store when one is given.
+ */
+const renderEntry = (articles = true, homeFeed?: ActiveHomeFeed) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() =>
-    root.render(
+  // A fresh element each time, so a render after a double changed is not
+  // skipped as unchanged.
+  const tree = () => {
+    const entry = (
       <PublishingEntryProvider>
         <ArticleAvailability enabled={articles}>
           <ArticleCreateEntry />
         </ArticleAvailability>
-      </PublishingEntryProvider>,
-    ),
-  );
+      </PublishingEntryProvider>
+    );
+    return homeFeed === undefined ? (
+      entry
+    ) : (
+      <ActiveHomeFeedProvider value={homeFeed}>{entry}</ActiveHomeFeedProvider>
+    );
+  };
+  act(() => root.render(tree()));
   const plus = container.querySelector<HTMLButtonElement>(
     "[data-create-work-action]",
   );
   if (plus === null) throw new Error("Missing create action");
-  return { container, plus };
+  /** Renders again after a double (account, shell, session) changed. */
+  const rerenderEntry = () => act(() => root.render(tree()));
+  return { container, plus, rerenderEntry };
 };
 /** The 发布内容 dialog's choices, in order. */
 const choices = () =>
@@ -832,4 +918,372 @@ it("keeps a complete transfer ring indeterminate while another ready preview has
       snapshot([item("sending", "uploading", 100, 50), background]),
     ),
   ).toEqual({ kind: "determinate", fraction: 0.5 });
+});
+
+describe("the create action's glyph (#390 r2 D3)", () => {
+  type ActionProps = ComponentProps<typeof CreateWorkAction>;
+  /** The action alone, with a way to render it again with other props. */
+  const mount = (props: ActionProps = {}) => {
+    const button = render(true, props);
+    const root = roots.at(-1)!;
+    const update = (next: ActionProps) =>
+      act(() =>
+        root.render(
+          <PublishingEntryProvider>
+            <CreateWorkAction {...next} />
+          </PublishingEntryProvider>,
+        ),
+      );
+    return { button, root, update };
+  };
+  /** Animation frames held until a test runs them. */
+  const frameQueue = () => {
+    const queue = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      next += 1;
+      queue.set(next, callback);
+      return next;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (frame: number) => {
+      queue.delete(frame);
+    });
+    return {
+      size: () => queue.size,
+      run: () =>
+        act(() => {
+          const due = [...queue.values()];
+          queue.clear();
+          for (const callback of due) callback(0);
+        }),
+    };
+  };
+  const kept = (target: EditorTarget): UploadSessionDouble => ({
+    session: sessionView(target, { saveMode: "unsaved" }),
+    autosave: null,
+    uploads: snapshot([]),
+  });
+
+  it("draws the + first and unchanged, and the 讨论 glyph stacked after it", () => {
+    const { button, update } = mount();
+    const svgs = [...button.querySelectorAll(":scope > svg")];
+    expect(svgs).toHaveLength(2);
+    const [plus, discussion] = svgs as [SVGSVGElement, SVGSVGElement];
+    expect(button.querySelector("svg")).toBe(plus);
+    expect(plus.hasAttribute("data-create-work-icon")).toBe(true);
+    expect(plus.querySelectorAll("path")).toHaveLength(1);
+    const plusPath = plus.querySelector("path")!;
+    expect(plusPath.getAttribute("d")).toBe("M12 5v14m-7-7h14");
+    // The morph moves the path (m-2); the svg keeps only the icon class.
+    expect(plusPath.getAttribute("class")).toBeTruthy();
+    expect(plus.getAttribute("class")).toBe(discussion.getAttribute("class"));
+    expect(plus.getAttribute("class")).not.toContain(
+      plusPath.getAttribute("class"),
+    );
+    expect(discussion.getAttribute("data-create-work-glyph-art")).toBe(
+      "discussion",
+    );
+    expect(discussion.hasAttribute("data-create-work-icon")).toBe(false);
+    for (const svg of svgs) {
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("focusable")).toBe("false");
+      expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+    }
+    const bubble = discussion.querySelector(
+      '[data-create-work-glyph-part="bubble"]',
+    );
+    expect(bubble?.getAttribute("pathLength")).toBe("1");
+    expect(
+      discussion
+        .querySelector('[data-create-work-glyph-part="inner-plus"]')
+        ?.getAttribute("d"),
+    ).toBe("M12 8v5m-2.5-2.5h5");
+    expect(button.getAttribute("data-create-work-glyph")).toBe("plus");
+    update({ glyph: "discussion" });
+    expect(button.getAttribute("data-create-work-glyph")).toBe("discussion");
+    expect(button.querySelector("svg")).toBe(plus);
+  });
+
+  it("announces the menu it opens, and a kept session as a dialog that resumes", () => {
+    author.viewer = { id: `user-${"a".repeat(32)}` };
+    const onNew = vi.fn<(opener: HTMLElement) => void>();
+    const menu: ActionProps = {
+      popup: "menu",
+      expanded: false,
+      onNew,
+      glyph: "discussion",
+      newLabel: "发起讨论",
+    };
+    const { button, update } = mount(menu);
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-label")).toBe("发起讨论");
+    update({ ...menu, expanded: true });
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    act(() => button.click());
+    expect(onNew).toHaveBeenCalledExactlyOnceWith(button);
+
+    // A dialog popup never claims to be expanded.
+    update({ ...menu, popup: "dialog" });
+    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(button.hasAttribute("aria-expanded")).toBe(false);
+
+    const target = { type: "work", id: `work-${"b".repeat(32)}` } as const;
+    upload.current = kept(target);
+    update(menu);
+    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(button.hasAttribute("aria-expanded")).toBe(false);
+    expect(button.getAttribute("aria-label")).toBe("返回正在编辑的作品");
+    expect(button.getAttribute("data-create-work-glyph")).toBe("discussion");
+    act(() => button.click());
+    expect(shell.openEditor).toHaveBeenCalledExactlyOnceWith(target, button);
+    expect(onNew).toHaveBeenCalledOnce();
+  });
+
+  it("draws the ring and the count over the 讨论 glyph", () => {
+    author.viewer = { id: `user-${"a".repeat(32)}` };
+    const target = { type: "work", id: `work-${"b".repeat(32)}` } as const;
+    upload.current = {
+      session: sessionView(target, { workId: target.id }),
+      autosave: null,
+      uploads: snapshot([item("a", "uploading", 100, 40)]),
+    } satisfies UploadSessionDouble;
+    progress.current = {
+      ...idle,
+      target,
+      active: true,
+      summary: summary({ total: 1, uploading: 1, blocking: 1 }),
+      readiness: "1 项仍在上传",
+    };
+    const { button } = mount({ glyph: "discussion", popup: "menu" });
+    expect(button.getAttribute("data-create-work-glyph")).toBe("discussion");
+    const order = [...button.children].map((child) =>
+      child.hasAttribute("data-create-work-icon")
+        ? "plus"
+        : child.hasAttribute("data-create-work-glyph-art")
+          ? "discussion"
+          : child.hasAttribute("data-create-work-ring")
+            ? "ring"
+            : child.hasAttribute("data-create-work-count")
+              ? "count"
+              : child.tagName,
+    );
+    expect(order).toEqual(["plus", "discussion", "ring", "count"]);
+    expect(button.querySelector("[data-create-work-count]")?.textContent).toBe(
+      "1",
+    );
+    expect(button.getAttribute("aria-label")).toBe(
+      "返回正在编辑的作品：1 项仍在上传",
+    );
+  });
+
+  it("arms the morph only two frames after the boot is ready", async () => {
+    const frames = frameQueue();
+    document.documentElement.dataset.yoyiBoot = "pending";
+    const { button, update } = mount();
+    expect(button.hasAttribute("data-create-work-morph")).toBe(false);
+    // A destination restored before the boot is ready swaps without motion.
+    update({ glyph: "discussion" });
+    expect(button.getAttribute("data-create-work-glyph")).toBe("discussion");
+    expect(button.hasAttribute("data-create-work-morph")).toBe(false);
+    expect(frames.size()).toBe(0);
+
+    await act(async () => {
+      document.documentElement.dataset.yoyiBoot = "ready";
+      await Promise.resolve();
+    });
+    expect(frames.size()).toBe(1);
+    frames.run();
+    expect(button.hasAttribute("data-create-work-morph")).toBe(false);
+    expect(frames.size()).toBe(1);
+    frames.run();
+    expect(button.getAttribute("data-create-work-morph")).toBe("ready");
+    update({ glyph: "plus" });
+    expect(button.getAttribute("data-create-work-morph")).toBe("ready");
+    expect(frames.size()).toBe(0);
+  });
+
+  it("waits two frames after a mount once the boot is ready, and cancels them on unmount", () => {
+    const frames = frameQueue();
+    document.documentElement.dataset.yoyiBoot = "ready";
+    const { button } = mount({ glyph: "discussion" });
+    expect(button.hasAttribute("data-create-work-morph")).toBe(false);
+    frames.run();
+    expect(button.hasAttribute("data-create-work-morph")).toBe(false);
+    frames.run();
+    expect(button.getAttribute("data-create-work-morph")).toBe("ready");
+
+    const second = mount();
+    expect(frames.size()).toBe(1);
+    act(() => second.root.unmount());
+    roots.splice(roots.indexOf(second.root), 1);
+    expect(frames.size()).toBe(0);
+  });
+
+  it("never arms without the boot marker", async () => {
+    const frames = frameQueue();
+    const { button } = mount({ glyph: "discussion" });
+    await act(async () => {
+      document.documentElement.dataset.yoyiBootStarted = "1";
+      await Promise.resolve();
+    });
+    delete document.documentElement.dataset.yoyiBootStarted;
+    expect(frames.size()).toBe(0);
+    expect(button.hasAttribute("data-create-work-morph")).toBe(false);
+  });
+});
+
+describe("the desktop 发布内容 dialog on Home's 时间轴 (#390 r2 D2)", () => {
+  const timeline = () => createActiveHomeFeed("timeline");
+  const cancel = () =>
+    act(() => {
+      document
+        .querySelector("dialog")
+        ?.dispatchEvent(new Event("cancel", { cancelable: true }));
+    });
+  const picker = () => document.querySelector("[data-test-entry-picker]");
+  const pick = (label: string) => {
+    const found = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-test-entry-picker] button",
+      ),
+    ].find((button) => button.textContent === label);
+    if (found === undefined) throw new Error(`Missing ${label} in the picker`);
+    act(() => found.click());
+  };
+
+  it("offers 作品 · 时间轴 · 草稿箱 on a PC and a wide tablet", () => {
+    author.viewer = { id: OWNER };
+    for (const platform of ["pc", "tablet"] as const) {
+      shell.platform = platform;
+      const { plus } = renderEntry(true, timeline());
+      expect(plus.getAttribute("aria-label")).toBe("发布内容");
+      expect(plus.getAttribute("data-create-work-glyph")).toBe("plus");
+      act(() => plus.click());
+      expect(document.querySelector("dialog h2")?.textContent).toBe("发布内容");
+      expect(choices()).toEqual(["作品", "时间轴", "草稿箱"]);
+      expect(choice("时间轴").getAttribute("aria-haspopup")).toBe("dialog");
+      cancel();
+      expect(document.querySelector("dialog")).toBeNull();
+    }
+    expect(shell.openEditor).not.toHaveBeenCalled();
+  });
+
+  it("keeps 专题文章 on 发现, 碑刻 and 书帖, on 用户, and without the store", () => {
+    author.viewer = { id: OWNER };
+    const cases: readonly (readonly [
+      PrimaryDestination,
+      ActiveHomeFeed | undefined,
+    ])[] = [
+      ["home", createActiveHomeFeed("discover")],
+      ["home", createActiveHomeFeed("inscriptions")],
+      ["home", createActiveHomeFeed("calligraphy")],
+      ["user", timeline()],
+      ["home", undefined],
+    ];
+    for (const [destination, feed] of cases) {
+      shell.activeDestination = destination;
+      const { plus } = renderEntry(true, feed);
+      act(() => plus.click());
+      expect(choices()).toEqual(["作品", "专题文章", "草稿箱"]);
+      cancel();
+    }
+  });
+
+  it("opens a new work with the entry chosen in 时间轴's picker", () => {
+    author.viewer = { id: OWNER };
+    const { plus } = renderEntry(true, timeline());
+    act(() => plus.click());
+    act(() => choice("时间轴").click());
+    expect(document.querySelector("dialog")).toBeNull();
+    // Nothing is chosen yet.
+    expect(picker()?.getAttribute("data-test-entry-picker")).toBe("");
+    expect(shell.openEditor).not.toHaveBeenCalled();
+    pick("选永平碑");
+    expect(picker()).toBeNull();
+    expect(shell.openEditor).toHaveBeenCalledExactlyOnceWith(
+      { type: "new", timelineEntryId: "row-yongping" },
+      plus,
+    );
+  });
+
+  it("opens nothing when the picker is cancelled or clears the entry", () => {
+    author.viewer = { id: OWNER };
+    for (const label of ["取消", "不关联词条"]) {
+      const { plus } = renderEntry(true, timeline());
+      act(() => plus.click());
+      act(() => choice("时间轴").click());
+      pick(label);
+      expect(picker()).toBeNull();
+      expect(document.querySelector("dialog")).toBeNull();
+    }
+    expect(shell.openEditor).not.toHaveBeenCalled();
+  });
+
+  it("follows the Home feed between openings", () => {
+    author.viewer = { id: OWNER };
+    const feed = timeline();
+    const { plus } = renderEntry(true, feed);
+    act(() => plus.click());
+    expect(choices()).toEqual(["作品", "时间轴", "草稿箱"]);
+    cancel();
+    act(() => feed.set("discover"));
+    act(() => plus.click());
+    expect(choices()).toEqual(["作品", "专题文章", "草稿箱"]);
+    cancel();
+    act(() => feed.set("timeline"));
+    act(() => plus.click());
+    expect(choices()).toEqual(["作品", "时间轴", "草稿箱"]);
+  });
+
+  it("still opens the start screen on a phone on the 时间轴 tab", () => {
+    author.viewer = { id: OWNER };
+    shell.platform = "phone";
+    const { plus } = renderEntry(true, timeline());
+    act(() => plus.click());
+    expect(shell.openEditor).toHaveBeenCalledExactlyOnceWith(
+      { type: "new" },
+      plus,
+    );
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(picker()).toBeNull();
+  });
+
+  it("sends a guest to sign-in and resumes a kept session, with no dialog or picker", () => {
+    for (const platform of ["phone", "pc"] as const) {
+      shell.platform = platform;
+      const { plus } = renderEntry(true, timeline());
+      act(() => plus.click());
+      expect(shell.openProfile).toHaveBeenLastCalledWith(null, plus);
+    }
+    expect(shell.openEditor).not.toHaveBeenCalled();
+
+    author.viewer = { id: OWNER };
+    const target = { type: "work", id: `work-${"b".repeat(32)}` } as const;
+    upload.current = {
+      session: sessionView(target, { saveMode: "unsaved" }),
+      autosave: null,
+      uploads: snapshot([]),
+    } satisfies UploadSessionDouble;
+    for (const platform of ["phone", "pc"] as const) {
+      shell.platform = platform;
+      const { plus } = renderEntry(true, timeline());
+      act(() => plus.click());
+      expect(shell.openEditor).toHaveBeenLastCalledWith(target, plus);
+    }
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(picker()).toBeNull();
+  });
+
+  it("closes the picker when the account changes", () => {
+    author.viewer = { id: OWNER };
+    const { plus, rerenderEntry } = renderEntry(true, timeline());
+    act(() => plus.click());
+    act(() => choice("时间轴").click());
+    expect(picker()).not.toBeNull();
+    author.viewer = { id: `user-${"f".repeat(32)}` };
+    rerenderEntry();
+    expect(picker()).toBeNull();
+    expect(shell.openEditor).not.toHaveBeenCalled();
+  });
 });

@@ -12,11 +12,13 @@ import {
 import {
   authorListQuerySchema,
   discoveryQuerySchema,
+  discoverQueueRequestSchema,
   contentIdentitySchema,
   discussionTargetSchema,
   commentLikeUpdateSchema,
   createCatalogCommentReplyRequestSchema,
   catalogCommentIdSchema,
+  catalogKindSchema,
   avatarUpdateSchema,
   backgroundUpdateSchema,
   contentRelationUpdateSchema,
@@ -26,10 +28,12 @@ import {
   profileUpdateSchema,
   relationshipUpdateSchema,
   requestIdentitySchema,
+  timelineEntryIdSchema,
   userMediaIdSchema,
   workPublishingFailureCodeSchema,
 } from "@moya/contracts/schemas";
 import { sendApiError } from "../http/api-error-response.js";
+import { sendEncodedJson } from "../http/encoded-json.js";
 import { ifNoneMatchIncludes, strongEntityTag } from "../http/entity-tag.js";
 import { JsonBodyError, readJsonBody } from "../http/json-body.js";
 import { sendJson } from "../http/json-response.js";
@@ -42,6 +46,7 @@ import { handleWorkPublishingRequest } from "./work-publishing-handler.js";
 import { handleEditorialRequest } from "./editorial-handler.js";
 import { handleThreadRequest } from "./thread-handler.js";
 import { handleDirectMessageRequest } from "./direct-message-handler.js";
+import type { TimelineSnapshots } from "./timeline-snapshots.js";
 import type {
   AuthorCommunityService,
   CommunitySessionService,
@@ -50,6 +55,13 @@ import type {
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const noStore = { "cache-control": "private, no-store", vary: "Authorization" };
+/** The timeline may change at any time: a reader asks again, by its entity tag. */
+const revalidated = "private, no-cache";
+/**
+ * A timeline part is named by its content, so its answer never changes. The 30
+ * days bound how long a device shows a row that has since left the list.
+ */
+const immutable = "private, max-age=2592000, immutable";
 const publishingFailureCodes: ReadonlySet<string> = new Set(
   workPublishingFailureCodeSchema.options,
 );
@@ -72,6 +84,7 @@ export const handleAuthorRequest = async (
   service: AuthorCommunityService,
   sessions: CommunitySessionService,
   publishing?: WorkPublishingService,
+  timeline?: TimelineSnapshots,
 ): Promise<void> => {
   // A component transfer whose body may still be arriving when its session
   // is refused.
@@ -170,17 +183,12 @@ export const handleAuthorRequest = async (
       sendJson(response, status, value, noStore);
     const commentReply = (value: unknown, status = 200) =>
       sendCommentJson(request, response, status, value, noStore);
-    const query = () => {
+    const query = (params = url.searchParams) => {
       if (
-        [...url.searchParams.keys()].some(
-          (key) => key !== "page" && key !== "pageSize",
-        )
+        [...params.keys()].some((key) => key !== "page" && key !== "pageSize")
       )
         throw new InvalidInput();
-      return parsed(
-        authorListQuerySchema,
-        collectTransportQuery(url.searchParams),
-      );
+      return parsed(authorListQuerySchema, collectTransportQuery(params));
     };
     const listing = () => {
       const raw = collectTransportQuery(url.searchParams);
@@ -195,6 +203,20 @@ export const handleAuthorRequest = async (
       if (url.search) throw new InvalidInput();
       return readJsonBody(request, 100000);
     };
+    if (method === "POST" && path.join("/") === "discover/queue") {
+      const input = parsed(discoverQueueRequestSchema, await body());
+      reply(await service.queuePage(viewer, input));
+      return;
+    }
+    if (
+      method === "GET" &&
+      path.join("/") === "discover/interests" &&
+      service.discovery
+    ) {
+      if (url.search) throw new InvalidInput();
+      reply(await service.discovery.interestOptions(viewer));
+      return;
+    }
     if (method === "GET" && path.join("/") === "discover") {
       const raw = collectTransportQuery(url.searchParams),
         keys = ["kind", "pageSize", "filters", "sequence", "after", "search"];
@@ -235,9 +257,53 @@ export const handleAuthorRequest = async (
       path.join("/") === "filter-options" &&
       service.discovery
     ) {
-      if (url.search) throw new InvalidInput();
-      reply(await service.discovery.filterOptions());
+      const kinds = url.searchParams.getAll("kind");
+      if (kinds.length > 1 || kinds.length !== url.searchParams.size)
+        throw new InvalidInput();
+      const kind = parsed(catalogKindSchema, kinds[0] ?? "inscription");
+      reply(await service.discovery.filterOptions(kind));
       return;
+    }
+    // timeline-posts-v1: the posts attached to timeline rows, per viewer.
+    // `post-counts` is itself a valid entry id, so it is reserved, as
+    // `manifest` below is: no `timeline/{entryId}` route may join them.
+    if (method === "GET" && path[0] === "timeline") {
+      if (path.length === 2 && path[1] === "post-counts") {
+        if (url.search) throw new InvalidInput();
+        reply(await service.timelinePostCounts(viewer));
+        return;
+      }
+      if (path.length === 3 && path[2] === "posts") {
+        const entryId = parsed(timelineEntryIdSchema, path[1]);
+        reply(await service.timelineEntryPosts(entryId, viewer, query()));
+        return;
+      }
+    }
+    // home-timeline-v1, timeline-fast-load-v1: the list itself, the same for
+    // every admitted viewer and finished in memory; the service's mapper
+    // validated it. Whole for installed apps, else a manifest and the parts it
+    // names; a part that is not in the current list is not found.
+    if (method === "GET" && path[0] === "timeline" && timeline !== undefined) {
+      const kept = () => {
+        if (url.search) throw new InvalidInput();
+        return timeline.read();
+      };
+      if (path.length === 1) {
+        const { list } = await kept();
+        sendEncodedJson(request, response, list, revalidated);
+        return;
+      }
+      if (path.length === 2 && path[1] === "manifest") {
+        const { manifest } = await kept();
+        sendEncodedJson(request, response, manifest, revalidated);
+        return;
+      }
+      if (path.length === 3 && path[1] === "parts") {
+        const part = (await kept()).parts.get(path[2]!);
+        if (part === undefined) throw new CommunityNotFoundError();
+        sendEncodedJson(request, response, part, immutable);
+        return;
+      }
     }
     if (
       method === "GET" &&
@@ -245,7 +311,9 @@ export const handleAuthorRequest = async (
       path[0] === "content" &&
       (path[1] === "catalog" || path[1] === "work") &&
       path[2] &&
-      (path[3] === "card" || path[3] === "state")
+      (path[3] === "card" ||
+        path[3] === "state" ||
+        path[3] === "timeline-entry")
     ) {
       if (url.search) throw new InvalidInput();
       let id: string;
@@ -257,6 +325,12 @@ export const handleAuthorRequest = async (
       const target = parsed(contentIdentitySchema, { type: path[1], id });
       if (path[3] === "card") {
         reply(await service.card(target, viewer));
+        return;
+      }
+      // timeline-posts-v1: the row a visible work is attached to, or the row
+      // linking a published Catalog record (Catalog Detail's 帖子 section).
+      if (path[3] === "timeline-entry") {
+        reply(await service.contentTimelineEntry(target, viewer));
         return;
       }
       await service.assertTarget(target, viewer);
@@ -328,7 +402,7 @@ export const handleAuthorRequest = async (
         path[1] === "items" &&
         path[2] &&
         path.length === 4 &&
-        (path[3] === "like" || path[3] === "body")
+        (path[3] === "like" || path[3] === "body" || path[3] === "branch")
       ) {
         const actor = requireActor(),
           id = parsed(catalogCommentIdSchema, path[2]);
@@ -339,6 +413,16 @@ export const handleAuthorRequest = async (
           return;
         }
         if (method === "DELETE" && path[3] === "body") {
+          parsed(requestIdentitySchema, await body());
+          // Older clients explicitly tell the author that replies will be kept.
+          sendApiError(
+            response,
+            "CONFLICT",
+            "页面版本已更新，请刷新页面后重新确认删除。",
+          );
+          return;
+        }
+        if (method === "DELETE" && path[3] === "branch") {
           await discussion.deleteDiscussionBody(
             actor,
             id,
@@ -434,12 +518,30 @@ export const handleAuthorRequest = async (
     }
     if (method === "GET" && path[0] === "authors" && path[1]) {
       if (path.length === 2) {
-        if (url.search) throw new InvalidInput();
-        reply(await service.profile(path[1], viewer));
+        if (!url.search) reply(await service.profile(path[1], viewer));
+        else if (
+          url.searchParams.size === 1 &&
+          url.searchParams.get("view") === "badge"
+        )
+          reply(await service.port.readAuthorBadge(path[1], viewer));
+        else throw new InvalidInput();
         return;
       }
       if (path.length === 3 && path[2] === "works") {
-        reply(await service.port.listWorks(path[1], viewer, query()));
+        if (!url.searchParams.has("view"))
+          reply(await service.port.listWorks(path[1], viewer, query()));
+        else {
+          const params = new URLSearchParams(url.searchParams);
+          if (
+            params.getAll("view").length !== 1 ||
+            params.get("view") !== "cards"
+          )
+            throw new InvalidInput();
+          params.delete("view");
+          reply(
+            await service.port.listWorkCards(path[1], viewer, query(params)),
+          );
+        }
         return;
       }
       if (

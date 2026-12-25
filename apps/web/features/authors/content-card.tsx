@@ -6,6 +6,7 @@ import {
 import type { ContentCard as Card } from "@moya/contracts";
 import { CatalogCardMedia, CatalogProvinceBadge } from "../home/catalog-card";
 import type { CatalogCardVariant } from "../home/catalog-card";
+import { formatCatalogCardColophon } from "../home/catalog-card-meta";
 import { useFeedPostSlot, useMasonrySlot } from "../home/catalog-masonry";
 import { DesktopCardFrame } from "../home/desktop-card-frame";
 import type { MediaPriority } from "../media/responsive-media";
@@ -31,29 +32,51 @@ export const ContentCard = ({
   onMediaSettled,
   priority,
   variant = "feed",
+  openOnly,
+  shareTitle,
+  showCalligraphyPeriod = false,
 }: {
   item: Card;
+  openOnly?: boolean;
+  shareTitle?: string;
   onMediaSettled?: () => void;
   /** Set by the list for the first cards of the first visible page only. */
   priority?: MediaPriority | undefined;
   variant?: CatalogCardVariant;
+  showCalligraphyPeriod?: boolean;
 }) => {
   const label = contentLabel(item);
-  const shell = useProductShell(),
-    actions = useContentActions(item.target, label);
-  const post = useFeedPostSlot() && variant === "feed";
+  const shell = useProductShell();
+  const post = useFeedPostSlot() && variant === "feed" && !openOnly;
+  const actions = useContentActions(
+    item.target,
+    shareTitle ?? label,
+    post ? "row" : "menu",
+  );
   const excerpt = item.excerpt?.trim() ?? "";
   // A work without media is its text: no placeholder cover is invented (C07).
   const textOnly =
     item.target.type === "work" &&
     item.media === null &&
     (item.title !== "" || excerpt !== "");
-  const metadata = variant === "inscription" && item.kind === "inscription";
+  const metadata =
+    variant === "inscription" && item.kind === "inscription"
+      ? "碑刻"
+      : showCalligraphyPeriod && item.kind === "calligraphy"
+        ? ["书帖", item.periodLabel].filter(Boolean).join(" · ")
+        : null;
   const desktop = useMasonrySlot()?.desktop;
+  const desktopColophon =
+    desktop && item.target.type === "catalog"
+      ? formatCatalogCardColophon(item)
+      : undefined;
   if (desktop)
     return (
       <DesktopCardFrame
         title={item.title}
+        {...(desktopColophon === undefined
+          ? {}
+          : { colophon: desktopColophon })}
         metadata={[
           item.target.type === "work"
             ? "作品"
@@ -105,7 +128,7 @@ export const ContentCard = ({
           )
         }
         action={
-          shell.browseOnly ? (
+          openOnly || shell.browseOnly ? (
             <button
               type="button"
               aria-label={`打开${label}`}
@@ -210,7 +233,7 @@ export const ContentCard = ({
                     {excerpt}
                   </p>
                 )}
-                {metadata && <p className={styles.cardMetadata}>碑刻</p>}
+                {metadata && <p className={styles.cardMetadata}>{metadata}</p>}
               </div>
             )}
           </>
@@ -218,7 +241,7 @@ export const ContentCard = ({
         {item.target.type === "catalog" ? (
           <CatalogProvinceBadge province={item.province} />
         ) : null}
-        {shell.browseOnly === true ? (
+        {openOnly || shell.browseOnly === true ? (
           // Browse-only: a click opens Detail; no long-press menu.
           <button
             type="button"

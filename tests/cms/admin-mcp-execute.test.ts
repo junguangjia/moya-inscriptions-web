@@ -360,7 +360,6 @@ describe("the tool on the wire", () => {
     ["another inherited key", "__proto__"],
     ["a reserved surface", "users.update"],
     ["another reserved surface", "mcp-control.pause"],
-    ["a read", "list.catalogs"],
   ])("answers UNKNOWN_OP to %s, with near names", async (_label, op) => {
     const answer = await call({ requestId: requestId(), op, input: {} });
     expect(answer).toMatchObject({ ok: false, code: "UNKNOWN_OP" });
@@ -368,6 +367,16 @@ describe("the tool on the wire", () => {
     expect((answer.data as { nearest?: unknown }).nearest).toBeInstanceOf(
       Array,
     );
+  });
+
+  it("answers a read with the tool it runs on", async () => {
+    expect(
+      await call({ requestId: requestId(), op: "list.catalogs", input: {} }),
+    ).toMatchObject({
+      ok: false,
+      code: "WRONG_TOOL",
+      data: { tool: "admin_read" },
+    });
   });
 
   it("refuses an irreversible op by name, and an op not built yet as not built", async () => {
@@ -381,7 +390,7 @@ describe("the tool on the wire", () => {
     expect(
       await call({
         requestId: requestId(),
-        op: "community.moderate-comment",
+        op: "ops.master.requeue",
         input: {},
       }),
     ).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
@@ -409,6 +418,31 @@ describe("the tool on the wire", () => {
         selector: { listOp: "list.catalogs" },
       }),
     ).toMatchObject({ ok: false, code: "USE_PREVIEW" });
+    expect((await draftOf(draft.id)).revision).toBe(before);
+  });
+
+  it("refuses targets and a selector together, before any way on to a preview", async () => {
+    const draft = await seedDraft();
+    const before = (await draftOf(draft.id)).revision;
+    // admin_preview takes exactly one of the two, so no next could ever be followed.
+    for (const count of [1, 101]) {
+      const answer = await call({
+        requestId: requestId(),
+        op: "editorial.save-draft",
+        targets: Array.from({ length: count }, () => ({
+          id: draft.id,
+          expectedRevision: before,
+          content: { ...draft.identity, title: "Never" },
+        })),
+        selector: { listOp: "list.catalogs" },
+      });
+      expect(answer).toMatchObject({
+        ok: false,
+        code: "INPUT_INVALID",
+        issues: [{ path: ["selector"], code: "not_with_targets" }],
+      });
+      expect(answer.next).toBeUndefined();
+    }
     expect((await draftOf(draft.id)).revision).toBe(before);
   });
 });
@@ -630,6 +664,8 @@ describe("one save", () => {
       input,
     });
     expect(replay).toMatchObject({ ok: true, meta: { replayed: true } });
+    // Only a community write's replay carries the sentence on stored answers.
+    expect(replay.hint).toBeUndefined();
     expect(replay.data.already_applied).toEqual([draft.id]);
     expect(replay.data.results?.[0]).toMatchObject({
       revision: first.data.results?.[0]?.revision,

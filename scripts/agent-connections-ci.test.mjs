@@ -26,10 +26,29 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (file) =>
   readFileSync(new URL(file, new URL("../", import.meta.url)), "utf8");
 
-const STEP =
-  "Development OAuth consent, revocation and a real Backend tool read";
+// The mandatory run is on the PostgreSQL 16 service. The PostgreSQL 18 run stays
+// in the job behind the workflow's one switch, CI_POSTGRES_18, which the Owner
+// paused on 2026-11-05. Both run the login door, the one connection surface since
+// the 2026-11-29 Admin MCP consolidation amendment retired the read-only profile
+// these two steps first ran.
+const STEP = "Login door consent in two browsers and the official SDK client";
+const STEP_18 = "Login door consent and SDK client on PostgreSQL 18";
 const COMMAND = "pnpm test:cms:agent-connections --profile complete";
+const WEBKIT =
+  "pnpm --filter @moya/tests exec playwright install --with-deps webkit";
 const PRODUCTION_BROWSER = "pnpm test:cms:browser --profile complete";
+const PG16_URL =
+  "CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5433/cms_synthetic_test";
+const PG18_URL =
+  "CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5432/cms_synthetic_test";
+
+// One step's own lines: from its `- name:` line to the next step or the end.
+const stepOf = (job, name) => {
+  const at = job.indexOf(`      - name: ${name}\n`);
+  if (at < 0) return { at, body: "" };
+  const next = job.indexOf("\n      - ", at + 1);
+  return { at, body: job.slice(at, next < 0 ? undefined : next) };
+};
 
 const cmsJob = () => {
   const workflow = read(".github/workflows/ci.yml");
@@ -48,22 +67,49 @@ const cmsJob = () => {
 describe("the agent-connections acceptance runs in CI", () => {
   it("is a mandatory step of the cms job, after its browser preparation", () => {
     const job = cmsJob();
-    const step = job.indexOf(`- name: ${STEP}`);
+    const { at: step, body } = stepOf(job, STEP);
     assert.ok(step > 0, "the named step must exist");
     // After the Playwright install: the harness drives a real browser and
     // would otherwise fail on a missing one rather than on its own property.
     assert.ok(step > job.indexOf("playwright install --with-deps"));
-    // And after the Production Admin browser check, which keeps running
+    // And after BOTH Production Admin browser checks, which keep running
     // against a tree this harness has not touched.
-    assert.ok(step > job.indexOf(`run: ${PRODUCTION_BROWSER}`));
-    assert.ok(job.includes(`run: ${COMMAND}`));
+    assert.ok(step > job.lastIndexOf(`run: ${PRODUCTION_BROWSER}`));
+    // WebKit first, in the same run: the door's sequence runs in both engines.
+    assert.ok(
+      body.includes(`run: |\n          ${WEBKIT}\n          ${COMMAND}\n`),
+      "it installs WebKit and runs the acceptance",
+    );
+    // On the PostgreSQL 16 service, the minimum supported Production major.
+    assert.ok(body.includes(`${PG16_URL}\n`), "it uses the 5433 service");
+    assert.doesNotMatch(body, /:5432\//u, "not the PostgreSQL 18 service");
     // The COMPLETE profile, not a shorter one: the acceptance is the point.
     assert.doesNotMatch(job, /test:cms:agent-connections --profile feedback/u);
   });
 
+  it("keeps the PostgreSQL 18 run, behind the one switch only", () => {
+    const job = cmsJob();
+    const { at, body } = stepOf(job, STEP_18);
+    // Paused, not deleted: setting CI_POSTGRES_18 to "on" brings it back.
+    assert.ok(at > 0, "the PostgreSQL 18 run must still exist");
+    assert.ok(at < stepOf(job, STEP).at, "it precedes the mandatory run");
+    assert.ok(at > job.lastIndexOf(`run: ${PRODUCTION_BROWSER}`));
+    assert.ok(body.includes(`${PG18_URL}\n`), "it uses the 5432 service");
+    assert.ok(
+      body.includes(`run: |\n          ${WEBKIT}\n          ${COMMAND}\n`),
+    );
+    const conditions = [...body.matchAll(/^\s+if:\s*(.+)$/gmu)].map((match) =>
+      match[1].trim(),
+    );
+    assert.deepEqual(conditions, ["env.CI_POSTGRES_18 == 'on'"]);
+    assert.doesNotMatch(body, /continue-on-error|\|\|\s*true/u);
+    // Exactly these two runs, so a third copy cannot stand in for either.
+    assert.equal(job.split(`${COMMAND}\n`).length - 1, 2);
+  });
+
   it("cannot pass softly", () => {
     const job = cmsJob();
-    const at = job.indexOf(`- name: ${STEP}`);
+    const at = stepOf(job, STEP).at;
     // Without this the whole check passes vacuously when the step is gone:
     // `indexOf` answers -1, `slice(-1)` is one character, and none of the
     // patterns below match one character. Measured by deleting the step.
@@ -106,6 +152,44 @@ describe("the agent-connections acceptance runs in CI", () => {
     );
   });
 
+  it("runs the login door, the one profile, by the issuer's own default", () => {
+    const job = cmsJob();
+    const { body: step } = stepOf(job, STEP);
+    // `operator` is the issuer's default now, and a retired value is refused at
+    // its startup, so neither step names the setting.
+    assert.doesNotMatch(job, /AGENT_AUTHORIZATION_PROFILE/u);
+    assert.match(
+      step,
+      /CMS_TEST_DATABASE_URL: \S+:5433\/cms_synthetic_test\n/u,
+    );
+
+    const harness = read("scripts/editorial/verify-agent-connections.mjs");
+    // The Admin refuses to compose unless these two names agree.
+    assert.match(
+      harness,
+      /AGENT_AUTHORIZATION_ENVIRONMENT: session\.env\.CMS_ENVIRONMENT,/u,
+    );
+    assert.doesNotMatch(harness, /\bOPERATOR\b/u);
+    for (const child of [
+      "tests/cms/agent-connections-browser.mjs",
+      "tests/cms/agent-connections-generic-client.mjs",
+    ])
+      assert.match(
+        read(child),
+        /^await operatorAcceptance\(\);\nprocess\.exit\(\);$/mu,
+        child,
+      );
+    // Compared exactly, in both engines, so a skipped stage is a failure.
+    assert.ok(harness.includes('["chromium", "webkit"].flatMap'));
+    assert.ok(harness.includes("GENERIC_CLIENT_RESULT_INCOMPLETE"));
+    // The major the step names is held by the harness, not by the port alone.
+    assert.match(step, /TEST_DATABASE_EXPECTED_VERSION_NUM: "160015"\n/u);
+    assert.match(
+      harness,
+      /process\.env\.TEST_DATABASE_EXPECTED_VERSION_NUM;[\s\S]{0,400}throw new Error\("AGENT_CONNECTIONS_POSTGRES_VERSION_MISMATCH"\)/u,
+    );
+  });
+
   it("keeps the Production Admin browser coverage it was added beside", () => {
     const job = cmsJob();
     assert.ok(job.includes(`run: ${PRODUCTION_BROWSER}`));
@@ -114,6 +198,12 @@ describe("the agent-connections acceptance runs in CI", () => {
         "Native Owner create, publish, autosave, batch approval and restore",
       ),
     );
+    // The one that runs while PostgreSQL 18 is paused: unconditional, 5433.
+    const pg16 = stepOf(job, "Native Owner browser flow on PostgreSQL 16");
+    assert.ok(pg16.at > 0, "the PostgreSQL 16 Owner browser flow must exist");
+    assert.ok(pg16.body.includes(`${PG16_URL}\n`));
+    assert.ok(pg16.body.includes(`run: ${PRODUCTION_BROWSER}\n`));
+    assert.doesNotMatch(pg16.body, /^\s+if:/mu);
     // Two harnesses, two claims, neither standing in for the other. The
     // production one boots the STANDALONE build, where every
     // Development-gated surface is absent from the emitted JavaScript rather
@@ -147,6 +237,7 @@ describe("the agent-connections acceptance runs in CI", () => {
       "scripts/editorial/verify-agent-connections.mjs",
       "scripts/editorial/agent-connections-backend.mjs",
       "tests/cms/agent-connections-browser.mjs",
+      "tests/cms/agent-connections-operator-kit.mjs",
       "services/agent-authorization/src/main.ts",
       "apps/admin/src/agent-connections/resource.ts",
     ]) {
@@ -155,13 +246,14 @@ describe("the agent-connections acceptance runs in CI", () => {
     }
   });
 
-  it("fails acceptance when the Backend read did not happen", () => {
+  it("fails acceptance when a stage was skipped, and asserts its target first", () => {
     const harness = read("scripts/editorial/verify-agent-connections.mjs");
-    // The gate itself, by its literal text: a summary that does not say
-    // VERIFIED throws, whatever the earlier stages reported.
-    assert.match(
-      harness,
-      /summary\.backendToolRead !== "VERIFIED"\)\s*\n?\s*throw new Error\("BACKEND_TOOL_READ_NOT_VERIFIED"\)/u,
+    // A browser run that reported fewer stages than the exact sequence fails,
+    // whatever the stages it did report said.
+    assert.ok(
+      harness.includes(
+        'throw new Error("AGENT_CONNECTIONS_RESULT_INCOMPLETE")',
+      ),
     );
     // The target is asserted disposable before the first DDL, like every
     // other entry point that issues DDL.
@@ -179,23 +271,16 @@ describe("the agent-connections acceptance runs in CI", () => {
     const ddl = harness.indexOf("control.query(`CREATE DATABASE");
     assert.ok(marker > 0 && ddl > 0, "both anchors must exist");
     assert.ok(marker < ddl, "that assertion must precede CREATE DATABASE");
-    // And the three read stages are part of the exact expected sequence.
-    for (const stage of [
-      "backend-read-returns-the-seeded-record",
-      "backend-read-denied-after-disconnect",
-      "backend-read-restored-by-fresh-consent",
-    ])
-      assert.ok(harness.includes(`"${stage}"`), stage);
+    // And the restart check is part of the run.
+    assert.ok(harness.includes('"restart-preserves-the-result"'));
 
-    // The two children that carry the generic-interoperability evidence are
-    // started by the harness and their failure is a hard failure. Named here
-    // so deleting either is caught by a dependency-free script test rather
-    // than by noticing the stage count dropped.
+    // The child that carries the generic-interoperability evidence is started
+    // by the harness and its failure is a hard failure. Named here so deleting
+    // it is caught by a dependency-free script test rather than by noticing the
+    // stage count dropped. (The callback-policy child ran under the retired
+    // read-only profile; agent-operator-flow-cases.ts drives each listed
+    // client's callbacks against the real provider.)
     for (const [child, code] of [
-      [
-        "tests/cms/agent-connections-callback-policy.mjs",
-        "CALLBACK_POLICY_CHECK_FAILED",
-      ],
       [
         "tests/cms/agent-connections-generic-client.mjs",
         "GENERIC_CLIENT_CHECK_FAILED",

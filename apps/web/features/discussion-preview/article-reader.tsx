@@ -374,6 +374,7 @@ function PagedArticleReader({
                         !inline &&
                         shell.activeEditor === null &&
                         shell.activeProfile === null &&
+                        !shell.activeContent &&
                         !shell.settingsOpen,
                       overlayTarget,
                     })

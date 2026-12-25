@@ -95,7 +95,22 @@ describe("#358 private image transport", () => {
     const head = await fetch(url, { method: "HEAD" });
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");
-    expect(resolve).toHaveBeenCalledTimes(2);
+    const rangeHeaders = { Range: "bytes=0-2" };
+    const rangedGet = await fetch(url, { headers: rangeHeaders });
+    expect(rangedGet.status).toBe(206);
+    expect(rangedGet.headers.get("Content-Range")).toBe("bytes 0-2/3");
+    expect(rangedGet.headers.get("Content-Type")).toBe("image/webp");
+    expect(new Uint8Array(await rangedGet.arrayBuffer())).toEqual(
+      Uint8Array.from([1, 2, 3]),
+    );
+    const rangedHead = await fetch(url, {
+      method: "HEAD",
+      headers: rangeHeaders,
+    });
+    expect(rangedHead.status).toBe(206);
+    expect(rangedHead.headers.get("Content-Range")).toBe("bytes 0-2/3");
+    expect(await rangedHead.text()).toBe("");
+    expect(resolve).toHaveBeenCalledTimes(4);
     allowed = false;
     expect((await fetch(url)).status).toBe(404);
     allowed = true;

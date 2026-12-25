@@ -59,6 +59,10 @@ export const eraseAccount = async (
     [userId, input.displayName, atIso],
   );
   if (ended.rowCount !== 1) throw new Error("Account is not active");
+  await client.query(
+    "DELETE FROM community.discover_queues WHERE viewer_id=$1",
+    [userId],
+  );
   // Every phone and email is free for an unrelated registration, and no
   // ciphertext of them stays in this account's challenges or handoffs.
   for (const table of ["auth_challenges", "auth_handoffs"])

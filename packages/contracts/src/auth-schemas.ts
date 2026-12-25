@@ -1,10 +1,8 @@
 import { z } from "zod";
 
 /**
- * Account and authentication DTOs. Masked contacts and capability flags only.
- * Raw email, phone, OTP and Session tokens are not part of these objects.
- * The one-time Session grant lives on the server-only schema below and is
- * removed by the same-origin Web route before it reaches browser JavaScript.
+ * Authentication commands and masked account security reads. Session-bearing
+ * results live alongside the public profile schema in schemas.ts.
  */
 
 export const authChannelSchema = z.enum(["email", "phone"]);

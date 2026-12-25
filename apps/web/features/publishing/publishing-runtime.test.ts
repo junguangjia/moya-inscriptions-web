@@ -1456,6 +1456,79 @@ describe("publishing runtime", () => {
     });
   });
 
+  it("sends 关联词条 on a new work's command and never in its content (timeline-posts-v1)", async () => {
+    const test = setup();
+    test.signIn(ACCOUNT);
+    test.runtime.startSession({
+      target: { type: "new", timelineEntryId: "row-yongping" },
+      saveMode: "saved",
+    });
+    const chosen = { ...content("题"), timelineEntryId: "row-yongping" };
+    test.runtime.edit(chosen);
+    const state = await test.runtime.submit(chosen);
+    expect(state?.status).toBe("confirmed");
+    const command = test.client.submit.mock.calls[0]![0] as unknown as {
+      readonly content: object;
+    };
+    expect(command).toMatchObject({ timelineEntryId: "row-yongping" });
+    expect("timelineEntryId" in command.content).toBe(false);
+    expect(command.content).toEqual(content("题"));
+  });
+
+  it("never names an entry for a post from a Thread's quick composer", async () => {
+    const test = setup();
+    test.signIn(ACCOUNT);
+    const threadId = `thread-${"3".repeat(32)}`;
+    test.runtime.startSession({
+      target: { type: "new", threadId, timelineEntryId: "row-yongping" },
+      saveMode: "saved",
+    });
+    const stray = { ...content("话题帖"), timelineEntryId: "row-yongping" };
+    test.runtime.edit(stray);
+    await test.runtime.submit(stray);
+    const command = test.client.submit.mock.calls[0]![0] as unknown as {
+      readonly content: object;
+    };
+    expect(command).toMatchObject({ threadId });
+    expect("timelineEntryId" in command).toBe(false);
+    expect("timelineEntryId" in command.content).toBe(false);
+  });
+
+  it("names no entry on the command of a submission without one", async () => {
+    const test = setup();
+    test.signIn(ACCOUNT);
+    test.runtime.startSession({ target: { type: "new" }, saveMode: "saved" });
+    test.runtime.edit(content("题"));
+    await test.runtime.submit(content("题"));
+    expect("timelineEntryId" in test.client.submit.mock.calls[0]![0]).toBe(
+      false,
+    );
+  });
+
+  it("never names an entry when a published work is updated", async () => {
+    const test = setup();
+    test.signIn(ACCOUNT);
+    const workId = `work-${"9".repeat(32)}`;
+    const stray = { ...content("旧作"), timelineEntryId: "row-yongping" };
+    test.runtime.startSession({
+      target: { type: "work", id: workId },
+      saveMode: "saved",
+      draft: {
+        ...draftOf(content("旧作")),
+        kind: "edit",
+        workId,
+        baseRevisionId: `work-revision-${"8".repeat(32)}`,
+      },
+    });
+    test.runtime.edit(stray);
+    await test.runtime.submit(stray);
+    const command = test.client.submit.mock.calls[0]![0] as unknown as {
+      readonly content: object;
+    };
+    expect("timelineEntryId" in command).toBe(false);
+    expect("timelineEntryId" in command.content).toBe(false);
+  });
+
   it("keeps a session while anything would be lost on leaving, and ends it only when nothing would", async () => {
     const test = setup();
     test.signIn(ACCOUNT);
@@ -2644,4 +2717,51 @@ describe("account deletion (account-deletion-v1)", () => {
       t.runtime.dispose();
     },
   );
+});
+
+describe("publishing runtime: a restored edit and new photos (#461)", () => {
+  it("a replayed selection keeps the restore pause; the author's next pick lifts it", async () => {
+    const first = setup();
+    first.signIn(ACCOUNT);
+    first.runtime.startSession({ target: { type: "new" }, saveMode: "saved" });
+    first.runtime.edit(content("restored"));
+    // The first photo was still being prepared when the page went away…
+    await first.runtime.stageFiles([fileOf(jpeg({}))], "picker");
+    first.preprocessors[0]!.still.mockImplementation(
+      () => new Promise(() => {}),
+    );
+    first.runtime.confirmStaging();
+    await settle();
+    expect(first.runtime.manager()!.getSnapshot().items[0]!.phase).toBe(
+      "preprocessing",
+    );
+    // …and a second pick had been read but not yet confirmed.
+    await first.runtime.stageFiles([fileOf(jpeg({}))], "picker");
+    const snapshot = first.runtime.checkpoint()!;
+    expect(snapshot.uploads).toHaveLength(1);
+    expect(snapshot.staging?.entries.length).toBe(1);
+    first.runtime.dispose();
+
+    const next = setup();
+    // Room for the author's third photo.
+    const limits = await next.client.limits();
+    next.client.limits.mockResolvedValue({ ...limits, maxItems: 3 });
+    next.signIn(ACCOUNT);
+    await next.runtime.restoreCheckpoint(snapshot);
+    await settle();
+    const manager = next.runtime.manager()!;
+    expect(manager.getSnapshot()).toMatchObject({
+      status: "paused",
+      pauseReason: "offline",
+    });
+    expect(manager.getSnapshot().items).toHaveLength(2);
+    expect(next.uploads.client.registerItem).not.toHaveBeenCalled();
+
+    await next.runtime.stageFiles([fileOf(jpeg({}))], "picker");
+    expect(next.runtime.confirmStaging().ok).toBe(true);
+    await settle();
+    expect(manager.getSnapshot().status).toBe("active");
+    expect(next.uploads.client.registerItem).toHaveBeenCalledTimes(3);
+    next.runtime.dispose();
+  });
 });

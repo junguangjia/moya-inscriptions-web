@@ -226,6 +226,35 @@ cancel or an account change keeps today's behavior and failure text.
 The 专题 editor's image uploads share this upload manager and get the same
 recovery (Issue #292 r2).
 
+### Native Standard upload recovery
+
+The Development client uses the existing publishing routes with a Bearer session
+and the active account assertion on commands. Keep the holder, item and
+component IDs, command request IDs and current transfer UUID in the account's
+local recovery record. An explicit Save Draft keeps the draft on the server. An
+unsaved session has the lease returned by the Backend. Renew it while it is in
+use and handle an expired holder before resuming its queue.
+
+Reconcile with `readMediaItem` after an unknown upload or reset answer. A
+received or verified component continues without another upload. If a successful
+read finds the previous transfer still receiving after the bounded confirmation
+window, call `resetMediaComponent` with that transfer's `x-upload-attempt` in
+`expectedAttempt`. The Backend compares the attempt while holding the component
+lock. On `409 upload_attempt_changed`, read again. If a reset response is lost,
+an exact retry returns its original snapshot without cancelling a later
+transfer. Use current item state to decide whether to send a new attempt with
+the full byte body. The explicit Web re-upload path continues to use its
+existing unguarded reset.
+
+Use `readMediaItemProgress` for processing, with the published polling delays. A
+ready Standard preview can still have pending high-resolution work. Continue
+polling while either result is pending. `retryMediaItemProcessing` works on
+eligible server-side high-resolution derivations. Persist the original
+submission `requestId` and immutable payload. Read `readWorkSubmissionReceipt`
+before resending an unconfirmed submission with the same identity. Backend
+validation, metadata stripping, processing and publication govern Standard
+uploads.
+
 ## Media paths and limits of proof
 
 Complete Live Photo originals reach the browser only through verified export

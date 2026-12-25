@@ -74,21 +74,17 @@ try {
     overrideAccess: true,
     data: { enableAPIKey: true, apiKey: restKey },
   });
+  // No tool ticks: the plugin's editorial tools are gone (amendment 2026-11-29), so
+  // on the plugin path this key reaches admin_whoami only. Callers use it as the
+  // automation MCP key a door must tell apart from the other credentials.
   await payload.create({
     collection: "payload-mcp-api-keys",
     overrideAccess: true,
     data: {
       user: automation.id,
-      label: "Synthetic Codex editorial",
+      label: "Synthetic automation",
       enableAPIKey: true,
       apiKey: bearer,
-      "payload-mcp-tool": {
-        editorialQuery: true,
-        editorialRead: true,
-        editorialSaveDraft: true,
-        editorialPublishApproved: true,
-        editorialBatchResults: true,
-      },
     },
   });
   await writeFile(

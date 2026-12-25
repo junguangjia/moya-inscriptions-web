@@ -43,14 +43,11 @@ key。
   service 与 explicit Public mapper。
 - `services/catalog-postgres`：private PostgreSQL adapter、queries、migration
   runner 与 required-ledger/readiness validation。
-- `services/catalog-importer`：private controlled importer；执行 strict
-  CSV 与 bounded XLSX parsing、canonical
-  convergence、diagnostics、dry-run、hash-bound approval 和 transactional
-  apply。
 - `services/public-api`：Public OpenAPI contract 与 deterministic
   generator；不启动 HTTP listener。
 - `packages/contracts`：Public DTO/query/error/ID/runtime
-  schema 的唯一来源，并隔离 server-only Catalog Import contracts。
+  schema 的唯一来源，并在 `internal/*` 隔离 server-only
+  editorial、community-operator 与 Admin MCP contracts。
 - `packages/image`：backend-only `StorageUrlResolver`
   implementations；不拥有 provider credential、upload 或 transport policy。
 - `packages/ui`、`packages/design-tokens`：共享 semantic
@@ -72,7 +69,7 @@ readFormalRequestContext()
 +
 loadProductionProductStates()
   ├── Home Discover
-  ├── Nearby unavailable
+  ├── Timeline manifest and first rows (the client loads the parts)
   ├── Topics unavailable
   ├── inscription page 1
   └── calligraphy page 1
@@ -108,8 +105,7 @@ canonical Formal root query/history journey.
 
 Development may combine truthful runtime records with explicit synthetic QA
 records. Their identities and media origins remain distinct. QA values never
-enter PostgreSQL, Public API, Contracts, importer, workbook, or Production
-runtime data.
+enter PostgreSQL, Public API, Contracts, or Production runtime data.
 
 - `/dev/t02p` and `/dev/t02p/qa` are Development-only React acceptance surfaces;
   Production returns 404. `/dev/community` (Development sign-in) and
@@ -177,8 +173,8 @@ Zod
 ```
 
 PostgreSQL persistence, read projection, explicit Public mapping, API
-population, `catalog-import/v2`, and the bounded T09-F1 React Detail
-presentation of every Content V1 field (PR #89) are implemented.
+population, and the bounded T09-F1 React Detail presentation of every Content V1
+field (PR #89) are implemented.
 
 ## Media boundary
 
@@ -225,24 +221,16 @@ explicit migration command
 ```
 
 Startup does not execute DDL. Supported PostgreSQL majors are 16 (the minimum
-Production major) and 18. CI runs both (16.15 and 18.4); local Compose uses
-18.4.
+Production major) and 18. CI runs 16.15; its 18.4 steps are paused behind
+`CI_POSTGRES_18` in `.github/workflows/ci.yml` since 2026-11-05. Local Compose
+uses 18.4.
 
-The controlled write path is:
-
-```text
-Owner XLSX or strict CSV
-  → versioned parse
-  → canonical envelope and hash
-  → validation and duplicate/diff dry-run
-  → hash-bound approval
-  → one PostgreSQL transaction
-  → operation audit
-```
-
-`catalog-import/v1` remains compatible. `catalog-import/v2` adds Content V1
-fields, ordered contributors, curated citations, citation scopes, and explicit
-`PRESERVE | REPLACE | CLEAR` collection semantics. Import is not publication.
+Catalog content is written only through Payload: the Admin, the editorial API
+(`/api/editorial/*`) and the Admin MCP. They share one validation contract
+(`@moya/contracts/internal/editorial`) and atomic stale-revision checks; saving
+a draft is not publication. The earlier CSV/XLSX `catalog-import` protocol and
+its importer were retired on 2026-11-29
+([amendment](governance/amendments/2026-11-29-catalog-import-retirement.md)).
 
 ## Production status and deployment authority
 
@@ -283,14 +271,17 @@ both, is never selected by `MOYA_CONTENT_SOURCE`, and runs only with the
 migration-privileged `APP_MIGRATION_DATABASE_URL`. Startup never performs DDL;
 the Backend only verifies each ledger read-only.
 
-Payload users hold three roles and are never public users: `owner`, `automation`
-and, by the 2026-11-03 Admin MCP amendment, `ai_operator`, which has authority
-only through an MCP key on `/api/mcp`, with no password login and no REST key.
-An MCP key binds only to `ai_operator` or `automation` and expires within 30
-days; a key bound to the Owner is refused. Accounts, MCP keys, the pause switch
-and audit records are reserved to an Owner browser session: a session cookie and
-no `Authorization` header. No key passes, an Owner REST key included, and
-neither does an Owner JWT in a header, so an ingress that forwards a browser's
+Payload users hold four roles and are never public users: `owner`, `automation`,
+by the 2026-11-03 Admin MCP amendment `ai_operator`, which has authority only
+through an MCP key on `/api/mcp`, with no password login and no REST key, and by
+the 2026-11-30 amendment `reviewer`, a colleague who signs in with a browser,
+reads every Admin area except the Owner-reserved surfaces and changes only their
+own password; a reviewer token in a header or a key grants nothing. An MCP key
+binds only to `ai_operator` or `automation` and expires within 30 days; a key
+bound to the Owner is refused. Accounts, MCP keys, the pause switch and audit
+records are reserved to an Owner browser session: a session cookie and no
+`Authorization` header. No key passes, an Owner REST key included, and neither
+does an Owner JWT in a header, so an ingress that forwards a browser's
 `Authorization` header to the Admin would lock the Owner out of them. Community
 V1 is the one approved social domain (Owner amendment 2026-09-11): public-user
 identity and Backend-owned sessions are implemented (Mission 2A, including the

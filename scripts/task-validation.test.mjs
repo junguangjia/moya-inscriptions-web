@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
-import { execPath as nodeExecPath, kill as killProcess } from "node:process";
+import process, {
+  execPath as nodeExecPath,
+  kill as killProcess,
+} from "node:process";
+import console from "node:console";
+import { setTimeout } from "node:timers";
 import { performance } from "node:perf_hooks";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import {
@@ -34,6 +39,8 @@ import {
   freshOutput,
   planFeedbackCommands,
   sourceFingerprint,
+  scriptFailureDiagnostics,
+  readScriptFailureDiagnostics,
   taskChecks,
   taskCommands,
   taskValidationBudget,
@@ -55,6 +62,7 @@ import {
   verificationBudgetMs,
   verificationCommands,
   verificationPlan,
+  verificationWorkspaces,
   viableCeiling,
 } from "./verify.mjs";
 import { SMOKE_PROFILES, smokeBudget, smokeOptions } from "./ci-e2e-smoke.mjs";
@@ -91,7 +99,7 @@ import { runWithinBudget } from "./verify.mjs";
 import { discoverWorkspaces } from "../tests/unit/architecture/workspace-scanner.ts";
 import { e2eProjects } from "../tests/e2e/support/e2e-report-integrity.ts";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = fileURLToPath(new NodeURL("../", import.meta.url));
 const read = (file) => readFileSync(join(root, file), "utf8");
 const sorted = (items) => [...items].sort();
 const flags = (plan) =>
@@ -101,6 +109,7 @@ const flags = (plan) =>
       "cms",
       "contracts",
       "apple",
+      "android",
       "harmony",
       "harmonyNativeValidation",
       "lightweight",
@@ -112,6 +121,7 @@ const expectedFlags = (overrides = {}) => ({
   cms: false,
   contracts: false,
   apple: false,
+  android: false,
   harmony: false,
   harmonyNativeValidation: "none",
   lightweight: true,
@@ -179,6 +189,13 @@ describe("task routing follows the complete changed-path set", () => {
         "apps/harmony/AGENTS.md",
         "apps/harmony/CLAUDE.md",
         "apps/harmony/README.md",
+        "apps/harmony/COPY.md",
+        "apps/harmony/PERFORMANCE.md",
+        "apps/harmony/parity/parity.json",
+        "scripts/harmony-tokens.mjs",
+        "scripts/harmony-assets.mjs",
+        "scripts/harmony-parity.mjs",
+        "scripts/verify-harmony.mjs",
       ],
       {},
     ],
@@ -283,6 +300,41 @@ describe("task routing follows the complete changed-path set", () => {
       ],
       {},
     ],
+    [
+      [
+        "scripts/release/release.py",
+        "scripts/release/release_host.py",
+        "scripts/release/README.md",
+        "scripts/release/tests/test_host.py",
+        "scripts/release/tests/fixtures/profile.example.json",
+        "scripts/release-tool.test.mjs",
+      ],
+      {},
+    ],
+    [
+      [
+        "scripts/intake/intake.py",
+        "scripts/intake/workbench.py",
+        "scripts/intake/README.md",
+        "scripts/intake/tests/test_manifest.py",
+        "scripts/intake/schema/manifest-v1.schema.json",
+        "scripts/intake/ui/app.js",
+        "scripts/intake/ui/style.css",
+        "scripts/intake/ui/index.html",
+        "scripts/intake-workbench.test.mjs",
+      ],
+      {},
+    ],
+    [
+      [
+        "scripts/curation/app.py",
+        "scripts/curation/model/requirements.lock",
+        "scripts/curation/templates/group.xml",
+        "scripts/curation.test.mjs",
+        "docs/curation/README.md",
+      ],
+      {},
+    ],
     [["turbo.json"], { web: true, cms: true, scope: "smoke" }],
     [["scripts/confidentiality-scan.mjs"], { web: true, scope: "smoke" }],
     [
@@ -301,7 +353,7 @@ describe("task routing follows the complete changed-path set", () => {
       { web: true, contracts: true, cms: true, scope: "smoke" },
     ],
     [
-      ["packages/contracts/src/internal/catalog-import/index.ts"],
+      ["packages/contracts/src/internal/editorial/fields.ts"],
       { web: true, cms: true, scope: "smoke" },
     ],
     [
@@ -398,6 +450,7 @@ describe("task routing follows the complete changed-path set", () => {
   it("routes the registered password and invitation operator scripts to full Web checks", () => {
     for (const script of [
       "scripts/provision-password-account.mjs",
+      "scripts/import-timeline.mjs",
       "scripts/manage-registration-invitations.mjs",
     ]) {
       for (const event of ["pull_request", "push", "local"]) {
@@ -648,6 +701,7 @@ const expectedNeeds = (plan) => ({
       cms: plan.cms,
       contracts: plan.contracts,
       apple: plan.apple,
+      android: plan.androidHosted,
     }).map(([job, applies]) => [
       job,
       { result: applies ? "success" : "skipped" },
@@ -660,6 +714,7 @@ describe("stable task and browser gates", () => {
     const plan = classifyTask([
       "apps/admin/src/action.ts",
       "apps/apple/App.swift",
+      "apps/android/ArtVenn/app/build.gradle.kts",
       "packages/contracts/src/catalog.ts",
     ]);
     const needs = expectedNeeds(plan);
@@ -854,7 +909,7 @@ describe("stable task and browser gates", () => {
 const workflowJobs = () => {
   const workflow = read(".github/workflows/ci.yml");
   const body = workflow.slice(workflow.indexOf("\njobs:\n") + 7);
-  const matches = [...body.matchAll(/^  ([\w-]+):\s*$/gm)];
+  const matches = [...body.matchAll(/^ {2}([\w-]+):\s*$/gm)];
   return {
     workflow,
     jobs: new Map(
@@ -866,7 +921,7 @@ const workflowJobs = () => {
   };
 };
 const jobNeeds = (body) => {
-  const line = body.match(/^    needs:[ \t]*(.*)$/m)?.[1] ?? "";
+  const line = body.match(/^ {4}needs:[ \t]*(.*)$/m)?.[1] ?? "";
   if (line.startsWith("["))
     return line
       .slice(1, line.indexOf("]"))
@@ -875,7 +930,7 @@ const jobNeeds = (body) => {
   if (line) return [line.trim()];
   return [
     ...(
-      body.match(/^    needs:\n((?:      - [\w-]+\n)+)/m)?.[1] ?? ""
+      body.match(/^ {4}needs:\n((?:      - [\w-]+\n)+)/m)?.[1] ?? ""
     ).matchAll(/- ([\w-]+)/g),
   ].map((match) => match[1]);
 };
@@ -997,17 +1052,91 @@ describe("the real CI wiring preserves required-check closure", () => {
     );
   });
 
-  it("runs the PostgreSQL integration and Payload suites on both supported majors", () => {
-    const { jobs } = workflowJobs();
+  // PostgreSQL 18 is paused in CI behind ONE workflow-level switch (Owner,
+  // 2026-11-05: Production runs 16 and no 18 upgrade is planned). These pins
+  // fail if the switch disappears, if a PostgreSQL 18 step runs without it,
+  // or if any PostgreSQL 16 step disappears or becomes conditional.
+  it("runs every PostgreSQL 16 check and keeps PostgreSQL 18 behind one switch", () => {
+    const { workflow, jobs } = workflowJobs();
     // One services entry: from its key to the next service key or the steps.
     const service = (body, name) =>
       body
         .split(`\n      ${name}:\n`)[1]
         ?.split(/\n {6}[\w-]+:\n|\n {4}steps:/u)[0] ?? "";
-    const pg16Marker =
-      /docker exec -i "\$\{\{ job\.services\.postgres16\.id \}\}" psql/u;
-    for (const job of ["test", "cms"]) {
+    // Each step as { name, condition, text }, comments dropped, so a comment
+    // can neither satisfy nor trip a pattern.
+    const steps = (body) =>
+      body
+        .slice(body.indexOf("\n    steps:\n"))
+        .split(/\n {6}- /u)
+        .slice(1)
+        .map((text) => {
+          const code = text.replaceAll(/^\s*#.*$/gmu, "");
+          return {
+            name: /^name: (.+)$/mu.exec(code)?.[1] ?? "",
+            condition: /^ {8}if: (.+)$/mu.exec(code)?.[1] ?? null,
+            text: code,
+          };
+        });
+    const ON = "env.CI_POSTGRES_18 == 'on'";
+    const NOT_ON = "env.CI_POSTGRES_18 != 'on'";
+
+    // The switch: one workflow-level value, currently "off". Turning
+    // PostgreSQL 18 back on is this value; update this pin with it.
+    const top = workflow.slice(0, workflow.indexOf("\njobs:\n"));
+    assert.match(top, /^env:\n {2}CI_POSTGRES_18: "off"\n/mu);
+    assert.equal(workflow.split("CI_POSTGRES_18:").length - 1, 1);
+    assert.match(top, /2026-11-05/u, "the comment dates the Owner's pause");
+    // Only the two exact forms test it, and only in step conditions (the env
+    // context is not available to a job-level `if:` at all).
+    for (const line of workflow
+      .split("\n")
+      .filter((text) => text.includes("CI_POSTGRES_18")))
+      assert.match(
+        line,
+        /^(?: {2}CI_POSTGRES_18: "off"| {8}if: env\.CI_POSTGRES_18 [!=]= 'on'|\s*#.*)$/u,
+        line,
+      );
+
+    const uses16 = (step) =>
+      /127\.0\.0\.1:5433\/|job\.services\.postgres16\.id/u.test(step.text);
+    // A verify.mjs database stage that names no database of its own inherits
+    // the test job's, which is the PostgreSQL 18 service.
+    const uses18 = (step) =>
+      /127\.0\.0\.1:5432\/|job\.services\.postgres\.id/u.test(step.text) ||
+      (/run: node scripts\/verify\.mjs (?:test|postgres)\b/u.test(step.text) &&
+        !uses16(step));
+    const expected = {
+      test: {
+        paused: [
+          "Mark the CI PostgreSQL service as a disposable test target",
+          "Complete CI test milestone",
+        ],
+        pg16: [
+          "Mark the CI PostgreSQL 16 service as a disposable test target",
+          "Complete CI test milestone on PostgreSQL 16",
+          "PostgreSQL 16 migrations and integration",
+        ],
+      },
+      cms: {
+        paused: [
+          "Mark the CI PostgreSQL service as a disposable test target",
+          "Real Payload migrations and PostgreSQL integration",
+          "Native Owner create, publish, autosave, batch approval and restore",
+          "Login door consent and SDK client on PostgreSQL 18",
+        ],
+        pg16: [
+          "Mark the CI PostgreSQL 16 service as a disposable test target",
+          "Real Payload migrations and PostgreSQL 16 integration",
+          "Admin MCP L0 at seeded scale on PostgreSQL 16",
+          "Native Owner browser flow on PostgreSQL 16",
+          "Login door consent in two browsers and the official SDK client",
+        ],
+      },
+    };
+    for (const [job, { paused, pg16 }] of Object.entries(expected)) {
       const body = jobs.get(job);
+      // Both service containers stay defined: re-enabling needs no edit here.
       assert.match(
         service(body, "postgres"),
         /image: postgres:18\.4-alpine\n/u,
@@ -1018,38 +1147,131 @@ describe("the real CI wiring preserves required-check closure", () => {
         /image: postgres:16\.15-alpine\n/u,
       );
       assert.match(service(body, "postgres16"), /- 5433:5432\n/u);
-      assert.match(body, pg16Marker, job);
+      const all = steps(body);
+      const names = all.map((step) => step.name);
+      for (const name of [...paused, ...pg16])
+        assert.equal(names.filter((n) => n === name).length, 1, name);
+      // Every step that reaches the PostgreSQL 18 service is paused by the
+      // switch, and the listed ones are exactly those steps.
+      assert.deepEqual(
+        all.filter(uses18).map((step) => step.name),
+        paused,
+        job,
+      );
+      for (const step of all.filter(uses18))
+        assert.equal(step.condition, ON, step.name);
+      // Every PostgreSQL 16 step runs unconditionally, except the milestone's
+      // PostgreSQL 16 twin, which runs exactly when the 18 milestone does not.
+      assert.deepEqual(
+        all.filter(uses16).map((step) => step.name),
+        pg16,
+        job,
+      );
+      for (const step of all.filter(uses16)) {
+        assert.ok(!uses18(step), `${step.name} must use one service only`);
+        assert.equal(
+          step.condition,
+          step.name === "Complete CI test milestone on PostgreSQL 16"
+            ? NOT_ON
+            : null,
+          step.name,
+        );
+      }
+      // Each service is marked disposable before the first step that uses it.
+      const first = (predicate) => all.findIndex(predicate);
+      const marker = (name) => names.indexOf(name);
+      assert.ok(
+        marker(
+          "Mark the CI PostgreSQL 16 service as a disposable test target",
+        ) === first(uses16),
+        job,
+      );
+      assert.ok(
+        marker("Mark the CI PostgreSQL service as a disposable test target") ===
+          first(uses18),
+        job,
+      );
     }
-    // test: the PostgreSQL 16 slice follows the unchanged PostgreSQL 18
-    // milestone, after its own disposable marker, against the 5433 service.
+
+    // test: the job-level database the paused milestone inherits is the 18
+    // service; its PostgreSQL 16 twin and the 16 slice name 5433 and 160015.
     const test = jobs.get("test");
-    const milestone = test.indexOf(
-      "run: node scripts/verify.mjs test --ci-milestone\n",
-    );
-    const pg16 = test.indexOf(
-      "run: node scripts/verify.mjs postgres --profile complete\n",
-    );
-    assert.ok(milestone > 0 && pg16 > milestone);
-    assert.ok(test.search(pg16Marker) > milestone);
-    assert.ok(test.search(pg16Marker) < pg16);
-    const pg16Step = test.slice(test.lastIndexOf("- name:", pg16), pg16);
+    const jobEnv = test.slice(0, test.indexOf("\n    services:\n") + 1);
     assert.match(
-      pg16Step,
-      /TEST_DATABASE_URL: postgresql:\/\/\S+@127\.0\.0\.1:5433\/moya_test\n/u,
+      jobEnv,
+      /^ {6}TEST_DATABASE_URL: postgresql:\/\/\S+@127\.0\.0\.1:5432\/moya_test\n/mu,
     );
-    assert.match(pg16Step, /TEST_DATABASE_EXPECTED_VERSION_NUM: "160015"\n/u);
-    // cms: Payload migrations/integration and the native Owner browser flow
-    // each run once more against the 5433 service, after its marker.
-    const cms = jobs.get("cms");
+    for (const name of [
+      "Complete CI test milestone on PostgreSQL 16",
+      "PostgreSQL 16 migrations and integration",
+    ]) {
+      const { text } = steps(test).find((step) => step.name === name);
+      for (const variable of ["DATABASE_URL", "TEST_DATABASE_URL"])
+        assert.match(
+          text,
+          new RegExp(
+            `^ {10}${variable}: postgresql://\\S+@127\\.0\\.0\\.1:5433/moya_test\\n`,
+            "mu",
+          ),
+          `${name}: ${variable}`,
+        );
+      assert.match(text, /TEST_DATABASE_EXPECTED_VERSION_NUM: "160015"\n/u);
+    }
+    const order = steps(test).map((step) => step.name);
+    assert.ok(
+      order.indexOf("Complete CI test milestone") <
+        order.indexOf("Complete CI test milestone on PostgreSQL 16") &&
+        order.indexOf("Complete CI test milestone on PostgreSQL 16") <
+          order.indexOf("PostgreSQL 16 migrations and integration"),
+    );
+    assert.ok(
+      steps(test)
+        .find(
+          (step) => step.name === "Complete CI test milestone on PostgreSQL 16",
+        )
+        .text.includes("run: node scripts/verify.mjs test --ci-milestone\n"),
+    );
+    assert.ok(
+      steps(test)
+        .find(
+          (step) => step.name === "PostgreSQL 16 migrations and integration",
+        )
+        .text.includes(
+          "run: node scripts/verify.mjs postgres --profile complete\n",
+        ),
+    );
+
+    // cms: Payload migrations/integration, the native Owner browser flow and
+    // the agent-connections acceptance each run against the 5433 service.
+    const cms = steps(jobs.get("cms"));
     const pg16Url =
       "CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5433/cms_synthetic_test\n";
-    for (const command of [
-      "pnpm test:cms --profile complete",
-      "pnpm test:cms:browser --profile complete",
+    for (const [name, command] of [
+      [
+        "Real Payload migrations and PostgreSQL 16 integration",
+        "pnpm test:cms --profile complete",
+      ],
+      [
+        "Native Owner browser flow on PostgreSQL 16",
+        "pnpm test:cms:browser --profile complete",
+      ],
     ]) {
-      const step = cms.indexOf(`${pg16Url}        run: ${command}\n`);
-      assert.ok(step > cms.search(pg16Marker), command);
+      const { text } = cms.find((step) => step.name === name);
+      assert.ok(text.includes(pg16Url), name);
+      assert.ok(text.includes(`run: ${command}\n`), name);
     }
+    // The agent-connections acceptance installs WebKit first, in the same run.
+    const door = cms.find(
+      (step) =>
+        step.name ===
+        "Login door consent in two browsers and the official SDK client",
+    );
+    assert.ok(door.text.includes(pg16Url));
+    assert.ok(
+      door.text.includes(
+        "          pnpm test:cms:agent-connections --profile complete\n",
+      ),
+    );
   });
 
   it("prepares every internal Admin runtime dependency before the native CMS build", () => {
@@ -1514,48 +1736,47 @@ describe("instructions and JS workspace boundaries support either tool", () => {
     assert.doesNotMatch(globalIgnores, /["']apps\/\*\*["']/);
   });
 
-  it("discovers JS workspaces with Apple or Harmony absent or present, and retains other manifest failures", async (t) => {
+  it("skips native app directories in both JS scanners and retains missing-manifest failures", async (t) => {
     const directory = temporary(t);
-    for (const workspace of [
-      "tests",
-      "apps/web",
-      "packages/contracts",
-      "services/api",
-      "services/apple",
-    ])
+    const names = new Map([
+      ["tests", "@moya/tests"],
+      ["apps/web", "web"],
+      ["packages/contracts", "@moya/contracts"],
+      ["services/api", "@moya/api"],
+      ["services/android", "@moya/android-service"],
+    ]);
+    for (const [workspace, name] of names)
+      put(directory, `${workspace}/package.json`, JSON.stringify({ name }));
+    put(directory, "apps/web/src/index.ts", "export const value = 1;\n");
+    const expected = sorted(names.values());
+    const assertWorkspaces = async () => {
+      assert.deepEqual(verificationWorkspaces(directory), expected);
+      const workspaces = await discoverWorkspaces(directory);
+      assert.deepEqual(
+        sorted(workspaces.map((workspace) => workspace.manifest.name)),
+        expected,
+      );
+    };
+
+    await assertWorkspaces();
+    for (const native of ["apple", "android", "harmony"])
+      mkdirSync(join(directory, "apps", native));
+    await assertWorkspaces();
+    for (const native of ["apple", "android", "harmony"])
       put(
         directory,
-        `${workspace}/package.json`,
-        JSON.stringify({ name: workspace }),
+        `apps/${native}/package.json`,
+        "Native project: no JS manifest",
       );
-    put(directory, "apps/web/src/index.ts", "export const value = 1;\n");
-    const before = await discoverWorkspaces(directory);
-    assert.deepEqual(
-      sorted(before.map((workspace) => workspace.manifest.name)),
-      [
-        "apps/web",
-        "packages/contracts",
-        "services/api",
-        "services/apple",
-        "tests",
-      ],
-    );
-    put(
-      directory,
-      "apps/apple/package.json",
-      "Native project: not a JS manifest",
-    );
-    put(
-      directory,
-      "apps/harmony/package.json",
-      "Native project: not a JS manifest",
-    );
-    const after = await discoverWorkspaces(directory);
-    assert.deepEqual(after, before);
+    await assertWorkspaces();
+
     mkdirSync(join(directory, "apps/unexpected"));
+    assert.throws(() => verificationWorkspaces(directory), { code: "ENOENT" });
     await assert.rejects(discoverWorkspaces(directory), { code: "ENOENT" });
     rmSync(join(directory, "apps/unexpected"), { recursive: true });
-    mkdirSync(join(directory, "packages/apple"));
+
+    mkdirSync(join(directory, "packages/android"));
+    assert.throws(() => verificationWorkspaces(directory), { code: "ENOENT" });
     await assert.rejects(discoverWorkspaces(directory), { code: "ENOENT" });
   });
 });
@@ -1597,7 +1818,7 @@ describe("scoped validation commands and private output", () => {
     const ready = join(directory, "ready"),
       cleaned = join(directory, "cleaned");
     const childCode = `const fs=require('node:fs');process.on('SIGINT',()=>setTimeout(()=>{fs.writeFileSync(process.argv[2],'cleaned');process.exit(0)},100));fs.writeFileSync(process.argv[1],'ready');setInterval(()=>{},1000);`;
-    const driver = `import {runWithinBudget} from ${JSON.stringify(new URL("./verify.mjs", import.meta.url).href)}; const r=await runWithinBudget([[process.execPath,'-e',${JSON.stringify(childCode)},${JSON.stringify(ready)},${JSON.stringify(cleaned)}]],{budgetMs:3000,graceMs:500,stdio:'ignore'});process.exitCode=r.code;`;
+    const driver = `import {runWithinBudget} from ${JSON.stringify(new NodeURL("./verify.mjs", import.meta.url).href)}; const r=await runWithinBudget([[process.execPath,'-e',${JSON.stringify(childCode)},${JSON.stringify(ready)},${JSON.stringify(cleaned)}]],{budgetMs:3000,graceMs:500,stdio:'ignore'});process.exitCode=r.code;`;
     const wrapper = spawn(
       process.execPath,
       ["--input-type=module", "-e", driver],
@@ -1606,7 +1827,9 @@ describe("scoped validation commands and private output", () => {
     t.after(() => {
       try {
         wrapper.kill("SIGKILL");
-      } catch {}
+      } catch {
+        /* The synthetic process may already have exited. */
+      }
     });
     const exited = new Promise((accept) =>
       wrapper.once("exit", (code) => accept(code)),
@@ -1638,7 +1861,7 @@ describe("scoped validation commands and private output", () => {
     const directory = temporary(t);
     const ready = join(directory, "nested-ready"),
       cleaned = join(directory, "nested-cleaned");
-    const moduleUrl = new URL("./verify.mjs", import.meta.url).href;
+    const moduleUrl = new NodeURL("./verify.mjs", import.meta.url).href;
     const grandchild = `require('node:fs').writeFileSync(process.argv[1],'ready');process.on('SIGINT',()=>{});setInterval(()=>{},1000);`;
     const inner = `import {runWithinBudget} from ${JSON.stringify(moduleUrl)};import {writeFileSync} from 'node:fs';const r=await runWithinBudget([[process.execPath,'-e',${JSON.stringify(grandchild)},${JSON.stringify(ready)}]],{budgetMs:3000,graceMs:100,stdio:'ignore'});await new Promise(r=>setTimeout(r,250));writeFileSync(${JSON.stringify(cleaned)},'cleaned');process.exitCode=r.code;`;
     const outer = `import {runWithinBudget} from ${JSON.stringify(moduleUrl)};const r=await runWithinBudget([[process.execPath,'--input-type=module','-e',${JSON.stringify(inner)}]],{budgetMs:4000,graceMs:700,stdio:'ignore'});process.exitCode=r.code;`;
@@ -1650,7 +1873,9 @@ describe("scoped validation commands and private output", () => {
     t.after(() => {
       try {
         wrapper.kill("SIGKILL");
-      } catch {}
+      } catch {
+        /* The synthetic process may already have exited. */
+      }
     });
     const exited = new Promise((accept) =>
       wrapper.once("exit", (code) => accept(code)),
@@ -2352,8 +2577,10 @@ try {
  if(mode==='old') {
   // Exact faulty r2 mechanism: kill the child at timeout, then still await
   // execFile's callback/pipe EOF. Short fixture, not a historical root-cause claim.
-  result=await new Promise(resolve=>{let timedOut=false;const child=execFile(process.execPath,['-e',fixture],{encoding:'utf8'},(error,stdout)=>{clearTimeout(timer);resolve({stdout,evidence:{deadlineExpired:timedOut,durationMs:performance.now()-started,callbackCode:error?.code??0}})});const timer=setTimeout(()=>{timedOut=true;child.kill('SIGKILL')},120)});
- } else result=await runAppleCommand(process.execPath,['-e',fixture],{deadline:started+500,outputFd,maxOutputBytes:mode==='output'?128:4096,onSpawn:own,onOutcome:()=>{notified++},registerCancel:cancel=>{if(cancel)staleCancel=cancel}});
+  // The 120ms timer starts once the grandchild holding the pipe is up (READY),
+  // so a slow runner's process startup cannot fire it before the pipe is held.
+  result=await new Promise(resolve=>{let timedOut=false,killedAtMs,timer;const child=execFile(process.execPath,['-e',fixture],{encoding:'utf8'},(error,stdout)=>{clearTimeout(timer);resolve({stdout,evidence:{deadlineExpired:timedOut,durationMs:performance.now()-started,killedAtMs,callbackCode:error?.code??0}})});child.stdout.on('data',chunk=>{if(timer===undefined&&String(chunk).includes('READY'))timer=setTimeout(()=>{timedOut=true;killedAtMs=performance.now()-started;child.kill('SIGKILL')},120)})});
+ } else result=await runAppleCommand(process.execPath,['-e',fixture],{deadline:started+(mode==='pipes'?1500:500),outputFd,maxOutputBytes:mode==='output'?128:4096,onSpawn:own,onOutcome:()=>{notified++},registerCancel:cancel=>{if(cancel)staleCancel=cancel}});
  if(outputFd!==undefined){closeSync(outputFd);if(!readFileSync(log,'utf8').includes('READY'))throw Error('Missing private native output')}
  const immutable=JSON.stringify(result);
  if(mode==='race'){staleCancel();staleCancel();await delay(180)}
@@ -2444,16 +2671,20 @@ describe("Apple real-child deadlines and lifetime", () => {
   it("reproduces the old pipe-EOF deadline failure and proves the repaired owned-group path", (t) => {
     const old = realAppleFixture(t, "old");
     assert.equal(old.result.evidence.deadlineExpired, true);
+    // The grandchild keeps the pipe for 700ms after READY; the timer fires 120ms
+    // after READY, so the callback still waits for pipe EOF well past it.
     assert.ok(
-      old.result.evidence.durationMs > 500,
-      "r2 mechanism exceeds its 120ms timer",
+      old.result.evidence.durationMs - old.result.evidence.killedAtMs > 300,
+      "r2 mechanism waits for pipe EOF past its 120ms timer",
     );
     const corrected = realAppleFixture(t, "pipes");
     assert.match(corrected.result.stdout, /READY/u);
     assert.equal(corrected.result.evidence.exitCode, 0);
     assert.equal(corrected.result.evidence.teardown.status, "CONFIRMED");
     assert.equal(corrected.result.evidence.outputComplete, true);
-    assert.ok(corrected.result.evidence.durationMs < 500);
+    // It returns on the observed exit and group teardown, not on its deadline
+    // (1500ms here, so a slow runner's two process startups fit).
+    assert.equal(corrected.result.evidence.deadlineExpired, false);
   });
   it("returns bounded non-PASS for unconfirmed escaped-pipe teardown and bounded output overflow", (t) => {
     for (const mode of ["escaped", "native-escaped"]) {
@@ -3108,6 +3339,212 @@ describe("explicit validation profiles and nested deadlines", () => {
     assert.notEqual(
       sourceFingerprint({ ...summary.contentBefore, head: "other" }),
       summary.sourceFingerprint,
+    );
+  });
+
+  it("publishes bounded failing Node case metadata without assertion bodies or private locations", () => {
+    const tap = `TAP version 13
+# not ok 99 - console text
+# Subtest: suite
+    not ok 1 - safe leaf
+      ---
+      location: '${root}/scripts/ci-task-scope.test.mjs:12:3'
+      error: |-
+        PRIVATE_ASSERTION_203.0.113.9
+        not ok 88 - forged body
+        location: '${root}/scripts/fake.test.mjs:1:1'
+      expected: 'PRIVATE_EXPECTED'
+      actual: 'PRIVATE_ACTUAL'
+      stack: 'PRIVATE_STACK'
+      code: 'ERR_ASSERTION'
+      failureType: 'testCodeFailure'
+      ...
+not ok 1 - suite
+  ---
+  location: '${root}/scripts/ci-task-scope.test.mjs:1:1'
+  code: 'ERR_TEST_FAILURE'
+  failureType: 'subtestsFailed'
+  ...
+not ok 2 - future # TODO later
+not ok 3 - skip # SKIP planned
+not ok 4 - external location
+  ---
+  location: '/private/not-repository.test.mjs:3:2'
+  code: 'ERR_ASSERTION'
+  ...
+not ok 5 - traversal location
+  ---
+  location: '${root}/scripts/../scripts/fake.test.mjs:3:2'
+  code: 'ERR_ASSERTION'
+  ...
+not ok 6 - URL location
+  ---
+  location: 'https://example.invalid/outside?probe=PRIVATE:3:2'
+  code: 'ERR_ASSERTION'
+  ...
+# fail 4
+`;
+    const got = scriptFailureDiagnostics(tap, root);
+    assert.equal(got.available, true);
+    assert.equal(got.complete, true);
+    assert.deepEqual(got.failures[0], {
+      name: "safe leaf",
+      file: "scripts/ci-task-scope.test.mjs",
+      line: 12,
+      column: 3,
+      code: "ERR_ASSERTION",
+    });
+    assert.equal(got.failures.length, 4);
+    assert.ok(got.failures.slice(1).every((f) => !Object.hasOwn(f, "file")));
+    assert.doesNotMatch(
+      JSON.stringify(got),
+      /PRIVATE|203\.0\.113|forged|not-repository|https:|subtestsFailed/u,
+    );
+    assert.equal(
+      scriptFailureDiagnostics(
+        "TAP version 13\nnot ok 1 - unfinished\n  ---\n  code: ERR_ASSERTION",
+      ).available,
+      false,
+    );
+    assert.equal(
+      scriptFailureDiagnostics("not ok 1 - no TAP header").available,
+      false,
+    );
+  });
+
+  it("consumes excluded diagnostics, resynchronizes incomplete cases and normalizes file names", () => {
+    const tap = `TAP version 13
+not ok 1 - todo # TODO pending
+  ---
+  error: |-
+    not ok 88 - PRIVATE_VALUE
+      ---
+      code: ERR_ASSERTION
+      ...
+  ...
+ok 2 - skipped # SKIP pending
+  ---
+  error: |-
+    not ok 89 - PRIVATE_SKIP
+      ---
+      code: ERR_ASSERTION
+      ...
+  ...
+not ok 3 - incomplete
+not ok 4 - actual failure
+  ---
+  location: '${root}/scripts/ci-task-scope.test.mjs:2:1'
+  code: 'PRIVATE_CUSTOM_CODE'
+  ...
+not ok 5 - /private/PRIVATE_PATH.test.mjs
+  ---
+  code: ERR_ASSERTION
+  ...
+not ok 6 - ${root}/scripts/ci-task-scope.test.mjs
+  ---
+  code: ERR_TEST_FAILURE
+  ...
+# fail 3
+`;
+    const got = scriptFailureDiagnostics(tap, root);
+    assert.deepEqual(got.failures, [
+      {
+        name: "actual failure",
+        file: "scripts/ci-task-scope.test.mjs",
+        line: 2,
+        column: 1,
+      },
+      { name: "(external test file)", code: "ERR_ASSERTION" },
+      { name: "scripts/ci-task-scope.test.mjs", code: "ERR_TEST_FAILURE" },
+    ]);
+    assert.doesNotMatch(
+      JSON.stringify(got),
+      /PRIVATE|incomplete|todo|skipped/u,
+    );
+  });
+
+  it("reports unavailable oversized diagnostics and caps completed failure records", (t) => {
+    const directory = temporary(t);
+    const file = join(directory, "private.log");
+    writeFileSync(file, "x".repeat(2 * 1024 * 1024 + 1));
+    assert.equal(readScriptFailureDiagnostics(file).reason, "LOG_TOO_LARGE");
+    assert.equal(
+      readScriptFailureDiagnostics(join(directory, "missing")).reason,
+      "LOG_UNAVAILABLE",
+    );
+    const rows = Array.from(
+      { length: 23 },
+      (_, i) =>
+        `not ok ${i + 1} - synthetic ${i}\n  ---\n  code: ERR_ASSERTION\n  ...`,
+    ).join("\n");
+    const got = scriptFailureDiagnostics(
+      "TAP version 13\n" + rows + "\n# fail 23",
+    );
+    assert.equal(got.failures.length, 20);
+    assert.equal(got.omitted, 3);
+  });
+
+  it("retains FAIL and private output while returning safe child-test diagnostics in summary", async (t) => {
+    const directory = temporary(t);
+    const output = freshOutput(join(directory, "failed-script"), root);
+    const child =
+      "import {test} from 'node:test';import assert from 'node:assert/strict';test('synthetic failing child',()=>assert.equal('PRIVATE_ASSERTION_203.0.113.9','expected'))";
+    const fixture = join(directory, "child.test.mjs");
+    writeFileSync(fixture, child);
+    const launcher = join(directory, "launch.mjs");
+    // Test workers inherit NODE_TEST_CONTEXT. Model the real top-level CLI,
+    // without changing this parent's environment or any runner behavior.
+    writeFileSync(
+      launcher,
+      "import{spawnSync}from'node:child_process';const env={...process.env};delete env.NODE_TEST_CONTEXT;const c=spawnSync(process.execPath,['--test','--test-reporter=tap',process.argv[2]],{env,stdio:'inherit'});process.exit(c.status??1);",
+    );
+    const command = [process.execPath, launcher, fixture];
+    const budget = taskValidationBudget([
+      {
+        name: "script-tests",
+        profile: VALIDATION_PROFILES.scriptTests.name,
+        totalMs: VALIDATION_PROFILES.scriptTests.totalMs,
+        commands: [command],
+      },
+    ]);
+    const printed = [];
+    const previousLog = console.log;
+    console.log = (value) => printed.push(String(value));
+    try {
+      assert.equal(
+        await validate([command], output, { mode: "actual-diff" }, budget),
+        1,
+      );
+    } finally {
+      console.log = previousLog;
+    }
+    assert.doesNotMatch(printed.join("\n"), /PRIVATE_ASSERTION|203\.0\.113/u);
+    assert.equal(
+      JSON.parse(printed.at(-1)).checks[0].diagnostics.failures[0].name,
+      "synthetic failing child",
+    );
+
+    const summary = JSON.parse(
+      readFileSync(join(output, "summary.json"), "utf8"),
+    );
+    assert.equal(summary.result, "FAIL");
+    assert.equal(summary.executed[0].code, 1);
+    assert.equal(summary.contentUnchanged, true);
+    assert.equal(summary.totalMs, 120000);
+    assert.deepEqual(summary.executed[0].diagnostics.failures, [
+      { name: "synthetic failing child", code: "ERR_ASSERTION" },
+    ]);
+    assert.doesNotMatch(
+      JSON.stringify(summary),
+      /PRIVATE_ASSERTION|203\.0\.113/u,
+    );
+    assert.match(
+      readFileSync(join(output, "validation.private.log"), "utf8"),
+      /PRIVATE_ASSERTION_203\.0\.113\.9/u,
+    );
+    assert.equal(
+      statSync(join(output, "validation.private.log")).mode & 0o777,
+      0o600,
     );
   });
 

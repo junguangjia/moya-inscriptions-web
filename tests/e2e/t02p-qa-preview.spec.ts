@@ -259,8 +259,8 @@ const navigateTo = async (
 
 const selectHomeFeed = async (
   shell: Locator,
-  name: "发现" | "附近" | "碑刻" | "书帖",
-  feed: "discover" | "nearby" | "inscriptions" | "calligraphy",
+  name: "发现" | "时间轴" | "碑刻" | "书帖",
+  feed: "discover" | "timeline" | "inscriptions" | "calligraphy",
 ) => {
   await navigateTo(shell, "首页", "home");
   const home = shell.locator("[data-home-surface]");
@@ -532,13 +532,13 @@ test("hidden QA preserves existing scenario feed and topic entry parameters", as
 }) => {
   const { surface, shell } = await openQa(
     page,
-    "?qaChrome=hidden&scenario=nearby-demo&feed=nearby",
+    "?qaChrome=hidden&scenario=timeline-demo&feed=timeline",
   );
   await expectChrome(surface, "hidden");
-  await expect(surface).toHaveAttribute("data-home-scenario", "nearby-demo");
+  await expect(surface).toHaveAttribute("data-home-scenario", "timeline-demo");
   await expect(shell.locator("[data-home-surface]")).toHaveAttribute(
     "data-active-home-feed",
-    "nearby",
+    "timeline",
   );
   expect((await page.reload({ waitUntil: "domcontentloaded" }))?.status()).toBe(
     200,
@@ -547,7 +547,7 @@ test("hidden QA preserves existing scenario feed and topic entry parameters", as
   await expectChrome(surface, "hidden");
   await expect(shell.locator("[data-home-surface]")).toHaveAttribute(
     "data-active-home-feed",
-    "nearby",
+    "timeline",
   );
 
   const topicEntries = [];
@@ -658,10 +658,8 @@ test("Formal and clean Development do not consume the QA chrome parameter", asyn
           "[data-inscription-filter]:has([data-filter-trigger]), [data-user-trigger], [data-open-settings]",
         ),
       ).toHaveCount(0);
-      // The live 碑刻 filter is hidden (Owner decision 2026-10-09).
-      await expect(
-        page.locator("details[data-inscription-filter]"),
-      ).toHaveCount(0);
+      // The filter action is only present on the active live catalog lists.
+      await expect(page.locator("[data-catalog-filter]")).toHaveCount(0);
       // 我 mounts on first open, so its header trigger is not rendered yet.
       await expect(page.locator("[data-search-trigger]")).toHaveCount(
         path === "/" ? 2 : 0,
@@ -678,6 +676,9 @@ test("Formal and clean Development do not consume the QA chrome parameter", asyn
       const shell = page.locator("[data-product-shell]");
       await expect(shell).toHaveCount(1);
       await selectHomeFeed(shell, "碑刻", "inscriptions");
+      await expect(
+        shell.locator("[data-home-feed-panel] [data-catalog-filter]"),
+      ).toHaveCount(path === "/" ? 1 : 0);
       snapshots.push(await catalogSnapshot(shell));
     }
     expect(snapshots[1]).toEqual(snapshots[0]);

@@ -584,6 +584,31 @@ describe.each(["clean", "upgrade"])("notification App-role %s", (mode) => {
         (item) => item.commentId === waiting.id && item.available,
       ),
     ).toBe(true);
+    // Deleting a root comment also invalidates notifications for its cascaded replies.
+    const bobUnreadBefore = (await page(bob)).unread.comments;
+    const cascadeRoot = await comments.submitDiscussion(
+      { type: "work", id: work },
+      bob,
+      "将被作者删整楼的主评",
+    );
+    const cascadedReply = await comments.submitDiscussion(
+      { type: "work", id: work },
+      cara,
+      "将被主评级联删除的回复",
+      cascadeRoot.id,
+    );
+    await pump();
+    const replyNotice = (await page(bob)).items.find(
+      (item) => item.commentId === cascadedReply.id,
+    );
+    expect(replyNotice?.available).toBe(true);
+    expect((await page(bob)).unread.comments).toBe(bobUnreadBefore + 1);
+    await comments.deleteDiscussionBody(bob, cascadeRoot.id, randomUUID());
+    const afterCascade = await page(bob);
+    expect(
+      afterCascade.items.find((item) => item.id === replyNotice!.id),
+    ).toMatchObject({ available: false, unread: false, commentId: null });
+    expect(afterCascade.unread.comments).toBe(bobUnreadBefore);
   });
   it("validates real lookup identities and freezes Work mention references with immutable revisions", async () => {
     expect(
@@ -1207,6 +1232,79 @@ describe.each(["clean", "upgrade"])("notification App-role %s", (mode) => {
           ).list(own.id, "all", 50)
         ).unread,
       ).toEqual({ total: 0, likes: 0, comments: 0, mentions: 0 });
+
+      // Grouped likes expose the latest eligible delivery timestamp (never an
+      // earlier or withdrawn like), while preserving anti-spam on re-like.
+      const earlierLike = "2026-09-25T10:00:00.000Z";
+      const laterLike = "2026-09-25T16:30:00.000Z";
+      await setup!.query(
+        "UPDATE community.notification_deliveries SET delivered_at=$1 WHERE recipient_id=$2 AND action_key=$3",
+        [earlierLike, own.id, `work_like:${targetWork.id}:${firstActor.id}`],
+      );
+      await setup!.query(
+        "UPDATE community.notification_deliveries SET delivered_at=$1 WHERE recipient_id=$2 AND action_key=$3",
+        [laterLike, own.id, `work_like:${targetWork.id}:${lateActor.id}`],
+      );
+      expect(
+        (await freshService.list(own.id, "likes", 20)).items[0],
+      ).toMatchObject({
+        id: likeGroupId,
+        actorCount: 2,
+        createdAt: laterLike,
+      });
+
+      await authors.changeRelation(lateActor.id, "like", {
+        ...request(),
+        target: targetWork,
+        enabled: false,
+      });
+      await pump();
+      expect(
+        (await freshService.list(own.id, "likes", 20)).items[0],
+      ).toMatchObject({
+        id: likeGroupId,
+        actorCount: 1,
+        createdAt: earlierLike,
+      });
+
+      await authors.changeRelation(lateActor.id, "like", {
+        ...request(),
+        target: targetWork,
+        enabled: true,
+      });
+      await pump();
+      const reliked = await freshService.list(own.id, "likes", 20);
+      expect(reliked.unread).toEqual({
+        total: 0,
+        likes: 0,
+        comments: 0,
+        mentions: 0,
+      });
+      expect(reliked.items[0]).toMatchObject({
+        id: likeGroupId,
+        actorCount: 2,
+        createdAt: laterLike,
+      });
+
+      await authors.changeRelation(firstActor.id, "like", {
+        ...request(),
+        target: targetWork,
+        enabled: false,
+      });
+      await authors.changeRelation(lateActor.id, "like", {
+        ...request(),
+        target: targetWork,
+        enabled: false,
+      });
+      await pump();
+      expect(
+        (await freshService.list(own.id, "likes", 20)).items[0],
+      ).toMatchObject({
+        id: likeGroupId,
+        available: false,
+        actorCount: 0,
+        createdAt: laterLike,
+      });
     } finally {
       await setup!.query(
         "UPDATE community.publication_setting SET policy=$1 WHERE id='publication'",

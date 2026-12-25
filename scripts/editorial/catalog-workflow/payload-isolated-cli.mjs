@@ -3,7 +3,7 @@ import process from "node:process";
 import path from "node:path";
 import { lstat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { privateJSON } from "../../curation/adapter.mjs";
+import { privateJSON } from "./private-json.mjs";
 import {
   editorialDraftSchema,
   editorialContentFromDocument,

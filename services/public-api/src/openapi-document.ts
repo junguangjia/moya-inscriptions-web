@@ -346,7 +346,8 @@ export const openApiDocument: JsonObject = {
         operationId: "getCatalogMediaZoomBlocks",
         summary: "Get the deep-zoom blocks of one Catalog image",
         description:
-          "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, the block edge and overlap, and one URL per block in row-major order. A client derives each block's rectangle from its index; it never composes a URL. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
+          "Answers only while the image's Catalog Detail entry carries a `zoom` frame: the frame, block edge and overlap, and one opaque URL per block in row-major order. A client derives each block's rectangle from its index and fetches the returned URL as-is. A configured Development Backend serves local block URLs through readDevelopmentCatalogRendition. Any other image, or an image whose blocks cannot all be delivered now, answers 404. Accepts no query parameters.",
+        security: [{}, { session: [] }],
         parameters: [catalogIdPathParameter, mediaIdPathParameter],
         responses: {
           "200": jsonResponse(
@@ -354,10 +355,71 @@ export const openApiDocument: JsonObject = {
             "CatalogZoomBlocks",
           ),
           "400": apiErrorResponse("Invalid query", "INVALID_QUERY"),
+          "401": apiErrorResponse(
+            "Closed beta requires a valid session",
+            "UNAUTHENTICATED",
+          ),
+          "403": apiErrorResponse(
+            "The account is not admitted to closed beta",
+            "ACCESS_RESTRICTED",
+          ),
           "404": apiErrorResponse("No deliverable blocks", "ITEM_NOT_FOUND"),
           "500": apiErrorResponse("Internal service error", "INTERNAL_ERROR"),
           "503": apiErrorResponse(
             "Service is temporarily unavailable",
+            "SERVICE_UNAVAILABLE",
+          ),
+        },
+      },
+    },
+    "/v1/development/catalog-renditions/{renditionId}": {
+      get: {
+        operationId: "readDevelopmentCatalogRendition",
+        summary: "Read a published Development Catalog rendition or zoom block",
+        description:
+          "Available in synthetic Development with a local publishing store. Fetch the exact returned URL with GET and no query. Delivers the whole committed rendition or zoom block only while its media is in the current published Catalog projection. Send the session only to the configured Backend origin, including when closed beta requires it. If the bytes become unavailable, use another image variant already listed in the parent response.",
+        security: [{}, { session: [] }],
+        parameters: [
+          {
+            name: "renditionId",
+            in: "path",
+            required: true,
+            description: "Opaque rendition identity from the returned URL.",
+            schema: {
+              type: "string",
+              pattern: "^media-rendition-[0-9a-f]{32}$",
+            },
+          },
+        ],
+        responses: {
+          "200": {
+            description:
+              "Whole committed image. JPEG is used only for zoom blocks.",
+            headers: {
+              "Content-Length": { schema: { type: "integer", minimum: 1 } },
+              "Cache-Control": { schema: { const: "private, no-store" } },
+              "X-Content-Type-Options": { schema: { const: "nosniff" } },
+            },
+            content: {
+              "image/webp": { schema: { type: "string", format: "binary" } },
+              "image/jpeg": { schema: { type: "string", format: "binary" } },
+            },
+          },
+          "401": apiErrorResponse(
+            "Closed beta requires a valid session",
+            "UNAUTHENTICATED",
+          ),
+          "403": apiErrorResponse(
+            "The account is not admitted to closed beta",
+            "ACCESS_RESTRICTED",
+          ),
+          "404": apiErrorResponse(
+            "Unavailable rendition or zoom block, or a query was supplied",
+            "ITEM_NOT_FOUND",
+          ),
+          "500": apiErrorResponse("Internal service error", "INTERNAL_ERROR"),
+          "503": apiErrorResponse(
+            "Closed beta session or admission store is temporarily unavailable",
             "SERVICE_UNAVAILABLE",
           ),
         },
@@ -440,7 +502,7 @@ export const openApiDocument: JsonObject = {
           },
         ],
         description:
-          "Requires a valid account session and x-author-account equal to that account. Saves trimmed text and up to three ready private feedback-purpose images atomically before returning the receipt. Images must be static, uploaded through a no-work temporary publishing session with purpose feedback, and at most 10 MiB each. Retry the same submissionId, message and ordered imageIds to recover the same receipt; changing text or images under the same identity returns CONFLICT. Accepts no query parameters. No public feedback read route exists.",
+          "Requires a valid account session and x-author-account equal to that account. Saves trimmed text and up to three ready private feedback-purpose images atomically before returning the receipt. Images must be static, uploaded through a no-work temporary publishing session with purpose feedback, and at most 10 MiB each. Retry the same submissionId, message and ordered imageIds to recover the same receipt; changing text or images under the same identity returns CONFLICT. Accepts at most 64 KiB of JSON and no query parameters. No public feedback read route exists.",
         security: [{ session: [] }],
         requestBody: {
           required: true,
@@ -457,11 +519,19 @@ export const openApiDocument: JsonObject = {
             "Invalid session or missing/mismatched account header",
             "UNAUTHENTICATED",
           ),
+          "403": apiErrorResponse(
+            "The session account is not admitted to closed beta",
+            "ACCESS_RESTRICTED",
+          ),
           "409": apiErrorResponse(
             "Submission identity already used",
             "CONFLICT",
           ),
           "422": apiErrorResponse("Invalid feedback body", "INVALID_INPUT"),
+          "500": apiErrorResponse(
+            "Unexpected feedback error",
+            "INTERNAL_ERROR",
+          ),
           "503": apiErrorResponse(
             "Feedback store unavailable",
             "SERVICE_UNAVAILABLE",
@@ -474,7 +544,7 @@ export const openApiDocument: JsonObject = {
         operationId: "getCurrentUser",
         summary: "Current public user",
         description:
-          "Identifies the session owner behind the opaque bearer credential that the same-origin Web route relays from its HttpOnly cookie. Accepts no query parameters. Sessions are issued, validated, expired and revoked only by the Backend; Production has no sign-in path until a provider is separately authorized.",
+          "Identifies the session owner behind the opaque Bearer credential. The Web relay reads it from its HttpOnly cookie. Native clients supply it directly in Development. This identity check remains available to a closed-beta account without product access. It returns the profile only. Expiry comes from the original authentication grant. Accepts no query parameters.",
         security: [{ session: [] }],
         responses: {
           "200": jsonResponse(
@@ -499,7 +569,8 @@ export const openApiDocument: JsonObject = {
         operationId: "getProductAccess",
         summary: "Product access for the presented session",
         description:
-          "Answers whether the presented session may use the product right now. In `public` mode access is always granted. In `closed_beta` mode only explicitly approved accounts are granted; every other operation except readiness, the current user, this answer and the sign-in and sign-out operations then additionally answers 401 UNAUTHENTICATED without a valid session and 403 ACCESS_RESTRICTED for a valid session whose account is not approved. Carries no content and no account data. Accepts no query parameters.",
+          "Accepts an optional Bearer session and answers current product access standing. In public mode access is granted. In closed_beta mode an absent or unaccepted session yields sign_in_required, a valid unapproved account yields restricted, and an approved account yields granted. Protected operations return 401 UNAUTHENTICATED or 403 ACCESS_RESTRICTED for those first two states respectively. Bootstrap, termination and separately authorized boundaries keep their own rules. Carries no content and no account data. Accepts no query parameters.",
+        security: [{}, { session: [] }],
         responses: {
           "200": jsonResponse(
             "The access mode and this session's standing.",

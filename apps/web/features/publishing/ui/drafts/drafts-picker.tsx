@@ -1,6 +1,5 @@
 "use client";
 
-import { Icon } from "@moya/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuthors } from "../../../authors/author-context";
@@ -27,6 +26,7 @@ import { createIntentIds, failureText, isAbort } from "./drafts-intent";
 import {
   ConfirmPanel,
   CoverThumb,
+  DraftLandscape,
   useFocusAfterRemoval,
 } from "./drafts-shared";
 import styles from "./drafts.module.css";
@@ -514,9 +514,19 @@ export const DraftsPicker = ({
         {hasArticles ? (
           <div className={`${styles.actions} ${styles.selectionBar}`}>
             <p className={styles.lead}>
-              {selecting
-                ? `已选择 ${selected.size} 份草稿`
-                : "按最近编辑排列，长按卡片可多选。"}
+              {selecting ? (
+                `已选择 ${selected.size} 份草稿`
+              ) : (
+                <>
+                  <span className={styles.recent}>
+                    最近编辑
+                    <svg aria-hidden="true" viewBox="0 0 80 7">
+                      <path d="M1 4Q21 1 45 3T78 2Q63 5 43 5L28 4L12 5ZM9 6L51 5L39 6Z" />
+                    </svg>
+                  </span>
+                  长按多选
+                </>
+              )}
             </p>
             <button
               className={styles.button}
@@ -638,7 +648,7 @@ export const DraftsPicker = ({
         loadError === "" &&
         (!hasArticles || (articles.loaded && articles.error === null)) ? (
           <p ref={emptyRef} className={styles.empty} tabIndex={-1}>
-            <Icon name="empty" />
+            <DraftLandscape />
             <span>暂无草稿</span>
           </p>
         ) : null}

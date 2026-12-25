@@ -17,9 +17,11 @@ compatibility exports；新代码只使用Catalog语言。
   `catalogContributorRoleJsonSchema`、`catalogContributorJsonSchema`和
   `catalogCitationScopeJsonSchema`从对应Zod
   schema派生；OpenAPI继续消费派生契约，不维护第二套手写模型。
-- `@moya/contracts/internal/catalog-import` 提供versioned、server-only的Catalog
-  Import canonical rows、workbook/CSV specification、dry-run与batch
-  contract；它不是Public DTO入口，Frontend与Public API不得导入。
+- `@moya/contracts/internal/editorial`
+  提供server-only的Catalog编辑写入contract，包括字段状态模型（VALUE/UNSUPPLIED/UNKNOWN/NOT_APPLICABLE/CLEAR）、
+  `sourceIdSchema`与引用范围顺序；它不是Public DTO入口，Frontend与Public
+  API不得导入。原
+  `internal/catalog-import`（CSV/XLSX导入协议）已于2026-11-29退役。
 - Catalog DTO不暴露内部生命周期、原始来源、审核、持久化或storage字段。
   `PublicMedia.src`只承载由后端解析的public/signed runtime URL；object
   key、bucket、provider internals和resolver配置永不进入Frontend contract。
@@ -33,8 +35,7 @@ compatibility exports；新代码只使用Catalog语言。
 - 当前只保留基础list/detail和image
   Media读取需要的Catalog契约；搜索、分类、Site、Feed和内部生命周期由后续负责任务引入。
 
-后续模块不得在功能目录本地重定义共享类型，也不得把数据集、审核候选或来源记录放入本包。T05.4-A只冻结Import
-Contract与安全空白template；本包不读取XLSX/CSV、不访问数据库、不执行diff/apply，也不授权任何runtime
+后续模块不得在功能目录本地重定义共享类型，也不得把数据集、审核候选或来源记录放入本包。本包不读取文件、不访问数据库，也不授权任何runtime
 workspace读取raw production dataset。
 
 ## Catalog Content V1

@@ -14,14 +14,15 @@ import type { ChangeEvent, MouseEvent, RefObject } from "react";
 
 /**
  * How photos enter the phone publishing flow (#244 r4). The start screen
- * offers 选择照片 · 拍照 · 专题 as large tiles above 先写标题和正文, with
- * 原图画质 in its bottom bar; 编辑's + (beside the strip's last photo,
- * outside its scroller) opens the add sheet with 原图画质 · 选择照片 · 拍照
- * (r4 ASK-3). 选择照片 opens the system picker for several photos, 拍照 the
- * rear camera for one (phones only). Each control clicks its own hidden input inside the author's
- * gesture, as browsers require, and that click is the first thing its
- * handler does; a sheet closes its `<dialog>` element first, so the input
- * outside it is not inert (r4 D19). Files go to the screen as picked.
+ * offers 选择照片 · 拍照 and a third tile, 专题 or 时间轴 (#390 r2 D2), as
+ * large tiles above 先写标题和正文, with 原图画质 in its bottom bar; 编辑's +
+ * (beside the strip's last photo, outside its scroller) opens the add sheet
+ * with 原图画质 · 选择照片 · 拍照 (r4 ASK-3). 选择照片 opens the system
+ * picker for several photos, 拍照 the rear camera for one (phones only).
+ * Each control clicks its own hidden input inside the author's gesture, as
+ * browsers require, and that click is the first thing its handler does; a
+ * sheet closes its `<dialog>` element first, so the input outside it is not
+ * inert (r4 D19). Files go to the screen as picked.
  */
 
 /**
@@ -235,21 +236,72 @@ export interface StartTopicOption {
 }
 
 /**
- * What the start screen offers besides photos, on an untouched new work
- * with 专题文章 on (r4 §3.1): 专题, and 草稿箱 at the bar's end (ASK-2).
- * Local props, not a contract.
+ * 时间轴 on the start screen (#390 r2 D2): the work's 关联词条, chosen
+ * before its photos, in 专题's place. Offered on Home's 时间轴 tab, and on
+ * every tab for a new work that already carries an entry (R15).
  */
-export interface StartOptions {
-  readonly topic: StartTopicOption;
-  /** 草稿箱: 用户 → 作品 with its 草稿箱 open; absent, no 草稿箱. */
+export interface StartTimelineOption {
+  /** The chosen entry (the session's `timelineEntryId`); null until one is. */
+  readonly entryId: string | null;
+}
+
+interface StartCommon {
+  /** 草稿箱: the article editor's own route to it; absent, no 草稿箱. */
   readonly onOpenDrafts?: (() => void) | undefined;
 }
+
+/** The third tile is 专题. */
+export interface StartWithTopic extends StartCommon {
+  readonly topic: StartTopicOption;
+  readonly timeline?: undefined;
+}
+
+/** The third tile is 时间轴. */
+export interface StartWithTimeline extends StartCommon {
+  readonly timeline: StartTimelineOption;
+  readonly topic?: undefined;
+}
+
+/**
+ * What the start screen offers besides photos, on an untouched new work
+ * (r4 §3.1, #390 r2 D2): one third tile, 专题 (with 专题文章 on) or 时间轴,
+ * never both, and 草稿箱 at the bar's end (ASK-2). Local props, not a
+ * contract.
+ */
+export type StartOptions = StartWithTopic | StartWithTimeline;
+
+/**
+ * The chosen entry as the 时间轴 tile names it (`StartTimelineOption`,
+ * resolved): by its title, or what is known of it, on the line under
+ * 时间轴; or, once it can no longer be chosen, as gone (no chosen look, and
+ * the tile's own warning, 「词条已不可用」).
+ */
+export type StartTimelineEntry =
+  | { readonly unavailable: false; readonly caption: string }
+  | { readonly unavailable: true };
+
+/** What the start screen hands its 时间轴 tile (`StartTimelineOption`, resolved). */
+export interface StartTimelineTile {
+  /** The chosen entry; null while none is chosen. */
+  readonly entry: StartTimelineEntry | null;
+  /** Opens the 关联词条 sheet over the start screen. */
+  readonly onOpen: () => void;
+}
+
+/** Said before the chosen entry's title, not drawn: the tile says 时间轴. */
+const TIMELINE_ENTRY_LEAD = "关联词条 · ";
+/** Drawn under 时间轴 for an entry that can no longer be chosen. */
+const TIMELINE_ENTRY_GONE = "词条已不可用";
+/** Said for it: what went, and that the tile is the remedy. */
+const TIMELINE_ENTRY_GONE_SAID = `${TIMELINE_ENTRY_LEAD}已不可用，请重新选择`;
 
 export interface EmptySelectionProps extends AddControlProps {
   /** 先写标题和正文; absent while files are still being read. */
   readonly onSkip: (() => void) | null;
   /** 专题 (the screen draws 草稿箱 in its bar); absent: photos only. */
   readonly start?: StartOptions | null | undefined;
+  /** 时间轴 in 专题's place (`start.timeline`, resolved); absent: no 时间轴. */
+  readonly timeline?: StartTimelineTile | null | undefined;
   /** A pick is being read: every tile waits in place (r4 critique 7). */
   readonly reading?: boolean | undefined;
   /** Removals wait for 撤销: 专题 waits until they are committed. */
@@ -258,18 +310,29 @@ export interface EmptySelectionProps extends AddControlProps {
 
 /**
  * The start screen's choices (B `.empty`, r4 §3.1): 选择照片, on a phone
- * 拍照, and 专题 as large tiles in one row that never reflows, the
- * picker's hint, 专题's own notice, then the media step's skip.
- * `data-media-picker` is where focus lands when the last photo is removed;
- * 选择照片 is what the editor focuses first when it opens. 专题 never
- * follows the photo session (`disabled`): it creates an article, not a
- * photo.
+ * 拍照, and a third tile, 专题 or 时间轴 (#390 r2 D2), as large tiles in
+ * one row that never reflows, the picker's hint or 专题's own notice, then
+ * the media step's skip. `data-media-picker` is where focus lands when the
+ * last photo is removed; 选择照片 is what the editor focuses first when it
+ * opens. Neither 专题 nor 时间轴 follows the photo session (`disabled`):
+ * 专题 creates an article and 时间轴 names the work's entry, not a photo.
+ * 时间轴 waits only while photos are read: photos held for 撤销 stay held
+ * while an entry is chosen.
+ *
+ * A chosen entry (#390 r2 D2, R15) turns 时间轴 to the chosen look and draws
+ * the entry's title on the caption line every start tile keeps at its foot
+ * (`.pickBtn::after`, which the line replaces), so neither the row nor the
+ * tile's own words move when it appears, and the tile grows with large text
+ * instead of overlapping. The tile keeps its name, 时间轴; its description,
+ * `[data-start-timeline-entry]`, says 「关联词条 · 题名」, or
+ * 「关联词条 · 已不可用，请重新选择」 under a drawn 「词条已不可用」.
  */
 export const EmptySelection = ({
   disabled,
   onFiles,
   onSkip,
   start = null,
+  timeline = null,
   reading = false,
   held = false,
 }: EmptySelectionProps) => {
@@ -278,7 +341,13 @@ export const EmptySelection = ({
   const capture = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const topicHintId = useId();
+  const timelineHintId = useId();
+  const timelineLabelId = useId();
+  const timelineEntryId = useId();
   const topic = start?.topic ?? null;
+  // One third tile: 专题 wins should both ever be given.
+  const timelineTile = topic === null ? timeline : null;
+  const timelineEntry = timelineTile?.entry ?? null;
   const topicBusy = topic?.busy === true;
   // A tile that waits (a pick being read, 专题 creating, photos held) says
   // `aria-disabled` and ignores a tap, so it keeps focus as it turns busy;
@@ -327,7 +396,12 @@ export const EmptySelection = ({
             拍照
           </button>
         ) : null}
-        {topic === null ? null : (
+        {/*
+         * One slot for the third tile: when 不关联词条 turns 时间轴 back
+         * into 专题 (a tab that offers 时间轴 only for a work with an
+         * entry, R15), React keeps the same button, so focus stays on it.
+         */}
+        {topic !== null ? (
           <button
             aria-busy={topicBusy || undefined}
             aria-describedby={topicHintId}
@@ -347,11 +421,71 @@ export const EmptySelection = ({
             />
             {topicBusy ? "正在创建…" : topic.retry ? "重试确认创建" : "专题"}
           </button>
+        ) : timelineTile === null ? null : (
+          <button
+            aria-describedby={
+              timelineEntry === null
+                ? timelineHintId
+                : `${timelineHintId} ${timelineEntryId}`
+            }
+            aria-disabled={reading ? "true" : undefined}
+            aria-haspopup="dialog"
+            aria-labelledby={timelineLabelId}
+            className={styles.pickBtn}
+            data-start-chosen={
+              timelineEntry !== null && !timelineEntry.unavailable
+                ? ""
+                : undefined
+            }
+            data-start-entry={timelineEntry === null ? undefined : ""}
+            data-start-option="timeline"
+            onClick={() => {
+              if (!reading) timelineTile.onOpen();
+            }}
+            type="button"
+          >
+            <Icon
+              aria-hidden="true"
+              className={styles.pickIcon}
+              name="timeline"
+            />
+            <span id={timelineLabelId}>时间轴</span>
+            {timelineEntry === null ? null : (
+              <>
+                {/* Drawn on the caption line; the description says it. */}
+                <span
+                  aria-hidden="true"
+                  className={styles.pickEntry}
+                  data-entry-unavailable={
+                    timelineEntry.unavailable ? "" : undefined
+                  }
+                >
+                  {timelineEntry.unavailable
+                    ? TIMELINE_ENTRY_GONE
+                    : timelineEntry.caption}
+                </span>
+                <span
+                  className={editorStyles.visuallyHidden}
+                  data-start-timeline-entry=""
+                  id={timelineEntryId}
+                >
+                  {timelineEntry.unavailable
+                    ? TIMELINE_ENTRY_GONE_SAID
+                    : `${TIMELINE_ENTRY_LEAD}${timelineEntry.caption}`}
+                </span>
+              </>
+            )}
+          </button>
         )}
       </div>
       {topic === null ? null : (
         <span className={editorStyles.visuallyHidden} id={topicHintId}>
           新建一篇专题文章草稿，并打开文章编辑
+        </span>
+      )}
+      {timelineTile === null ? null : (
+        <span className={editorStyles.visuallyHidden} id={timelineHintId}>
+          选择这件作品的词条，发布后会出现在这个词条下
         </span>
       )}
       <p className={styles.pickHint} id={hintId}>

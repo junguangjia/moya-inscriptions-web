@@ -43,6 +43,9 @@ export const articleBackendConfigurationFrom = (
       throw new Error(`${key}: invalid role target`);
     }
   };
+  const issuerMetadata =
+    production ||
+    environment.ARTICLE_AUTHORIZATION_DATABASE_TARGET !== undefined;
   const app = roleTarget(environment.APP_DATABASE_URL, "APP_DATABASE_URL"),
     control = roleTarget(
       environment.ARTICLE_AUTHORING_CONTROL_DATABASE_URL,
@@ -50,10 +53,10 @@ export const articleBackendConfigurationFrom = (
     ),
     issuer = roleTarget(
       authorization.databaseUrl,
-      production
+      issuerMetadata
         ? "ARTICLE_AUTHORIZATION_DATABASE_TARGET"
         : "ARTICLE_AUTHORIZATION_DATABASE_URL",
-      production,
+      issuerMetadata,
     );
   if (
     new Set([app.target, control.target, issuer.target]).size !== 1 ||

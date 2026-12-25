@@ -25,6 +25,10 @@ import {
   MediaFallback,
 } from "./card-media-parts";
 import { useFeedPostSlot, useMasonrySlot } from "./catalog-masonry";
+import {
+  formatCatalogCardColophon,
+  resolveCatalogCardExcerpt,
+} from "./catalog-card-meta";
 import { CatalogFeedPost } from "./catalog-feed-post";
 import { DesktopCardFrame } from "./desktop-card-frame";
 import { useContentQuickActions } from "../quick-actions/content-quick-actions";
@@ -265,12 +269,23 @@ export const CatalogCardPresentation = ({
   const post = useFeedPostSlot() && variant === "feed";
   const desktop = useMasonrySlot()?.desktop;
 
-  if (desktop)
+  if (desktop) {
+    const desktopColophon = formatCatalogCardColophon(item);
+    const desktopExcerpt = resolveCatalogCardExcerpt(item);
+    const desktopMetadata =
+      desktopColophon !== undefined
+        ? [catalogKindLabels[item.kind], item.province]
+            .filter(Boolean)
+            .join(" · ")
+        : [metadata, item.province].filter(Boolean).join(" · ");
     return (
       <DesktopCardFrame
         title={item.title}
-        {...(item.summary ? { preview: item.summary } : {})}
-        metadata={[metadata, item.province].filter(Boolean).join(" · ")}
+        {...(desktopColophon === undefined
+          ? {}
+          : { colophon: desktopColophon })}
+        {...(desktopExcerpt === null ? {} : { preview: desktopExcerpt.text })}
+        metadata={desktopMetadata}
         data-catalog-card=""
         data-catalog-card-variant={variant}
         data-catalog-id={item.id}
@@ -341,6 +356,7 @@ export const CatalogCardPresentation = ({
         }
       />
     );
+  }
 
   if (post)
     return (
@@ -348,7 +364,6 @@ export const CatalogCardPresentation = ({
         {...(colophon === undefined ? {} : { colophon })}
         feedSpan={feedSpan}
         item={item}
-        metadata={metadata}
         onOpenCatalog={onOpenCatalog}
         onMediaSettled={onMediaSettled}
         priority={priority}

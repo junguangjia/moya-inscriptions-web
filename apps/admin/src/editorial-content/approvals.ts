@@ -10,7 +10,11 @@ import { createHash } from "node:crypto";
 
 import type { CollectionConfig, PayloadRequest } from "payload";
 
-import { isAutomation, actsAsOwner } from "../editorial/access";
+import {
+  isAutomation,
+  actsAsOwner,
+  isHumanReviewer,
+} from "../editorial/access";
 import {
   refuseApprovalDuplicate,
   relationshipID,
@@ -118,6 +122,7 @@ export const EditorialArticleApprovals: CollectionConfig = {
     delete: () => false,
     read: ({ req }) =>
       actsAsOwner(req) ||
+      isHumanReviewer(req) ||
       (isAutomation(req)
         ? { automationUser: { equals: req.user?.id } }
         : false),

@@ -7,7 +7,6 @@ export type {
   PreparedProductionBackend,
   ProductionBackendDependencies,
 } from "./composition.js";
-export { platformCatalogIdAllocator } from "./catalog-id-allocator.js";
 
 export { articleBackendConfigurationFrom } from "./article-authoring/runtime-config.js";
 export {

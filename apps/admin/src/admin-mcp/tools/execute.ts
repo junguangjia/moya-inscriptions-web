@@ -3,22 +3,26 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   ADMIN_EXECUTE_MAX_TARGETS,
   ADMIN_MCP_TEXT_CAP_BYTES,
-  adminExecuteListedShape,
+  adminExecuteCallListedShape,
 } from "@moya/contracts/internal/admin-mcp";
 import type {
+  AdminExecuteCall,
   AdminExecuteData,
   AdminExecuteInput,
   AdminExecuteRow,
+  AdminJobRef,
   AdminMcpEnvelope,
-  AdminCmsRecordType,
   AdminMcpNext,
+  AdminOpName,
 } from "@moya/contracts/internal/admin-mcp";
 import type { PayloadRequest } from "payload";
 import { z } from "zod";
 
 import { writeAuditEvent } from "../audit";
+import { BACKEND_CONTRACT_MISMATCH } from "../backend-answer";
 import { EXECUTE_BUDGET_MS } from "../budget";
 import { readMcpControl } from "../control/state";
+import { auditIdentity } from "../door";
 import type { AdminMcpKey } from "../door";
 import {
   CODE_GUIDE,
@@ -29,47 +33,73 @@ import {
   okEnvelope,
   pointerResolves,
 } from "../envelope";
-import { CMS_FAMILIES, heldLocksOf, rowIdOf } from "../records";
-import { envelopeCodeOf, targetFailureOf } from "../refusal";
-import type { TargetFailure } from "../refusal";
-import { adminOpMeta, isAdminOpName } from "../registry";
+import { COMPLETE, runTarget, safeRef } from "../ops/target";
+import type { TargetOutcome } from "../ops/target";
+import { envelopeCodeOf } from "../refusal";
+import { adminOpMeta, currentOpName, lookupOp } from "../registry";
 import type { AdminOpContext, AdminOpEntry } from "../registry";
-import { opRefusalOf, unknownOpEnvelope } from "./read";
+import { dataOf } from "../runs/answer";
+import { executeRunEnvelope } from "../runs/executor";
+import { uuidOfDigest } from "../runs/keys";
+import { JOB_TOOL_NAME, settlementNext } from "../settlement";
+import {
+  opRefusalOf,
+  retiredOpEnvelope,
+  unknownOpEnvelope,
+  withDeprecation,
+  wrongToolEnvelope,
+} from "./read";
 
 export const EXECUTE_TOOL_NAME = "admin_execute";
 
-export const EXECUTE_DESCRIPTION = `Run one reversible write, or the same one on up to ${ADMIN_EXECUTE_MAX_TARGETS} targets, in order, each with its own outcome. One: {requestId,op:"editorial.save-draft",input:{id,expectedRevision,content}}. Many: {requestId,op:"editorial.publish-approved",input:{approvalId},targets:[{id:7},{id:8}]}; each target merges over input. A new requestId per intention: the same requestId replays and never repeats, and it is what to retry after OUTCOME_UNKNOWN. ok:true means every target's whole effect completed. Anything else names each target's state in data and gives next when you can go on. admin_actions gives each op's input.`;
+export const EXECUTE_DESCRIPTION = `Run one reversible write, or one op on up to ${ADMIN_EXECUTE_MAX_TARGETS} targets: {requestId,op:"editorial.publish-approved",input:{approvalId},targets:[{id:7},{id:8}]}; each merges over input. Or a run admin_preview sealed: {requestId,previewId}. A new requestId per intention; the same one replays, never repeats: retry it after OUTCOME_UNKNOWN. ok:true means every target completed; else data names each state.`;
 
 // A plain string for op, as on admin_read: tools/list cannot carry the names within
 // its token budget (section 5). A wrong name answers UNKNOWN_OP with near ones.
-export const executeListedInput = z.strictObject(adminExecuteListedShape);
+export const executeListedInput = z.strictObject(adminExecuteCallListedShape);
 
-/** A key per target, stable across retries: a uuid, so a Backend route takes it too. */
-const requestKeyFor = (requestId: string, index: number) => {
-  const hash = createHash("sha256")
-    .update(JSON.stringify([requestId, index]))
-    .digest("hex");
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+const RUN_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/** A call naming a previewed run, by either name: it carries nothing else. */
+const runOf = (args: unknown): string | undefined => {
+  const { previewId, runId } = (args ?? {}) as Record<string, unknown>;
+  const run = previewId ?? runId;
+  return typeof run === "string" ? run : undefined;
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+/**
+ * A key per target, stable across retries: a uuid, so a Backend route takes it too.
+ * Every connection acts as one `users` row, so its id goes in the hash, or two people's
+ * tools that chose one requestId would meet at the CMS receipt and at the Backend. That
+ * id outlives a token, so the same connection still replays. A key has its own row, and
+ * its value does not change.
+ */
+export const requestKeyFor = (
+  requestId: string,
+  index: number,
+  connectionId?: string,
+) => {
+  const hash = createHash("sha256")
+    .update(
+      JSON.stringify(
+        connectionId === undefined
+          ? [requestId, index]
+          : [requestId, index, connectionId],
+      ),
+    )
+    .digest("hex");
+  return uuidOfDigest(hash);
+};
+
 const SIMPLE_KEY = /^[\w-]{1,64}$/u;
 const INPUT_MAX_DEPTH = 32;
-
-/** An id is echoed only in a shape no text fits in: the caller's string stays theirs. */
-const safeRef = (value: unknown): number | string | undefined => {
-  if (typeof value === "number")
-    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
-  if (typeof value !== "string") return undefined;
-  if (/^[1-9]\d{0,14}$/u.test(value)) return Number(value);
-  return UUID.test(value) ? value : undefined;
-};
 
 /**
  * PostgreSQL holds no NUL, no input grows a prototype, and hashing a command must not
  * run out of stack. Named here, and never met as a driver error.
  */
-const unsafeInputOf = (
+export const unsafeInputOf = (
   value: unknown,
   path: readonly (string | number)[],
 ):
@@ -98,8 +128,20 @@ export const executeReferences = (args: unknown) => {
   const { op, requestId, targets, input } = (args ?? {}) as Partial<
     Record<keyof AdminExecuteInput, unknown>
   >;
-  const entry =
-    typeof op === "string" && isAdminOpName(op) ? adminOpMeta[op] : undefined;
+  const run = runOf(args);
+  // A run's own call: its targets are frozen, and each writes a row of its own.
+  if (run !== undefined)
+    return {
+      ...(typeof requestId === "string" &&
+      /^[A-Za-z0-9._:-]{1,128}$/u.test(requestId)
+        ? { requestId }
+        : {}),
+      ...(RUN_ID.test(run) ? { runId: run } : {}),
+    };
+  // The registry's name, so an earlier one is recorded as the op that ran.
+  const found = typeof op === "string" ? lookupOp(op) : undefined;
+  const name = found !== undefined && "op" in found ? found.op : undefined;
+  const entry = name === undefined ? undefined : adminOpMeta[name];
   const count = Array.isArray(targets) ? targets.length : 1;
   const target =
     entry?.target !== undefined && count === 1
@@ -116,7 +158,7 @@ export const executeReferences = (args: unknown) => {
       : undefined;
   const targetId = safeRef(target?.id);
   return {
-    ...(entry === undefined ? {} : { op: op as string }),
+    ...(name === undefined ? {} : { op: name }),
     ...(typeof requestId === "string" &&
     /^[A-Za-z0-9._:-]{1,128}$/u.test(requestId)
       ? { requestId }
@@ -125,190 +167,13 @@ export const executeReferences = (args: unknown) => {
     ...(target === undefined || targetId === undefined
       ? {}
       : { targetType: target.type, targetId: String(targetId) }),
+    // A cancel is filed with the run it ended, beside that run's own rows.
+    ...(name === "run.cancel" &&
+    typeof targetId === "string" &&
+    RUN_ID.test(targetId)
+      ? { runId: targetId }
+      : {}),
   };
-};
-
-type CompleteState = "applied" | "already_applied";
-
-interface TargetOutcome {
-  readonly index: number;
-  readonly id?: number | string | undefined;
-  readonly state: CompleteState | "queued" | TargetFailure["state"];
-  readonly code: string;
-  readonly fields?: readonly string[];
-  readonly lock?: AdminExecuteRow["lock"];
-  readonly replayed?: boolean;
-  readonly result?: Readonly<Record<string, unknown>>;
-  /** Settlement's own word on a queued target. */
-  readonly settledState?: string;
-  readonly settledNext?: AdminMcpNext;
-  readonly settledHint?: string;
-}
-
-const COMPLETE: ReadonlySet<TargetOutcome["state"]> = new Set([
-  "applied",
-  "already_applied",
-]);
-
-/**
- * A refused lock says who holds it and until when; a failed read of that adds nothing.
- * The record may be named by its public identity, so its row is read here.
- */
-const lockBlockOf = async (
-  entry: AdminOpEntry,
-  raw: unknown,
-  context: AdminOpContext,
-  target: ReturnType<NonNullable<AdminOpEntry["target"]>> | undefined,
-  id: number | string | undefined,
-): Promise<{ id?: number; lock?: AdminExecuteRow["lock"] }> => {
-  const { req } = context;
-  try {
-    const record = await entry.lockedRecord?.(raw, context);
-    const type = record?.type ?? target?.type;
-    const named = record?.id ?? (typeof id === "number" ? id : target?.id);
-    if (
-      type === undefined ||
-      named === undefined ||
-      !Object.hasOwn(CMS_FAMILIES, type)
-    )
-      return {};
-    const family = CMS_FAMILIES[type as AdminCmsRecordType];
-    const row =
-      typeof named === "number" ? named : await rowIdOf(req, family, named);
-    if (row === undefined) return {};
-    return { id: row, lock: (await heldLocksOf(req, family, [row])).get(row) };
-  } catch {
-    return {};
-  }
-};
-
-const settlementOf = async (
-  entry: AdminOpEntry,
-  raw: unknown,
-  result: unknown,
-  context: AdminOpContext,
-) => {
-  if (entry.completion.kind !== "async") return undefined;
-  if (entry.completion.settle === undefined)
-    return { ok: false, code: "QUEUED" as const, state: "accepted" };
-  try {
-    return await entry.completion.settle(raw, result, context);
-  } catch {
-    // The state committed, and a read that failed shows nothing about the work left.
-    return { ok: false, code: "QUEUED" as const, state: "settlement_unread" };
-  }
-};
-
-/**
- * A complete target unless its op says otherwise: an op that found its effect already
- * in place asks the same question, since the work it queued may still be open.
- */
-const settledOutcome = async (
-  entry: AdminOpEntry,
-  raw: unknown,
-  result: unknown,
-  context: AdminOpContext,
-  row: Pick<TargetOutcome, "index" | "id" | "result" | "replayed">,
-  complete: CompleteState,
-): Promise<TargetOutcome> => {
-  const settlement = await settlementOf(entry, raw, result, context);
-  if (settlement === undefined || settlement.ok)
-    return { ...row, state: complete, code: "OK" };
-  if (settlement.code === "QUEUED")
-    return {
-      ...row,
-      state: "queued",
-      code: "QUEUED",
-      settledState: settlement.state ?? "accepted",
-      ...(settlement.next === undefined
-        ? {}
-        : { settledNext: settlement.next }),
-      ...("hint" in settlement && settlement.hint !== undefined
-        ? { settledHint: settlement.hint }
-        : {}),
-    };
-  return { ...row, state: "failed", code: settlement.code };
-};
-
-/** The row a public identity names, for an answer and an audit row that did not read one. */
-const namedRow = async (
-  { req }: AdminOpContext,
-  target: ReturnType<NonNullable<AdminOpEntry["target"]>> | undefined,
-) => {
-  if (target?.id === undefined || !Object.hasOwn(CMS_FAMILIES, target.type))
-    return undefined;
-  try {
-    return await rowIdOf(
-      req,
-      CMS_FAMILIES[target.type as AdminCmsRecordType],
-      target.id,
-    );
-  } catch {
-    return undefined;
-  }
-};
-
-/** Each target's one operation. Nothing thrown here is lost and none is a success. */
-const runTarget = async (
-  entry: AdminOpEntry,
-  raw: Readonly<Record<string, unknown>>,
-  index: number,
-  context: AdminOpContext,
-): Promise<TargetOutcome> => {
-  let target: ReturnType<NonNullable<AdminOpEntry["target"]>> | undefined;
-  let id: number | string | undefined;
-  try {
-    target = entry.target?.(raw);
-    id = safeRef(target?.id);
-    // The class rises with the input. Bound identities only ever grow, so a save read
-    // as binding none here cannot bind one by the time it runs.
-    const klass = (await entry.classify?.(raw, context)) ?? entry.klass;
-    if (klass !== "reversible")
-      return { index, id, state: "failed", code: "PREVIEW_REQUIRED" };
-    const answer = await entry.run!(raw, context);
-    if (!answer.ok) {
-      const failure = targetFailureOf(new Error(answer.code));
-      return { index, id, ...failure };
-    }
-    const { replayed, ...result } = (answer.data ?? {}) as Record<
-      string,
-      unknown
-    >;
-    const resolved = id ?? safeRef(result.id) ?? safeRef(result.approvalId);
-    return await settledOutcome(
-      entry,
-      raw,
-      result,
-      context,
-      {
-        index,
-        id: resolved,
-        result,
-        ...(replayed === true ? { replayed: true } : {}),
-      },
-      replayed === true ? "already_applied" : "applied",
-    );
-  } catch (error) {
-    const failure = targetFailureOf(error);
-    const named = id ?? (await namedRow(context, target));
-    if (failure.state === "already_applied")
-      return settledOutcome(
-        entry,
-        raw,
-        undefined,
-        context,
-        { index, id: named },
-        "already_applied",
-      );
-    return {
-      index,
-      id: named,
-      ...failure,
-      ...(failure.code === "DOCUMENT_LOCKED"
-        ? await lockBlockOf(entry, raw, context, target, id)
-        : {}),
-    };
-  }
 };
 
 /** Whether the row landed: a ledger that stopped must not watch more writes go by. */
@@ -328,8 +193,7 @@ const auditTarget = async (
       requestId: call.requestId,
       ok: COMPLETE.has(state),
       code,
-      keyId: key.id,
-      ...(key.label ? { keyLabel: key.label } : {}),
+      ...auditIdentity(key),
       userId: String(key.user.id),
       ...(target?.type ? { targetType: target.type } : {}),
       ...(id === undefined ? {} : { targetId: String(id) }),
@@ -341,49 +205,6 @@ const auditTarget = async (
   }
 };
 
-const rowOf = ({
-  index,
-  id,
-  code,
-  fields,
-  replayed,
-  lock,
-}: TargetOutcome): AdminExecuteRow => ({
-  index,
-  ...(id === undefined ? {} : { id }),
-  code,
-  ...(fields === undefined ? {} : { fields: [...fields] }),
-  ...(replayed ? { replayed: true as const } : {}),
-  ...(lock === undefined ? {} : { lock }),
-});
-
-const dataOf = (outcomes: readonly TargetOutcome[]): AdminExecuteData => {
-  const ids = (state: TargetOutcome["state"]) =>
-    outcomes
-      .filter((outcome) => outcome.state === state)
-      .map(({ id, index }) => id ?? `#${index}`);
-  const rows = (state: TargetOutcome["state"]) =>
-    outcomes.filter((outcome) => outcome.state === state).map(rowOf);
-  const queued = outcomes
-    .filter(({ state }) => state === "queued")
-    .map(({ index, id, settledState }) => ({
-      index,
-      ...(id === undefined ? {} : { id }),
-      state: settledState ?? "accepted",
-    }));
-  const groups: AdminExecuteData = {
-    applied: ids("applied"),
-    already_applied: ids("already_applied"),
-    queued,
-    conflict: rows("conflict"),
-    failed: rows("failed"),
-    unknown: rows("unknown"),
-  };
-  return Object.fromEntries(
-    Object.entries(groups).filter(([, group]) => group?.length),
-  ) as AdminExecuteData;
-};
-
 // Long enough to carry a list of ids and short counters, and no real text: a cut
 // answer has to hold its groups and `next` under the text cap.
 const NEXT_ARGS_MAX_BYTES = 1_500;
@@ -392,13 +213,34 @@ const RETRY_AFTER_MS = 2_000;
 // `remaining`, the pointers of an op and the sentence on sending targets again.
 const CAP_MARGIN_BYTES = 300;
 
+/** Fixed English, for an op whose registry row says `previewable: false`. */
+export const EXECUTE_ONLY_HINT = `This op runs only as a plain admin_execute call of up to ${ADMIN_EXECUTE_MAX_TARGETS} targets, never through admin_preview or a run, so nothing ran here. Send it to admin_execute, split into calls of up to ${ADMIN_EXECUTE_MAX_TARGETS} targets.`;
+
 const RESEND = " next leaves out input and targets: send the same ones again.";
+const PREVIEW_RESEND =
+  " next leaves out input and targets: send the same ones to admin_preview, with targets:[{}] if this call sent neither targets nor a selector.";
 
 const CONTINUED =
   "An earlier call of this batch left a target incomplete, and this answer covers only the targets from startAt on. Repeat the whole call with the same requestId and no startAt to see every target.";
 
 const LEDGER_STOPPED =
   "The audit ledger could not record a target, so the batch stopped there. The targets named in data did run and the rest did not. Retry shortly with next.";
+
+const REPLAYED =
+  "A replayed target did not run again: what results shows of it can be what its command answered when it committed, not a fresh read. Read the record to see what holds now.";
+
+/**
+ * A community write's receipt answers what it stored, and the Owner may have undone that
+ * since (section 7). Said before the rows go in, so the cut in withResults counts it.
+ */
+const withReplayHint = (
+  envelope: AdminMcpEnvelope,
+  entry: AdminOpEntry,
+  outcomes: readonly TargetOutcome[],
+): AdminMcpEnvelope =>
+  entry.credential === "community" && outcomes.some(({ replayed }) => replayed)
+    ? { ...envelope, hint: `${envelope.hint ?? ""} ${REPLAYED}`.trim() }
+    : envelope;
 
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
@@ -429,6 +271,36 @@ const nextCall = (
   };
 };
 
+const PREVIEW_TOOL = "admin_preview";
+
+/**
+ * Where a call that needs a preview goes: the same op and requestId on admin_preview,
+ * with what it sent while that fits. A run's requestId lives in its own ledger, so the
+ * one this call used is free there. admin_preview always takes targets or a selector,
+ * so a single target sent as input goes as one empty target over that input.
+ */
+const previewNext = (call: AdminExecuteInput): AdminMcpNext => {
+  const body = {
+    ...(call.input === undefined ? {} : { input: call.input }),
+    ...(call.targets !== undefined
+      ? { targets: call.targets }
+      : call.selector === undefined
+        ? { targets: [{}] }
+        : {}),
+    ...(call.selector === undefined ? {} : { selector: call.selector }),
+  };
+  return {
+    tool: PREVIEW_TOOL,
+    args: {
+      requestId: call.requestId,
+      op: call.op,
+      ...(bytesOf(body) <= NEXT_ARGS_MAX_BYTES && !holdsInvisible(body)
+        ? body
+        : {}),
+    },
+  };
+};
+
 const afterMsOf = (row: AdminExecuteRow) => {
   const left = Date.parse(row.lock?.expiresAt ?? "") - Date.now();
   return Number.isFinite(left) ? Math.max(0, left) : RETRY_AFTER_MS;
@@ -437,15 +309,18 @@ const afterMsOf = (row: AdminExecuteRow) => {
 /**
  * Past the cut in withResults, a group too long to fit: on from the last row kept,
  * because each row knows its index. It reads as incomplete: a cut group is a refused
- * one, since the ids of completed targets always fit.
+ * one, since the ids of completed targets always fit. A run's call goes on by its own
+ * next, which repeats it and runs nothing twice.
  */
 export const executeContinuation = (
   rawInput: unknown,
   kept: readonly unknown[],
 ): AdminMcpNext | undefined => {
+  if (runOf(rawInput) !== undefined) return undefined;
   const { index } = (kept.at(-1) ?? {}) as { index?: unknown };
+  const call = rawInput as AdminExecuteInput;
   return typeof index === "number"
-    ? nextCall(rawInput as AdminExecuteInput, index + 1, true)
+    ? nextCall({ ...call, op: currentOpName(call.op) }, index + 1, true)
     : undefined;
 };
 
@@ -456,6 +331,29 @@ const STOPPED_CODE = {
   paused: "MCP_PAUSED",
   ledger: "AUDIT_UNAVAILABLE",
 } as const;
+
+/**
+ * How the queued targets go on. Each op's own way, when every one has it: a read of
+ * their jobs needs nothing repeated, so their refs join into one, while they fit. Past
+ * that, or for a target whose settlement could not be read, the same call replays and
+ * asks again, which runs nothing twice.
+ */
+const queuedNext = (
+  call: AdminExecuteInput,
+  outcomes: readonly TargetOutcome[],
+): AdminMcpNext => {
+  const replay = nextCall(call, 0, false, RETRY_AFTER_MS);
+  const ways = outcomes
+    .filter(({ state }) => state === "queued")
+    .map(({ settledNext }) => settledNext);
+  const [first] = ways;
+  if (first === undefined || ways.includes(undefined)) return replay;
+  if (first.tool !== JOB_TOOL_NAME) return first;
+  const joined = settlementNext(
+    ways.flatMap((way) => way!.args.refs as AdminJobRef[]),
+  );
+  return bytesOf(joined) <= NEXT_ARGS_MAX_BYTES ? joined : replay;
+};
 
 /** The whole answer of a call, from what each target it reached did. */
 const answerOf = (
@@ -485,6 +383,9 @@ const answerOf = (
     });
     return stopped === "ledger" ? { ...answer, hint: LEDGER_STOPPED } : answer;
   }
+  // A replay reads an unreadable answer the same way, so only a lost one is offered again.
+  if (data.unknown?.every(({ code }) => code === BACKEND_CONTRACT_MISMATCH))
+    return failedEnvelope(BACKEND_CONTRACT_MISMATCH, fields);
   if (data.unknown !== undefined)
     return failedEnvelope("OUTCOME_UNKNOWN", {
       ...fields,
@@ -502,9 +403,15 @@ const answerOf = (
       single === undefined ? "PARTIAL" : envelopeCodeOf(single.code),
       {
         ...fields,
-        ...(retry === undefined
-          ? {}
-          : { next: nextCall(call, 0, false, afterMsOf(retry)) }),
+        // A target still waiting on its jobs has a way on, whatever stopped the others.
+        // One whose input made it irreversible goes on through a preview of the same.
+        ...(single?.code === "PREVIEW_REQUIRED"
+          ? { next: previewNext(call) }
+          : retry !== undefined
+            ? { next: nextCall(call, 0, false, afterMsOf(retry)) }
+            : data.queued === undefined
+              ? {}
+              : { next: queuedNext(call, outcomes) }),
       },
     );
     return call.priorIncomplete === true
@@ -519,10 +426,7 @@ const answerOf = (
       ...(single?.settledState === undefined
         ? {}
         : { state: single.settledState }),
-      // The op's own way on when it has one: a replay of it would say the same.
-      next:
-        outcomes.find(({ settledNext }) => settledNext !== undefined)
-          ?.settledNext ?? nextCall(call, 0, false, RETRY_AFTER_MS),
+      next: queuedNext(call, outcomes),
     });
     const hint = outcomes.find(
       ({ settledHint }) => settledHint !== undefined,
@@ -586,27 +490,87 @@ const withResults = (
  * call holds one at a time, but a target can stall on it for a lock wait or the
  * Backend's readiness read, so calls at once are what could starve the Owner. Past
  * this share a call is refused at once and never waits: a queue would hold its request.
+ * A preview and a run's execution take the same share: each holds the pool as a write.
  */
 const EXECUTE_POOL_SHARE = 2;
 let inFlight = 0;
 
+export const withinExecuteShare = async (
+  work: () => Promise<AdminMcpEnvelope>,
+): Promise<AdminMcpEnvelope> => {
+  if (inFlight >= EXECUTE_POOL_SHARE) return failedEnvelope("EXECUTE_BUSY");
+  inFlight += 1;
+  try {
+    return await work();
+  } finally {
+    inFlight -= 1;
+  }
+};
+
 const runCall = async (
   rawInput: unknown,
+  context: { readonly key: AdminMcpKey; readonly req: PayloadRequest },
+): Promise<AdminMcpEnvelope> => {
+  const call = rawInput as AdminExecuteCall;
+  // A previewed run carries only its id: what runs is what was frozen.
+  if (call.previewId !== undefined || call.runId !== undefined)
+    return executeRunEnvelope(
+      {
+        requestId: call.requestId,
+        ...(call.previewId === undefined ? {} : { previewId: call.previewId }),
+        ...(call.runId === undefined ? {} : { runId: call.runId }),
+      },
+      EXECUTE_TOOL_NAME,
+      context,
+    );
+  const asCalled = rawInput as AdminExecuteInput;
+  const found = lookupOp(asCalled.op);
+  if ("unknown" in found) return unknownOpEnvelope(asCalled.op);
+  if ("retired" in found) return retiredOpEnvelope(found.retired);
+  // Under the registry's name, so every way on an answer gives calls it.
+  return withDeprecation(
+    await runOp(found.op, { ...asCalled, op: found.op }, context),
+    found.deprecated === undefined ? [] : [found.deprecated],
+  );
+};
+
+const runOp = async (
+  name: AdminOpName,
+  call: AdminExecuteInput,
   { key, req }: { readonly key: AdminMcpKey; readonly req: PayloadRequest },
 ): Promise<AdminMcpEnvelope> => {
   const started = performance.now();
-  const call = rawInput as AdminExecuteInput;
-  if (!isAdminOpName(call.op)) return unknownOpEnvelope(call.op);
-  const entry: AdminOpEntry = adminOpMeta[call.op];
+  const entry: AdminOpEntry = adminOpMeta[name];
   if (entry.tool === "admin_execute_irreversible")
     return failedEnvelope("USE_EXECUTE_IRREVERSIBLE");
   // Class decides the tool: a read named here is not a write of any kind.
-  if (entry.tool !== EXECUTE_TOOL_NAME) return unknownOpEnvelope(call.op);
+  if (entry.tool !== EXECUTE_TOOL_NAME) return wrongToolEnvelope(entry.tool);
+  // A selector names the targets itself, so admin_preview never takes both.
+  if (call.selector !== undefined && call.targets !== undefined)
+    return inputInvalidEnvelope([
+      { path: ["selector"], code: "not_with_targets" },
+    ]);
   const refusal = await opRefusalOf(entry, req);
   if (refusal !== undefined) return refusal;
   const total = call.targets?.length ?? 1;
-  if (call.selector !== undefined || total > ADMIN_EXECUTE_MAX_TARGETS)
-    return failedEnvelope("USE_PREVIEW");
+  if (call.selector !== undefined || total > ADMIN_EXECUTE_MAX_TARGETS) {
+    // Never through a preview: past what one call takes, the caller splits it.
+    if (entry.previewable === false)
+      return {
+        ...inputInvalidEnvelope([
+          call.selector === undefined
+            ? { path: ["targets"], code: "too_big" }
+            : { path: ["selector"], code: "not_for_this_op" },
+        ]),
+        hint: EXECUTE_ONLY_HINT,
+      };
+    const answer = failedEnvelope("USE_PREVIEW", { next: previewNext(call) });
+    return "input" in answer.next!.args ||
+      "targets" in answer.next!.args ||
+      "selector" in answer.next!.args
+      ? answer
+      : { ...answer, hint: `${answer.hint}${PREVIEW_RESEND}` };
+  }
   const startAt = call.startAt ?? 0;
   if (startAt >= total)
     return inputInvalidEnvelope([{ path: ["startAt"], code: "too_big" }]);
@@ -620,7 +584,9 @@ const runCall = async (
   }));
   // Before any effect, so a slip in one target cannot leave the batch half done. The
   // operation gets what was sent and not this parse: a save reads which keys were
-  // sent, and the schema's defaults would read as clearing the rest.
+  // sent, and the schema's defaults would read as clearing the rest. A slip in the
+  // shared input names its choices once, not once a target.
+  const named = new Set<string>();
   const issues = merged.flatMap((command, index) => {
     const parsed = entry.input?.safeParse(command);
     return parsed === undefined || parsed.success
@@ -629,6 +595,7 @@ const runCall = async (
           parsed.error,
           entry.input,
           call.targets === undefined ? ["input"] : ["targets", String(index)],
+          named,
         );
   });
   if (issues.length > 0) return inputInvalidEnvelope(issues);
@@ -637,7 +604,8 @@ const runCall = async (
   let reached = startAt;
   let stopped: Stopped | undefined;
   // Past a start row that named no target, this call's own target row names it.
-  const startNamedIt = executeReferences(rawInput).targetId !== undefined;
+  const startNamedIt =
+    (executeReferences(call) as { targetId?: string }).targetId !== undefined;
   while (reached < total) {
     if (reached > startAt) {
       if (performance.now() - started >= EXECUTE_BUDGET_MS) {
@@ -660,9 +628,16 @@ const runCall = async (
     const context: AdminOpContext = {
       req,
       key,
-      requestKey: requestKeyFor(call.requestId, reached),
+      requestKey: requestKeyFor(call.requestId, reached, key.connection?.id),
     };
-    const outcome = await runTarget(entry, command, reached, context);
+    // Never more than reversible here: a target that rises answers PREVIEW_REQUIRED.
+    const outcome = await runTarget(
+      entry,
+      command,
+      reached,
+      context,
+      "reversible",
+    );
     outcomes.push(outcome);
     reached += 1;
     if (total > 1 || (!startNamedIt && outcome.id !== undefined)) {
@@ -683,20 +658,24 @@ const runCall = async (
   }
 
   const answer = withResults(
-    answerOf(call, outcomes, reached, stopped),
+    withReplayHint(answerOf(call, outcomes, reached, stopped), entry, outcomes),
     call,
     outcomes,
   );
   const hasBody = call.input !== undefined || call.targets !== undefined;
   const next = answer.next;
   const resend =
-    next?.tool === EXECUTE_TOOL_NAME &&
+    (next?.tool === EXECUTE_TOOL_NAME || next?.tool === PREVIEW_TOOL) &&
     hasBody &&
     !("input" in next.args) &&
     !("targets" in next.args);
   return {
     ...answer,
-    ...(resend ? { hint: `${answer.hint ?? ""}${RESEND}`.trim() } : {}),
+    ...(resend
+      ? {
+          hint: `${answer.hint ?? ""}${next.tool === PREVIEW_TOOL ? PREVIEW_RESEND : RESEND}`.trim(),
+        }
+      : {}),
     // Only what this answer holds: a result may be cut, and a field is often absent.
     untrusted: entry.untrusted.filter((pointer) =>
       pointerResolves(answer, pointer.split("/").slice(1)),
@@ -707,19 +686,15 @@ const runCall = async (
         ? { replayed: true as const }
         : {}),
       ...(answer.code === "PARTIAL" ? { partial: true as const } : {}),
+      ...(outcomes.some(({ mediaGate }) => mediaGate !== undefined)
+        ? { mediaGate: "off" as const }
+        : {}),
     },
   };
 };
 
-export const executeEnvelope = async (
+export const executeEnvelope = (
   rawInput: unknown,
   context: { readonly key: AdminMcpKey; readonly req: PayloadRequest },
-): Promise<AdminMcpEnvelope> => {
-  if (inFlight >= EXECUTE_POOL_SHARE) return failedEnvelope("EXECUTE_BUSY");
-  inFlight += 1;
-  try {
-    return await runCall(rawInput, context);
-  } finally {
-    inFlight -= 1;
-  }
-};
+): Promise<AdminMcpEnvelope> =>
+  withinExecuteShare(() => runCall(rawInput, context));

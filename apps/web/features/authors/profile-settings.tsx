@@ -36,6 +36,7 @@ import {
 } from "../settings/feedback-form";
 import { useSettingsSwipe } from "../settings/use-settings-swipe";
 import styles from "../settings/settings-view.module.css";
+import { DiscoverRecommendationSettings } from "../settings/discover-recommendations";
 import { SettingsIcon } from "../settings/settings-icons";
 import { FeedLayoutPreview } from "../settings/feed-layout-preview";
 import { feedLayoutLabels } from "../product-shell/preferences";
@@ -898,6 +899,9 @@ export const ProfileSettings = ({
                     )}
                   </div>
                 </section>
+                <DiscoverRecommendationSettings
+                  viewer={author.viewer?.id ?? null}
+                />
                 <section className={styles.group}>
                   <h3>隐私</h3>
                   <div className={styles.rows}>

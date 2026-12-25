@@ -328,6 +328,10 @@ export type CatalogIngestSettings = Readonly<{
         bucket: string;
         accessKeyId: string;
         secretAccessKey: string;
+        signingCredentials: {
+          accessKeyId: string;
+          secretAccessKey: string;
+        };
       }
     | { mode: "local" };
   /** The origin the uploader PUTs to; a staging signature binds its host. */
@@ -391,18 +395,31 @@ export const catalogIngestSettings = (
   if (mode === "local" && !catalogIngestDevelopmentStore(environment))
     invalid("CMS_STORAGE_MODE");
   if (mode !== "local" && mode !== "cos") invalid("CMS_STORAGE_MODE");
+  const storage: CatalogIngestSettings["storage"] =
+    mode === "cos"
+      ? {
+          mode,
+          endpoint: origin("CMS_COS_ENDPOINT", false),
+          region: text("CMS_COS_REGION"),
+          bucket: text("CMS_COS_BUCKET"),
+          accessKeyId: text("CMS_COS_ACCESS_KEY_ID"),
+          secretAccessKey: text("CMS_COS_SECRET_ACCESS_KEY"),
+          signingCredentials: {
+            accessKeyId: text("CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID"),
+            secretAccessKey: text(
+              "CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY",
+            ),
+          },
+        }
+      : { mode: "local" };
+  if (storage.mode === "cos") {
+    if (storage.signingCredentials.accessKeyId === storage.accessKeyId)
+      invalid("CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID");
+    if (storage.signingCredentials.secretAccessKey === storage.secretAccessKey)
+      invalid("CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY");
+  }
   return {
-    storage:
-      mode === "cos"
-        ? {
-            mode,
-            endpoint: origin("CMS_COS_ENDPOINT", false),
-            region: text("CMS_COS_REGION"),
-            bucket: text("CMS_COS_BUCKET"),
-            accessKeyId: text("CMS_COS_ACCESS_KEY_ID"),
-            secretAccessKey: text("CMS_COS_SECRET_ACCESS_KEY"),
-          }
-        : { mode: "local" },
+    storage,
     uploadEndpoint: origin(
       "CMS_CATALOG_INGEST_UPLOAD_ENDPOINT",
       mode === "local",

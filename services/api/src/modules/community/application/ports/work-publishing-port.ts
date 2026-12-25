@@ -21,6 +21,7 @@ import type {
   PublishingSnapshotPage,
   PublishingUploadResult,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
   SavePublishingDraftCommand,
@@ -28,6 +29,8 @@ import type {
   WorkSubmissionCommand,
   WorkSubmissionReceipt,
   WorkSubmissionResult,
+  WorkTimelineEntryCommand,
+  WorkTimelineEntryResult,
   WorkVisibilityCommand,
   WorkVisibilityResult,
 } from "@moya/contracts";
@@ -696,13 +699,15 @@ export interface PublishingMediaOperations {
    * (`purge_blob` enqueued); a failed item returns to
    * `awaiting_upload` and its reservation is taken again (`capacity_exceeded`
    * when that no longer fits). Components of processing or ready items throw
-   * `CommunityConflictError`.
+   * `CommunityConflictError`. With an expected attempt, only that receiving
+   * transfer may be reset. An already awaiting component is safe to leave as
+   * is. Receipt replay returns the original item without stopping transfers.
    */
   resetComponent(
     actorId: string,
     itemId: string,
     role: MediaComponentRole,
-    command: PublishingCommandIdentity,
+    command: ResetMediaComponentCommand,
     now: Date,
   ): Promise<PublishingItemChange>;
   /**
@@ -900,6 +905,20 @@ export interface PublishingWorkOperations {
     command: WorkVisibilityCommand,
     now: Date,
   ): Promise<WorkVisibilityResult>;
+  /**
+   * Author command (timeline-posts-v1): attach the actor's work to a visible
+   * timeline entry, move it to another, or take it off (`entryId: null`).
+   * Takes effect at once and writes no revision. A trashed or removed work
+   * throws `work_unavailable`; a hidden or unknown entry
+   * `timeline_entry_unavailable`; the entry an operator took this work off
+   * `timeline_entry_withheld`.
+   */
+  setTimelineEntry(
+    actorId: string,
+    workId: string,
+    command: WorkTimelineEntryCommand,
+    now: Date,
+  ): Promise<WorkTimelineEntryResult>;
   /**
    * Author command; `DELETE works/:workId`. Permanently erases the actor's
    * work content, revisions, drafts and snapshots. A minimal identity remains

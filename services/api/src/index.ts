@@ -1,4 +1,11 @@
-export { deriveCatalogPeriodLabel } from "./modules/catalog/application/catalog-read-projections.js";
+export {
+  deriveCatalogCardExcerpt,
+  deriveCatalogPeriodLabel,
+} from "./modules/catalog/application/catalog-read-projections.js";
+export type {
+  CatalogCardExcerpt,
+  CatalogCardExcerptSource,
+} from "./modules/catalog/application/catalog-read-projections.js";
 export { parseCatalogListQuery } from "./modules/catalog/transport/catalog-list-query-parser.js";
 export { parseCatalogSearchQuery } from "./modules/catalog/transport/catalog-search-query-parser.js";
 export type { CatalogSearchQuery } from "./modules/catalog/application/queries/catalog-search-query.js";
@@ -35,11 +42,13 @@ export {
 export {
   CommunityInputError,
   CommunityConflictError,
-  ExecutionFenceLostError,
+  CommunityIdempotencyConflictError,
+  CommunityNamedConflictError,
   CommunityNotFoundError,
   CommunityReadTimedOutError,
   isCommunityConflictError,
-  isExecutionFenceLostError,
+  isCommunityIdempotencyConflictError,
+  isCommunityNamedConflictError,
   isCommunityInputError,
   isCommunityNotFoundError,
   isCommunityReadTimedOutError,
@@ -130,7 +139,6 @@ export type {
   CommentInsert,
   CommentPageQuery,
   CommandReceipt,
-  ExecutionFence,
   CommunityCommentPort,
   ModeratedSubject,
   ModerationEvent,
@@ -142,6 +150,7 @@ export type {
   OperatorCommentQueryInput,
   OperatorCommentRecord,
   OperatorQueueCountsRecord,
+  PublicationPolicyWrite,
   ReplyInsert,
   ReplyPageQuery,
 } from "./modules/community/application/ports/community-comment-port.js";
@@ -190,6 +199,10 @@ export type {
 } from "./modules/community/application/ports/author-community-port.js";
 export { AuthorCommunityService } from "./modules/community/application/services/author-community-service.js";
 export type {
+  AssembledTimeline,
+  TimelineImages,
+} from "./modules/community/application/services/author-community-service.js";
+export type {
   DiscussionPort,
   DiscussionQuery,
 } from "./modules/community/application/ports/discussion-port.js";
@@ -198,6 +211,8 @@ export type {
   DiscoveryCardMediaRecord,
   DiscoveryCardRecord,
   DiscoveryPageRecord,
+  DiscoverQueuePageRecord,
+  TimelineRecord,
 } from "./modules/community/application/ports/community-discovery-port.js";
 export type { CommunityContentOperatorPort } from "./modules/community/application/ports/community-content-operator-port.js";
 export type {
@@ -321,6 +336,13 @@ export type {
   WorkPublishingPort,
 } from "./modules/community/application/ports/work-publishing-port.js";
 export type { PublishingOperatorPort } from "./modules/community/application/ports/publishing-operator-port.js";
+export type {
+  PublishingDirectPart,
+  PublishingDirectStaging,
+  PublishingDirectTask,
+  PublishingDirectUploadPort,
+} from "./modules/community/application/ports/publishing-direct-upload-port.js";
+export { PublishingDirectUploadService } from "./modules/community/application/services/publishing-direct-upload-service.js";
 export {
   PublishingTransferRegistry,
   WorkPublishingService,
@@ -345,25 +367,6 @@ export type {
 export type { PublishingOperatorServiceOptions } from "./modules/community/application/services/publishing-operator-service.js";
 
 export { CommunityContentOperatorService } from "./modules/community/application/services/community-content-operator-service.js";
-
-export {
-  AgentAdministrationService,
-  AgentForbiddenError,
-  isAgentForbiddenError,
-  targetRequestId,
-} from "./modules/community/application/services/agent-administration-service.js";
-export type { AgentAdministrationServiceOptions } from "./modules/community/application/services/agent-administration-service.js";
-export {
-  AgentManifestError,
-  isAgentManifestError,
-} from "./modules/community/application/ports/agent-administration-port.js";
-export type {
-  AgentAdministrationPort,
-  AgentFeaturedState,
-  AgentManifestQuery,
-  AgentManifestSelection,
-  AgentOperationDraft,
-} from "./modules/community/application/ports/agent-administration-port.js";
 
 // messaging-notification-foundation-v1
 export type {
@@ -397,6 +400,11 @@ export type {
 // content-community-completion-v1: Threads over Works.
 export { ThreadService } from "./modules/community/application/services/thread-service.js";
 export type { ThreadPort } from "./modules/community/application/ports/thread-port.js";
+// timeline-posts-v1: public reads of posts attached to timeline rows.
+export type { TimelinePostsPort } from "./modules/community/application/ports/timeline-posts-port.js";
+// home-timeline-v1 (Issue #384 r3): operator-managed Home timeline rows.
+export { TimelineOperatorService } from "./modules/community/application/services/timeline-operator-service.js";
+export type { TimelineOperatorPort } from "./modules/community/application/ports/timeline-operator-port.js";
 // content-community-completion-v1: direct messages.
 export { DirectMessageService } from "./modules/community/application/services/direct-message-service.js";
 export type {

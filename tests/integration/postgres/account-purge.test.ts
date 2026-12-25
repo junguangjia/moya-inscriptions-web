@@ -1237,4 +1237,42 @@ describe("deleted account purge under the real App role", () => {
     });
     expect((await deletionOf(subject))?.purge_state).toBe("completed");
   });
+
+  it("keeps a Thread the deleted account proposed, with its text, proposer link and others' posts", async () => {
+    // contextual-publish-entry-v1 (Issue #390 r2): kept by decision, as
+    // comments are; only operators see the proposer, as a deleted account.
+    const subject = await createUser();
+    const bystander = await createUser();
+    const thread = opaque("thread");
+    await db.setup.query(
+      "INSERT INTO community.threads(id,title,description,created_by,proposer_id) VALUES($1,'合成话题','合成说明','user',$2)",
+      [thread, subject],
+    );
+    const work = await createBareWork(bystander);
+    await db.setup.query(
+      "INSERT INTO community.thread_works(thread_id,work_id) VALUES($1,$2)",
+      [thread, work],
+    );
+    const kept = async () => ({
+      thread: await query(
+        "SELECT title,description,tags,status,hidden_at,created_by,proposer_id,version,updated_at FROM community.threads WHERE id=$1",
+        [thread],
+      ),
+      posts: await query(
+        "SELECT work_id FROM community.thread_works WHERE thread_id=$1",
+        [thread],
+      ),
+    });
+    const before = await kept();
+    expect(before.thread).toMatchObject([
+      { title: "合成话题", description: "合成说明", proposer_id: subject },
+    ]);
+    await markDeleted(subject, at(80));
+    expect(await adapter.purgeDeletedAccount(subject, at(81))).toEqual({
+      status: "purged",
+      cancelledComponentIds: [],
+    });
+    expect(await kept()).toEqual(before);
+    expect((await deletionOf(subject))?.purge_state).toBe("completed");
+  });
 });

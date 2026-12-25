@@ -13,7 +13,7 @@ import type {
   CatalogSourceCitationProjection,
   CatalogStatefulTextProjection,
 } from "@moya/api";
-import { deriveCatalogPeriodLabel } from "@moya/api";
+import { deriveCatalogCardExcerpt, deriveCatalogPeriodLabel } from "@moya/api";
 import { mapCatalogMediaDelivery } from "./catalog-media-delivery.js";
 import type {
   CatalogCitationScope,
@@ -71,6 +71,7 @@ export interface CatalogContributorRow extends QueryResultRow {
   readonly position: unknown;
   readonly name: unknown;
   readonly role: unknown;
+  readonly attribution?: unknown;
 }
 
 export interface CatalogCitationScopeRow extends QueryResultRow {
@@ -230,6 +231,7 @@ export const mapCatalogEntryRow = (
   row: CatalogEntryRow,
   aliases: readonly string[],
   representativeMedia?: CatalogMediaProjection,
+  contributorRows?: readonly CatalogContributorRow[],
 ): CatalogListItemProjection => {
   const periodLabel = deriveCatalogPeriodLabel({
     dynasty: readStatefulTextProjection(
@@ -247,14 +249,48 @@ export const mapCatalogEntryRow = (
     ...storedPeriodLabelProjection(row),
   });
 
+  const summary =
+    row.summary === null ? undefined : requiredString(row.summary, "summary");
+  const description =
+    row.description === undefined || row.description === null
+      ? undefined
+      : requiredString(row.description, "description");
+  const scriptStyle =
+    row.script_style_state === undefined
+      ? undefined
+      : readContentTextProjection(
+          row,
+          "script_style",
+          "script_style_state",
+          "script style",
+          2_000,
+          catalogFieldStates,
+        );
+  const transcription =
+    row.transcription_state === undefined
+      ? undefined
+      : readStatefulTextProjection(
+          row,
+          "transcription",
+          "transcription_state",
+          "transcription",
+        );
+  const contributors =
+    contributorRows === undefined || contributorRows.length === 0
+      ? undefined
+      : mapContributorRows(contributorRows);
+  const cardExcerpt = deriveCatalogCardExcerpt({
+    summary,
+    description,
+    transcription,
+  });
+
   return {
     id: catalogIdSchema.parse(row.catalog_id),
     kind: catalogKindSchema.parse(row.kind),
     title: requiredString(row.title, "title"),
     aliases: [...aliases],
-    ...(row.summary === null
-      ? {}
-      : { summary: requiredString(row.summary, "summary") }),
+    ...(summary === undefined ? {} : { summary }),
     ...(periodLabel === undefined ? {} : { periodLabel }),
     province: readStatefulTextProjection(
       row,
@@ -262,10 +298,26 @@ export const mapCatalogEntryRow = (
       "province_state",
       "province",
     ),
+    ...(contributors === undefined ? {} : { contributors }),
+    ...(scriptStyle === undefined ? {} : { scriptStyle }),
+    ...(cardExcerpt === undefined ? {} : cardExcerpt),
     ...(representativeMedia === undefined
       ? {}
       : { representativeMedia: { ...representativeMedia } }),
   };
+};
+
+export const mapContributorRowsByCatalog = (
+  rows: readonly CatalogContributorRow[],
+): ReadonlyMap<string, readonly CatalogContributorRow[]> => {
+  const grouped = new Map<string, CatalogContributorRow[]>();
+  for (const row of rows) {
+    const id = requiredString(row.catalog_id, "contributor catalog ID");
+    const list = grouped.get(id);
+    if (list === undefined) grouped.set(id, [row]);
+    else list.push(row);
+  }
+  return grouped;
 };
 
 const contributorRoles = new Set<CatalogContributorRole>([
@@ -317,7 +369,18 @@ const mapContributorRows = (
       throw new Error("Invalid PostgreSQL Catalog contributor identity");
     }
     identities.add(identity);
-    contributors.push({ name, role });
+    if (
+      row.attribution !== undefined &&
+      row.attribution !== null &&
+      row.attribution !== "traditional"
+    ) {
+      throw new Error("Invalid PostgreSQL Catalog contributor attribution");
+    }
+    contributors.push(
+      row.attribution === "traditional"
+        ? { name, role, attribution: "traditional" }
+        : { name, role },
+    );
   }
 
   return contributors;

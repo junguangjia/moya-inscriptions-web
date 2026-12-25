@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -137,6 +138,8 @@ export const WorkSubmissionsQueueClient = () => {
   const searchParams = useSearchParams();
   const query = useMemo(() => readQuery(searchParams), [searchParams]);
   const { openModal, closeModal } = useModal();
+  // A reviewer reads the queue; approve, reject and their reason are the Owner's.
+  const readOnly = useReadOnly();
 
   const [page, setPage] = useState<OperatorWorkSubmissionPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -259,7 +262,7 @@ export const WorkSubmissionsQueueClient = () => {
   };
 
   const decide = async (decision: Decision) => {
-    if (lock.current) return;
+    if (lock.current || readOnly) return;
     lock.current = true;
     setBusy(true);
     const { item, action, requestId } = decision;
@@ -313,7 +316,7 @@ export const WorkSubmissionsQueueClient = () => {
     item: OperatorWorkSubmission,
     action: WorkSubmissionModerationAction,
   ) => {
-    if (reason === null) return;
+    if (readOnly || reason === null) return;
     setConfirmation({ item, action, requestId: crypto.randomUUID(), reason });
     openModal(CONFIRM_SLUG);
   };
@@ -329,7 +332,7 @@ export const WorkSubmissionsQueueClient = () => {
           查看
         </button>
       ) : null}
-      {submissionDecidable(item) ? (
+      {readOnly ? null : submissionDecidable(item) ? (
         <>
           <button
             className={styles.actionButton}
@@ -426,7 +429,7 @@ export const WorkSubmissionsQueueClient = () => {
       {receipt === null ? null : (
         <p className={styles.receipt} data-tone={receipt.tone} role="status">
           {receipt.text}
-          {retry === null ? null : (
+          {retry === null || readOnly ? null : (
             <>
               {" "}
               <button
@@ -454,12 +457,14 @@ export const WorkSubmissionsQueueClient = () => {
         </p>
       )}
 
-      <ModerationReasonInput
-        label="作品审核理由（必填）"
-        value={reasonDraft}
-        onChange={setReasonDraft}
-        disabled={busy || retry !== null}
-      />
+      {readOnly ? null : (
+        <ModerationReasonInput
+          label="作品审核理由（必填）"
+          value={reasonDraft}
+          onChange={setReasonDraft}
+          disabled={busy || retry !== null}
+        />
+      )}
 
       <div
         className={styles.layout}
@@ -650,64 +655,66 @@ export const WorkSubmissionsQueueClient = () => {
                 // A new submission (or a refreshed version) resets the preview.
                 key={`${detail.data.revisionId}:${detail.data.version}`}
                 data={detail.data}
-                actions={renderActions(detail.data, false)}
+                actions={readOnly ? null : renderActions(detail.data, false)}
               />
             )}
           </aside>
         )}
       </div>
 
-      <ConfirmationModal
-        body={
-          pendingDecision === null ? (
-            <p />
-          ) : (
-            <div>
-              <p>
-                将对「{titleOf(pendingDecision.item)}」（@
-                {pendingDecision.item.author.handle}）第{" "}
-                {pendingDecision.item.sequence} 次提交执行「
-                {submissionActionLabels[pendingDecision.action]}」。
-              </p>
-              <p>
-                {pendingDecision.action === "approve"
-                  ? "通过后，这个版本成为该作品的公开版本，作品可见时其他人立即看到它；作品身份、讨论、点赞收藏和首次发布时间保持不变。"
-                  : "拒绝后，这个版本不会公开；作品已有的公开版本（如有）继续对其他人显示，作者仍能看到自己的最新内容。"}
-              </p>
-              {pendingDecision.item.workState !== "visible" ? (
+      {readOnly ? null : (
+        <ConfirmationModal
+          body={
+            pendingDecision === null ? (
+              <p />
+            ) : (
+              <div>
                 <p>
-                  注意：{workStateLabels[pendingDecision.item.workState]}
-                  。审核决定不会解除作者或 Owner 的隐藏与移除状态。
+                  将对「{titleOf(pendingDecision.item)}」（@
+                  {pendingDecision.item.author.handle}）第{" "}
+                  {pendingDecision.item.sequence} 次提交执行「
+                  {submissionActionLabels[pendingDecision.action]}」。
                 </p>
-              ) : null}
-              <p className={styles.reportText}>
-                处置理由：{pendingDecision.reason}
-              </p>
-              <p>
-                只针对你查看时的版本（版本号 {pendingDecision.item.version}
-                ）；若期间已有新的提交或其他处理，本次操作不会执行。
-              </p>
-            </div>
-          )
-        }
-        cancelLabel="取消"
-        confirmLabel={
-          pendingDecision?.action === "reject" ? "确认拒绝" : "确认通过"
-        }
-        confirmingLabel="处理中…"
-        heading={
-          pendingDecision?.action === "reject"
-            ? "确认拒绝作品提交"
-            : "确认通过作品提交"
-        }
-        modalSlug={CONFIRM_SLUG}
-        onCancel={() => setConfirmation(null)}
-        onConfirm={async () => {
-          closeModal(CONFIRM_SLUG);
-          if (confirmation !== null) await decide(confirmation);
-          setConfirmation(null);
-        }}
-      />
+                <p>
+                  {pendingDecision.action === "approve"
+                    ? "通过后，这个版本成为该作品的公开版本，作品可见时其他人立即看到它；作品身份、讨论、点赞收藏和首次发布时间保持不变。"
+                    : "拒绝后，这个版本不会公开；作品已有的公开版本（如有）继续对其他人显示，作者仍能看到自己的最新内容。"}
+                </p>
+                {pendingDecision.item.workState !== "visible" ? (
+                  <p>
+                    注意：{workStateLabels[pendingDecision.item.workState]}
+                    。审核决定不会解除作者或 Owner 的隐藏与移除状态。
+                  </p>
+                ) : null}
+                <p className={styles.reportText}>
+                  处置理由：{pendingDecision.reason}
+                </p>
+                <p>
+                  只针对你查看时的版本（版本号 {pendingDecision.item.version}
+                  ）；若期间已有新的提交或其他处理，本次操作不会执行。
+                </p>
+              </div>
+            )
+          }
+          cancelLabel="取消"
+          confirmLabel={
+            pendingDecision?.action === "reject" ? "确认拒绝" : "确认通过"
+          }
+          confirmingLabel="处理中…"
+          heading={
+            pendingDecision?.action === "reject"
+              ? "确认拒绝作品提交"
+              : "确认通过作品提交"
+          }
+          modalSlug={CONFIRM_SLUG}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={async () => {
+            closeModal(CONFIRM_SLUG);
+            if (confirmation !== null) await decide(confirmation);
+            setConfirmation(null);
+          }}
+        />
+      )}
     </div>
   );
 };

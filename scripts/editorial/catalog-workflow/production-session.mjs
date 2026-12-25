@@ -4,7 +4,7 @@ import { Buffer } from "node:buffer";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { privateJSON } from "../../curation/adapter.mjs";
+import { privateJSON } from "./private-json.mjs";
 import {
   catalogDeliveryCapabilitiesSchema,
   catalogRenderBacklogAnswerSchema,

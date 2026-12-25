@@ -1,0 +1,27 @@
+<resources>
+    <string name="filter_action">筛选</string>
+    <string name="filter_inscriptions">筛选碑刻</string>
+    <string name="filter_calligraphy">筛选书帖</string>
+    <string name="filter_calligraphy_results">书帖筛选结果</string>
+    <string name="filter_active">已筛选</string>
+    <string name="filter_title_name">标题</string>
+    <string name="filter_title">标题或别名</string>
+    <string name="filter_region">地区</string>
+    <string name="filter_region_full">原刻地区</string>
+    <string name="filter_text_author">撰者</string>
+    <string name="filter_original">原文</string>
+    <string name="filter_short">简写</string>
+    <string name="filter_close">关闭筛选</string>
+    <string name="filter_clear">清空</string>
+    <string name="filter_reset">重置</string>
+    <string name="filter_multiple">多选</string>
+    <string name="filter_remove">移除%1$s「%2$s」</string>
+    <string name="filter_unknown">未知</string>
+    <string name="filter_unsupplied">未提供</string>
+    <string name="filter_error">筛选项加载失败</string>
+    <string name="filter_none">暂无可用筛选项</string>
+    <string name="filter_find">查找%1$s</string>
+    <string name="filter_no_match">未找到匹配项</string>
+    <string name="filter_limit">每栏最多选择 %1$d 项</string>
+    <string name="filter_too_long">筛选条件过长，请减少选项或缩短关键词</string>
+</resources>

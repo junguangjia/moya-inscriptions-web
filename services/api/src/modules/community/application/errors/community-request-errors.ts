@@ -62,27 +62,38 @@ export const isCommunityReadTimedOutError = (
   error instanceof CommunityReadTimedOutError;
 
 /**
- * The mutation was refused because the caller had lost the right to execute,
- * not because the subject moved on.
- *
- * It is a conflict, so every existing caller keeps treating it as one, but it
- * is a distinguishable conflict, because the two say different things: a
- * business conflict proves that nothing was written under this identity, while
- * losing the fence says nothing at all about whether an EARLIER attempt already
- * committed. A caller that confuses them can send an operation terminal while
- * its rows are live.
+ * A command's identity was used before with other content. It is a conflict, so every
+ * caller keeps treating it as one, and a distinguishable one: the subject did not move,
+ * and reading it again would not help.
  */
-export class ExecutionFenceLostError extends CommunityConflictError {
-  // `name` stays the base's literal: it is narrowed there, and every caller
-  // that treats this as a conflict should keep doing so. The distinguishing
-  // signal is the type, which `isExecutionFenceLostError` reads.
+export class CommunityIdempotencyConflictError extends CommunityConflictError {
+  constructor(message = "Command identity was used with other content") {
+    super(message);
+  }
+}
+
+export const isCommunityIdempotencyConflictError = (
+  error: unknown,
+): error is CommunityIdempotencyConflictError =>
+  error instanceof CommunityIdempotencyConflictError;
+
+/**
+ * A refusal the caller can act on by name (home-timeline-v1: ENTRY_EXISTS,
+ * SET_CHANGED, ...): a rule over the stored set refused the command, and
+ * nothing was written. It is a conflict, so every existing caller keeps
+ * treating it as one; `refusal` is a fixed upper-case code from a contract,
+ * never content, so the operator boundary may pass it on.
+ */
+export class CommunityNamedConflictError extends CommunityConflictError {
   constructor(
-    message = "Execution right was lost before this mutation could commit",
+    readonly refusal: string,
+    message = "Community command was refused",
   ) {
     super(message);
   }
 }
 
-export const isExecutionFenceLostError = (
+export const isCommunityNamedConflictError = (
   error: unknown,
-): error is ExecutionFenceLostError => error instanceof ExecutionFenceLostError;
+): error is CommunityNamedConflictError =>
+  error instanceof CommunityNamedConflictError;

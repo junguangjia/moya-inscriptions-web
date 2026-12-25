@@ -12,18 +12,18 @@ The release uses the existing PostgreSQL families. Legacy and Payload are
 alternative content sources with overlapping physical names; never install both
 in the same content database. Community is independent of that choice.
 
-| Domain                                                   | Migration family and principal objects                                                                                     | Runtime configuration                                                                                                          |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Legacy Catalog/import/search                             | 7 `database/migrations` files; Catalog tables/search and legacy ledger                                                     | `DATABASE_URL` for published reads; separate controlled migration/import identity                                              |
-| Payload Catalog/media, editorial Articles/collections    | 10 official `apps/admin/src/migrations` entries; native tables/versions/child arrays, approvals, receipts, published views | `CMS_DATABASE_URL` for CMS DML; `DATABASE_URL` for published projections                                                       |
-| Public users, sessions, email/phone identities/passwords | Community identity/session, auth and password migrations                                                                   | `APP_DATABASE_URL`; immutable identity/provenance and named mutable fields                                                     |
-| Profiles, follows, blocks, favorites, likes, discovery   | Community foundations, profile media, featured and studio migrations                                                       | Same App role                                                                                                                  |
-| Comments/replies/moderation                              | Community comments, discussion lifecycle and Article target migrations                                                     | Same App role; append-only audit                                                                                               |
-| Works/revisions/media/jobs/capacity                      | Community work-publishing storage, revision, backfill/bridge and authorship migrations                                     | Same App role for existing Backend and media worker operations                                                                 |
-| Notifications, Threads, direct messages                  | Community `20260922020000`, `20260922030000`, `20260922032000`                                                             | Same App role; existing immutable bodies and narrow delivery/read/moderation columns                                           |
-| Native Article authoring/publication/deletion            | Community `20260930020000` through consent corrections and `20261001020000`                                                | App DML; public role reads only `community.published_authored_articles`                                                        |
-| Article human control and delegation                     | Community Article connection/consent/approval/provider objects                                                             | Distinct `ARTICLE_AUTHORING_CONTROL_DATABASE_URL`, `ARTICLE_AUTHORIZATION_DATABASE_URL` and App/resource identity              |
-| Existing Agent administration/delegation                 | Existing Community Agent migration range through `20260921010000`                                                          | App plus separately configured `AGENT_AUTHORIZATION_DATABASE_URL`, `AGENT_CONSENT_DATABASE_URL`, `AGENT_RESOURCE_DATABASE_URL` |
+| Domain                                                   | Migration family and principal objects                                                                                                              | Runtime configuration                                                                                                          |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Legacy Catalog/import/search                             | 7 `database/migrations` files; Catalog tables/search and legacy ledger                                                                              | `DATABASE_URL` for published reads; separate controlled migration/import identity                                              |
+| Payload Catalog/media, editorial Articles/collections    | 10 official `apps/admin/src/migrations` entries; native tables/versions/child arrays, approvals, receipts, published views                          | `CMS_DATABASE_URL` for CMS DML; `DATABASE_URL` for published projections                                                       |
+| Public users, sessions, email/phone identities/passwords | Community identity/session, auth and password migrations                                                                                            | `APP_DATABASE_URL`; immutable identity/provenance and named mutable fields                                                     |
+| Profiles, follows, blocks, favorites, likes, discovery   | Community foundations, profile media, featured and studio migrations                                                                                | Same App role                                                                                                                  |
+| Comments/replies/moderation                              | Community comments, discussion lifecycle and Article target migrations                                                                              | Same App role; append-only audit                                                                                               |
+| Works/revisions/media/jobs/capacity                      | Community work-publishing storage, revision, backfill/bridge and authorship migrations                                                              | Same App role for existing Backend and media worker operations                                                                 |
+| Notifications, Threads, direct messages                  | Community `20260922020000`, `20260922030000`, `20260922032000`                                                                                      | Same App role; existing immutable bodies and narrow delivery/read/moderation columns                                           |
+| Native Article authoring/publication/deletion            | Community `20260930020000` through consent corrections and `20261001020000`                                                                         | App DML; public role reads only `community.published_authored_articles`                                                        |
+| Article human control and delegation                     | Community Article connection/consent/approval/provider objects                                                                                      | Distinct `ARTICLE_AUTHORING_CONTROL_DATABASE_URL`, `ARTICLE_AUTHORIZATION_DATABASE_URL` and App/resource identity              |
+| Agent connections (login door)                           | Existing Community Agent migration range through `20260921010000`; the Agent administration tables in it are history only (code retired 2026-11-29) | App plus separately configured `AGENT_AUTHORIZATION_DATABASE_URL`, `AGENT_CONSENT_DATABASE_URL`, `AGENT_RESOURCE_DATABASE_URL` |
 
 Community now contains 44 forward files, ending at
 `20261002020000_article_connection_environments.sql`. The manifest pins exact
@@ -161,16 +161,21 @@ its fixed search path and revoked PUBLIC execution remain unchanged. App gets
 only its named EXECUTE grant. For a separately enabled Article control/issuer
 surface, use `infra/development/article-authoring/grant-delegation.sql` with
 transaction-local `article_authoring.issuer_role`, `.control_role` and
-`.resource_role` set to three distinct pre-provisioned roles. Agent protocol
-roles use `infra/development/agent-connections/grant-authorization.sql` under
-that surface's separate authority. These scripts are not activation permission.
-No Production-specific database privilege is needed for the Article environment
-correction; the existing named issuer/control/resource grants apply. Runtime
-must use its actual environment, with separately configured issuer, resource and
-consent/token fences. Native Catalog editorial MCP is already enabled in Payload
-and uses the CMS role and native API-key authorization. Agent/external Article
-activation and their final Production composition remain the runtime task's
-responsibility.
+`.resource_role` set to three distinct pre-provisioned roles. In Development,
+Agent protocol roles use
+`infra/development/agent-connections/grant-authorization.sql` under that
+surface's separate authority; that file creates missing roles with fixed
+synthetic passwords, so it never runs against Production. The Production login
+door's three roles are provisioned separately and use
+`infra/production/sql/admin-mcp-oauth-grants.sql` (amendment 2026-11-05, section
+5), run by the migration/setup login. These scripts are not activation
+permission. No Production-specific database privilege is needed for the Article
+environment correction; the existing named issuer/control/resource grants apply.
+Runtime must use its actual environment, with separately configured issuer,
+resource and consent/token fences. Native Catalog editorial MCP is already
+enabled in Payload and uses the CMS role and native API-key authorization.
+Agent/external Article activation and their final Production composition remain
+the runtime task's responsibility.
 
 ## Identity rotation correction
 
@@ -220,6 +225,96 @@ deleted, only while the owner is `deleted`. That release adds runtime DELETE on
 purge_completed_at) on `account_deletions`; `public_users` keeps no DELETE.
 Apply the migration, re-apply the runtime grants, then start the new builds (see
 [`docs/community/account-deletion-v1.md`](../community/account-deletion-v1.md)).
+
+The Home timeline (`home-timeline-v1`, Issue #384 r3, community migration
+`20261105235900`) adds the table `community.timeline_entries`. Besides the entry
+columns it holds `version` (at least 1), `hidden_at`, `created_by` and
+`updated_by`, and `created_at` and `updated_at`. The named check
+`timeline_entries_actors_valid` allows only `import`, `owner` and `ai-admin` as
+writers, so a new operator label needs a migration. The Backend's operator
+routes create and edit rows for the Owner and the AI
+([`docs/development/home-timeline-v1.md`](../development/home-timeline-v1.md)).
+
+`grant-runtime.sql` gives the App role, inside the block that skips an earlier
+phase without the table: `SELECT`; `INSERT` on the columns a new row names (the
+entry fields, `created_by` and `updated_by`), so `version`, `hidden_at`,
+`created_at` and `updated_at` come from their defaults; `UPDATE` on every column
+except `entry_id`, `created_by` and `created_at`; no `DELETE` or `TRUNCATE`. It
+first revokes any table-level `INSERT` or `UPDATE`, so a re-run converges on the
+column grants. The App role is shared with the operator bridge and the worker,
+so they could write these columns too. Writes also use the App role's existing
+grants on `content_operator_events` and `content_operator_receipts`. The design
+doc gives a read-only preflight for these grants; run it after the grants and
+before the AI credential is relied on.
+
+Rows are not migration data. The first set arrives from a private file,
+validated against `timelineImportFileSchema`, through
+`scripts/import-timeline.mjs` with the migration role
+(`APP_MIGRATION_DATABASE_URL`). Build `@moya/contracts` and
+`@moya/catalog-postgres` first, then run
+`node scripts/import-timeline.mjs --file <absolute path>`, a dry run that opens
+no connection and prints counts only, and add `--apply` once those counts are
+approved. `--apply` takes the shared content-operator lock, refuses when the
+ledger lacks the migration, and replaces every row in one transaction, so it can
+run again. Once an operator has created, edited or hidden a row, it refuses with
+counts only, unless `--replace-operator-edits` is also given, which discards
+those edits. Each apply records one `content_operator_events` row with label
+`import`, action `timeline.import` and counts only. An id it replaces comes back
+one version past the row it replaces, so a version read before the import never
+matches after it; a new id starts at version 1. The order is: apply the
+migration, re-apply the runtime grants, import, then start the new builds. With
+an empty table the feed reads as unavailable.
+
+Timeline posts (`timeline-posts-v1`, community migration `20261107010000`) add
+`community.timeline_entry_posts`, one row per work: the entry it is attached to,
+its state (`attached`, `detached` or `withheld`), the entry an operator last
+withheld it from, who attached it (`author`, `owner` or `ai-admin`) and its
+version. The entry key is checked at commit, so the import's delete and
+re-insert keeps the posts of every id it keeps. `grant-runtime.sql` gives the
+App role, in guarded blocks after revoking any table-level `INSERT` or `UPDATE`:
+`SELECT`; `INSERT` on `work_id`, `entry_id`, `attached_by`, `updated_by`,
+`attached_at` and `updated_at`; `UPDATE` on every column except `work_id`; no
+`DELETE` or `TRUNCATE`. The Backend writes the table for the author command, the
+submission, an author's deletion of a work and the operator routes; the media
+worker will write it, once it runs this code, when the account purge or the
+recycle bin's purge detaches a deleted work's row. The order is: apply the
+migration, re-apply the runtime grants, run the App-role preflight for timeline
+posts in
+[`docs/development/home-timeline-v1.md`](../development/home-timeline-v1.md),
+then start the new builds: the Backend, the Admin and the Web; the media worker
+stays on its build. No import is needed. A later import refuses, with counts
+only, a file that drops a row holding attached posts. A rollback first takes
+`timelineEntryId` out of stored drafts and their history, with the statement in
+that document's release section, because the previous Backend parses them
+strictly.
+
+Threads proposed by users (`contextual-publish-entry-v1`, Issue #390 r2,
+community migration `20261129010000`) add to `community.threads` a nullable
+`proposer_id` that references `community.public_users`, the check
+`threads_proposer_labelled` (set exactly when `created_by` is `user`), the
+partial index `threads_proposer_idx` and the `BEFORE INSERT` guard
+`reporting_thread_proposal_write`, which refuses a user Thread from an account
+whose comments are restricted. The migration takes SHARE ROW EXCLUSIVE on
+`community.public_users` and ACCESS EXCLUSIVE on `community.threads` under a
+five-second lock timeout, and its check reads every stored Thread, so first run
+the private boolean pre-check
+`SELECT NOT EXISTS (SELECT 1 FROM community.threads WHERE created_by = 'user')`
+and keep its answer in private evidence; it must be true. No grant changes: the
+App role's table-level `INSERT` covers the new column and its column `UPDATE`
+list leaves it out, so re-applying the runtime grants is not needed and changes
+nothing if done. The order is: the pre-check, apply the migration, run the
+App-role preflight in
+[`docs/community/contextual-publish-entry-v1.md`](../community/contextual-publish-entry-v1.md),
+then start the new builds: the Backend, the Admin and the Web, together; the
+media worker, the issuer and Payload stay on their builds. The Owner routes
+parse the operator Thread strictly, so the Backend and the Admin ship and roll
+back together. The commit merged for this release sets
+`ADMIN_MCP_CONTRACT_VERSION` to the planned release day (`YYYY-MM-DD`, or
+`YYYY-MM-DD.2` for a second release that day), re-dated if the release slips.
+The policy sentences, the registration agreement version and the notice to users
+are an Owner and Production action at the same release. A rollback returns the
+runtimes only; the column and the user Threads stay, and the previous Backend
+ignores `proposer_id`.
 
 ## Readiness and verification
 

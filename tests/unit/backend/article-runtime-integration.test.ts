@@ -116,6 +116,8 @@ const start = async (
     consents: {
       open: unreachable,
       read: async () => null,
+      readForResume: async () => null,
+      voidResume: async () => false,
       prepareReview: unreachable,
       decide: unreachable,
       finalizeGrant: unreachable,
@@ -394,6 +396,28 @@ describe("Article backend role configuration before any resource opens", () => {
     );
     expect(value?.authorization.clients.size).toBe(1);
     expect(value?.controlPostgres.ssl).toBe(false);
+  });
+  it("starts Development Backend from role-only issuer metadata without its credential", () => {
+    const { ARTICLE_AUTHORIZATION_DATABASE_URL: issuerTarget, ...environment } =
+      configuredEnvironment();
+    const value = articleBackendConfigurationFrom(
+      {
+        ...environment,
+        ARTICLE_AUTHORIZATION_DATABASE_TARGET: issuerTarget,
+      },
+      runtime,
+    );
+    expect(value?.authorization.databaseUrl).toBe(issuerTarget);
+    expect(() =>
+      articleBackendConfigurationFrom(
+        {
+          ...environment,
+          ARTICLE_AUTHORIZATION_DATABASE_TARGET:
+            "postgres://article_issuer:synthetic-placeholder@127.0.0.1:5432/yoyi_dev",
+        },
+        runtime,
+      ),
+    ).toThrow("ARTICLE_DATABASE_ROLE_REFUSED");
   });
   it("refuses a conflated resource/control role, foreign target and connection override", () => {
     const original = configuredEnvironment();

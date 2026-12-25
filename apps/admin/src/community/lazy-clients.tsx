@@ -20,14 +20,6 @@ export const AccountCapacityClient = dynamic(
   { loading },
 );
 
-export const AgentOperationsClient = dynamic(
-  () =>
-    import("./agent-operations-client").then(
-      (module) => module.AgentOperationsClient,
-    ),
-  { loading },
-);
-
 export const CommunityContentClient = dynamic(
   () =>
     import("./content-client").then((module) => module.CommunityContentClient),

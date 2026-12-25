@@ -22,6 +22,7 @@ import {
   openArticleDraftInPlace,
   useArticleDraftCreation,
 } from "../../../editorial-content/article-authoring/use-article-draft-creation";
+import { useHomeTimelineActive } from "../../../home/active-home-feed";
 import { useProductShell } from "../../../product-shell/product-shell";
 import { resolvePrimaryNavigationViewportInset } from "../../../shell/primary-navigation-motion";
 import { detectDeviceClass } from "../../../shell/device-platform";
@@ -74,6 +75,7 @@ import {
   resolveSession,
   sameAuthorContent,
   preserveLaterConflictEdits,
+  takesTimelineEntry,
 } from "./editor-session-state";
 import { LeaveDialog } from "./leave-dialog";
 import { ModeSwitches, OriginalQualitySwitch } from "./mode-switches";
@@ -119,6 +121,17 @@ const editorTitle = (target: EditorTarget, state: EditorSessionState | null) =>
     : target.type === "new" && target.threadId
       ? "参与话题"
       : "发布作品";
+
+/**
+ * A session's target without the entry a tap of 「上传这件碑帖」 brought
+ * (timeline-posts-v1); the same target when it carries none.
+ */
+const withoutTappedEntry = (target: EditorTarget): EditorTarget =>
+  target.type !== "new" || target.timelineEntryId === undefined
+    ? target
+    : target.threadId === undefined
+      ? { type: "new" }
+      : { type: "new", threadId: target.threadId };
 
 type UploadSessionApi = ReturnType<typeof useUploadSession>;
 
@@ -376,6 +389,43 @@ const EditorSessionHost = ({
       );
     };
   }, [deps, registry, shown]);
+
+  // timeline-posts-v1: the 词条卡's 「上传这件碑帖」 and the card deck's
+  // 「上传新帖子」 (on the timeline, or from a work's 收录于; Issue #422)
+  // open a new work on their entry. When that reaches an unfinished new-work
+  // session, the tapped entry wins: it becomes the session's 关联词条 through
+  // the store's edit path, saved like any choice, and the rest of the draft
+  // stays. Once per tap, for the target this host opened with, after a local
+  // recovery has replaced the state. The tap is then spent: the history entry
+  // and the session's own target drop it, so a reload (or a phone tab the
+  // browser restored), Back then Forward, or 返回正在编辑的作品 never applies
+  // it again over the author's later choice.
+  const [openedWith] = useState(target);
+  const tappedEntry =
+    target === openedWith && target.type === "new"
+      ? (target.timelineEntryId ?? null)
+      : null;
+  const tappedEntryApplied = useRef(false);
+  const shownReady =
+    shown !== null &&
+    state !== null &&
+    state.key === shown.key &&
+    state.phase === "ready";
+  useEffect(() => {
+    if (
+      shown === null ||
+      !shownReady ||
+      tappedEntry === null ||
+      tappedEntryApplied.current
+    )
+      return;
+    tappedEntryApplied.current = true;
+    shown.setTimelineEntry(tappedEntry);
+    const sessionTarget = shown.get().target;
+    const spent = withoutTappedEntry(sessionTarget);
+    if (spent !== sessionTarget) shown.setTarget(spent);
+    controls.replaceTarget(spent);
+  }, [controls, shown, shownReady, tappedEntry]);
 
   if (resolution === null || resolution.kind === "create")
     return <ReturnBar controls={controls} title={title} />;
@@ -718,6 +768,9 @@ const EditorWorkspace = ({
   const articlesOn = useArticleAvailability();
   const topicCreation = useArticleDraftCreation();
   const topicCreating = topicCreation.creating;
+  // #390 r2 D2: Home shows its 时间轴 feed under the editor, so the start
+  // screen offers 时间轴 in 专题's place.
+  const homeTimeline = useHomeTimelineActive();
 
   const session = upload.session;
   const saveMode = session?.saveMode ?? null;
@@ -732,6 +785,8 @@ const EditorWorkspace = ({
   } | null>(null);
   const [versionsPanel, setVersionsPanel] = useState<VersionsPanel>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // 时间轴's 关联词条 sheet over the start screen (#390 r2 D2).
+  const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   /**
@@ -1025,6 +1080,9 @@ const EditorWorkspace = ({
     (phoneScreen !== null && mediaDialog?.type === "cover") ||
     // Removals waiting for 撤销 on the start screen: Back commits them first.
     (phoneScreen === "select" && phoneUi.heldRemoval !== null) ||
+    // 时间轴's sheet over the start screen: Back closes it first, as on 发布,
+    // even on a work with nothing to keep (#390 r2 D2).
+    (phoneScreen === "select" && entrySheetOpen) ||
     // 专题 creating its draft (r4 D3): nothing leaves until it answers.
     topicCreating ||
     guardState.phonePanel;
@@ -1618,13 +1676,13 @@ const EditorWorkspace = ({
   const previewShown = previewOpen !== null && layout === "phone";
   const leaveHasDraft = draftId !== null;
 
-  // 专题 and 草稿箱 on the start screen (r4 §3.1): an untouched new work
-  // (photos held for 撤销 aside) with 专题文章 on; never 参与话题, a draft
-  // or a work, and gone once text or photos exist.
+  // The start screen's third tile and 草稿箱 (r4 §3.1, #390 r2 D2): on an
+  // untouched new work (photos held for 撤销 aside); never 参与话题, a
+  // draft or a work, and gone once text or photos exist. A chosen entry
+  // alone leaves the work untouched (`isEmptyWork`).
   const heldKeys = phoneUi.heldRemoval?.keys ?? [];
-  const startOffered =
+  const startEligible =
     layout === "phone" &&
-    articlesOn &&
     state.target.type === "new" &&
     !state.target.threadId &&
     state.kind === "new" &&
@@ -1632,7 +1690,20 @@ const EditorWorkspace = ({
       ...state,
       items: state.items.filter((item) => !heldKeys.includes(item.key)),
     });
-  const start: StartOptions | null = startOffered
+  // 时间轴 in 专题's place on Home's 时间轴 tab, and on every tab for a work
+  // that already carries an entry (a deck's 上传新帖子, a 词条卡; R15), so
+  // 专题 never drops an entry unseen. Without 专题文章 it is still offered,
+  // without 草稿箱 (W9).
+  const chosenEntry = state.timelineEntryId ?? null;
+  const timelineOffered =
+    startEligible &&
+    takesTimelineEntry(state) &&
+    (homeTimeline || chosenEntry !== null);
+  // The article editor's own way to its 草稿箱 (ASK-2).
+  const openDrafts = articlesOn
+    ? () => openArticleDraftBox(controls)
+    : undefined;
+  const topicStart: StartOptions | null = articlesOn
     ? {
         topic: {
           busy: topicCreating,
@@ -1654,10 +1725,14 @@ const EditorWorkspace = ({
             });
           },
         },
-        // The article editor's own way to its 草稿箱 (ASK-2).
-        onOpenDrafts: () => openArticleDraftBox(controls),
+        onOpenDrafts: openDrafts,
       }
     : null;
+  const start: StartOptions | null = !startEligible
+    ? null
+    : timelineOffered
+      ? { timeline: { entryId: chosenEntry }, onOpenDrafts: openDrafts }
+      : topicStart;
 
   return (
     <>
@@ -1777,6 +1852,7 @@ const EditorWorkspace = ({
             menu={versionsMenu}
             notices={notices}
             onClose={controls.close}
+            onEntrySheetChange={setEntrySheetOpen}
             onOpenPreview={(opener) => setPreviewOpen({ opener })}
             onResumeChecked={() => setResumeChecked(true)}
             onSaveAndLeave={saveFromEdit}

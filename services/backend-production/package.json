@@ -22,10 +22,6 @@
       "types": "./src/storage/cos-signature.ts",
       "import": "./dist/storage/cos-signature.js"
     },
-    "./internal/pilot-cos": {
-      "types": "./src/storage/pilot-cos.ts",
-      "import": "./dist/storage/pilot-cos.js"
-    },
     "./internal/production-cos": {
       "types": "./src/storage/production-cos.ts",
       "import": "./dist/storage/production-cos.js"
@@ -49,6 +45,10 @@
     "./internal/publishing-processing": {
       "types": "./src/publishing/processing/index.ts",
       "import": "./dist/publishing/processing/index.js"
+    },
+    "./internal/publishing-cos-direct": {
+      "types": "./src/storage/publishing-cos-direct.ts",
+      "import": "./dist/storage/publishing-cos-direct.js"
     },
     "./internal/publishing-config": {
       "types": "./src/publishing/config.ts",
@@ -128,7 +128,6 @@
     "lint": "eslint .",
     "start": "node dist/main.js",
     "worker": "node dist/worker-main.js",
-    "pilot": "node dist/pilot-cli.js",
     "catalog-master": "node dist/catalog-master-cli.js",
     "typecheck": "tsc --noEmit",
     "dev": "tsx src/main.ts",
@@ -137,7 +136,6 @@
   "dependencies": {
     "@moya/agent-authorization": "workspace:*",
     "@moya/backend-runtime": "workspace:*",
-    "@moya/catalog-importer": "workspace:*",
     "@moya/catalog-postgres": "workspace:*",
     "@moya/community-postgres": "workspace:*",
     "@moya/image": "workspace:*",

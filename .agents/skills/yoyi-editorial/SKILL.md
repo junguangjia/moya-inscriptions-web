@@ -7,12 +7,17 @@ description:
   not for external research or public product UI changes.
 ---
 
-Use the project's configured Payload CMS and its official MCP tools for small
-editorial operations. Use `scripts/editorial/batch.mjs` for bounded batches and
-byte transfers. Read `docs/cms/p2-04-implementation.md` and the operational
-guide before a target-changing operation. Existing task authorization remains
-binding; this skill does not authorize migration, cutover or new client
-configuration.
+For small editorial operations, use the native Admin MCP on `/api/mcp`, through
+an AI connection the Owner allowed or an `ai_operator` key: `admin_find`,
+`admin_get` and `admin_read` to read, and `admin_execute` with
+`editorial.save-draft` or `editorial.publish-approved` to write. A save that
+binds a new identity, and anything past 100 targets, goes through
+`admin_preview` first; `admin_actions` lists every op and its arguments. The
+Payload plugin's old `editorial_*` tools are gone (amendment 2026-11-29). Use
+`scripts/editorial/batch.mjs` for bounded batches and byte transfers. Read
+`docs/cms/p2-04-implementation.md` and the operational guide before a
+target-changing operation. Existing task authorization remains binding; this
+skill does not authorize migration, cutover or new client configuration.
 
 Translate requests such as “把这些资料录入为草稿”, “修订这几条释文”,
 “接入这批原图” and “发布我已确认的这一批” into the same server workflow. Check

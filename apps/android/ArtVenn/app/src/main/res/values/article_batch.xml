@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="article_batch_limit">本次最多选择 %1$d 张</string>
+    <string name="article_batch_insert">插入 %1$d 张</string>
+    <string name="article_batch_upload">上传并插入 %1$d 张</string>
+    <string name="article_batch_clear">清空选择</string>
+    <string name="article_batch_position">已选第 %1$d 张</string>
+    <string name="article_batch_rejected">无法准备全部图片，请重新选择。</string>
+</resources>

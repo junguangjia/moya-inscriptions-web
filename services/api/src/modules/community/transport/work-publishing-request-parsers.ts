@@ -13,7 +13,11 @@ import {
   publishingSessionHeartbeatCommandSchema,
   publishingSessionIdSchema,
   registerMediaItemCommandSchema,
+  startPublishingDirectUploadCommandSchema,
+  signPublishingDirectUploadPartCommandSchema,
+  completePublishingDirectUploadCommandSchema,
   requestIdentitySchema,
+  resetMediaComponentCommandSchema,
   resolvePublishingConflictCommandSchema,
   restorePublishingSnapshotCommandSchema,
   savePublishingDraftCommandSchema,
@@ -21,6 +25,7 @@ import {
   workPublishingFailureCodeSchema,
   workRevisionIdSchema,
   workSubmissionCommandSchema,
+  workTimelineEntryCommandSchema,
   workVisibilityCommandSchema,
 } from "@moya/contracts/schemas";
 
@@ -85,10 +90,15 @@ const commandSchemas = {
   createSession: createPublishingSessionCommandSchema,
   heartbeat: publishingSessionHeartbeatCommandSchema,
   requestIdentity: requestIdentitySchema,
+  resetComponent: resetMediaComponentCommandSchema,
   readiness: publishingReadinessCommandSchema,
   registerItem: registerMediaItemCommandSchema,
+  startDirectUpload: startPublishingDirectUploadCommandSchema,
+  signDirectUploadPart: signPublishingDirectUploadPartCommandSchema,
+  completeDirectUpload: completePublishingDirectUploadCommandSchema,
   submission: workSubmissionCommandSchema,
   visibility: workVisibilityCommandSchema,
+  timelineEntry: workTimelineEntryCommandSchema,
   pageQuery: publishingPageQuerySchema,
 } as const;
 

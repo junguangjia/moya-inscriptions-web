@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { loadHomeCatalogStateMock } = vi.hoisted(() => ({
+const { loadHomeCatalogStateMock, loadTimelineStartMock } = vi.hoisted(() => ({
   loadHomeCatalogStateMock: vi.fn(),
+  loadTimelineStartMock: vi.fn(),
 }));
 
 vi.mock("../home/load-home-catalog", () => ({
   loadHomeCatalogState: loadHomeCatalogStateMock,
+  visitorCatalogSource: () => undefined,
+}));
+vi.mock("../home/timeline/load-timeline-start", () => ({
+  loadTimelineStart: loadTimelineStartMock,
 }));
 
 import { loadProductionProductStates } from "./load-production-product-states";
@@ -47,6 +52,8 @@ const empty = (): HomeCatalogState => ({
 
 beforeEach(() => {
   loadHomeCatalogStateMock.mockReset();
+  loadTimelineStartMock.mockReset();
+  loadTimelineStartMock.mockResolvedValue(null);
 });
 
 describe("Production Product states", () => {
@@ -90,7 +97,7 @@ describe("Production Product states", () => {
           items: discover.page.items,
           state: "populated",
         },
-        nearby: { state: "unavailable" },
+        timeline: { state: "loading" },
         topics: { state: "unavailable" },
       },
       inscriptions,
@@ -126,10 +133,101 @@ describe("Production Product states", () => {
       },
       home: {
         discover: { state: "unavailable" },
-        nearby: { state: "unavailable" },
+        timeline: { state: "loading" },
         topics: { state: "unavailable" },
       },
       inscriptions,
     });
+  });
+});
+
+describe("the timeline's beginning on the home page (timeline-fast-load-v1)", () => {
+  const SYNTHETIC_SESSION = `synthetic_${"s".repeat(33)}`;
+  const start = {
+    manifest: { version: "f".repeat(32), parts: [] },
+    entries: [],
+  };
+  const after = <T>(ms: number, value: T) =>
+    new Promise<T>((resolve) => {
+      setTimeout(() => resolve(value), ms);
+    });
+  /** The page's own reads, each taking this long. */
+  const readsTake = (ms: number) =>
+    loadHomeCatalogStateMock.mockImplementation(() =>
+      ms === 0
+        ? Promise.resolve({ state: "unavailable" })
+        : after(ms, { state: "unavailable" }),
+    );
+  /** When the page's states were ready, on a clock the case moves itself. */
+  const load = async (
+    ...args: Parameters<typeof loadProductionProductStates>
+  ) => {
+    vi.useFakeTimers();
+    try {
+      const began = Date.now();
+      let ready: number | null = null;
+      const loading = loadProductionProductStates(...args).then((states) => {
+        ready = Date.now() - began;
+        return states;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      while (ready === null && Date.now() - began < 1_000)
+        await vi.advanceTimersByTimeAsync(1);
+      expect(ready).not.toBeNull();
+      return { home: (await loading).home, ready };
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  beforeEach(() => {
+    readsTake(0);
+  });
+
+  it("goes with the page, read with the visitor's session", async () => {
+    loadTimelineStartMock.mockResolvedValue(start);
+    const { home, ready } = await load(SYNTHETIC_SESSION);
+    expect(home.timelineStart).toBe(start);
+    expect(home.timeline).toEqual({ state: "loading" });
+    expect(ready).toBe(0);
+    expect(loadTimelineStartMock).toHaveBeenCalledExactlyOnceWith(
+      SYNTHETIC_SESSION,
+    );
+  });
+
+  it("leaves the page as it was when there is none, or its read breaks", async () => {
+    const none = await load();
+    expect(none.home).not.toHaveProperty("timelineStart");
+    expect(none.ready).toBe(0);
+    loadTimelineStartMock.mockRejectedValue(new Error("synthetic"));
+    const broken = await load();
+    expect(broken.home).not.toHaveProperty("timelineStart");
+    expect(broken.ready).toBe(0);
+  });
+
+  it("never holds a page whose own reads took their time", async () => {
+    loadTimelineStartMock.mockReturnValue(new Promise(() => undefined));
+    readsTake(180);
+    const { home, ready } = await load();
+    expect(home).not.toHaveProperty("timelineStart");
+    expect(ready).toBe(180);
+  });
+
+  it("gives up 50 ms from the start when those reads answered at once", async () => {
+    loadTimelineStartMock.mockReturnValue(new Promise(() => undefined));
+    const { home, ready } = await load();
+    expect(home).not.toHaveProperty("timelineStart");
+    expect(ready).toBe(50);
+  });
+
+  it.each([
+    ["right after reads that answered at once", 30, 0, 30],
+    ["before reads that take longer", 120, 180, 180],
+  ])("is taken when it comes %s", async (_, startMs, readsMs, readyAt) => {
+    loadTimelineStartMock.mockImplementation(() => after(startMs, start));
+    readsTake(readsMs);
+    const { home, ready } = await load();
+    expect(home.timelineStart).toBe(start);
+    expect(ready).toBe(readyAt);
   });
 });

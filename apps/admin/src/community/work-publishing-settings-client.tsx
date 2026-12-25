@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmationModal, useModal } from "@payloadcms/ui";
 
+import { useReadOnly } from "../workspace/read-only";
 import {
   TIME_ZONE_NOTE,
   call,
@@ -84,6 +85,9 @@ const changesOf = (
  * setting is loaded and nothing is overwritten.
  */
 export const WorkPublishingSettingsCard = () => {
+  // A reviewer reads the stored setting: the mode options are disabled, the limit
+  // inputs are readOnly (legible, not greyed out) and nothing saves (#441).
+  const readOnly = useReadOnly();
   const { openModal, closeModal } = useModal();
   const [settings, setSettings] = useState<WorkPublishingSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -138,7 +142,8 @@ export const WorkPublishingSettingsCard = () => {
     (policy !== settings.policy || edited.size > 0);
 
   const review = () => {
-    if (settings === null || inputs === null || policy === null) return;
+    if (readOnly || settings === null || inputs === null || policy === null)
+      return;
     const errors: FieldErrors = {};
     const values = {} as Record<WorkPublishingLimitName, number>;
     for (const field of WORK_PUBLISHING_LIMIT_FIELDS) {
@@ -175,7 +180,7 @@ export const WorkPublishingSettingsCard = () => {
   };
 
   const save = async (command: SetWorkPublishingSettingsCommand) => {
-    if (lock.current) return;
+    if (readOnly || lock.current) return;
     lock.current = true;
     setBusy(true);
     try {
@@ -286,7 +291,7 @@ export const WorkPublishingSettingsCard = () => {
                   aria-checked={policy === option}
                   className={styles.option}
                   data-work-policy-option={option}
-                  disabled={busy}
+                  disabled={readOnly || busy}
                   key={option}
                   onClick={() => setPolicy(option)}
                   role="radio"
@@ -341,6 +346,7 @@ export const WorkPublishingSettingsCard = () => {
                             : new Set([...current, field.name]),
                         );
                       }}
+                      readOnly={readOnly}
                       step={field.decimals === 0 ? 1 : 0.001}
                       type="number"
                       value={inputs[field.name]}
@@ -366,37 +372,39 @@ export const WorkPublishingSettingsCard = () => {
             </div>
           </fieldset>
 
-          <div className={styles.actions}>
-            <button
-              className={styles.actionButton}
-              data-primary="true"
-              disabled={busy || !dirty}
-              type="submit"
-            >
-              {busy ? "保存中…" : "保存作品发布设置…"}
-            </button>
-            <button
-              className={styles.actionButton}
-              disabled={busy || !dirty}
-              onClick={() => {
-                adopt(settings);
-                setReceipt(null);
-              }}
-              type="button"
-            >
-              放弃更改
-            </button>
-            {retry === null ? null : (
+          {readOnly ? null : (
+            <div className={styles.actions}>
               <button
                 className={styles.actionButton}
-                disabled={busy}
-                onClick={() => void save(retry)}
+                data-primary="true"
+                disabled={busy || !dirty}
+                type="submit"
+              >
+                {busy ? "保存中…" : "保存作品发布设置…"}
+              </button>
+              <button
+                className={styles.actionButton}
+                disabled={busy || !dirty}
+                onClick={() => {
+                  adopt(settings);
+                  setReceipt(null);
+                }}
                 type="button"
               >
-                重试同一保存
+                放弃更改
               </button>
-            )}
-          </div>
+              {retry === null ? null : (
+                <button
+                  className={styles.actionButton}
+                  disabled={busy}
+                  onClick={() => void save(retry)}
+                  type="button"
+                >
+                  重试同一保存
+                </button>
+              )}
+            </div>
+          )}
 
           <p className={styles.secondary}>
             版本 {settings.version} · 由 {settings.updatedBy ?? "初始设置"} 于{" "}
@@ -414,39 +422,41 @@ export const WorkPublishingSettingsCard = () => {
         </p>
       )}
 
-      <ConfirmationModal
-        body={
-          <div>
-            <p>
-              将保存以下更改（版本 {confirmation?.expectedVersion ?? ""}）：
-            </p>
-            <ul>
-              {pendingChanges.map((change) => (
-                <li key={change}>{change}</li>
-              ))}
-            </ul>
-            {policyChanging ? (
+      {readOnly ? null : (
+        <ConfirmationModal
+          body={
+            <div>
               <p>
-                切换作品发布模式只影响此后的新提交；不会批量公开、下架或重新审核已有作品。
+                将保存以下更改（版本 {confirmation?.expectedVersion ?? ""}）：
               </p>
-            ) : null}
-            <p>
-              限制保存后立即对之后的操作生效；保存本身不会删除已有作品、草稿或媒体。调低历史版本保留数量后，之后保存时按新数量保留（固定的冲突副本除外）。操作者与时间随设置一同记录。
-            </p>
-          </div>
-        }
-        cancelLabel="取消"
-        confirmLabel="确认保存"
-        confirmingLabel="保存中…"
-        heading="确认保存作品发布设置"
-        modalSlug={CONFIRM_SLUG}
-        onCancel={() => setConfirmation(null)}
-        onConfirm={async () => {
-          closeModal(CONFIRM_SLUG);
-          if (confirmation !== null) await save(confirmation);
-          setConfirmation(null);
-        }}
-      />
+              <ul>
+                {pendingChanges.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+              {policyChanging ? (
+                <p>
+                  切换作品发布模式只影响此后的新提交；不会批量公开、下架或重新审核已有作品。
+                </p>
+              ) : null}
+              <p>
+                限制保存后立即对之后的操作生效；保存本身不会删除已有作品、草稿或媒体。调低历史版本保留数量后，之后保存时按新数量保留（固定的冲突副本除外）。操作者与时间随设置一同记录。
+              </p>
+            </div>
+          }
+          cancelLabel="取消"
+          confirmLabel="确认保存"
+          confirmingLabel="保存中…"
+          heading="确认保存作品发布设置"
+          modalSlug={CONFIRM_SLUG}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={async () => {
+            closeModal(CONFIRM_SLUG);
+            if (confirmation !== null) await save(confirmation);
+            setConfirmation(null);
+          }}
+        />
+      )}
     </section>
   );
 };

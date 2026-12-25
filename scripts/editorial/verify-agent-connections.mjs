@@ -38,6 +38,14 @@ import {
  * own authorization listener, its own Admin, its own browser. It never touches
  * the retained Development database, another task's container, or the shared
  * browser runner's configuration.
+ *
+ * It runs the login door (Issue #355): a real issuer, a real consent in two browser
+ * engines, and the official SDK to a tool call on the door, with every tool on the
+ * closed list under its real client id. The `read-only` profile #141 measured, with
+ * its business read through the plugin's `artvenn_*` tools and its callback-policy
+ * child, was retired with that preset by the 2026-11-29 Admin MCP consolidation
+ * amendment; `agent-operator-flow-cases.ts` drives each listed client's callbacks
+ * against the real provider.
  */
 
 /** Cold `next dev` compiles on demand; bounded by the session regardless. */
@@ -45,32 +53,68 @@ const ADMIN_START_MS = 120_000;
 const AUTH_START_MS = 20_000;
 const BACKEND_START_MS = 20_000;
 
-const expectedStages = [
-  "landing-is-unauthenticated",
-  "owner-continues-same-origin",
-  "review-shows-the-request",
-  "consent-approved",
-  "token-issued",
-  "mcp-initialize",
-  "mcp-tools-list-is-read-only",
-  // The three business-read stages. The list is compared EXACTLY, so a run
-  // that skipped one -- or that reordered the revocation around it -- fails
-  // here rather than reporting a shorter success.
-  "backend-read-returns-the-seeded-record",
-  "mcp-forbidden-tool-denied",
-  "revoked-token-denied",
-  "backend-read-denied-after-disconnect",
-  "reconnect-issues-new-access",
-  "old-token-still-denied",
-  "backend-read-restored-by-fresh-consent",
-];
-
 /**
  * The restart check is the ORCHESTRATOR's, not the browser's: only the
  * process that started the services can stop and start them. The two tokens
  * cross that boundary in a mode-restricted file, never on stdout.
  */
 const RESTART_STAGE = "restart-preserves-the-result";
+
+/** The login door's browser sequence, in each engine, compared exactly as above. */
+const operatorBrowserStages = ["chromium", "webkit"].flatMap((engine) =>
+  [
+    "signed-out-returns-to-the-same-review",
+    "no-page-can-frame-the-door",
+    "review-says-it-plainly-at-phone-width",
+    "allow-ignores-a-click-that-comes-with-a-window-switch",
+    "deny-tells-the-tool-access-denied",
+    "signed-in-continues-by-itself-and-arms-once",
+    "allow-reaches-the-door-at-profile-full",
+    "hosted-tool-returns-to-its-own-callback",
+    "connecting-again-always-asks-again",
+    "second-computer-ends-the-first",
+    "approval-does-not-resume-in-another-browser",
+    "nothing-arms-without-an-owner-browser-session",
+    "any-owner-sees-and-disconnects-with-the-audit-first",
+    "reconnect-after-disconnect-is-a-fresh-consent",
+    "demote-and-restore-leaves-the-old-token-refused",
+    "a-password-change-stops-that-persons-connections",
+    "the-connections-page-works-at-phone-width",
+  ].map((stage) => `${engine}-${stage}`),
+);
+
+const operatorClientStages = [
+  "the-challenge-names-the-metadata-and-the-scope",
+  "the-sdk-starts-from-one-url-with-a-vendor-client-id",
+  "a-person-signs-in-and-allows",
+  "the-sdk-redeems-the-code-for-a-token-and-a-refresh-token",
+  "the-issued-token-lists-exactly-profile-full",
+  "one-call-is-audited-naming-the-connection-and-the-person",
+  "the-sdk-refreshes-with-no-person-and-the-token-rotates",
+  "a-disconnect-sends-the-sdk-back-to-a-person",
+  "connecting-again-is-a-fresh-consent-that-works",
+  "nothing-reached-a-vendor",
+];
+
+/**
+ * How many clicks each consent decision took, by stage, as a child reported it.
+ * Fixed stage names and small counts only. More than one is a retry the child
+ * allowed, shown here so a first tap a browser keeps losing cannot hide in a pass;
+ * a second POST already failed the child's stage.
+ */
+const consentClicksOf = (reported) =>
+  Object.fromEntries(
+    Object.entries(
+      reported !== null && typeof reported === "object" ? reported : {},
+    ).filter(
+      ([name, counts]) =>
+        /^[a-z][a-z-]{0,95}$/u.test(name) &&
+        Array.isArray(counts) &&
+        counts.every(
+          (count) => Number.isInteger(count) && count >= 1 && count <= 5,
+        ),
+    ),
+  );
 
 const freePort = () =>
   new Promise((resolve, reject) => {
@@ -255,7 +299,7 @@ async function main() {
     budget.sessionBudgetMs,
   );
   console.log(
-    `Agent connections profile ${budget.profile}: ceiling ${budget.ceilingMs}ms (${budget.ceilingSource}); session ${budget.sessionBudgetMs}ms`,
+    `Agent connections login door ${budget.profile}: ceiling ${budget.ceilingMs}ms (${budget.ceilingSource}); session ${budget.sessionBudgetMs}ms`,
   );
   let created = false;
   let control;
@@ -351,6 +395,16 @@ async function main() {
     control = createPostgresPool(
       parsePostgresConfig({ DATABASE_URL: admin.href }),
     );
+    // A CI step that names the server it runs on is held to it. Without this the
+    // major rested on a port mapping alone, and a service that moved would pass.
+    const expectedVersion = process.env.TEST_DATABASE_EXPECTED_VERSION_NUM;
+    if (expectedVersion !== undefined) {
+      const { rows } = await control.query(
+        "SELECT current_setting('server_version_num') AS num",
+      );
+      if (rows[0]?.num !== expectedVersion)
+        throw new Error("AGENT_CONNECTIONS_POSTGRES_VERSION_MISMATCH");
+    }
     await control.query(`CREATE DATABASE "${owned}"`);
     created = true;
 
@@ -440,12 +494,6 @@ async function main() {
     );
     console.log("Agent connections bootstrap: PASS");
 
-    // The fixture the acceptance read asks for, by an exact handle nothing
-    // else uses. Seeded through the same synthetic account path the community
-    // suites use, in the harness's own database.
-    const seededHandle = `acc-${randomBytes(6).toString("hex")}`;
-    const seededUserId = `user-${randomBytes(16).toString("hex")}`;
-    const seededDisplayName = `Acceptance ${seededHandle}`;
     const operatorToken = randomBytes(32).toString("hex");
 
     const distDir = `.next-acceptance-${randomBytes(4).toString("hex")}`;
@@ -461,10 +509,8 @@ async function main() {
       adminPort,
       redirectPort,
       backendPort,
-      hostRedirectPort,
       genericRedirectPort,
     ] = await Promise.all([
-      freePort(),
       freePort(),
       freePort(),
       freePort(),
@@ -484,37 +530,57 @@ async function main() {
     // Loopback only, and its own port. The Admin reaches the Backend over
     // this and nothing else reaches it at all.
     const backendOrigin = `http://127.0.0.1:${backendPort}`;
-    const clientId = "artvenn-acceptance-client";
-    // A client whose family is in NONE of the three onboarding presets, and
-    // whose registration required no code change to exist. This is what the
-    // generic-SDK stage authorizes as, so "any authorized client" is a thing
-    // the acceptance actually does rather than a sentence in a document.
-    const genericClientId = "artvenn-acceptance-generic";
+    // The generic SDK client's own loopback callback.
     const genericRedirectUri = `http://127.0.0.1:${genericRedirectPort}/callback`;
-    // And one registered under the permissive callback policy, so the policy
-    // is exercised against the real provider rather than only against the
-    // registry parser.
-    const hostClientId = "artvenn-acceptance-hostname";
-    const hostRedirectUri = `http://localhost:${hostRedirectPort}/callback`;
-    const clients = JSON.stringify([
+    // The closed list as the record's section 22 has it, under the real client ids,
+    // because a family off the consent page's map stops at its first refusal. Nothing
+    // reaches a vendor: the provider never fetches one, and the browser side answers
+    // a hosted callback itself. A loopback entry's port is only what the parser
+    // requires, since the provider ignores it for a native client.
+    const operatorClients = JSON.stringify([
       {
-        clientId,
+        clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata",
         family: "claude",
-        label: "Acceptance client",
-        redirectUris: [redirectUri],
+        label: "Claude",
+        callbackPolicy: "hosted-https",
+        redirectUris: ["https://claude.ai/api/mcp/auth_callback"],
       },
       {
-        clientId: genericClientId,
-        family: "acme-agent",
-        label: "ACME agent",
-        redirectUris: [genericRedirectUri],
-      },
-      {
-        clientId: hostClientId,
-        family: "cursor",
-        label: "Hostname callback client",
+        clientId: "https://claude.ai/oauth/claude-code-client-metadata",
+        family: "claude-code",
+        label: "Claude Code",
         callbackPolicy: "loopback-host",
-        redirectUris: [hostRedirectUri],
+        redirectUris: [
+          "http://localhost:49152/callback",
+          "http://127.0.0.1:49152/callback",
+        ],
+      },
+      {
+        clientId: "https://chatgpt.com/oauth/codex/client.json",
+        family: "codex",
+        label: "Codex",
+        callbackPolicy: "loopback-host",
+        redirectUris: [
+          "http://127.0.0.1:49152/callback",
+          "http://localhost:49152/callback",
+        ],
+      },
+      {
+        clientId: "https://chatgpt.com/oauth/client.json",
+        family: "chatgpt",
+        label: "ChatGPT",
+        callbackPolicy: "hosted-https",
+        redirectUris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      },
+      {
+        clientId: "https://cursor.com/oauth/mcp-client.json",
+        family: "cursor",
+        label: "Cursor",
+        callbackPolicy: "loopback-host",
+        redirectUris: [
+          "http://localhost:8787/callback",
+          "http://127.0.0.1:8787/callback",
+        ],
       },
     ]);
     // Task-private synthetic keys, generated per run, never printed and never
@@ -525,36 +591,6 @@ async function main() {
       AGENT_CONNECTION_WRAPPER_INDEX_KEY: randomBytes(32).toString("base64"),
       AGENT_CONNECTION_WRAPPER_SEAL_KEY: randomBytes(32).toString("base64"),
     };
-    // Seeding, all of it through this harness's own database and the
-    // supported adapters, before any service starts.
-    const seedPool = createPostgresPool(
-      parsePostgresConfig({ DATABASE_URL: target.href }),
-    );
-    try {
-      // One synthetic public user, by an exact handle nothing else uses.
-      await seedPool.query(
-        `INSERT INTO community.public_users (id, handle, display_name, status)
-         VALUES ($1,$2,$3,'active')`,
-        [seededUserId, seededHandle, seededDisplayName],
-      );
-      // NOTHING ELSE IS SEEDED, and the absence is the test.
-      //
-      // This block used to write the machine principal through the database
-      // owner and pre-create the connection row carrying its label, because
-      // consent registered no principal and a connection it created would
-      // have been refused by the Backend on every tool. That made the harness
-      // pass over a product that could not onboard anybody: the only working
-      // first connection was one a developer had built by hand.
-      //
-      // Consent now provisions the principal itself, so the harness creates
-      // NO principal and NO connection. What the acceptance exercises is the
-      // real first-connection path — `resolveConnection` opens the row,
-      // `decideConsent` provisions its identity, and the Backend authorizes
-      // against a registry row nobody seeded.
-    } finally {
-      await closePostgresPool(seedPool);
-    }
-
     const shared = {
       ...session.env,
       ...keys,
@@ -568,17 +604,19 @@ async function main() {
       AGENT_AUTHORIZATION_RESOURCE: resource,
       AGENT_AUTHORIZATION_CONSENT_URL: adminOrigin,
       AGENT_AUTHORIZATION_PORT: String(authPort),
-      AGENT_AUTHORIZATION_CLIENTS: clients,
-      AGENT_AUTHORIZATION_ENVIRONMENT: "development",
+      AGENT_AUTHORIZATION_CLIENTS: operatorClients,
+      // The Admin compares these two names, because a connection row carries one
+      // and the issuer reads it when a token refreshes.
+      AGENT_AUTHORIZATION_ENVIRONMENT: session.env.CMS_ENVIRONMENT,
+      // `operator` is the one profile, so the issuer's default is what runs here.
+      AGENT_AUTHORIZATION_COOKIE_KEY: randomBytes(32).toString("base64url"),
       // Each service authenticates as its OWN role, so the grant plan is the
       // thing under test rather than a paragraph about one.
       AGENT_AUTHORIZATION_DATABASE_URL: asRole("provider_role"),
       AGENT_CONSENT_DATABASE_URL: asRole("consent_role"),
       AGENT_RESOURCE_DATABASE_URL: asRole("resource_role"),
-      // The loopback operator channel the Admin's MCP tools forward over.
-      // Without these the tools answer OPERATOR_NOT_CONFIGURED and the
-      // acceptance read cannot happen, which is exactly the state this
-      // milestone's earlier `backendToolRead: NOT_RUN` recorded.
+      // The loopback operator channel the Admin's community operations forward
+      // over, so the Admin runs here as it does with its Backend beside it.
       COMMUNITY_OPERATOR_BASE_URL: backendOrigin,
       COMMUNITY_OPERATOR_TOKEN: operatorToken,
     };
@@ -631,6 +669,9 @@ async function main() {
           ...shared,
           PORT: String(adminPort),
           HOSTNAME: "127.0.0.1",
+          // The address a browser's Origin is checked against on a change, as in
+          // Production.
+          CMS_PUBLIC_URL: adminOrigin,
           // Its own build directory, so the harness never contends with a
           // dev server somebody else is running and never has to stop one.
           MOYA_ADMIN_DIST_DIR: distDir,
@@ -656,11 +697,10 @@ async function main() {
         AGENT_ACCEPTANCE_ADMIN_ORIGIN: adminOrigin,
         AGENT_ACCEPTANCE_ISSUER: issuer,
         AGENT_ACCEPTANCE_RESOURCE: resource,
-        AGENT_ACCEPTANCE_CLIENT_ID: clientId,
         AGENT_ACCEPTANCE_REDIRECT_URI: redirectUri,
-        AGENT_ACCEPTANCE_SEEDED_HANDLE: seededHandle,
-        AGENT_ACCEPTANCE_SEEDED_USER_ID: seededUserId,
-        AGENT_ACCEPTANCE_SEEDED_DISPLAY_NAME: seededDisplayName,
+        // The one thing the login door's sequence reads that no page shows: whether
+        // a ticket was armed. As the owner, on this harness's own database.
+        AGENT_ACCEPTANCE_DATABASE_URL: target.href,
       },
     );
     const browserCode = await browser.closed;
@@ -687,83 +727,24 @@ async function main() {
           stage: /^[a-z][a-z-]{0,95}$/.test(summary?.stage ?? "")
             ? summary.stage
             : "unrecognized-browser-result",
-          completed: expectedStages.filter((stage) =>
+          completed: operatorBrowserStages.filter((stage) =>
             summary?.completed?.includes(stage),
           ),
           // A bare refusal code names a rule, never a value.
           refusalCode: /^[A-Z][A-Z0-9_]{2,63}$/.test(summary?.refusalCode ?? "")
             ? summary.refusalCode
             : undefined,
-          // One of two fixed words. Without it a failing run says which stage
-          // stopped but not whether the business read ever happened, which is
-          // the single fact this milestone is judged on.
-          backendToolRead:
-            summary?.backendToolRead === "VERIFIED" ? "VERIFIED" : "NOT_RUN",
+          consentClicks: consentClicksOf(summary?.consentClicks),
         }),
       );
       throw new Error("AGENT_CONNECTIONS_CHECK_FAILED");
     }
     if (
       !Array.isArray(summary.completed) ||
-      JSON.stringify(summary.completed) !== JSON.stringify(expectedStages)
+      JSON.stringify(summary.completed) !==
+        JSON.stringify(operatorBrowserStages)
     )
       throw new Error("AGENT_CONNECTIONS_RESULT_INCOMPLETE");
-    // The acceptance gate for this milestone, checked BEFORE the restart work
-    // so no later success can stand in for it. A missing Backend, a skipped
-    // positive read or a setup refusal all arrive here as something other
-    // than VERIFIED, and all of them fail — the earlier authentication stages
-    // passing is exactly the situation this refuses to accept as evidence.
-    if (summary.backendToolRead !== "VERIFIED")
-      throw new Error("BACKEND_TOOL_READ_NOT_VERIFIED");
-    session.assertActive();
-
-    // What the REAL provider does with a callback, against the policy this
-    // repository records. A separate child because it drives the
-    // authorization service directly and completes no flow — the registry's
-    // unit tests decide what may be REGISTERED, and only this can say what
-    // the provider will REDEEM.
-    const policy = session.start(
-      ["tests/cms/agent-connections-callback-policy.mjs"],
-      root,
-      {
-        ...shared,
-        AGENT_ACCEPTANCE_ISSUER: issuer,
-        AGENT_ACCEPTANCE_RESOURCE: resource,
-        AGENT_ACCEPTANCE_CLIENT_ID: clientId,
-        AGENT_ACCEPTANCE_REDIRECT_URI: redirectUri,
-        AGENT_ACCEPTANCE_HOST_CLIENT_ID: hostClientId,
-        AGENT_ACCEPTANCE_HOST_REDIRECT: hostRedirectUri,
-      },
-    );
-    const policyCode = await policy.closed;
-    const policyResult = policy
-      .output()
-      .trim()
-      .split("\n")
-      .map((line) => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return null;
-        }
-      })
-      .filter((item) => item && typeof item.ok === "boolean")
-      .at(-1);
-    if (policyCode !== 0 || policyResult?.ok !== true) {
-      console.log(
-        JSON.stringify({
-          syntheticAgentConnections: "FAIL",
-          check: "callback-policy",
-          stage: /^[a-z][a-z-]{0,95}$/.test(policyResult?.stage ?? "")
-            ? policyResult.stage
-            : "unrecognized-policy-result",
-        }),
-      );
-      throw new Error("CALLBACK_POLICY_CHECK_FAILED");
-    }
-    summary.completed.push(...(policyResult.completed ?? []));
-    session.assertActive();
-
     // An UNFAMILIAR client, using the official MCP SDK, told nothing but the
     // server URL and its own registration. The browser acceptance above
     // proves the product works; only this proves it is DISCOVERABLE, because
@@ -776,11 +757,7 @@ async function main() {
         AGENT_ACCEPTANCE_ADMIN_ORIGIN: adminOrigin,
         AGENT_ACCEPTANCE_RESOURCE: resource,
         AGENT_ACCEPTANCE_ISSUER: issuer,
-        AGENT_ACCEPTANCE_GENERIC_CLIENT_ID: genericClientId,
         AGENT_ACCEPTANCE_GENERIC_REDIRECT: genericRedirectUri,
-        AGENT_ACCEPTANCE_SEEDED_HANDLE: seededHandle,
-        AGENT_ACCEPTANCE_SEEDED_USER_ID: seededUserId,
-        AGENT_ACCEPTANCE_SEEDED_DISPLAY_NAME: seededDisplayName,
       },
     );
     const genericCode = await generic.closed;
@@ -805,11 +782,21 @@ async function main() {
           stage: /^[a-z][a-z-]{0,95}$/.test(genericResult?.stage ?? "")
             ? genericResult.stage
             : "unrecognized-generic-result",
+          consentClicks: consentClicksOf(genericResult?.consentClicks),
         }),
       );
       throw new Error("GENERIC_CLIENT_CHECK_FAILED");
     }
+    if (
+      JSON.stringify(genericResult.completed) !==
+      JSON.stringify(operatorClientStages)
+    )
+      throw new Error("GENERIC_CLIENT_RESULT_INCOMPLETE");
     summary.completed.push(...(genericResult.completed ?? []));
+    summary.consentClicks = {
+      ...consentClicksOf(summary.consentClicks),
+      ...consentClicksOf(genericResult.consentClicks),
+    };
     session.assertActive();
 
     // Restart both services against the SAME stores and the SAME keys. The
@@ -869,58 +856,35 @@ async function main() {
         },
       });
     /**
-     * The restart's own business read. Answers whether the EXACT seeded
-     * record came back, never merely whether the endpoint replied: the MCP
-     * adapter answers a forbidden principal and an unreachable Backend alike
-     * with HTTP 200 and `{ok:false, code}`, so a status check here would have
-     * called a dead operator channel a surviving authorization.
+     * The restart's own question, on the door, where a connection's tools are
+     * native: whether the EXACT tool answered, never merely the transport.
      */
-    const readsSeededUser = async (token, sessionId) => {
+    const answersOnTheDoor = async (token, sessionId) => {
       const answer = await call(
         token,
         {
           method: "tools/call",
-          params: {
-            name: "artvenn_users_find",
-            arguments: { handle: seededHandle, page: 1, pageSize: 20 },
-          },
+          params: { name: "admin_whoami", arguments: {} },
         },
         sessionId,
       );
-      if (
-        answer.status !== 200 ||
-        answer.payload.error !== undefined ||
-        answer.payload.result?.isError === true
-      )
-        return false;
-      const text = answer.payload.result?.content?.[0]?.text;
-      if (typeof text !== "string") return false;
-      let parsed;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        return false;
-      }
-      if (parsed?.ok !== true) return false;
-      const user = parsed.result?.items?.[0];
       return (
-        parsed.result?.total === 1 &&
-        parsed.result?.resolution?.userId === seededUserId &&
-        user?.id === seededUserId &&
-        user?.handle === seededHandle
+        answer.status === 200 &&
+        answer.payload.result?.structuredContent?.ok === true
       );
     };
+    const reads = answersOnTheDoor;
 
     const live = await probe(tokens.live);
     if (live.status !== 200) throw new Error("RESTART_LOST_LIVE_ACCESS");
     // Authentication surviving a restart is not the claim; READING survives.
-    if (!(await readsSeededUser(tokens.live, live.sessionId)))
+    if (!(await reads(tokens.live, live.sessionId)))
       throw new Error("RESTART_LOST_BACKEND_READ");
     const stale = await probe(tokens.stale);
     if (stale.status === 200)
       throw new Error("RESTART_RESTORED_REVOKED_ACCESS");
     // And the revoked token cannot read either, whatever the transport did.
-    if (await readsSeededUser(tokens.stale, live.sessionId))
+    if (await reads(tokens.stale, live.sessionId))
       throw new Error("RESTART_RESTORED_REVOKED_READ");
     summary.completed.push(RESTART_STAGE);
   } catch (error) {
@@ -1006,10 +970,8 @@ async function main() {
       elapsedMs: session.elapsed(),
       ceilingMs: budget.ceilingMs,
       profile: budget.profile,
-      // Recorded so the evidence cannot be read as more than it is. A PASS
-      // can only ever print VERIFIED here now; the value stays in the summary
-      // because a reader should not have to know that to trust it.
-      backendToolRead: summary.backendToolRead ?? "NOT_RUN",
+      agentProfile: "operator",
+      consentClicks: summary.consentClicks,
     }),
   );
 }

@@ -7,6 +7,10 @@ import {
   requiredCommunityMigrations,
   verifyCommunityMigrationLedger,
 } from "@moya/community-postgres";
+import {
+  timelineChapterSchema,
+  timelinePrecisionSchema,
+} from "@moya/contracts/schemas";
 import { describe, expect, it, vi } from "vitest";
 
 type LedgerPool = Parameters<typeof verifyCommunityMigrationLedger>[0];
@@ -106,10 +110,85 @@ describe("community migration family", () => {
         "20261028010000_analytics_ip_retention_60_days.sql",
         "20261102010000_comment_inline_images.sql",
         "20261104010000_ai_operator_locate_indexes.sql",
+        "20261105010000_article_consent_resume_secret.sql",
+        "20261105020000_agent_connection_operator_preset.sql",
+        "20261105030000_agent_connection_resume_secret.sql",
+        "20261105235900_timeline_entries.sql",
+        "20261107010000_timeline_entry_posts.sql",
+        "20261129010000_user_proposed_threads.sql",
+        "20261201010000_discover_queues.sql",
+        "20261205010000_author_cascade_comment_deletion.sql",
+        "20261206010000_publishing_direct_upload_tasks.sql",
+        "20261211010000_publishing_direct_part_bytes.sql",
       ],
     );
     expect(files.every((file) => file.sql.includes("community."))).toBe(true);
     expect(files.some((file) => /CREATE SCHEMA/i.test(file.sql))).toBe(false);
+  });
+
+  it("keeps the timeline checks on the contract's closed lists", async () => {
+    const files = await readCommunityMigrationFiles(
+      fileURLToPath(
+        new URL("../../../database/community-migrations", import.meta.url),
+      ),
+    );
+    const { sql } = files.find(
+      ({ filename }) => filename === "20261105235900_timeline_entries.sql",
+    )!;
+    const listed = (constraint: string) =>
+      [
+        ...new RegExp(`${constraint} CHECK \\(\\s*\\w+ IN \\(([^)]*)\\)`, "u")
+          .exec(sql)![1]!
+          .matchAll(/'([^']+)'/gu),
+      ].map((match) => match[1]);
+    expect(listed("timeline_entries_precision_valid")).toEqual(
+      timelinePrecisionSchema.options,
+    );
+    expect(listed("timeline_entries_chapter_valid")).toEqual(
+      timelineChapterSchema.options,
+    );
+  });
+
+  it("adds the Thread proposer additively, with its label check, index and restriction guard", async () => {
+    // contextual-publish-entry-v1 (Issue #390 r2, amendment 2026-11-29).
+    const files = await readCommunityMigrationFiles(
+      fileURLToPath(
+        new URL("../../../database/community-migrations", import.meta.url),
+      ),
+    );
+    const { sql } = files.find(
+      ({ filename }) => filename === "20261129010000_user_proposed_threads.sql",
+    )!;
+    const code = sql
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+    expect(code).toMatch(
+      /ADD COLUMN proposer_id text REFERENCES community\.public_users\(id\)/u,
+    );
+    expect(code).toMatch(
+      /ADD CONSTRAINT threads_proposer_labelled CHECK \(\s*\(proposer_id IS NOT NULL\) = \(created_by = 'user'\)\s*\)/u,
+    );
+    expect(code).toMatch(
+      /CREATE INDEX threads_proposer_idx\s+ON community\.threads \(proposer_id, created_at DESC\)\s+WHERE proposer_id IS NOT NULL;/u,
+    );
+    // The comment-restriction guard, as the comments trigger of 20261025010000.
+    expect(code).toMatch(
+      /CREATE TRIGGER reporting_thread_proposal_write\s+BEFORE INSERT ON community\.threads/u,
+    );
+    expect(code).toContain("NEW.created_by = 'user'");
+    expect(code).toContain("reporting_comments_restricted");
+    expect(code).toContain("CONSTRAINT = 'report_thread_proposal_restricted'");
+    // Locks first, under a timeout; nothing dropped, granted or revoked, and
+    // no frequency limit in r2.
+    expect(code.indexOf("SET LOCAL lock_timeout = '5s';")).toBeLessThan(
+      code.indexOf("ALTER TABLE"),
+    );
+    expect(code).toMatch(
+      /LOCK TABLE community\.public_users IN SHARE ROW EXCLUSIVE MODE;\s+LOCK TABLE community\.threads IN ACCESS EXCLUSIVE MODE;/u,
+    );
+    expect(code).not.toMatch(/\b(?:DROP|GRANT|REVOKE|DELETE|UPDATE)\b/u);
+    expect(code).not.toMatch(/limit/iu);
   });
 
   it("verifies the ledger read-only and releases the client", async () => {

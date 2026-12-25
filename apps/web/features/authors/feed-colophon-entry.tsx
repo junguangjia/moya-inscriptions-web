@@ -75,7 +75,7 @@ export interface ColophonInteractions {
     replyId: string | undefined,
     opener: HTMLElement,
   ) => void;
-  readonly remove: (id: string) => void;
+  readonly remove: (id: string, opener?: HTMLElement) => void;
   readonly moreReplies: (rootId: string) => void;
   readonly openAuthor: (id: string, opener: HTMLElement) => void;
 }
@@ -204,9 +204,9 @@ const ColophonActions = ({
       </button>
       {own ? (
         <button
-          aria-label="删除正文"
+          aria-label="删除评论"
           data-colophon-delete=""
-          onClick={() => interactions.remove(item.id)}
+          onClick={(event) => interactions.remove(item.id, event.currentTarget)}
           onFocus={() => setActive("delete")}
           ref={bind("delete")}
           tabIndex={tabIndex("delete")}

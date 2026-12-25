@@ -44,7 +44,7 @@ const {
 }));
 vi.mock("./author-data", () => ({
   authorClient: {
-    profile,
+    badge: profile,
     discussion,
     replies,
     send,
@@ -192,6 +192,98 @@ describe("useDiscussionThread gating", () => {
     expect(locate).not.toHaveBeenCalled();
   });
 
+  it("keeps page one for a root notification while the session is rechecked", async () => {
+    const first = deferred<unknown>();
+    context.cache.set("discussion-location", { target, id: "root" });
+    returnView.mockReturnValue({ pages: 2 });
+    discussion
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(
+        listing([comment("root")], { page: 2, totalPages: 2 }),
+      );
+    locate.mockResolvedValue({ rootId: "root", page: 2, replyPage: 1 });
+    replies.mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 });
+    const detail = () => colophon({ consumeLocation: true });
+    await detail();
+    context.checking = true;
+    await detail();
+    await act(async () =>
+      first.resolve(listing([comment("first")], { totalPages: 2 })),
+    );
+    await act(async () => thread.loadMore());
+    expect(discussion).toHaveBeenCalledOnce();
+    expect(locate).not.toHaveBeenCalled();
+
+    context.checking = false;
+    await detail();
+    expect(locate).toHaveBeenCalledExactlyOnceWith(target, "root", []);
+    expect(discussion).toHaveBeenCalledTimes(2);
+    expect(ids(thread.items)).toEqual(["root"]);
+    expect(thread.highlightId).toBe("root");
+    expect(thread.busy).toBe(false);
+  });
+
+  it("keeps one reply anchor when the end sentinel fires during a notification jump", async () => {
+    const finding = deferred<unknown>();
+    const last = deferred<unknown>();
+    context.cache.set("discussion-location", { target, id: "r12" });
+    discussion
+      .mockResolvedValueOnce(listing([comment("first")], { totalPages: 2 }))
+      .mockResolvedValueOnce(
+        listing([comment("root", [], 12)], { page: 2, totalPages: 2 }),
+      );
+    locate.mockReturnValueOnce(finding.promise);
+    replies
+      .mockResolvedValueOnce({
+        items: Array.from({ length: 10 }, (_, i) => reply(`r${i + 1}`)),
+        page: 1,
+        pageSize: 10,
+        total: 12,
+      })
+      .mockReturnValueOnce(last.promise);
+    await colophon({ consumeLocation: true });
+    await act(async () => thread.loadMore());
+    expect(discussion).toHaveBeenCalledOnce();
+    await act(async () =>
+      finding.resolve({ rootId: "root", page: 2, replyPage: 2 }),
+    );
+    expect(thread.busy).toBe(true);
+    await act(async () => thread.loadMore());
+    await act(async () =>
+      last.resolve({
+        items: [reply("r11"), reply("r12")],
+        page: 2,
+        pageSize: 10,
+        total: 12,
+      }),
+    );
+    expect(discussion.mock.calls).toEqual([
+      [target, 1, undefined],
+      [target, 2, []],
+    ]);
+    expect(ids(thread.items)).toEqual(["root"]);
+    expect(ids(thread.items[0]!.replies)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `r${i + 1}`),
+    );
+    expect(thread.highlightId).toBe("r12");
+    expect(thread.busy).toBe(false);
+  });
+
+  it("allows paging again after an unavailable notification", async () => {
+    context.cache.set("discussion-location", { target, id: "gone" });
+    discussion
+      .mockResolvedValueOnce(listing([comment("first")], { totalPages: 2 }))
+      .mockResolvedValueOnce(
+        listing([comment("second")], { page: 2, totalPages: 2 }),
+      );
+    locate.mockRejectedValueOnce(new Error("unavailable"));
+    await colophon({ consumeLocation: true });
+    expect(thread.busy).toBe(false);
+    expect(thread.notice).toContain("位置已不可用");
+    await act(async () => thread.loadMore());
+    expect(ids(thread.items)).toEqual(["first", "second"]);
+  });
+
   it("registers the given auth-return slot, and the Detail slot by default", async () => {
     await colophon();
     expect(returnView).toHaveBeenCalledWith(
@@ -299,7 +391,7 @@ describe("useDiscussionThread colophon mode", () => {
     const before = renders.length;
     await act(async () => thread.deleteBody("a"));
     expect(command).toHaveBeenCalledWith(
-      "discussion/items/a/body",
+      "discussion/items/a/branch",
       { requestId: expect.any(String) },
       "DELETE",
     );
@@ -315,6 +407,23 @@ describe("useDiscussionThread colophon mode", () => {
     for (const seen of renders.slice(before))
       expect(seen.page === 2 && seen.items.length >= 2).toBe(true);
     expect(publish).toHaveBeenLastCalledWith("owner", target, 7);
+  });
+
+  it("keeps the comment and its replies if the server does not support branch deletion", async () => {
+    discussion.mockResolvedValue(listing([comment("a", [reply("r1")])]));
+    await colophon();
+
+    command.mockRejectedValueOnce(new Error("内容不可用"));
+    await act(async () => thread.deleteBody("a"));
+
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      "discussion/items/a/branch",
+      { requestId: expect.any(String) },
+      "DELETE",
+    );
+    expect(thread.actionError).toEqual({ id: "a", message: "内容不可用" });
+    expect(ids(thread.items)).toEqual(["a"]);
+    expect(ids(thread.items[0]!.replies)).toEqual(["r1"]);
   });
 
   it("re-reads reply pages the reader had opened when it refreshes", async () => {

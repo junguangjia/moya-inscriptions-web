@@ -1348,6 +1348,15 @@
   );
   top: var(--yoyi-space-7);
 }
+/* Both collection layouts share the canonical profile's bar and cover. */
+:global(html[data-device-class="desktop"][data-platform="pc"]) .coverRoot {
+  --profile-header-height: 76px;
+}
+:global(html[data-device-class="desktop"][data-platform="pc"])
+  .coverRoot
+  > .header {
+  grid-template-columns: auto minmax(48px, 1fr) auto;
+}
 :global(html[data-device-class="desktop"][data-platform="pc"]) .header {
   --profile-header-height: 76px;
   padding-inline: var(--yoyi-space-7);
@@ -1358,9 +1367,28 @@
   width: min(100%, var(--yoyi-desktop-workspace-max));
   margin-inline: auto;
 }
+/* A photo's measurement/identity slot must use the same 960px window as
+   its actual sticky cover. Photo-less profiles keep workspace width. */
+:global(html[data-device-class="desktop"][data-platform="pc"])
+  :is(
+    .coverRoot[data-cover-photo] > .profile.coverProfile,
+    .coverRoot > .profile.coverProfile[data-cover-measure]
+  ) {
+  width: min(100%, 960px);
+}
 :global(html[data-device-class="desktop"][data-platform="pc"]) .userContent {
   padding-inline: var(--yoyi-space-7);
   padding-bottom: var(--yoyi-space-10);
+}
+/* The outer desktop gutter is part of the compact content viewport,
+   not an extra scroll tail after its already viewport-sized pager. */
+:global(html[data-device-class="desktop"][data-platform="pc"])
+  .coverRoot
+  > .userContent
+  .panelContent {
+  min-height: calc(
+    100dvh - var(--profile-header-height) - 49px - var(--yoyi-space-10)
+  );
 }
 :global(html[data-device-class="desktop"][data-platform="pc"]) .tabs {
   padding-inline: var(--yoyi-space-7);
@@ -1372,4 +1400,150 @@
   .header {
   max-width: var(--yoyi-desktop-workspace-max);
   margin-inline: auto;
+}
+
+/* Owner utilities belong to the collection, outside the native tablist and
+   reading grid, so the cover's measurements and published-work density agree. */
+.profileCollectionTools {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: var(--yoyi-space-3);
+}
+
+/* A pinned photo can be slightly taller than a short phone viewport. Keep
+   its real tap target above the floating dock, relative to the visible photo. */
+:global(html[data-platform="phone"])
+  .page.coverRoot[data-cover-snap]
+  .scrollHint {
+  bottom: calc(
+    var(--cover-bottom-inset, 0px) + var(--yoyi-space-5) +
+      max(0px, 100% - 100svh)
+  );
+}
+
+/* Reading reuses the existing bar, with no extra pinned introduction panel.
+   The complete cover stays in normal flow; this summary never changes its size. */
+.profileSummary {
+  display: flex;
+  width: min(100%, 320px);
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-self: center;
+  gap: var(--yoyi-space-3);
+  padding: var(--yoyi-space-2);
+  overflow: hidden;
+  visibility: hidden;
+  color: var(--yoyi-color-text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--yoyi-radius-md);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.coverRoot[data-profile-condensed] .profileSummary {
+  visibility: visible;
+}
+.summaryAvatar {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--yoyi-radius-full);
+  background: var(--yoyi-color-background-muted);
+  color: var(--yoyi-color-text-secondary);
+  font-family: var(--yoyi-font-editorial);
+}
+.summaryAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.summaryCopy {
+  display: grid;
+  min-width: 0;
+  gap: var(--yoyi-space-1);
+}
+.summaryCopy strong,
+.summaryCopy > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.summaryCopy strong {
+  font-family: var(--yoyi-font-editorial);
+  font-size: var(--yoyi-type-body-size);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.summaryCopy > span {
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-caption-size);
+  line-height: 1.2;
+}
+.summaryDisclosure {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--yoyi-space-1);
+  margin-inline-start: auto;
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-caption-size);
+}
+.summaryDisclosure svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.profileSummary:focus-visible,
+.collectionEntry:focus-visible {
+  outline: 2px solid var(--yoyi-color-focus-ring);
+  outline-offset: 2px;
+}
+.collectionEntry {
+  min-height: 44px;
+  padding: 0 var(--yoyi-space-3);
+  color: var(--yoyi-color-seal-red);
+  background: transparent;
+  border: 0;
+  border-radius: var(--yoyi-radius-md);
+  font: inherit;
+  font-size: var(--yoyi-type-body-small-size);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .profileSummary:hover,
+  .collectionEntry:hover {
+    background: var(--yoyi-color-background-muted);
+  }
+}
+
+.summaryReturn {
+  display: none;
+  align-items: center;
+  gap: var(--yoyi-space-2);
+  font-size: var(--yoyi-type-body-small-size);
+}
+.summaryReturn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.coverRoot[data-profile-reading-return] .profileSummary {
+  visibility: visible;
+  justify-content: center;
+}
+.coverRoot[data-profile-reading-return] .profileSummary > :not(.summaryReturn) {
+  display: none;
+}
+.coverRoot[data-profile-reading-return] .summaryReturn {
+  display: flex;
 }

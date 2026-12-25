@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "core_storage",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

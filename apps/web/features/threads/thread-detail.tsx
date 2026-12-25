@@ -14,10 +14,12 @@ import { Heat } from "../discussion-preview/discussion-icons";
 import { PostReader } from "../discussion-preview/article-reader";
 import { usePreviewNavigationHistory } from "../shell/use-preview-navigation-history";
 import styles from "../discussion-preview/discussion-preview.module.css";
+import detailStyles from "./thread-detail.module.css";
 import homeStyles from "../home/home-screen.module.css";
 import { formatEditorialTime } from "../editorial-content/format-time";
 import { authorClient } from "./thread-data";
 import { useThread, useThreadPosts } from "./use-threads";
+import { AndroidOpenInApp } from "../product-shell/android-open-in-app";
 
 /**
  * A post image: inline candidates up to the display anchor and its size
@@ -154,6 +156,50 @@ const ThreadPost = ({
   </PostReader>
 );
 
+/** The collapsed description shows this many lines (the shared clamp). */
+const DESCRIPTION_LINES = 3;
+/** Past this length a description offers 展开 (the existing threshold). */
+const DESCRIPTION_CHARACTERS = 95;
+
+/**
+ * The text-only guess, used only while the paragraph has no layout box (a
+ * test DOM, or not displayed), when the clamp clips nothing: by length, or
+ * because a member's 说明 has more lines than the clamp shows.
+ */
+const descriptionMayOverflow = (description: string): boolean =>
+  description.length > DESCRIPTION_CHARACTERS ||
+  description.split("\n").length > DESCRIPTION_LINES;
+
+/**
+ * Whether the collapsed paragraph hides text, counting typed line breaks and
+ * wrapped lines alike; null while it has no layout box.
+ */
+const clampHidesText = (node: HTMLElement): boolean | null =>
+  node.clientHeight === 0 ? null : node.scrollHeight > node.clientHeight + 1;
+
+/**
+ * Measures the collapsed 说明 itself: before it paints, again when its size
+ * changes (a narrower column wraps more) and when its text changes. While it
+ * is expanded the clamp is off, so the last answer stands.
+ */
+const useDescriptionOverflow = (
+  node: HTMLElement | null,
+  text: string,
+  expanded: boolean,
+): boolean | null => {
+  const [overflow, setOverflow] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    if (node === null || expanded) return;
+    const measure = () => setOverflow(clampHidesText(node));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node, text, expanded]);
+  return overflow;
+};
+
 /**
  * One Thread: its description, ranking facts and its posts (Works), plus the
  * 参与话题 entry that opens the existing publishing editor in thread mode.
@@ -169,6 +215,7 @@ const ThreadPost = ({
 export function ThreadDetail({
   id,
   backButtonRef,
+  covered = false,
   commentsHidden = false,
   onClose,
   onOpened,
@@ -177,6 +224,8 @@ export function ThreadDetail({
 }: {
   id: string;
   backButtonRef: RefObject<HTMLButtonElement | null>;
+  /** The shell is showing a profile or a work above this Thread. */
+  covered?: boolean;
   /** Browse-only: no comments, no 参与话题 entry. */
   commentsHidden?: boolean;
   onClose: () => void;
@@ -187,28 +236,58 @@ export function ThreadDetail({
   renderComments?: (workId: string) => ReactNode;
 }) {
   const author = useAuthors();
+  const viewer = author.viewer?.id ?? null;
   // The open post keeps its Thread title, so a Thread reload never replaces
   // the post page (or its comment draft) with the Thread's loading state.
-  const [post, setPost] = useState<{
-    work: UserWork;
-    threadTitle: string;
-  } | null>(null);
+  const [openedPost, setPost] = useState<
+    | { viewer: string | null; work: UserWork; threadTitle: string }
+    | "unavailable"
+    | null
+  >(null);
+  const post =
+    openedPost && openedPost !== "unavailable" && openedPost.viewer === viewer
+      ? openedPost
+      : null;
+  // Keep the child history entry, but discard the previous viewer's Work
+  // snapshot. Calling Back still reveals the Thread list for the new viewer.
+  if (openedPost && openedPost !== "unavailable" && !post)
+    setPost("unavailable");
+  const readingPost = openedPost !== null;
   const detailScroll = useRef<HTMLDivElement>(null);
   const parentScroll = useRef(0);
   const navigation = usePreviewNavigationHistory({
-    depth: post ? 1 : 0,
+    depth: readingPost ? 1 : 0,
+    letShellRestoreParent: covered,
     onBack: () => setPost(null),
   });
   useLayoutEffect(() => {
-    if (!post && detailScroll.current)
+    if (!readingPost && detailScroll.current)
       detailScroll.current.scrollTop = parentScroll.current;
     backButtonRef.current?.focus({ preventScroll: true });
-  }, [post, backButtonRef]);
+  }, [readingPost, backButtonRef]);
   const { openEditor, checking } = usePublishingEntry();
   const submission = useSubmission();
   const [revision, setRevision] = useState(0);
-  const [expanded, setExpanded] = useState(false);
   const thread = useThread(id);
+  // Kept here, with the measurement, so a post opened and closed returns to
+  // the same layout (and scroll position). The paragraph is held in state:
+  // it mounts again on that return and when the Thread reloads.
+  const [expanded, setExpanded] = useState(false);
+  const [everExpanded, setEverExpanded] = useState(false);
+  const [descriptionNode, setDescriptionNode] =
+    useState<HTMLParagraphElement | null>(null);
+  const description =
+    thread.state.state === "populated" ? thread.state.thread.description : "";
+  const descriptionOverflow = useDescriptionOverflow(
+    descriptionNode,
+    description,
+    expanded,
+  );
+  // Once expanded the button stays, so 收起 (and focus) never vanishes.
+  const offersExpand =
+    description !== "" &&
+    (everExpanded ||
+      (descriptionOverflow ?? descriptionMayOverflow(description)));
   useEffect(() => {
     if (thread.state.state === "missing") onUnavailable?.();
   }, [thread.state.state, onUnavailable]);
@@ -222,13 +301,20 @@ export function ThreadDetail({
   }, [id, onOpened]);
   // Server read marker for the signed-in reader (never a client instant).
   useEffect(() => {
-    const viewer = author.viewer?.id ?? null;
-    if (thread.state.state !== "populated" || viewer === null) return;
+    if (
+      covered ||
+      thread.state.state !== "populated" ||
+      viewer === null ||
+      author.checking ||
+      author.sessionError ||
+      authorClient.account() !== viewer
+    )
+      return;
     const key = `${viewer}:${id}:${thread.state.thread.latestActivityAt ?? ""}`;
     if (marked.current === key) return;
     marked.current = key;
     void authorClient.threads.markRead(id).catch(() => undefined);
-  }, [author.viewer?.id, id, thread.state]);
+  }, [author.checking, author.sessionError, covered, id, thread.state, viewer]);
   // A confirmed submission from this Thread's composer refreshes its posts.
   const lastConfirmed = useRef<string | null>(null);
   const submissionState = submission.state;
@@ -241,7 +327,7 @@ export function ThreadDetail({
     setRevision((value) => value + 1);
     retryThread();
   }, [submissionState, retryThread]);
-  const title = post ? "帖子" : "话题";
+  const title = readingPost ? "帖子" : "话题";
   const threadTitle =
     thread.state.state === "populated" ? thread.state.thread.title : "";
   return (
@@ -259,12 +345,12 @@ export function ThreadDetail({
           onClick={() => {
             if (!navigation.requestBack()) onClose();
           }}
-          aria-label={post ? "返回话题" : "返回讨论"}
+          aria-label={readingPost ? "返回话题" : "返回讨论"}
         >
           <Icon name="back" aria-hidden="true" />
         </button>
         <h1>{title}</h1>
-        {commentsHidden ? (
+        {commentsHidden || (readingPost && !post) ? (
           <span />
         ) : (
           <ReportMenu
@@ -289,6 +375,10 @@ export function ThreadDetail({
                 ),
               })}
         />
+      ) : readingPost ? (
+        <p role="status" className={styles.notice}>
+          账号已变更，请返回话题后重新打开帖子。
+        </p>
       ) : (
         <div
           className={styles.detailScroll}
@@ -318,20 +408,26 @@ export function ThreadDetail({
             <div className={styles.topicPage}>
               <section className={styles.topicIntro}>
                 <h2>{thread.state.thread.title}</h2>
-                {thread.state.thread.description && (
+                <AndroidOpenInApp topicId={thread.state.thread.id} />
+                {description && (
                   <p
-                    className={styles.topicDescription}
+                    ref={setDescriptionNode}
+                    className={`${styles.topicDescription} ${detailStyles.description}`}
                     data-expanded={expanded}
+                    data-thread-description=""
                   >
-                    {thread.state.thread.description}
+                    {description}
                   </p>
                 )}
-                {thread.state.thread.description.length > 95 && (
+                {offersExpand && (
                   <button
                     type="button"
                     className={styles.expandDescription}
                     aria-expanded={expanded}
-                    onClick={() => setExpanded((value) => !value)}
+                    onClick={() => {
+                      setEverExpanded(true);
+                      setExpanded((value) => !value);
+                    }}
                   >
                     {expanded ? "收起" : "展开"}
                   </button>
@@ -368,7 +464,7 @@ export function ThreadDetail({
                         recordOwnWorkAudience(work);
                         parentScroll.current =
                           detailScroll.current?.scrollTop ?? 0;
-                        setPost({ work, threadTitle });
+                        setPost({ viewer, work, threadTitle });
                       }}
                     />
                   ))}

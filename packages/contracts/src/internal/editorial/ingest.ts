@@ -69,6 +69,12 @@ export const CATALOG_ORIGINAL_MAX_LOSSLESS_WEBP_BYTES = 256 * 1024 * 1024;
  * mode's header prefix ends at the first scan.
  */
 export const CATALOG_ORIGINAL_MAX_JPEG_SCANS = 150;
+/**
+ * The server deadline of one ingest request: inside nginx's 60 s proxy_read_timeout,
+ * and inside one Admin MCP run lease, which plans its execute slices by it.
+ */
+export const CATALOG_INGEST_DEADLINE_MS = 45_000;
+
 /** The only tag a staging PUT may carry (lifecycle L1); the copy strips it. */
 export const CATALOG_INGEST_STAGING_TAGGING = "moya-ingest-staging=v1";
 

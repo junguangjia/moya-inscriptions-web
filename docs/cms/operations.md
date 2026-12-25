@@ -10,6 +10,17 @@ B、正式迁移与切换尚未执行。本文保留 CMS 日常操作和恢复�
 
 Owner 在 Payload 原生后台编辑资料、比较版本及发布/撤回；修改后等待自动保存完成。未完成资料可以保存；发布前会列出缺失或不合法字段。释文使用纯文本，状态切换与文字必须一致。沿用既有契约的长度和首尾空白限制；非法输入会被拒绝，程序不会自动 trim 或改写原文，合法内部空白和换行按原值保存。媒体从原生上传/选择窗口加入有序快照，无需手工填写媒体身份或对象键。原图替换、删除和既有权利/顺序置信度修改被禁用；LOW 保留为提示，不由程序推测提升。
 
+一张图片可以出现在多条 Catalog 记录的图片列表里（共享图片，修订 2026-12-02 第 2 节第 2 项）。图片记录的
+`catalogId`
+是它的“归属记录”，即第一次上传时所在的记录；对象键、上传会话和自动化身份的范围都按归属记录计算，不因共享而改变。别的记录列出这张图时，保存者必须能编辑归属记录：Owner和
+`ai_operator` 可以编辑所有记录，`automation` 只限其范围；否则保存答 400
+`MEDIA_REFERENCE_INVALID`（发布时为
+`MEDIA_PUBLICATION_REFERENCE_INVALID`）。对象键、尺寸、SHA-256、权利和顺序置信度仍须与登记一致。每条记录各自保存这张图的位置、代表图、说明文字、拍摄范围和物件部位。草稿预览按读者的媒体读取权限显示共享图片（审核员可见）；`automation`
+读不到归属记录在其范围外的图片，所以它预览列出这种图片的记录时整个预览被拒（`MEDIA_REFERENCE_INVALID`）。同理，Owner 把归属记录在某个自动化身份范围外的图片加进其范围内的一条记录后，这个身份就不能再保存、预览、准备交付或执行已批准的批量发布这条记录，只改文字也不行。公开只经过列出它的已发布记录，每条已发布记录一行；私有
+`object`
+记录列出同一张图也从不公开，其范围、部位和说明不进入任何公开读取。撤回一条记录只去掉它自己的公开行，另一条已发布记录仍列出这张图时，图片保持公开。图片仍不能删除。原生选图窗口目前只列出归属本记录的图片；共享经 MCP 的草稿保存写入。深度缩放母版属于图片本身，见
+[Catalog deep zoom](../development/unified-media-pipeline-v1.md#catalog-deep-zoom-increment-4-slice)。
+
 “批次审核”页列出草稿与公开版本的字段差异、缺项和修订号。Owner 选择已经检查的记录及受限自动化身份，一次批准一个明确批次。Codex 执行批准时，变化的条目单独冲突，其他仍符合批准的条目可以完成。历史恢复产生新的草稿；恢复后需重新检查并发布才影响公众。
 
 自然语言入口示例：“把这批获准资料录入为草稿，保留原文与不确定性”；“修订这几条资料的来源说明，先让我看差异”；“上传这批已批准原图并关联到已有记录”；“执行后台已经批准的批次并报告失败项”。项目 Skill 位于
@@ -47,14 +58,32 @@ API 只读身份与 COS 权限分别保持最小范围。
 
 ## Codex MCP 与批处理
 
-官方 MCP 路由为
-`/api/mcp`。自动化只授予查询、必要字段读取、草稿保存、批次结果及执行已有批准的工具权限；普通集合 CRUD 不暴露。原生 Users
-REST API key 用于确定性批处理，官方 MCP key 用于 MCP
-Bearer，两者与部署凭据分离。Owner 创建账号及工具范围，自动化不能解锁/管理其他账号。
+官方 MCP 路由为 `/api/mcp`。Admin MCP 只有一套界面：原生 `admin_*`
+工具，经登录门的 AI 连接或 `ai_operator`
+key 使用（修订 2026-11-29，Owner 已签署）。MCP 插件原有的五个 `editorial_*`
+工具已移除；读用 `admin_find`、`admin_get`、`admin_read`，写用
+`admin_execute`（如
+`editorial.save-draft`、`editorial.publish-approved`），`admin_actions`
+列出全部操作。原生 Users REST API
+key 用于确定性批处理，与部署凭据分离。Owner创建账号及工具范围，自动化不能解锁/管理其他账号。
 
-后台账号有三种角色：`owner`、`automation` 和 `ai_operator`。`ai_operator`
-只有持官方 MCP key 访问 `/api/mcp` 时才有权限，不能用密码登录，也不能持有 REST
-key（修订 2026-11-03）。
+后台账号有四种角色：`owner`、`automation`、`ai_operator` 和
+`reviewer`（审核员，见下文）。`ai_operator` 只有经 MCP 门访问 `/api/mcp`
+时才有权限：持官方 MCP
+key，或（登录门开启后）持一位 Owner 同意后发给工具的连接 token，这些连接共用迁移预置的一条无密码
+`ai_operator` 账号。它不能用密码登录，也不能持有 REST
+key（修订 2026-11-03、2026-11-05）。
+
+审核员（`reviewer`，修订 2026-11-30）只用浏览器登录，能看后台的全部内容（资料草稿和预览、文章、批准与执行记录、社区审核各页、访问分析），但不能保存、发布、审核或改任何设置，唯一能改的是自己的密码。后台账号、自动化密钥、AI 控制、AI 连接和 AI 操作记录仍只给 Owner。审核员查看私信时，后端审计记录的查看目的会以「审核员 #账号编号」开头。
+
+开一个审核员账号（Owner 在浏览器里操作）：
+
+1. 打开「设置 → 后台账号」，点「新建」。
+2. 填同事的邮箱和一个初始密码，「角色」选「审核员（只读）」。不要勾选 API key。
+3. 保存后把网址、邮箱和初始密码告诉同事。同事登录后可在左下角「个人账号」里改密码。
+
+停用：后台账号不能删除。在该账号里设一个新的随机密码且不告诉对方即可；保存后，对方已登录的页面立刻失效，下一步操作就要重新登录。不要把审核员改成
+`automation`，那会给它写草稿的权限。
 
 密钥规则：
 
@@ -64,7 +93,10 @@ key（修订 2026-11-03）。
   一键续期，或在密钥页修改，每次上限 30 天。伪造或已停用的 key 回答普通 401，不区分原因。
 - `ai_operator`
   key 走原生路径，工具由创建时选择的范围决定：只读、操作或全部。`automation`
-  key 走插件路径，保留已勾选的工具和资料范围，只增加到期、暂停、审计，没有新权限。
+  key 走插件路径；插件的 `editorial_*` 和 `artvenn_*`
+  工具移除后，它在 MCP 上只剩 `admin_whoami`，批处理改用自动化 REST key 和
+  `batch.mjs`。AI连接只有 `operator`
+  一种范围，经登录门使用原生工具；插件路径不接受连接令牌。
 - 暂停后，所有 key 只剩
   `admin_whoami`，从下一个请求生效。它不覆盖 Owner 和自动化 REST key 对
   `/api/editorial/*` 的调用。
@@ -77,16 +109,9 @@ key（修订 2026-11-03）。
   等回答 404，因为 Nginx 的限流和请求体上限只设在这个精确路径上。
 - 插件路径上调用 `admin_whoami` 须带 `arguments: {}`，否则回答 `-32602`。
 
-客户端仅新增本任务服务器项；先核对并保留其他配置。模板：
-
-```toml
-[mcp_servers.yoyi_editorial]
-url = "<AUTHORIZED_MCP_ENDPOINT>"
-bearer_token_env_var = "YOYI_EDITORIAL_MCP_TOKEN"
-enabled_tools = ["editorial_query", "editorial_read", "editorial_save_draft", "editorial_publish_approved", "editorial_batch_results"]
-startup_timeout_sec = 45
-tool_timeout_sec = 30
-```
+客户端仅新增本任务服务器项；先核对并保留其他配置。Codex 经登录门连接（修订 2026-11-05）：`codex mcp add artvenn --url <AUTHORIZED_MCP_ENDPOINT>`，再
+`codex mcp login artvenn`，由一位 Owner 在浏览器里允许。不再有 `editorial_*`
+工具清单；工具由连接的范围决定。
 
 真实 URL/令牌不写入仓库；令牌由受控启动环境注入。持久客户端修改须有本任务的具体授权，修改后新开 Codex 会话/重启客户端，使服务器配置重新加载。工具许可提示仍须按当前客户端策略处理；不得用关闭审批绕过失败。MCP 初始化、REST 成功与 Codex 实际工具调用分别记录。
 
@@ -100,7 +125,9 @@ key 和放在请求头里的 JWT 在 `/api/*`
 上都依赖它，所以不能把透传限制在 MCP 调用上。发布时只读核实入口之前没有任何一层替浏览器加上这个请求头，例如 Basic 身份验证：只要带着它，已登录的 Owner 就不再算 Owner 浏览器会话，账号、密钥、审计和
 `/admin/mcp-control` 都会拒绝他，等于把 Owner 锁在这些受保护页面之外。
 
-`editorial_*` 与 `/api/editorial/*` 的写入回答规则：
+`/api/editorial/*` 的写入回答规则（插件的 `editorial_*`
+工具已于 2026-11-29 移除；原生 `admin_execute` 的回答见
+`docs/development/admin-mcp-completion-v1.md` 第 7 节）：
 
 - `OUTCOME_UNKNOWN`（REST
   503）：提交没有得到确认，写入可能生效也可能没有。用同一 `idempotencyKey`
@@ -125,14 +152,11 @@ key 和放在请求头里的 JWT 在 `/api/*`
   属于另一条记录时，内容就是错的，要先改正来源身份。记录不能硬删，同一命令会再次遇到这条拒绝，所以它写永久回执。
 - 保存草稿如果使已准备的交付意图失效，结果带
   `supersededIntents`（意图 id 列表）。没有失效的意图时不带此字段；回执不保存它，回放时也不带。
-- `editorial_*` 上没有代码的失败回答 `OUTCOME_UNKNOWN`，不再回答
-  `EDITORIAL_OPERATION_REJECTED`；Payload的明确拒绝分别回答
-  `RECORD_UNAVAILABLE`、`FORBIDDEN`、`CONTENT_INVALID`。REST 上没有代码的失败仍是 500
-  `OPERATION_FAILED`。
+- REST 上没有代码的失败是 500 `OPERATION_FAILED`。
 - integer 列放不下的 id（如
-  `3000000000`、`"12.5"`、`"abc"`）不可能对应任何记录，`editorial_*` 同样回答
-  `RECORD_UNAVAILABLE`，REST `read-draft` 回答 404，不写回执。REST `save-draft`
-  和 `publish-approved` 对这样的 id 仍回答 500 `OPERATION_FAILED`，`batch.mjs`
+  `3000000000`、`"12.5"`、`"abc"`）不可能对应任何记录，REST `read-draft`
+  回答404，不写回执。REST `save-draft` 和 `publish-approved`
+  对这样的 id 仍回答 500 `OPERATION_FAILED`，`batch.mjs`
   会把它当作可重试的失败（`SERVER_RETRYABLE`），默认尝试 3 次。
 - 批准批次不能复制：`POST /api/editorial-approvals/:id/duplicate` 和
   `POST /api/editorial-article-approvals/:id/duplicate` 回答 403
@@ -147,7 +171,7 @@ key 与业务身份分离；默认 2 并发、3 次尝试、30 秒请求超时�
 含 #320 及以后代码的 Admin 发布 Catalog 记录时会检查交付准备：只要有一张
 `editorial/`
 图还没有完整、当前 recipe、已发布的 rendition 集合，Publish 按钮、publish-approved 和 MCP
-`editorial_publish_approved` 都答 409
+`editorial.publish-approved` 都答 409
 `CATALOG_DELIVERY_PREPARATION_REQUIRED`。Admin 目前还没有 prepare/release 控件，因此
 `admin.env` 提供 `CMS_CATALOG_DIRECT_PUBLISH`：`off`（默认；未设置或为空同
 `off`）保留检查；`on`
@@ -184,6 +208,21 @@ MiB 以内的文件自动改走既有续传通道，更大的文件以 `MEDIA_IN
 `--abandon`（见 [production](../../infra/production/README.md)
 增量 2 一节的回退说明）。原生上传和续传通道仍是 40 MiB / 8000 万像素。
 
+同一组操作也在 Admin MCP 上（修订 2026-12-02，Catalog intake upload）：
+`media.ingest_start`（可逆，返回已登记的图片或一次签名暂存 PUT）、
+`media.ingest_complete`（不可逆，先 `admin_preview` 再
+`admin_execute_irreversible`，一个新 media
+id 是一个对象）、`media.ingest_abandon` 和只读的
+`media.ingest_verify`。只有 Owner 和 `ai_operator`
+能用，审核员和自动化账号被拒绝；它们与 REST 路由共用同一进程的预算、互斥和未完成计数，开关关闭时回答
+`NOT_AVAILABLE`（`data.unavailable` 为 `ingest_off`）。签名地址只出现在
+`media.ingest_start` 的结果里，不进审计、运行记录、回执或日志。
+
+COS 模式下，Admin 用 `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` 和
+`CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY`
+配置独立的上传签名身份。该身份仅能向 `catalog-ingest/v1/*`
+写入对象，每张票据绑定一个暂存键。后端用原有 COS 身份读取、校验、复制和清理，继续使用既有的原图权限。签名配置缺失或复用后端凭据时，直传配置校验失败。
+
 开关打开后 Admin 另读两个 `on`/`off`
 设置：`CMS_CATALOG_INGEST_SERVER_SHA256`（默认 `on`，`complete`
 读取并哈希暂存对象；`off`
@@ -199,8 +238,10 @@ API 写法（`x-amz-copy-source`、`x-amz-copy-source-if-match`、`x-amz-metadat
 在复制之前检查暂存对象的 HEAD：Content-Type 与意图不同，或出现签名 PUT 从不写入的内容（`Content-Encoding`、`-Disposition`、`-Language`、`Cache-Control`、`Expires`、用户元数据、非标准存储类型、SSE-COS（AES256）以外的加密、签名标签以外的标签）时，删除暂存对象并以422
 `INGEST_STAGING_INVALID` 拒绝，`editorial/`
 下什么也不写；已有的最终对象出现这些内容时不读取，直接 500
-`INGEST_FINAL_INVALID`。预演由 Owner 在 CVM 上用 Admin 自己的代码运行（`apps/admin/scripts/catalog-ingest-probes.ts`，步骤见
-[production](../../infra/production/README.md)）。
+`INGEST_FINAL_INVALID`。#429 的 L2 验收按
+[生产手册](../../infra/production/README.md)
+执行。Owner 分别审批 CAM 变更和开关，核对两个身份的权限回读，并用 Admin
+MCP 验证一张合成图的正常上传、校验、私有草稿挂图和暂存清理。历史兼容性套件仅用于另行授权的隔离环境。
 
 以下三种结果需要 Owner 处理。日志只记固定类别，不含对象键、URL 或文件名；某个意图的最终对象键为
 `editorial/<catalogId 的 SHA-256>/<mediaId 的 SHA-256>-<sha256>.<jpg|png|webp>`（十六进制摘要）。
@@ -405,7 +446,7 @@ SDK 的协议查询、草稿创建、必要字段读取和重放已经通过。�
 A 已完成受限工具调用验证。Stage A 完成不代表正式内容源切换、Stage
 B 或 Production 发布。
 
-最终锁文件审计仍有三个 moderate，high/critical 为零：
+当时的最终锁文件审计有三个 moderate，high/critical 为零：
 
 - Payload
   3.88.0 的账号 unlock 权限公告：目前注册表无可安装的 3.88.1；已显式限制 Users
@@ -413,7 +454,8 @@ B 或 Production 发布。
   key 禁止 unlock，并用真实数据库验证匿名/自动化/跨账号解锁拒绝。保留上游风险，更新可用后需独立评估补丁。
 - 旧 esbuild CLI
   loader 的开发服务器公告：来自官方迁移工具链，不作为公开开发服务器运行；不伪造不可安装的补丁版本。
-- 既有 ExcelJS 链路的 uuid 公告：保留旧入口直到批准切换，不跨范围升级依赖主版本。
+- 既有 ExcelJS 链路的 uuid@8.3.2 公告：该链路已随 2026-11-29 的 XLSX/CSV 导入退役（Issue
+  #426）移除；此后未重新审计其他 uuid 版本。
 
 官方 MCP 包与 mcp-handler 的 SDK
 peer 声明仍不完全匹配；锁定官方稳定版本后的构建和真实协议检查已通过，但 peer

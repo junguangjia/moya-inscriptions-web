@@ -12,7 +12,12 @@ import {
   actsAsOwner,
   requireActor,
 } from "./access";
-import { draftContent, payloadContentData, publishedContent } from "./content";
+import {
+  assertPublishableKind,
+  draftContent,
+  payloadContentData,
+  publishedContent,
+} from "./content";
 import { EditorialError } from "./errors";
 import {
   clearMutationState,
@@ -228,6 +233,7 @@ export const catalogHooks: NonNullable<CollectionConfig["hooks"]> = {
         state.nextRevision = revisionNumber(previous.revision) + 1;
       }
       const candidate = draftContent({ ...previous, ...data });
+      if (state.mode === "publish") assertPublishableKind(candidate);
       if (!canEditCatalog(req, candidate.catalogId)) {
         throw new EditorialError("CATALOG_OUT_OF_SCOPE", 403);
       }

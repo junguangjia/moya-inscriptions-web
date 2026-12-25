@@ -6,6 +6,8 @@ import {
   notificationPageSchema,
   mentionLookupPageSchema,
   authorProfileSchema,
+  authorBadgeSchema,
+  authorWorkCardPageSchema,
   authorMediaSchema,
   authorPeoplePageSchema,
   workSchema,
@@ -23,8 +25,15 @@ import {
   productAccessSchema,
   contentCardSchema,
   discoveryPageSchema,
+  discoverQueuePageSchema,
+  discoverInterestOptionsSchema,
   contentCollectionPageSchema,
   inscriptionFilterOptionsSchema,
+  timelineSchema,
+  timelineManifestSchema,
+  timelinePartSchema,
+  timelinePostCountsSchema,
+  contentTimelineEntrySchema,
   contentStateSchema,
   articlePageSchema,
   articleDetailSchema,
@@ -42,13 +51,37 @@ import {
 } from "@moya/contracts/schemas";
 /** The most gallery entries one card carries (`ContentCard.gallery`). */
 export { CARD_GALLERY_MAXIMUM } from "@moya/contracts/schemas";
+/**
+ * contextual-publish-entry-v1 (#390 r2): the shared Thread proposal text rule,
+ * so the 提出话题 composer checks text the way the contract does (UTF-16
+ * units, the same refused characters) before it sends. The Backend checks it
+ * again.
+ */
+export {
+  THREAD_DESCRIPTION_MAXIMUM,
+  THREAD_TITLE_MAXIMUM,
+  checkProposedThreadText,
+  proposedThreadDescriptionRule,
+  proposedThreadTitleRule,
+} from "@moya/contracts/schemas";
+export type {
+  ProposedThreadTextCheck,
+  ProposedThreadTextIssue,
+  ProposedThreadTextRule,
+} from "@moya/contracts/schemas";
 import type {
   ArticleListQuery,
+  AuthorBadge,
+  AuthorProfile,
+  AuthorWorkCardPage,
   ContentIdentity,
+  CatalogKind,
   DiscoveryQuery,
+  DiscoverQueueRequest,
   DiscussionTarget,
   MentionReference,
   CommentImageInput,
+  ProposeThreadCommand,
 } from "@moya/contracts";
 import { linkAbortSignals } from "../platform/abort-signals";
 interface Parser<T> {
@@ -110,6 +143,7 @@ export class AuthorRequestError extends Error {
      * It is never shown as is.
      */
     readonly reason: string | null = null,
+    readonly invalidInput = false,
   ) {
     super(message);
   }
@@ -124,19 +158,29 @@ const request = async <T>(
     signal?: AbortSignal;
     upload?: Blob;
     requestId?: string;
+    /** The answer is the same for every account: a change of it refuses nothing. */
+    everyAccount?: boolean;
+    /** Only an answer for every account may stay in the browser's cache. */
+    cache?: "default" | "no-cache" | "reload";
+    timeoutMs?: number;
   } = {},
 ): Promise<T> => {
   const epoch = accountEpoch;
   const method = options.method ?? "GET";
-  if ((method !== "GET" || options.accountScoped) && expectedAccount === null)
+  const queueRead = method === "POST" && path === "discover/queue";
+  if (
+    !queueRead &&
+    (method !== "GET" || options.accountScoped) &&
+    expectedAccount === null
+  )
     throw new AuthorRequestError(401, "请先确认当前账户");
   const identityHeaders =
-    method === "GET" && !options.accountScoped
+    queueRead || (method === "GET" && !options.accountScoped)
       ? {}
       : { "x-author-account": expectedAccount! };
-  const signals = [AbortSignal.timeout(15000)];
+  const signals = [AbortSignal.timeout(options.timeoutMs ?? 15000)];
   if (options.signal) signals.push(options.signal);
-  if (method === "GET") {
+  if (method === "GET" || queueRead) {
     const documentSignal = documentReadSignal();
     if (documentSignal) signals.push(documentSignal);
   }
@@ -150,7 +194,7 @@ const request = async <T>(
     signal.throwIfAborted();
     const response = await fetch(`/api/community/${path}`, {
       method: options.method ?? "GET",
-      cache: "no-store",
+      cache: options.cache ?? "no-store",
       credentials: "same-origin",
       redirect: "error",
       signal,
@@ -191,8 +235,11 @@ const request = async <T>(
               ? "状态已变化，请检查后重试"
               : "暂时无法完成，请重试";
       let reason: string | null = null;
+      let invalidInput = false;
       try {
         const value = await response.json();
+        invalidInput =
+          response.status === 422 && value?.error?.code === "INVALID_INPUT";
         if (
           response.status === 409 &&
           typeof value?.error?.message === "string"
@@ -207,13 +254,28 @@ const request = async <T>(
       } catch {
         /* Preserve the transport failure. */
       }
-      throw new AuthorRequestError(response.status, message, reason);
+      if (queueRead && epoch !== accountEpoch)
+        throw new AuthorRequestError(
+          401,
+          "账户状态已变化，请重试读取",
+          "account_changed",
+        );
+      throw new AuthorRequestError(
+        response.status,
+        message,
+        reason,
+        invalidInput,
+      );
     }
     const result = schema.parse(
       response.status === 204 ? null : await response.json(),
     );
-    if (epoch !== accountEpoch)
-      throw new AuthorRequestError(401, "账户状态已变化，请重试读取");
+    if (!options.everyAccount && epoch !== accountEpoch)
+      throw new AuthorRequestError(
+        401,
+        "账户状态已变化，请重试读取",
+        "account_changed",
+      );
     return result;
   } finally {
     link.dispose();
@@ -231,6 +293,45 @@ const query = (q: Record<string, string | number | undefined>) =>
       )
       .map(([k, v]) => [k, String(v)]),
   ).toString();
+// Servers predating the two views reject the extra query field. Remember
+// only that capability for the lifetime of this page, never an answer.
+const unsupportedViews = new Set<"badge" | "cards">();
+const authorView = async <T>(
+  view: "badge" | "cards",
+  read: () => Promise<T>,
+): Promise<T | null> => {
+  if (unsupportedViews.has(view)) return null;
+  const epoch = accountEpoch;
+  try {
+    return await read();
+  } catch (error) {
+    if (
+      epoch !== accountEpoch ||
+      !(error instanceof AuthorRequestError && error.invalidInput)
+    )
+      throw error;
+    unsupportedViews.add(view);
+    return null;
+  }
+};
+// Only the provider and the currently open profile opt in. This shares a
+// pending request, never a completed response or another reader's data.
+let pendingProfile:
+  { key: string; promise: Promise<AuthorProfile> } | undefined;
+const readProfile = (id: string, signal?: AbortSignal, revision?: number) => {
+  const read = () =>
+    request(`authors/${encodeURIComponent(id)}`, authorProfileSchema, {
+      ...(signal ? { signal } : {}),
+    });
+  if (signal || revision === undefined || expectedAccount !== id) return read();
+  const key = `${accountEpoch}:${id}:${revision}`;
+  if (pendingProfile?.key === key) return pendingProfile.promise;
+  const promise = read().finally(() => {
+    if (pendingProfile?.promise === promise) pendingProfile = undefined;
+  });
+  pendingProfile = { key, promise };
+  return promise;
+};
 export const authorClient = {
   setAccount: (id: string | null) => {
     if (expectedAccount !== id) accountEpoch++;
@@ -279,14 +380,43 @@ export const authorClient = {
         ...(signal ? { signal } : {}),
       })
     ).access,
-  profile: (id: string, signal?: AbortSignal) =>
-    request(`authors/${encodeURIComponent(id)}`, authorProfileSchema, {
-      ...(signal ? { signal } : {}),
-    }),
+  profile: readProfile,
+  badge: async (id: string, signal?: AbortSignal): Promise<AuthorBadge> => {
+    const epoch = accountEpoch;
+    const options = signal ? { signal } : {};
+    const path = `authors/${encodeURIComponent(id)}`;
+    const badge = await authorView("badge", () =>
+      request(`${path}?view=badge`, authorBadgeSchema, options),
+    );
+    if (epoch !== accountEpoch)
+      throw new AuthorRequestError(
+        401,
+        "账户状态已变化，请重试读取",
+        "account_changed",
+      );
+    if (badge !== null) return badge;
+    const profile = await request(path, authorProfileSchema, options);
+    return {
+      id: profile.id,
+      handle: profile.handle,
+      displayName: profile.displayName,
+      studioName: profile.studioName,
+      avatar: profile.avatar,
+      following: profile.following,
+    };
+  },
   people: (id: string, list: "following" | "followers" | "blocks", page = 1) =>
     request(
       `${list === "blocks" ? "me" : `authors/${encodeURIComponent(id)}`}/${list}?page=${page}&pageSize=20`,
       authorPeoplePageSchema,
+    ),
+  /** Null only when this server requires the original full Works read. */
+  workCards: (id: string, page = 1): Promise<AuthorWorkCardPage | null> =>
+    authorView("cards", () =>
+      request(
+        `authors/${encodeURIComponent(id)}/works?page=${page}&pageSize=12&view=cards`,
+        authorWorkCardPageSchema,
+      ),
     ),
   works: (id: string, page = 1) =>
     request(
@@ -319,22 +449,77 @@ export const authorClient = {
       method: "POST",
       body,
     }),
+  queuePage: (q: DiscoverQueueRequest, signal?: AbortSignal) =>
+    request("discover/queue", discoverQueuePageSchema, {
+      method: "POST",
+      body: q,
+      ...(signal ? { signal } : {}),
+    }),
+  discoverInterests: (signal?: AbortSignal) =>
+    request(
+      "discover/interests",
+      discoverInterestOptionsSchema,
+      signal ? { signal } : {},
+    ),
   discovery: (q: DiscoveryQuery, signal?: AbortSignal) =>
     request(
       `discover?${query({ kind: q.kind, pageSize: q.pageSize, filters: JSON.stringify(q.filters), sequence: q.sequence, after: q.after, search: q.search })}`,
       discoveryPageSchema,
       { ...(signal ? { signal } : {}) },
     ),
-  filters: () => request("filter-options", inscriptionFilterOptionsSchema),
-  collection: (
-    id: string,
-    list: "favorites" | "likes",
-    page: number,
-    search = "",
-    kind = "all",
+  filters: (kind: CatalogKind, signal?: AbortSignal) =>
+    request(
+      `filter-options?kind=${kind}`,
+      inscriptionFilterOptionsSchema,
+      signal ? { signal } : {},
+    ),
+  timeline: () => request("timeline", timelineSchema, { everyAccount: true }),
+  /**
+   * timeline-fast-load-v1: the list's manifest. It is asked for every time,
+   * and an unchanged one costs no body (304).
+   */
+  timelineManifest: () =>
+    request("timeline/manifest", timelineManifestSchema, {
+      everyAccount: true,
+      cache: "no-cache",
+    }),
+  /**
+   * One part of the list. Its id names its content, so the browser keeps it
+   * and a later visit takes it from there. `again` reads past a kept copy.
+   */
+  timelinePart: (id: string, again = false) =>
+    request(`timeline/parts/${encodeURIComponent(id)}`, timelinePartSchema, {
+      everyAccount: true,
+      cache: again ? "reload" : "default",
+      timeoutMs: 45000,
+    }),
+  // timeline-posts-v1: posts attached to timeline rows, read per viewer (the
+  // viewer's own self-only posts count for them alone), so the answers of one
+  // account never stand for another's.
+  timelinePostCounts: (signal?: AbortSignal) =>
+    request("timeline/post-counts", timelinePostCountsSchema, {
+      ...(signal ? { signal } : {}),
+    }),
+  timelinePosts: (
+    entryId: string,
+    q: { readonly page: number; readonly pageSize: number },
+    signal?: AbortSignal,
   ) =>
     request(
-      `authors/${id}/${list}?${query({ page, pageSize: 12, search, kind })}`,
+      `timeline/${encodeURIComponent(entryId)}/posts?${query(q)}`,
+      workPageSchema,
+      { ...(signal ? { signal } : {}) },
+    ),
+  /** The visible timeline row a work is attached to, or the row of a Catalog record. */
+  timelineEntryOf: (target: ContentIdentity, signal?: AbortSignal) =>
+    request(
+      `content/${targetPath(target)}/timeline-entry`,
+      contentTimelineEntrySchema,
+      { ...(signal ? { signal } : {}) },
+    ),
+  collection: (id: string, list: "favorites" | "likes", page: number) =>
+    request(
+      `authors/${id}/${list}?${query({ page, pageSize: 12, search: "", kind: "all" })}`,
       contentCollectionPageSchema,
     ),
   card: (target: ContentIdentity) =>
@@ -422,6 +607,16 @@ export const authorClient = {
           body: {},
         },
       ),
+    /**
+     * contextual-publish-entry-v1 (#390 r2): the confirmed account proposes a
+     * Thread. Idempotent per requestId: re-sending the same command after a
+     * lost answer confirms the same Thread.
+     */
+    propose: (command: ProposeThreadCommand) =>
+      request("threads", threadSummarySchema, {
+        method: "POST",
+        body: command,
+      }),
   },
   // content-community-completion-v1: anonymous published editorial reads.
   editorial: {

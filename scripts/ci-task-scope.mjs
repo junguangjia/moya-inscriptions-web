@@ -29,6 +29,15 @@ const tooling = new Set([
   "scripts/ci-task-gate.mjs",
   "scripts/verify-task.mjs",
   "scripts/verify-apple.mjs",
+  "scripts/verify-android.mjs",
+  "scripts/verify-harmony.mjs",
+  "scripts/android-tokens.mjs",
+  "scripts/android-parity.mjs",
+  "scripts/android-assets.mjs",
+  "scripts/android-qa-fixtures.mjs",
+  "scripts/harmony-tokens.mjs",
+  "scripts/harmony-parity.mjs",
+  "scripts/harmony-assets.mjs",
   "scripts/task-git.mjs",
   "scripts/task-context.mjs",
   "scripts/task-resources.mjs",
@@ -50,6 +59,7 @@ const tooling = new Set([
   "scripts/cursor-response.mjs",
   "scripts/cursor-automation.mjs",
 ]);
+const PUBLIC_OPENAPI_DOCUMENT = "services/public-api/openapi/openapi.json";
 const webRoots = [
   "apps/web/",
   "apps/admin/",
@@ -61,7 +71,10 @@ const webRoots = [
   "services/api/",
   "services/backend-production/",
   "services/backend-runtime/",
+  // Retired with the catalog-import protocol (Issue #426). Kept so a diff that
+  // deletes these paths still selects the checks that covered them.
   "services/catalog-importer/",
+  "docs/catalog-import/",
   "services/catalog-postgres/",
   "services/community-postgres/",
   "database/",
@@ -267,6 +280,10 @@ export function classifyTask(paths, event = "pull_request") {
     cms: false,
     contracts: false,
     apple: false,
+    android: false,
+    // The hosted Android job also covers published contract changes (D24 from
+    // A1). Local selection keeps following Android paths only.
+    androidHosted: false,
     harmony: false,
     harmonyNativeValidation: "none",
     scope: "none",
@@ -283,6 +300,8 @@ export function classifyTask(paths, event = "pull_request") {
       docs.has(file) ||
       emailAuthTemplates.has(file) ||
       tooling.has(file) ||
+      file === "apps/android/parity/parity.json" ||
+      file === "apps/harmony/parity/parity.json" ||
       // A workflow path cannot name the job an edit affects; script tests
       // assert the test and cms jobs' disposable-target marker steps.
       file.startsWith(".github/workflows/") ||
@@ -296,18 +315,33 @@ export function classifyTask(paths, event = "pull_request") {
       file === ".mcp.json" ||
       file.startsWith(".github/ISSUE_TEMPLATE/") ||
       file === "scripts/README.md" ||
-      // Local curation owns separate pinned native runtimes and Draft-only
-      // acceptance; it does not change CMS/public runtime implementation.
+      // The standing release tool: dependency-free Python, its own tests and
+      // a fictional profile. scripts/release-tool.test.mjs runs those tests in
+      // the lightweight job; any other file shape there stays unmapped.
+      /^scripts\/release\/(?:[a-z_]+\.py|README\.md|tests\/[a-z_]+\.py|tests\/fixtures\/[a-z0-9.-]+\.json)$/u.test(
+        file,
+      ) ||
+      // The Catalog intake workbench: dependency-free Python, a static page,
+      // a schema file and synthetic tests. scripts/intake-workbench.test.mjs
+      // runs those tests in the lightweight job; other file shapes there stay
+      // unmapped.
+      /^scripts\/intake\/(?:[a-z_]+\.py|README\.md|tests\/[a-z_]+\.py|schema\/[a-z0-9.-]+\.json|ui\/[a-z]+\.(?:js|css|html))$/u.test(
+        file,
+      ) ||
+      // Retired with Curation.app (Issue #437). Kept so a diff that deletes
+      // these paths still routes to the lightweight checks that covered them.
       file.startsWith("scripts/curation/") ||
       /^scripts\/[a-z-]+\.test\.mjs$/u.test(file) ||
       (/\.md$/u.test(file) &&
-        /^(?:docs|apps\/apple|apps\/harmony|apps\/web|apps\/admin|packages|services)\//u.test(
+        /^(?:docs|apps\/apple|apps\/android|apps\/harmony|apps\/web|apps\/admin|packages|services)\//u.test(
           file,
         ))
     ) {
       // Documentation, instruction imports and workflow tooling have real lightweight checks.
     } else if (file.startsWith("apps/apple/")) {
       plan.apple = true;
+    } else if (file.startsWith("apps/android/")) {
+      plan.android = true;
     } else if (file.startsWith("apps/harmony/")) {
       plan.harmony = true;
       plan.harmonyNativeValidation =
@@ -331,7 +365,7 @@ export function classifyTask(paths, event = "pull_request") {
       // check-browser-baseline.mjs and its spec; only the test job's Vitest
       // policy test loads ci-e2e-scope.mjs. validation-profiles.mjs supplies
       // the stage and smoke ceilings those commands import.
-      /^scripts\/(?:migrate(?:-community)?|generate-catalog-import-template|confidentiality-scan|install-confidentiality-hooks|disposable-test-target|test-target|verify|validation-profiles|ci-e2e-(?:scope|smoke)|check-browser-baseline(?:\.spec)?|materialize-phase4-fixtures|seed-phase4-acceptance|seed-phase4-support|email-auth-acceptance|provision-password-account|manage-registration-invitations)\.mjs$/u.test(
+      /^scripts\/(?:migrate(?:-community)?|generate-catalog-import-template|confidentiality-scan|install-confidentiality-hooks|disposable-test-target|test-target|verify|validation-profiles|ci-e2e-(?:scope|smoke)|check-browser-baseline(?:\.spec)?|materialize-phase4-fixtures|seed-phase4-acceptance|seed-phase4-support|email-auth-acceptance|provision-password-account|import-timeline|manage-registration-invitations|prepare-development-article)\.mjs$/u.test(
         file,
       )
     ) {
@@ -357,6 +391,8 @@ export function classifyTask(paths, event = "pull_request") {
     throw new Error(
       `Unmapped changed paths; extend the scoped routing with tests: ${JSON.stringify(unknown)}`,
     );
+  plan.androidHosted =
+    plan.android || plan.paths.includes(PUBLIC_OPENAPI_DOCUMENT);
   if (event === "workflow_dispatch") {
     // Existing explicitly requested Web release regression; never starts Apple implicitly.
     plan.web = true;
@@ -455,9 +491,19 @@ if (
     if (process.env.GITHUB_OUTPUT) {
       appendFileSync(
         process.env.GITHUB_OUTPUT,
-        ["scope", "web", "cms", "contracts", "apple", "harmony", "lightweight"]
+        [
+          "scope",
+          "web",
+          "cms",
+          "contracts",
+          "apple",
+          "android",
+          "harmony",
+          "lightweight",
+        ]
           .map((key) => `${key}=${plan[key]}\n`)
           .join("") +
+          `android_hosted=${plan.androidHosted}\n` +
           `web_workspaces=${(plan.webWorkspaces ?? []).join(",")}\n` +
           `plan=${JSON.stringify(plan)}\n`,
       );

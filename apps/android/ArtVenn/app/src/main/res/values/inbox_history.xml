@@ -1,0 +1,5 @@
+<resources>
+    <string name="local_history_older">查看更早的本机记录</string>
+    <string name="local_history_end">更早的记录需联网查看</string>
+    <string name="local_input_space_warning">本机文字草稿已占用至少 8 MiB，达到 16 MiB 后将暂停保存新草稿。</string>
+</resources>

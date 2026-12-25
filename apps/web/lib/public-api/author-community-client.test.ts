@@ -456,3 +456,527 @@ describe("direct-message reads", () => {
       expect(init.headers).toMatchObject({ "x-author-account": account });
   });
 });
+
+// timeline-posts-v1: the viewer's reads of the posts on timeline rows.
+describe("timeline post reads", () => {
+  const answering = (body: unknown) => {
+    vi.stubGlobal("window", new EventTarget());
+    const fetch = vi.fn(async () => Response.json(body));
+    vi.stubGlobal("fetch", fetch);
+    return fetch as unknown as ReturnType<typeof vi.fn> & {
+      mock: { calls: [string, RequestInit][] };
+    };
+  };
+
+  it("reads the counts privately and parses them strictly", async () => {
+    const fetch = answering({ counts: { "row-yongping": 3 } });
+    await expect(authorClient.timelinePostCounts()).resolves.toEqual({
+      counts: { "row-yongping": 3 },
+    });
+    expect(fetch.mock.calls[0]![0]).toBe("/api/community/timeline/post-counts");
+    expect(fetch.mock.calls[0]![1]).toMatchObject({
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    // A count of zero is never sent, and nothing beyond the counts is read.
+    answering({ counts: { "row-yongping": 0 } });
+    await expect(authorClient.timelinePostCounts()).rejects.toThrow();
+    answering({ counts: {}, total: 1 });
+    await expect(authorClient.timelinePostCounts()).rejects.toThrow();
+  });
+
+  it("pages an entry's posts as a Works page", async () => {
+    const fetch = answering({ items: [], total: 0, page: 2, pageSize: 18 });
+    await expect(
+      authorClient.timelinePosts("row-yongping", { page: 2, pageSize: 18 }),
+    ).resolves.toEqual({ items: [], total: 0, page: 2, pageSize: 18 });
+    expect(fetch.mock.calls[0]![0]).toBe(
+      "/api/community/timeline/row-yongping/posts?page=2&pageSize=18",
+    );
+  });
+
+  it("reads the entry of a work or a Catalog record, or none", async () => {
+    const workId = `work-${"1".repeat(32)}`;
+    const fetch = answering({
+      entry: {
+        id: "row-yongping",
+        title: "永平碑",
+        fullTitle: "北魏虚构永平碑",
+      },
+    });
+    await expect(
+      authorClient.timelineEntryOf({ type: "work", id: workId }),
+    ).resolves.toEqual({
+      entry: {
+        id: "row-yongping",
+        title: "永平碑",
+        fullTitle: "北魏虚构永平碑",
+      },
+    });
+    expect(fetch.mock.calls[0]![0]).toBe(
+      `/api/community/content/work/${workId}/timeline-entry`,
+    );
+    const none = answering({ entry: null });
+    await expect(
+      authorClient.timelineEntryOf({ type: "catalog", id: "catalog-1" }),
+    ).resolves.toEqual({ entry: null });
+    expect(none.mock.calls[0]![0]).toBe(
+      "/api/community/content/catalog/catalog-1/timeline-entry",
+    );
+    answering({ entry: null, entryId: null });
+    await expect(
+      authorClient.timelineEntryOf({ type: "catalog", id: "catalog-1" }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("the timeline in parts (timeline-fast-load-v1)", () => {
+  const partId = "0123456789abcdef".repeat(2);
+  const manifest = {
+    version: "f".repeat(32),
+    parts: [{ id: partId, fromYear: -4096 }],
+  };
+  const part = {
+    entries: [
+      {
+        id: "row-1",
+        title: "虚构南寺碑",
+        fullTitle: "唐虚构南寺碑",
+        startYear: 700,
+        endYear: 700,
+        precision: "year",
+        dateLabel: null,
+        onAxis: true,
+        chapter: "唐",
+        polity: "唐",
+        disputed: false,
+        groupId: null,
+        groupTitle: null,
+        province: null,
+        holder: null,
+        catalogId: null,
+        media: null,
+      },
+    ],
+  };
+  const answer = (value: unknown) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json(value),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  };
+
+  it("asks for the manifest every time and leaves the parts to the browser's cache", async () => {
+    let fetch = answer(manifest);
+    await expect(authorClient.timelineManifest()).resolves.toEqual(manifest);
+    expect(fetch.mock.calls[0]).toEqual([
+      "/api/community/timeline/manifest",
+      expect.objectContaining({
+        cache: "no-cache",
+        credentials: "same-origin",
+        method: "GET",
+      }),
+    ]);
+    fetch = answer(part);
+    await expect(authorClient.timelinePart(partId)).resolves.toEqual(part);
+    await expect(authorClient.timelinePart(partId, true)).resolves.toEqual(
+      part,
+    );
+    expect(
+      fetch.mock.calls.map(([url, init]) => [String(url), init?.cache]),
+    ).toEqual([
+      [`/api/community/timeline/parts/${partId}`, "default"],
+      // Past a stored copy that did not read.
+      [`/api/community/timeline/parts/${partId}`, "reload"],
+    ]);
+    // Everything else still stays out of the cache.
+    fetch = answer({ counts: {} });
+    await authorClient.timelinePostCounts();
+    expect(fetch.mock.calls[0]![1]!.cache).toBe("no-store");
+  });
+
+  it("reads both strictly", async () => {
+    answer({ ...manifest, parts: [{ ...manifest.parts[0], id: "part-1" }] });
+    await expect(authorClient.timelineManifest()).rejects.toThrow();
+    answer({ entries: [] });
+    await expect(authorClient.timelinePart(partId)).rejects.toThrow();
+  });
+
+  it("is the same for every account: a change of it refuses none", async () => {
+    for (const [read, value] of [
+      [() => authorClient.timeline(), part],
+      [() => authorClient.timelineManifest(), manifest],
+      [() => authorClient.timelinePart(partId), part],
+    ] as const) {
+      let respond: (response: Response) => void = () => undefined;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              respond = resolve;
+            }),
+        ),
+      );
+      const reading = read();
+      authorClient.setAccount(`user-${crypto.randomUUID()}`);
+      respond(Response.json(value));
+      await expect(reading).resolves.toEqual(value);
+    }
+  });
+
+  it("gives the manifest 15 seconds and a part 45", async () => {
+    answer(manifest);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    await authorClient.timelineManifest();
+    expect(timeout).toHaveBeenLastCalledWith(15000);
+    answer(part);
+    await authorClient.timelinePart(partId);
+    expect(timeout).toHaveBeenLastCalledWith(45000);
+  });
+
+  it("tells a part that is gone from one that failed, and announces a 403", async () => {
+    const dispatched = vi.fn();
+    vi.stubGlobal("dispatchEvent", dispatched);
+    for (const status of [404, 503, 403]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response(null, { status })),
+      );
+      await expect(authorClient.timelinePart(partId)).rejects.toMatchObject({
+        status,
+      });
+    }
+    expect(dispatched).toHaveBeenCalledOnce();
+  });
+});
+
+// contextual-publish-entry-v1 (#390 r2): a member's Thread proposal.
+describe("Thread proposals", () => {
+  const account = `user-${"a".repeat(32)}`;
+  const requestId = "0b0e4c58-7f0a-4c55-9a4b-6f1b3d2a9c11";
+  const summary = {
+    id: `thread-${"b".repeat(32)}`,
+    title: "临《张猛龙碑》的起笔",
+    description: "",
+    tags: [],
+    status: "open",
+    heat: 0,
+    postCount: 0,
+    latestActivityAt: null,
+    createdAt: "2026-11-29T00:00:00.000Z",
+    unread: false,
+  };
+
+  it("proposes as the confirmed account and parses the Thread", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const fetch = vi.fn(async () => Response.json(summary, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    authorClient.setAccount(account);
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).resolves.toEqual(summary);
+    const [url, init] = (
+      fetch.mock.calls as unknown as [string, RequestInit][]
+    )[0]!;
+    expect(url).toBe("/api/community/threads");
+    expect(init).toMatchObject({
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+    });
+    expect(init.headers).toMatchObject({
+      "content-type": "application/json",
+      "x-author-account": account,
+    });
+    expect(JSON.parse(init.body as string)).toEqual({
+      requestId,
+      title: summary.title,
+    });
+    // A Thread that does not parse is not reported as published.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ ...summary, proposer: account }, { status: 201 }),
+      ),
+    );
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toThrow();
+  });
+
+  it("is not sent before an account is confirmed", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a 422 refusal code, announces a 403 and keeps a 409 for the caller to word", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const dispatched = vi.fn();
+    vi.stubGlobal("dispatchEvent", dispatched);
+    authorClient.setAccount(account);
+    const refusing = (status: number, message: string) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(
+            { error: { code: "INVALID_INPUT", message } },
+            { status },
+          ),
+        ),
+      );
+    refusing(422, "thread_proposal_restricted");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({
+      status: 422,
+      reason: "thread_proposal_restricted",
+    });
+    // Generic input failures carry no machine reason.
+    refusing(422, "Invalid community input");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 422, reason: null });
+    expect(dispatched).not.toHaveBeenCalled();
+    refusing(403, "Product access required");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(dispatched).toHaveBeenCalledOnce();
+    expect((dispatched.mock.calls[0]![0] as Event).type).toBe(
+      PRODUCT_ACCESS_REFUSED_EVENT,
+    );
+    refusing(409, "Request identity was already used for different content");
+    await expect(
+      authorClient.threads.propose({ requestId, title: summary.title }),
+    ).rejects.toMatchObject({ status: 409, reason: null });
+  });
+});
+
+describe("opt-in author reads", () => {
+  const id = `user-${"4".repeat(32)}`;
+  const path = `/api/community/authors/${id}`;
+  const badge = {
+    id,
+    handle: "synthetic",
+    displayName: "合成作者",
+    avatar: null,
+    following: true,
+  };
+  const cards = {
+    page: 2,
+    pageSize: 12,
+    total: 13,
+    items: [
+      {
+        card: {
+          target: { type: "work", id: `work-${"1".repeat(32)}` },
+          aliases: [],
+          title: "作品",
+          kind: null,
+          authorId: id,
+          firstPublishedAt: null,
+          media: null,
+        },
+        available: false,
+        ownerVersion: false,
+        mediaCount: 0,
+        visibility: "self",
+        publiclyVisible: false,
+      },
+    ],
+  };
+  it("requests the lean views with the existing browser relay and page size", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(cards))
+      .mockResolvedValueOnce(Response.json(badge));
+    vi.stubGlobal("fetch", fetch);
+    await expect(authorClient.workCards(id, 2)).resolves.toEqual(cards);
+    await expect(authorClient.badge(id)).resolves.toEqual(badge);
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      `${path}/works?page=2&pageSize=12&view=cards`,
+      expect.objectContaining({
+        cache: "no-store",
+        credentials: "same-origin",
+      }),
+    );
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      `${path}?view=badge`,
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  });
+
+  it.each([400, 401, 403, 404, 422, 503])(
+    "does not downgrade on an unrelated %s response",
+    async (status) => {
+      const fetch = vi.fn(async () =>
+        Response.json({ error: { code: "OTHER" } }, { status }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      await expect(authorClient.badge(id)).rejects.toMatchObject({ status });
+      await expect(authorClient.workCards(id)).rejects.toMatchObject({
+        status,
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("does not follow an old-account 422 with another reader's request", async () => {
+    authorClient.setAccount(id);
+    const fetch = vi.fn(async () => {
+      authorClient.setAccount(null);
+      return Response.json(
+        { error: { code: "INVALID_INPUT" } },
+        { status: 422 },
+      );
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(authorClient.badge(id)).rejects.toMatchObject({ status: 422 });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("shares the provider's simultaneous profile read only within a reader epoch and revision", async () => {
+    authorClient.setAccount(id);
+    const fetch = vi.fn(async () =>
+      Response.json({
+        ...badge,
+        isOwner: true,
+        following: false,
+        bio: "",
+        privacy: {
+          following: "public",
+          followers: "public",
+          favorites: "public",
+          likes: "public",
+        },
+        totals: {
+          works: 1,
+          following: 0,
+          followers: 1,
+          favorites: 0,
+          likes: 0,
+        },
+        nextAvatarChangeAt: null,
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const read = (revision: number) =>
+      authorClient.profile(id, undefined, revision);
+    const first = read(1);
+    expect(read(1)).toBe(first);
+    const second = read(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    authorClient.setAccount(null);
+    authorClient.setAccount(id);
+    const current = read(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const answers = await Promise.allSettled([first, second, current]);
+    expect(answers.map((result) => result.status)).toEqual([
+      "rejected",
+      "rejected",
+      "fulfilled",
+    ]);
+    await read(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("remembers a legacy server's 422 INVALID_INPUT once per view", async () => {
+    const full = {
+      ...badge,
+      isOwner: false,
+      bio: "",
+      privacy: {
+        following: "public",
+        followers: "public",
+        favorites: "public",
+        likes: "public",
+      },
+      totals: { works: 1, following: 0, followers: 1, favorites: 0, likes: 0 },
+      nextAvatarChangeAt: null,
+    };
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("view=")
+        ? Response.json(
+            {
+              error: {
+                code: "INVALID_INPUT",
+                message: "Invalid community input",
+              },
+            },
+            { status: 422 },
+          )
+        : Response.json(full),
+    );
+    vi.stubGlobal("fetch", fetch);
+    for (const page of [1, 2]) {
+      await expect(authorClient.workCards(id, page)).resolves.toBeNull();
+      await expect(authorClient.badge(id)).resolves.toEqual(badge);
+    }
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `${path}/works?page=1&pageSize=12&view=cards`,
+      `${path}?view=badge`,
+      path,
+      path,
+    ]);
+  });
+});
+
+describe("catalog filters", () => {
+  it("sends the selected catalog kind for choices and encodes the applied criteria", async () => {
+    const empty = { values: [], unknown: 0, unsupplied: 0 };
+    const options = {
+      dynasty: empty,
+      textAuthor: empty,
+      calligrapher: empty,
+      script: empty,
+      originalRegion: empty,
+    };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json(options))
+      .mockResolvedValueOnce(
+        Response.json({
+          items: [],
+          sequence: "6f8d8a7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          nextAfter: 0,
+          hasMore: false,
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    await expect(authorClient.filters("calligraphy")).resolves.toEqual(options);
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "/api/community/filter-options?kind=calligraphy",
+    );
+    const filters = {
+      dynasty: ["宋"],
+      script: ["行书"],
+      calligrapher: [],
+      textAuthor: [],
+      originalRegion: [],
+    };
+    await authorClient.discovery({
+      kind: "calligraphy",
+      search: "帖 & 册",
+      filters,
+      pageSize: 24,
+      after: 0,
+    });
+    const url = new URL(
+      String(fetch.mock.calls[1]?.[0]),
+      "https://example.test",
+    );
+    expect(url.searchParams.get("search")).toBe("帖 & 册");
+    expect(url.searchParams.get("filters")).toBe(JSON.stringify(filters));
+    expect(url.searchParams.has("sequence")).toBe(false);
+  });
+});

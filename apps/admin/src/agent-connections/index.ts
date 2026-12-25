@@ -4,11 +4,9 @@ export {
   PRESET_CAPABILITY_SCOPES,
   PRESET_SCOPES,
   PROTOCOL_ONLY_SCOPES,
-  PRESET_TOOLS,
   agentConnectionSchema,
   canonicalInstant,
   instantSchema,
-  toolGrantKey,
   admitScopeClaim,
   canonicalCapabilityScopes,
   canonicalScopes,
@@ -21,6 +19,7 @@ export {
   connectionClientSchema,
   connectionPresetSchema,
   connectionStatusSchema,
+  storedConnectionPresetSchema,
   isConnectionToken,
   verifiedGrantSchema,
 } from "./contracts";
@@ -33,11 +32,12 @@ export type {
   ConnectionClientPreset,
   ConnectionPreset,
   ConnectionStatus,
+  StoredConnectionPreset,
   VerifiedGrant,
 } from "./contracts";
 export { admitGrant } from "./admission";
 export type { AdmittedConnection } from "./admission";
-export { connectionAuth } from "./authorization";
+export { verifyConnection } from "./authorization";
 export type {
   AccessTokenVerifier,
   ConnectionAuthDependencies,
@@ -47,6 +47,8 @@ export {
   CONNECTIONS_ENABLED_SETTING,
   connectionOverrideAuth,
   connectionsEnabled,
+  environmentRefusal,
+  oauthSurfaceEnabled,
 } from "./composition";
 export type { OverrideAuth } from "./composition";
 export {
@@ -67,7 +69,6 @@ export type {
 } from "./authority";
 export {
   ConsentError,
-  admitReadOnlyCapabilities,
   consentDecisionSchema,
   consentReviewPath,
   consentTicketsEqual,
@@ -81,10 +82,17 @@ export {
 export type {
   ConsentDecisionRequest,
   ConsentDisplay,
+  ConsentTool,
   RegisteredClient,
 } from "./consent";
 export { agentConnectionEndpoints } from "./endpoints";
-export { decideConsent } from "./decide";
+export {
+  agentConnectionAuthenticateHeader,
+  authorizationServerMetadataUrl,
+  protectedResourceMetadata,
+  wwwAuthenticate,
+} from "./discovery";
+export { decideConsent, revokeConnectionsOf } from "./decide";
 export type { ConsentOutcome } from "./decide";
 export { resolveConnection } from "./resolve";
 export {
@@ -101,8 +109,8 @@ export type { ConsentRuntime } from "./runtime";
 export {
   RESOURCE_DATABASE_SETTING,
   ResourceRuntimeError,
-  connectionAuthDependencies,
   createResourceRuntime,
+  reportResourceRuntimeRefusal,
   resetResourceRuntime,
   resourceRuntime,
 } from "./resource";

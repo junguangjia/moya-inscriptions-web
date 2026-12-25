@@ -1,6 +1,13 @@
 import { z } from "zod";
 
 /**
+ * The contract the native path serves, as its serverInfo.version and in admin_whoami. A
+ * date: raised on the day a release changes what a client sees, and only then; a second
+ * such release on one day adds `.2` (then `.3`).
+ */
+export const ADMIN_MCP_CONTRACT_VERSION = "2026-12-25";
+
+/**
  * Server-only result shape of the `admin_*` MCP tools (admin-mcp-completion-v1,
  * amendment 2026-11-03). Nothing here is a Public DTO or appears in the OpenAPI
  * document. `ok:true` means the whole requested effect verifiably completed,
@@ -21,12 +28,19 @@ export const ADMIN_MCP_CODES = [
   "MCP_PAUSED",
   "SENSITIVE_SWITCH_OFF",
   "SELF_ONLY_OWNER_REVIEW",
+  "PERSONAL_INFO_OWNER_REVIEW",
+  "URGENT_OWNER_ONLY",
   "IDEMPOTENCY_CONFLICT",
   "USE_EXECUTE_IRREVERSIBLE",
   "USE_PREVIEW",
   "PREVIEW_REQUIRED",
+  "PREVIEW_EXPIRED",
+  "PREVIEW_STALE",
+  "RUN_CANCELLED",
   "INPUT_INVALID",
   "UNKNOWN_OP",
+  "OP_RETIRED",
+  "WRONG_TOOL",
   "AUDIT_UNAVAILABLE",
   "AI_CREDENTIAL_NOT_CONFIGURED",
   "NOT_FOUND",
@@ -36,6 +50,7 @@ export const ADMIN_MCP_CODES = [
   "AI_ROUTE_FORBIDDEN",
   "READ_TIMED_OUT",
   "COMMUNITY_UNAVAILABLE",
+  "BACKEND_CONTRACT_MISMATCH",
   "ANALYTICS_UNAVAILABLE",
   "UMAMI_QUERY_TIMEOUT",
   "UMAMI_NOT_CONFIGURED",
@@ -82,16 +97,25 @@ export const ADMIN_MCP_CODES = [
   "CATALOG_RELEASE_NOT_REQUESTED",
   "CATALOG_RENDER_BACKLOG_NOT_CONFIGURED",
   "CATALOG_RENDER_BACKLOG_UNAVAILABLE",
+  // The Catalog ingest path (#454): the ones a client acts on by name.
+  "INGEST_NOT_UPLOADED",
+  "INGEST_BUSY",
+  "INGEST_DEADLINE_EXCEEDED",
+  "INGEST_STORAGE_UNAVAILABLE",
   "OPERATION_REFUSED",
 ] as const;
 
 export const adminMcpCodeSchema = z.enum(ADMIN_MCP_CODES);
 
-/** Names the failing input by path and allowed keys, never by value. */
+/**
+ * Names the failing input by path, and by the keys or the choices the schema allows,
+ * never by the value sent. A choice tools/list shows as a plain string is named here.
+ */
 export const adminMcpIssueSchema = z.strictObject({
   path: z.array(z.union([z.string(), z.number()])),
   code: z.string().min(1),
   allowedKeys: z.array(z.string()).optional(),
+  allowedValues: z.array(z.string()).optional(),
 });
 
 /** The explicit-handle pattern: the client continues, nothing runs without it. */
@@ -113,6 +137,18 @@ export const adminMcpMetaSchema = z.strictObject({
   /** Per source on a search. A branch that did not answer is named, never read as zero. */
   sources: z
     .record(z.string(), z.enum(["ok", "timed_out", "failed", "not_available"]))
+    .optional(),
+  /** The op asked to publish with a publish gate shut, so no job exists to wait for. */
+  mediaGate: z.literal("off").optional(),
+  /** An op called by a name it replaced: what to call instead, and until when. */
+  deprecated: z
+    .array(
+      z.strictObject({
+        op: z.string().min(1),
+        use: z.string().min(1),
+        until: z.iso.date(),
+      }),
+    )
     .optional(),
 });
 

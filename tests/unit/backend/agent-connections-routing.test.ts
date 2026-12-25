@@ -122,7 +122,7 @@ describe("r10 §4: the reserved token namespace removes credential-type guessing
   it("sends a reserved-namespace credential nowhere else, even when the surface is closed", async () => {
     const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
     await expect(
-      connectionOverrideAuth(null)(
+      connectionOverrideAuth()(
         request(header(`${CONNECTION_TOKEN_PREFIX}anything`)),
         legacy,
       ),
@@ -133,7 +133,7 @@ describe("r10 §4: the reserved token namespace removes credential-type guessing
   it("leaves every credential outside the namespace on the legacy path untouched", async () => {
     for (const value of ["plain-api-key", "artvenn-but-not-reserved", "x"]) {
       const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-      await connectionOverrideAuth(null)(request(header(value)), legacy);
+      await connectionOverrideAuth()(request(header(value)), legacy);
       expect(legacy, value).toHaveBeenCalledOnce();
     }
   });
@@ -153,7 +153,7 @@ describe("r10 review finding 7 — the auth scheme word is case-insensitive", ()
     for (const scheme of ["Bearer", "bearer", "BEARER", "BeArEr"]) {
       const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
       await expect(
-        connectionOverrideAuth(null)(
+        connectionOverrideAuth()(
           request(`${scheme} ${CONNECTION_TOKEN_PREFIX}x`),
           legacy,
         ),
@@ -166,10 +166,7 @@ describe("r10 review finding 7 — the auth scheme word is case-insensitive", ()
   it("still hands a non-reserved credential to the legacy resolver in any case", async () => {
     for (const scheme of ["Bearer", "bearer"]) {
       const legacy = vi.fn(async () => ({ user: { id: "legacy" } }) as never);
-      await connectionOverrideAuth(null)(
-        request(`${scheme} ordinary-key`),
-        legacy,
-      );
+      await connectionOverrideAuth()(request(`${scheme} ordinary-key`), legacy);
       expect(legacy, scheme).toHaveBeenCalledOnce();
     }
   });

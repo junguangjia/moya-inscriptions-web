@@ -4,13 +4,19 @@ export {
   adminActionDetailsSchema,
   adminActionsIndexSchema,
   adminActionsInputSchema,
+  adminRetiredOpDataSchema,
+  adminToolDetailSchema,
+  adminToolExampleSchema,
   adminUnknownOpDataSchema,
+  adminWrongToolDataSchema,
 } from "./actions.js";
 export type {
   AdminActionDetail,
   AdminActionDetails,
   AdminActionsIndex,
   AdminActionsInput,
+  AdminToolDetail,
+  AdminToolExample,
 } from "./actions.js";
 export {
   ADMIN_ANALYTICS_NATIVE_KINDS,
@@ -77,10 +83,14 @@ export {
   AI_OPERATOR_CREDENTIALS,
   AI_OPERATOR_LABEL,
   AI_OPERATOR_ROUTES,
+  AI_OPERATOR_REQUEST_ID_HEADER,
   AI_OPERATOR_RUN_HEADER,
   aiOperatorRouteFor,
   aiOperatorRouteId,
+  isAiRunHeader,
+  PERSONAL_INFO_OWNER_REVIEW,
   SELF_ONLY_OWNER_REVIEW,
+  URGENT_OWNER_ONLY,
 } from "./ai-routes.js";
 export {
   AI_FIND_LIMIT_MAX,
@@ -88,12 +98,23 @@ export {
   AI_COUNT_GROUPS,
   AI_FIND_WORDS_MAX,
   AI_LOOKUP_TYPES,
+  AI_SELECT_FREEZE_MAX,
+  AI_SELECT_IDS_MAX,
+  AI_SELECT_MOVABLE,
+  AI_SELECT_SOURCES,
+  AI_SETTLEMENT_TYPES,
+  AI_STAMP_SOURCES,
   aiCountQuerySchema,
   aiCountResultSchema,
   aiFindItemSchema,
   aiFindQuerySchema,
   aiFindResultSchema,
   aiFindStatusSchema,
+  aiSelectItemSchema,
+  aiSelectQuerySchema,
+  aiSelectResultSchema,
+  aiSettlementQuerySchema,
+  aiSettlementResultSchema,
 } from "./ai-reads.js";
 export type {
   AiCountQuery,
@@ -107,7 +128,25 @@ export type {
   AiLookupType,
   AiOperatorReader,
   AiOperatorSubject,
+  AiSelectIdsQuery,
+  AiSelectItem,
+  AiSelectMovable,
+  AiSelectQuery,
+  AiSelectResult,
+  AiSelectSource,
+  AiSettlementQuery,
+  AiSettlementResult,
+  AiSettlementType,
+  AiStampSource,
 } from "./ai-reads.js";
+export {
+  ADMIN_JOB_MAX_REFS,
+  adminJobDataSchema,
+  adminJobInputSchema,
+  adminJobRefSchema,
+  adminJobRowSchema,
+} from "./job.js";
+export type { AdminJobInput, AdminJobRef, AdminJobRow } from "./job.js";
 export type {
   AiOperatorCredential,
   AiOperatorRoute,
@@ -115,6 +154,7 @@ export type {
 } from "./ai-routes.js";
 export {
   ADMIN_MCP_CODES,
+  ADMIN_MCP_CONTRACT_VERSION,
   ADMIN_MCP_RESULT_SCHEMA,
   ADMIN_MCP_TEXT_CAP_BYTES,
   ADMIN_MCP_TOKEN_BUDGET,
@@ -143,8 +183,10 @@ export {
   AI_POLICY_DISCLOSURE,
 } from "./control.js";
 export type {
+  AdminMcpAwaitingRun,
   AdminMcpControlPage,
   AdminMcpExpiringKey,
+  AdminMcpStalledRun,
   AdminMcpSwitchRow,
   AdminMcpToolTiming,
 } from "./control.js";
@@ -199,6 +241,7 @@ export type {
   AdminFindItem,
   AdminGetInput,
   AdminGetView,
+  AdminListFilterOf,
   AdminLock,
   AdminMatchKind,
   AdminMediaRegion,
@@ -213,20 +256,75 @@ export type {
 } from "./locate.js";
 export {
   ADMIN_EXECUTE_MAX_TARGETS,
+  adminExecuteCallListedShape,
+  adminExecuteCallSchema,
   adminExecuteDataSchema,
   adminExecuteInputSchema,
   adminExecuteListedShape,
   adminExecuteRowSchema,
+  adminCommunityWriteEchoSchema,
+  adminRequestIdSchema,
+  adminRunInputSchema,
+  adminRunListedShape,
   adminSaveEchoSchema,
 } from "./execute.js";
 export type {
+  AdminExecuteCall,
   AdminExecuteData,
   AdminExecuteInput,
   AdminExecuteRow,
+  AdminRunInput,
   AdminSaveEcho,
 } from "./execute.js";
 export {
+  ADMIN_PREVIEW_CONSEQUENCE_CODES,
+  ADMIN_PREVIEW_CONSEQUENCES,
+  ADMIN_PREVIEW_ROWS_MAX,
+  ADMIN_PREVIEW_SAMPLE_MAX,
+  ADMIN_PREVIEW_TTL_MS,
+  ADMIN_RUN_AWAITING_TTL_MS,
+  ADMIN_RUN_EXECUTE_MAX,
+  ADMIN_RUN_FORMAT_VERSION,
+  ADMIN_RUN_FREEZE_MAX,
+  ADMIN_RUN_LEASE_MS,
+  ADMIN_RUN_REASON_MAX,
+  ADMIN_RUN_REASON_SHOWN,
+  ADMIN_RUN_STALLED_MS,
+  ADMIN_RUN_STAMP_BATCH,
+  ADMIN_RUN_STATES,
+  ADMIN_RUN_TARGET_STATES,
+  ADMIN_RUN_TERMINAL_STATES,
+  adminPreviewDataSchema,
+  adminPreviewInputSchema,
+  adminPreviewListedShape,
+  adminPreviewSelectorSchema,
+  adminRunAboutSchema,
+  adminRunCancelEchoSchema,
+  adminRunCancelInputSchema,
+  adminRunDataSchema,
+  adminRunListDataSchema,
+  adminRunListInputSchema,
+  adminRunRowSchema,
+  adminRunTargetRowSchema,
+  canonicalJson,
+  fingerprintTextOf,
+  previewCallKind,
+} from "./runs.js";
+export type {
+  AdminPreviewConsequence,
+  AdminPreviewData,
+  AdminPreviewInput,
+  AdminRunCancelInput,
+  AdminRunData,
+  AdminRunListInput,
+  AdminRunRow,
+  AdminRunState,
+  AdminRunTargetRow,
+  AdminRunTargetState,
+} from "./runs.js";
+export {
   ADMIN_PATCH_TEXT_FIELDS,
+  ADMIN_RELATION_PAGE_MAX,
   adminApprovalRevokeInputSchema,
   adminArticleContentSchema,
   adminCollectionSaveInputSchema,
@@ -235,11 +333,22 @@ export {
   adminLockReleaseInputSchema,
   adminLockTakeoverEchoSchema,
   adminLockTakeoverInputSchema,
+  adminMediaIngestAbandonEchoSchema,
+  adminMediaIngestCompleteEchoSchema,
+  adminMediaIngestIntentSchema,
+  adminMediaIngestStartEchoSchema,
+  adminMediaIngestVerifyDataSchema,
+  adminMediaIngestVerifyInputSchema,
   adminMediaRegisterInputSchema,
   adminMediaUpdateInputSchema,
   adminPatchEchoSchema,
   adminPatchTextInputSchema,
   adminPublicationInputSchema,
+  adminRelationCreateInputSchema,
+  adminRelationDeleteInputSchema,
+  adminRelationEchoSchema,
+  adminRelationListDataSchema,
+  adminRelationListInputSchema,
   adminRestoreInputSchema,
 } from "./cms-ops.js";
 export type {
@@ -247,38 +356,61 @@ export type {
   AdminCollectionSaveInput,
   AdminLockTakeoverEcho,
   AdminLockTakeoverInput,
+  AdminMediaIngestCompleteEcho,
+  AdminMediaIngestIntent,
+  AdminMediaIngestVerifyInput,
   AdminMediaRegisterInput,
   AdminMediaUpdateInput,
   AdminPatchEcho,
   AdminPatchTextInput,
   AdminPublicationInput,
+  AdminRelationCreateInput,
+  AdminRelationDeleteInput,
+  AdminRelationEcho,
+  AdminRelationListData,
+  AdminRelationListInput,
   AdminRestoreInput,
 } from "./cms-ops.js";
-export { ADMIN_OP_TOOLS } from "./op-meta.js";
+export { ADMIN_OP_GATES, ADMIN_OP_TOOLS } from "./op-meta.js";
 export type {
   AdminMcpSensitiveCategory,
+  AdminOpGate,
   AdminOpClass,
   AdminOpCompletion,
   AdminOpCredential,
   AdminOpMeta,
   AdminOpOutput,
+  AdminOpPreviewHooks,
   AdminOpRecovery,
+  AdminOpSettlement,
   AdminOpTool,
+  AdminPreviewIdentity,
+  AdminSelectedRow,
+  AdminSelectorTarget,
 } from "./op-meta.js";
 export {
-  ADMIN_MCP_COMPANION_TOOLS,
   ADMIN_MCP_NATIVE_TOOLS,
+  ADMIN_OP_ALIASES,
   ADMIN_OP_NAMES,
 } from "./op-names.js";
 export type {
-  AdminMcpCompanionTool,
   AdminMcpNativeTool,
+  AdminOpAlias,
   AdminOpName,
 } from "./op-names.js";
 export {
+  ADMIN_MCP_AUTHORIZE_CEILING,
+  ADMIN_MCP_CONNECTION_LIFETIME_MS,
+  ADMIN_MCP_OPERATOR_ROW_EMAIL,
   ADMIN_MCP_TOOL_PROFILES,
+  ADMIN_USER_ROLES,
   adminMcpToolProfileSchema,
 } from "./profiles.js";
-export type { AdminMcpToolProfile } from "./profiles.js";
-export { ADMIN_MCP_DOOR_REFUSALS, adminWhoamiDataSchema } from "./whoami.js";
+export type { AdminMcpToolProfile, AdminUserRole } from "./profiles.js";
+export {
+  ADMIN_MCP_BYTE_DIRECTIONS,
+  ADMIN_MCP_BYTE_WORK,
+  ADMIN_MCP_DOOR_REFUSALS,
+  adminWhoamiDataSchema,
+} from "./whoami.js";
 export type { AdminMcpDoorRefusal, AdminWhoamiData } from "./whoami.js";

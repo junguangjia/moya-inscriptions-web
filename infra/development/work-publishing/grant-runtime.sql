@@ -300,9 +300,12 @@ GRANT UPDATE (generation,completed_generation,attempts,run_after,lease_owner,lea
 GRANT UPDATE (revision) ON community.notification_recipient_versions TO :"app_role";
 GRANT UPDATE (read_through) ON community.notification_groups TO :"app_role";
 -- content-community-completion-v1 (track C): Threads over Works. The App role
--- reads Threads, associates a Work in the submission transaction, keeps the
--- per-user observed marker, and applies the Owner's operator commands (which
--- run through the same Backend role). Nothing here deletes.
+-- reads Threads, inserts a Thread an operator creates or a signed-in member
+-- proposes (contextual-publish-entry-v1: proposer_id set, created_by 'user'),
+-- associates a Work in the submission transaction, keeps the per-user observed
+-- marker, and applies the Owner's operator commands (which run through the
+-- same Backend role). proposer_id is not in the UPDATE list, so a proposer is
+-- never rewritten. Nothing here deletes.
 GRANT SELECT, INSERT ON TABLE community.threads TO :"app_role";
 GRANT UPDATE (title, description, tags, status, hidden_at, position, version, updated_at)
 ON TABLE community.threads TO :"app_role";
@@ -379,6 +382,28 @@ BEGIN
   END IF;
 END $$;
 GRANT SELECT ON TABLE community.operator_password_accounts TO :"app_role";
+
+-- The Original direct-upload task table is absent in historical migration
+-- fixtures. Backend startup still requires the current migration manifest.
+DO $$
+BEGIN
+  IF to_regclass('community.publishing_direct_upload_tasks') IS NOT NULL THEN
+    EXECUTE format(
+      'REVOKE UPDATE ON TABLE community.publishing_direct_upload_tasks FROM %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+DO $$
+BEGIN
+  IF to_regclass('community.publishing_direct_upload_tasks') IS NOT NULL THEN
+    EXECUTE format(
+      'GRANT SELECT, INSERT ON TABLE community.publishing_direct_upload_tasks TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT UPDATE (state, claim, claim_expires_at, committed_blob_id, result, cleaned_at) ON TABLE community.publishing_direct_upload_tasks TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
 
 -- unified-media-pipeline-v1 (increment 1): one rendition table for media
 -- items and Catalog assets, written by the Backend and the media worker
@@ -636,6 +661,116 @@ BEGIN
       current_setting('moya.runtime_app_role'));
     EXECUTE format(
       'GRANT UPDATE (purge_state, purge_completed_at) ON TABLE community.account_deletions TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+
+-- home-timeline-v1 (migration 20261105235900, Issue #384 r3): the Home timeline
+-- reads this table, and the Backend's operator routes (Owner and AI) create
+-- and edit its rows. A new row names its fields and its creator only, so its
+-- version, visibility and times come from the column defaults. The row id, its
+-- creator and its creation time are never rewritten, and no row is deleted or
+-- truncated through this role: hiding leaves the public read.
+-- scripts/import-timeline.mjs replaces the whole set with the migration role.
+-- The App role is shared with the operator bridge and the worker, so they could
+-- write these columns too. Convergence as above (a table-level REVOKE takes the
+-- column grants with it), but inside guarded blocks, because the relation is
+-- optional for earlier migration phases. The revoke and the grants are two
+-- blocks, run in this order, so each block holds one kind of statement.
+DO $$
+BEGIN
+  IF to_regclass('community.timeline_entries') IS NOT NULL THEN
+    EXECUTE format(
+      'REVOKE INSERT, UPDATE ON TABLE community.timeline_entries FROM %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+DO $$
+BEGIN
+  IF to_regclass('community.timeline_entries') IS NOT NULL THEN
+    EXECUTE format(
+      'GRANT SELECT ON TABLE community.timeline_entries TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT INSERT (entry_id, title, full_title, start_year, end_year, precision,
+         date_label, on_axis, chapter, polity, disputed, group_id, group_title,
+         province, holder, catalog_id, position, created_by, updated_by)
+       ON TABLE community.timeline_entries TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT UPDATE (title, full_title, start_year, end_year, precision,
+         date_label, on_axis, chapter, polity, disputed, group_id, group_title,
+         province, holder, catalog_id, position, version, hidden_at, updated_by,
+         updated_at)
+       ON TABLE community.timeline_entries TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+
+-- timeline-posts-v1 (migration 20261107010000): an author attaches, moves and
+-- detaches an own post on a timeline row, and the Backend's operator routes
+-- (Owner and AI) withhold or move one. A new row names the work, its entry,
+-- who attached it and its times, so its state and version come from the
+-- column defaults. The work id is never rewritten, and no row is deleted or
+-- truncated through this role: a detach or a withhold is an update. A move
+-- rewrites the attachment's time and attacher with its entry, and every update
+-- writes its own updated_at. Convergence as for the timeline rows above, in
+-- guarded blocks, because the relation is optional for earlier migration
+-- phases.
+DO $$
+BEGIN
+  IF to_regclass('community.timeline_entry_posts') IS NOT NULL THEN
+    EXECUTE format(
+      'REVOKE INSERT, UPDATE ON TABLE community.timeline_entry_posts FROM %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+DO $$
+BEGIN
+  IF to_regclass('community.timeline_entry_posts') IS NOT NULL THEN
+    EXECUTE format(
+      'GRANT SELECT ON TABLE community.timeline_entry_posts TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT INSERT (work_id, entry_id, attached_by, updated_by, attached_at,
+         updated_at)
+       ON TABLE community.timeline_entry_posts TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT UPDATE (entry_id, state, withheld_entry_id, attached_by,
+         updated_by, version, attached_at, updated_at)
+       ON TABLE community.timeline_entry_posts TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+
+-- Guarded for historical upgrade targets where the Discover migration is absent.
+DO $$
+BEGIN
+  IF to_regclass('community.discover_queues') IS NOT NULL THEN
+    EXECUTE format('GRANT SELECT, INSERT, DELETE, UPDATE (viewer_id, last_used_at, last_fill_at, continued)
+      ON TABLE community.discover_queues TO %I',current_setting('moya.runtime_app_role'));
+    EXECUTE format('GRANT SELECT, INSERT, DELETE, UPDATE (featured_order, fresh_at, labels, hot, run_key, ordinal, delivered_at)
+      ON TABLE community.discover_queue_rows TO %I',current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;
+
+-- Author cascade comment deletion (migration 20261205010000). Guarded for
+-- historical upgrade targets where author_deleted_at is absent.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'community'
+      AND table_name = 'catalog_comments'
+      AND column_name = 'author_deleted_at'
+  ) THEN
+    EXECUTE format(
+      'GRANT UPDATE (author_deleted_at) ON TABLE community.catalog_comments TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT UPDATE (author_deleted_at) ON TABLE community.catalog_comment_replies TO %I',
       current_setting('moya.runtime_app_role'));
   END IF;
 END $$;

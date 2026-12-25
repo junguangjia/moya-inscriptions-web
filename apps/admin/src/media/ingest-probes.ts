@@ -73,9 +73,13 @@ const ANYONE_S3 = 'uri="http://acs.amazonaws.com/groups/global/AllUsers"';
 
 /**
  * Unsigned COS and S3 headers added to an otherwise exact staging PUT, one
- * probe each: every one must be refused and leave nothing behind, since the
- * signing identity can read every original. A copy-source value names the
- * signed-put object; a grant names everyone.
+ * probe each: every one must be refused and leave nothing behind. A refused
+ * header keeps a ticket from writing more than its one staging object (an
+ * ACL or grant, a copy, tags, encryption, storage class or metadata); since
+ * #463 the signer itself cannot read originals, but a staged object made
+ * public or a foreign copy would still escape the bounds the ticket was
+ * issued for. A copy-source value names the signed-put object; a grant names
+ * everyone.
  */
 const UNSIGNED: readonly (readonly [
   string,

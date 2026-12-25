@@ -72,6 +72,7 @@ const threadPort: ThreadPort = {
   listThreadPosts: unused,
   markThreadRead: unused,
   threadOfWork: async () => null,
+  proposeThread: unused,
   operatorListThreads: unused,
   operatorCreateThread: unused,
   operatorUpdateThread: unused,

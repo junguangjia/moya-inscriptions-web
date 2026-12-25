@@ -7,6 +7,23 @@
 
 # 当前项目状态
 
+## HarmonyOS native client v1 — 2026-12-25
+
+On 2026-12-25 the Owner signed the
+[HarmonyOS native client amendment](governance/amendments/2026-12-25-harmony-native-client.md)
+(HD1–HD12) and approved the full pure-native HarmonyOS 6 (`API 26`) plan in
+[HarmonyOS native client v1](development/harmony-native-client-v1.md)
+(`H0.5–H7`, covering all 159 published Public API operations, iOS 0.2 aesthetic
+translated into HarmonyOS 6 HDS, pure-native `vertical-text`, `photo-edit`, and
+`article-editor` HAR engines, and Phone/Foldable/Tablet adaptation). Increment
+`H0.5` (`harmony-foundation-tokens-parity-v1`, Issue #531) establishes the
+zero-drift generators, parity matrix, local verification runner, and shared
+`common/design-system` and `common/core-model` HAR modules. Hosted HarmonyOS CI
+remains `HARMONY_NATIVE_VALIDATION_NOT_YET_CONFIGURED`; `S1` (production
+ingress), `S3` (native analytics), `S4` (host App Linking), and AppGallery
+release publication remain separate Owner authorities. This entry records
+authorization and plan only; it claims no deployment or acceptance.
+
 ## Upload timing instrumentation — 2026-10-18
 
 Task `upload-timing-instrumentation-v1` (Issue #291 r1, Owner-approved) records
@@ -162,8 +179,10 @@ runtime；它只保留为 direct Prototype 和 legacy regression evidence。
 Home Discover:
 real Public Catalog first page
 
-Home Nearby:
-truthful unavailable in Production
+Home Timeline:
+read-only rows; the first come with the page, the whole list in parts
+(/v1/community/timeline/manifest and /v1/community/timeline/parts/{partId});
+truthful unavailable when the read fails or returns no rows
 
 Home Topics:
 truthful unavailable in Production
@@ -216,10 +235,8 @@ Completed foundation includes:
 - PostgreSQL adapter、queries、migrations and readiness ledger（18.4 local
   development；18.6 verified remote target）；
 - backend-owned `StorageUrlResolver` boundary；
-- controlled CSV/XLSX importer；
-- dry-run、hash-bound approval、transactional apply and idempotent replay；
-- `catalog-import/v1` backward compatibility；
-- `catalog-import/v2` Content V1 support；
+- the controlled CSV/XLSX importer and `catalog-import/v1`/`v2` were retired on
+  2026-11-29（[amendment](governance/amendments/2026-11-29-catalog-import-retirement.md)）；
 - Payload CMS editorial source（native draft/version/media、Owner
   approval、published-only public reads、editorial MCP automation）；
 - deterministic JSON Schema and OpenAPI generation；
@@ -236,7 +253,7 @@ T09-B1A: CLOSED / PASS
 PostgreSQL persistence, ordered contributors, citation scopes, read projection,
 explicit Public mapping and Detail API readback
 
-T09-B1B: CLOSED / PASS
+T09-B1B: CLOSED / PASS (retired 2026-11-29)
 catalog-import/v2 XLSX/CSV, canonical hash, dry-run, approval, transactional
 apply, rollback, replay and v1 compatibility
 
@@ -254,7 +271,8 @@ Current Content V1 fields are:
 - `scholarlyResearch`;
 - source-citation `appliesTo`.
 
-Backend、importer 与 React Detail 均已支持这些字段。P2-01 整体 CLOSED。
+Backend 与 React
+Detail 均已支持这些字段（importer 曾支持，已于 2026-11-29 退役）。P2-01 整体 CLOSED。
 
 ## Production gaps
 
@@ -321,7 +339,8 @@ ordinary public-user accounts or community features.
 Payload Admin、editorial MCP automation 与 published-only 数据读取已合入主干（PR
 #102、#104），Stage A 已完成。P2-R2B Stage
 B 已在目标环境执行正式 migrations、导入并发布 3 条资料，但正式内容源切换、traffic
-cutover 与 XLSX 写入口退役仍未执行；既有写入口继续保留。历史验证与实施过程见
+cutover 仍未执行；XLSX/CSV 导入入口已于 2026-11-29 退役（Issue
+#426）。历史验证与实施过程见
 [implementation and evidence](cms/p2-04-implementation.md) and the
 [single operations guide](cms/operations.md).
 
@@ -368,6 +387,50 @@ authority have been granted. Apple and Harmony remain independently developed
 native clients. The existing Backend / Public API remains the intended shared
 service boundary. Hosted Harmony native CI is
 `HARMONY_NATIVE_VALIDATION_NOT_YET_CONFIGURED`.
+
+## Android native client
+
+2026-12-01 authorization:
+
+The
+[Android native client amendment](governance/amendments/2026-12-01-android-native-client.md)
+authorizes an independent Kotlin and Jetpack Compose client. The
+[A0 foundation and increment plan](development/android-native-client-v1.md)
+defines its scope, verification and performance gates. A0 covers the foundation.
+Each user-visible increment requires a separate scope revision and Owner
+real-device acceptance.
+
+2026-12-02 increment A1 (revision r5 of Issue #447):
+
+A0 merged on 2026-12-02. A1, "Shell and reading", delivers the signed-out
+reader's shell and navigation, device preferences, 发现, 碑刻, 书帖, Catalog
+Search, Catalog Detail, the Viewer, the image pipeline and caches, cache-first
+cold start, the link router, navigation glass, the paper texture, the launcher
+identity and the Development QA entry, as a Draft PR. Independent review,
+required CI and the Owner's real-device acceptance (P1 to P3 and the `pair` and
+`device` rows) remain before merge.
+
+2026-12-02 increment A2a (revision r6 of Issue #447):
+
+A2 is split. A2a, "Signed-out social reading", adds the post author header, the
+author profile with its tabs and people lists, a work's Detail, share, device
+favorites and history on the 用户 guest page, and the product-access notice, as
+a Draft PR stacked on A1. A2b (accounts) waits for the Shared task
+`native-session-api-v1`, which publishes native session issuance and the sign-in
+operations.
+
+2026-12-03 increment A2b (revision r7 of Issue #447):
+
+The Shared task `native-session-api-v1` merged as #468 and publishes native
+sessions for Development. A2b, "Accounts and social state", delivers sign-in,
+registration and password reset; up to three accounts with switching and
+sign-out; likes, server favorites with the device-favorites merge, quick actions
+and the double-tap like; follow and block; the signed-in 用户 page and Settings
+with factor changes; and avatar and background upload. It is delivered as a
+Draft PR stacked on A2a. Independent review, required CI and the Owner's
+real-device acceptance together with A1 and A2a (the signed-in P1, the
+own 用户 grid P2 and the `pair` and `device` rows) remain before merge.
+Production stays untouched until S1.
 
 ## 下一步任务
 
@@ -535,7 +598,8 @@ Active development tracks (independent of the parked cloud track):
      V1, Development only) adds machine principals, bounded delegations,
      prepared durable operations, ten `artvenn_*` MCP tools, an Owner-only
      operations view and the `artvenn-admin` skill; record in
-     [agent-admin-v1](community/agent-admin-v1.md).
+     [agent-admin-v1](community/agent-admin-v1.md). Retired on 2026-11-29 by
+     Owner decision (code removed; tables and migrations kept).
    - **Content, Threads and Direct Messages
      (`content-community-completion-v1`)** — Draft PR #163, Issue #160 (r1),
      from `0a55227`; track C of the three-track parallel plan (A
@@ -565,7 +629,8 @@ Active development tracks (independent of the parked cloud track):
 5. **Editorial hardening on the local P2-R2A environment** — NOT STARTED.
    Independent of Community work.
 6. **Content growth** — NOT STARTED. Separately scoped research delivery through
-   `catalog-import/v2`; parallel, non-blocking.
+   the Admin or Admin MCP (`catalog-import/v2` was retired on 2026-11-29);
+   parallel, non-blocking.
 
 ## Current remote lineage disposition
 
@@ -600,9 +665,17 @@ Its P5 software delivery is CLOSED / PASS:
 - 28 records passed disposable PostgreSQL import and Public API readback；
 - zero silent loss and zero silent invention were recorded。
 
-The current Research export target remains `catalog-import/v1`. A future
-separately scoped research delivery is required to produce approved Content V1
-data through `catalog-import/v2`.
+The Research export targeted `catalog-import/v1`, which was retired on
+2026-11-29. A future research delivery goes through the Admin or Admin MCP.
+
+## Discover personal feed
+
+[Issue #445](https://github.com/junguangjia/moya-inscriptions-web/issues/445)
+implements rotation and optional interests for the Web Discover tab in a
+separate Community track. Catalog records and posts share the feed. The
+[design record](community/discover-personal-feed-v1.md) specifies the two later
+tasks. Phone acceptance, policy confirmation, amendment signature and Production
+release are separate gates.
 
 ## Explicitly deferred
 
@@ -612,7 +685,7 @@ Phase 2 Production-release critical path excludes:
 - favorites、likes、comments and posts；
 - user uploads and social graph；
 - notifications and messaging；
-- native iOS、Android、HarmonyOS or visionOS apps；
+- native iOS、HarmonyOS or visionOS apps；
 - transactions；
 - OCR and recommendation；
 - knowledge graph；

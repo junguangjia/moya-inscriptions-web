@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { headersMock } = vi.hoisted(() => ({
   headersMock: vi.fn(),
@@ -17,6 +17,8 @@ const headerValues = (values: Readonly<Record<string, string>>) => {
 beforeEach(() => {
   headersMock.mockReset();
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("Formal request context", () => {
   it.each([
@@ -78,6 +80,24 @@ describe("Formal request context", () => {
       });
     },
   );
+
+  it("reads the configured Android App Link host from the existing request when requested", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ARTVENN_ANDROID_APP_LINK_HOST", "archive.example");
+    vi.stubEnv("ARTVENN_ANDROID_APP_LINK_CERT_SHA256", "a".repeat(64));
+    headerValues({
+      host: "archive.example",
+      "user-agent": "Android 14 Mobile",
+    });
+
+    await expect(
+      readFormalRequestContext({ androidAppLinks: true }),
+    ).resolves.toEqual({
+      initialPlatform: "phone",
+      androidAppLinkHost: "archive.example",
+    });
+    expect(headersMock).toHaveBeenCalledOnce();
+  });
 
   it("reads only the authorized request headers", async () => {
     const get = headerValues({});

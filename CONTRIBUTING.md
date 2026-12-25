@@ -53,9 +53,10 @@ the affected validation. Record each applicable command and result in the PR.
   `node scripts/verify-task.mjs --base origin/main --output <private-output>`;
   see the [shared task workflow](docs/development/task-workflow.md).
   `pnpm verify` is the existing Web entry, with dependencies and Chromium
-  already installed; it is not an Apple-only or documentation-only prerequisite.
-  Its formatting, lint, typecheck, ordinary tests, build and Formal browser
-  smoke each run under an explicit validation profile from the
+  already installed. Apple-only, Android-only and documentation-only tasks use
+  the applicable checks in the shared task workflow. Its formatting, lint,
+  typecheck, ordinary tests, build and Formal browser smoke each run under an
+  explicit validation profile from the
   [validation profiles amendment](docs/governance/amendments/2026-09-16-validation-profiles.md)
   (`--profile complete` selects the complete profile; an unflagged run keeps the
   quick 120-second cap). PostgreSQL runs when applicable to the selected Web

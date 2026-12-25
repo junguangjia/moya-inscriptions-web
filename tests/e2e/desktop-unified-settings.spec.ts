@@ -71,7 +71,14 @@ const installIdentity = async (page: Page, initiallySignedIn = false) => {
         },
       });
     }
-    if (request.method() !== "GET") writes.push(path);
+    if (
+      request.method() !== "GET" &&
+      !(
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/community/discover/queue"
+      )
+    )
+      writes.push(path);
     return route.fallback();
   });
   return writes;

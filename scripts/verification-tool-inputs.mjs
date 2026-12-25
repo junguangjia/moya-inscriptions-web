@@ -20,7 +20,7 @@ import process from "node:process";
 // A config change still executes its check; reuse awaits another code review.
 const reviewedConfigs = Object.freeze({
   "eslint.config.mjs":
-    "511978138d40dbad121cd1d059d7d9e11280612279a9ee70d188d916592cd078",
+    "dabc94cf98047db50163f28ca4ed6cf95fc4e373f818be725b05b25f782f893f",
   "prettier.config.mjs":
     "2286a12d141d48923656ed82ad93857e31874e65566072295249a7ee3c631141",
   ".editorconfig":

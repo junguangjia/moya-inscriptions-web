@@ -148,6 +148,7 @@ describe("contracts package surface", () => {
       "PublishingSnapshotPage",
       "PublishingUploadResult",
       "RegisterMediaItemCommand",
+      "ResetMediaComponentCommand",
       "ResolvePublishingConflictCommand",
       "RestorePublishingSnapshotCommand",
       "SavePublishingDraftCommand",
@@ -165,6 +166,9 @@ describe("contracts package surface", () => {
       "WorkSubmissionNotReady",
       "WorkSubmissionReceipt",
       "WorkSubmissionResult",
+      // timeline-posts-v1: attach, move or detach an own work's timeline entry.
+      "WorkTimelineEntryCommand",
+      "WorkTimelineEntryResult",
       "WorkVisibility",
       "WorkVisibilityCommand",
       "WorkVisibilityResult",
@@ -251,15 +255,22 @@ describe("contracts package surface", () => {
         "./analytics",
         "./comment-images-protocol",
         "./internal/admin-mcp",
-        "./internal/catalog-import",
         "./internal/community-operator",
         "./internal/editorial",
+        "./publishing-direct-upload-protocol",
         "./json-schema",
         "./schemas",
         "./types",
       ].sort(),
     );
     expect(manifest.sideEffects).toBe(false);
+    const directUpload =
+      await import("@moya/contracts/publishing-direct-upload-protocol");
+    expect(Object.keys(directUpload).sort()).toEqual([
+      "PUBLISHING_DIRECT_UPLOAD_MAX_PARTS",
+      "PUBLISHING_DIRECT_UPLOAD_PART_BYTES",
+      "PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES",
+    ]);
   });
 
   it("keeps the Community operator shapes on the explicit internal subpath", async () => {
@@ -309,31 +320,33 @@ describe("contracts package surface", () => {
       "AdminMcpCodeGuide",
       "AdminOpMeta",
       "AdminMcpToolProfile",
+      // The run engine's shapes (S8): server-only, like the rest.
+      "AdminOpPreviewHooks",
+      "AdminPreviewData",
+      "AdminRunData",
+      "AdminRunRow",
+      "AiSelectQuery",
+      "canonicalJson",
     ]) {
       expect(publicDeclaration).not.toContain(name);
       expect(adminMcpDeclaration).toContain(name);
     }
   });
 
-  it("keeps Catalog Import contracts on the explicit internal subpath", async () => {
+  it("keeps the editorial field rules on the explicit internal subpath", async () => {
     const publicDeclaration = await readFile(
       path.join(contractsRoot, "dist", "index.d.ts"),
       "utf8",
     );
-    const importDeclaration = await readFile(
-      path.join(
-        contractsRoot,
-        "dist",
-        "internal",
-        "catalog-import",
-        "index.d.ts",
-      ),
+    const editorialDeclaration = await readFile(
+      path.join(contractsRoot, "dist", "internal", "editorial", "index.d.ts"),
       "utf8",
     );
 
-    expect(publicDeclaration).not.toContain("CanonicalCatalogImportRow");
     expect(publicDeclaration).not.toContain("SourceId");
-    expect(importDeclaration).toContain("CATALOG_IMPORT_CONTRACT_VERSION");
-    expect(importDeclaration).toContain("CanonicalCatalogImportEnvelope");
+    expect(publicDeclaration).not.toContain("editorialFieldStateSchema");
+    expect(editorialDeclaration).toContain("sourceIdSchema");
+    expect(editorialDeclaration).toContain("editorialFieldStateSchema");
+    expect(editorialDeclaration).toContain("CATALOG_CITATION_SCOPE_ORDER");
   });
 });

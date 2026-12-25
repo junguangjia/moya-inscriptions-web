@@ -1,0 +1,11 @@
+{
+  "name": "@artvenn/article-editor",
+  "version": "1.0.0",
+  "description": "Pure-native ArkTS BlockNote v1 AST engine, contract validator, block-edit applier, and 20-step undo/redo history.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/core-model": "file:../../common/core-model"
+  }
+}

@@ -33,6 +33,7 @@ vi.mock("../features/product-application/product-application", () => ({
 }));
 
 import FormalPage from "./page";
+import { AndroidOpenInAppProvider } from "../features/product-shell/android-open-in-app";
 import { ProductAnalytics } from "../features/analytics/product-analytics";
 import {
   CatalogSearch,
@@ -80,7 +81,9 @@ describe("FormalPage", () => {
     expect(productApplicationMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "quickActions",
     );
-    expect(readFormalRequestContextMock).toHaveBeenCalledOnce();
+    expect(readFormalRequestContextMock).toHaveBeenCalledExactlyOnceWith({
+      androidAppLinks: true,
+    });
     expect(loadProductionProductStatesMock).toHaveBeenCalledOnce();
     expect(loadProductionProductStatesMock).toHaveBeenCalledWith(undefined);
     expect(markup).not.toContain("data-product-access");
@@ -100,6 +103,16 @@ describe("FormalPage", () => {
     expect(productApplicationMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "inscriptionUtility",
     );
+  });
+
+  it("passes the admitted host to the Android link provider", async () => {
+    readFormalRequestContextMock.mockResolvedValue({
+      initialPlatform: "phone",
+      androidAppLinkHost: "archive.example",
+    });
+    const page = await FormalPage({});
+    expect(page.type).toBe(AndroidOpenInAppProvider);
+    expect(page.props).toMatchObject({ host: "archive.example" });
   });
 
   it("composes real business features in Production while retaining Development-only fixtures", async () => {
@@ -127,7 +140,7 @@ describe("FormalPage", () => {
     );
   });
 
-  it.each(["discover", "nearby", "inscriptions", "calligraphy"] as const)(
+  it.each(["discover", "timeline", "inscriptions", "calligraphy"] as const)(
     "accepts the Home %s feed query",
     async (feed) => {
       renderToStaticMarkup(
@@ -140,6 +153,17 @@ describe("FormalPage", () => {
       });
     },
   );
+
+  it("opens the timeline from a link shared before it replaced 附近", async () => {
+    renderToStaticMarkup(
+      await FormalPage({ searchParams: Promise.resolve({ feed: "nearby" }) }),
+    );
+
+    expect(productApplicationMock.mock.calls[0]?.[0]).toMatchObject({
+      initialHomeFeed: "timeline",
+      initialTopicId: null,
+    });
+  });
 
   it.each(["topics", ["topics"]])(
     "falls back retired or invalid feed input %j to Discover",
@@ -160,12 +184,12 @@ describe("FormalPage", () => {
   it("hands a bounded topic to Discussion without changing the remembered Home feed", async () => {
     renderToStaticMarkup(
       await FormalPage({
-        searchParams: Promise.resolve({ feed: "nearby", topic: "topic-one" }),
+        searchParams: Promise.resolve({ feed: "timeline", topic: "topic-one" }),
       }),
     );
 
     expect(productApplicationMock.mock.calls[0]?.[0]).toMatchObject({
-      initialHomeFeed: "nearby",
+      initialHomeFeed: "timeline",
       initialTopicId: "topic-one",
     });
   });
@@ -175,7 +199,7 @@ describe("FormalPage", () => {
       await FormalPage({
         searchParams: Promise.resolve({
           catalogId: "catalog-one",
-          feed: "nearby",
+          feed: "timeline",
           image: "media-one",
           topic: "x".repeat(161),
         }),
@@ -185,7 +209,7 @@ describe("FormalPage", () => {
     expect(productApplicationMock.mock.calls[0]?.[0]).toEqual({
       comments: null,
       authorCommunity: false,
-      initialHomeFeed: "nearby",
+      initialHomeFeed: "timeline",
       initialPlatform: "tablet",
       initialTopicId: null,
       navigationAction: expect.objectContaining({

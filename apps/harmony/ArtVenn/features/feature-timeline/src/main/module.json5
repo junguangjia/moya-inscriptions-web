@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "feature_timeline",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

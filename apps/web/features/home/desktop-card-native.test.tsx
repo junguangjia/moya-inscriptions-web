@@ -255,4 +255,38 @@ describe("desktop native content card", () => {
       "打开未命名作品",
     );
   });
+  it("renders bibliographic colophon in desktop calligraphy mode for enriched Catalog items and keeps default two-column cards unchanged", () => {
+    const catalogCard: Card = {
+      aliases: [],
+      target: { type: "catalog", id: "catalog-desktop-rich" },
+      title: "九成宫醴泉铭",
+      kind: "inscription",
+      authorId: null,
+      firstPublishedAt: null,
+      province: "陕西",
+      periodLabel: "唐 · 贞观六年",
+      contributors: [{ name: "欧阳询", role: "calligrapher" }],
+      scriptStyle: "楷书",
+      excerpt: "维大唐贞观六年岁次壬辰。",
+      excerptSource: "transcription",
+      media: source,
+    };
+    const desktopHost = render(catalogCard);
+    expect(desktopHost.querySelector("[data-card-colophon]")?.textContent).toBe(
+      "唐 · 贞观六年 · 欧阳询 · 楷书",
+    );
+    expect(desktopHost.textContent).toContain("碑刻 · 陕西");
+
+    // Two-column / desktop normal grid card must stay visually unchanged (title only, no colophon or excerpt).
+    slot.value = { platform: "phone", columns: 2, span: false };
+    const gridHost = document.createElement("div");
+    document.body.append(gridHost);
+    const gridRoot = createRoot(gridHost);
+    roots.push(gridRoot);
+    act(() => gridRoot.render(<ContentCard item={catalogCard} />));
+    expect(gridHost.querySelector("h3")?.textContent).toBe("九成宫醴泉铭");
+    expect(gridHost.querySelector("[data-card-colophon]")).toBeNull();
+    expect(gridHost.querySelector("[data-card-excerpt]")).toBeNull();
+    expect(gridHost.querySelector("[data-feed-post-meta]")).toBeNull();
+  });
 });

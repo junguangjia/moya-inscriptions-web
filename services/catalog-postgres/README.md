@@ -37,14 +37,13 @@ generic failure. Rebuild locks the three public source tables for a consistent
 snapshot and changes only derived search documents. It does not import Catalog,
 change identity, read internal sources, or touch media.
 
-The existing controlled importer refreshes each record inside its content write
-transaction. Replay remains a no-write operation. Direct changes to searchable
+The controlled importer that refreshed each record inside its content write
+transaction was retired on 2026-11-29 (Issue #426). Direct changes to searchable
 source fields clear and invalidate the corresponding copy. Invalidation and
 refresh serialize on the same projection row; refresh acquires that row before
-reading source fields, including an unchanged-content import. Missing or
-outdated copies make search unavailable until rebuilt. Search never writes on
-startup or on the first request, and does not silently return incomplete
-results.
+reading source fields. Missing or outdated copies make search unavailable until
+rebuilt. Search never writes on startup or on the first request, and does not
+silently return incomplete results.
 
 Deployment must retain separate identities: the existing runtime role requires
 SELECT on the new search table, while the authorized content/rebuild operator

@@ -11,11 +11,11 @@ export const rootPublic =
   "c.moderation='visible' AND (c.body_deleted_at IS NULL OR c.was_public)";
 
 /** A root this reader may see: public, or their own while active. */
-export const rootEligible = `c.thread_removed_at IS NULL AND community.accounts_can_interact($3,c.author_id)
+export const rootEligible = `c.thread_removed_at IS NULL AND c.author_deleted_at IS NULL AND community.accounts_can_interact($3,c.author_id)
  AND ((${rootPublic}) OR (c.author_id=$3 AND u.status='active'))`;
 
 /** A reply this reader may see under an eligible root. */
-export const replyAudience = `community.accounts_can_interact($3,r.author_id)
+export const replyAudience = `r.author_deleted_at IS NULL AND community.accounts_can_interact($3,r.author_id)
  AND (((${rootPublic}) AND r.moderation='visible' AND (r.body_deleted_at IS NULL OR r.was_public)) OR (r.author_id=$3 AND ru.status='active'))`;
 
 /** FROM clause of the roots this reader may see on the target. */

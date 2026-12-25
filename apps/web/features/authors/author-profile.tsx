@@ -1,4 +1,6 @@
 "use client";
+
+import { AndroidOpenInApp } from "../product-shell/android-open-in-app";
 import { InlineCommentBody } from "../comments/inline-comment-body";
 
 import { ReportDialog, ReportMenu } from "../reporting/report-actions";
@@ -18,14 +20,16 @@ import type { ProductShellProfileOverlayRenderProps } from "../product-shell/pro
 import { useProductShell } from "../product-shell/product-shell";
 import { HorizontalPager } from "../shell/horizontal-pager";
 import type { HorizontalPagerHandle } from "../shell/horizontal-pager";
-import { authorClient } from "./author-data";
+import { authorClient, AuthorRequestError } from "./author-data";
 import { useAuthors } from "./author-context";
-import { avatarImage, coverSrc } from "../media/profile-image";
+import { CommentDeleteDialog } from "./comment-delete-dialog";
+import { avatarImage, avatarThumbSrc, coverSrc } from "../media/profile-image";
 import { useDirectMessageEntry } from "../messages/direct-message-entry";
 import { AvatarEntry } from "./avatar-editor";
 import { ProfileEditor } from "./profile-editor";
 import { ProfileSettings } from "./profile-settings";
 import { ProfileList } from "./profile-list";
+import { DraftsCard } from "../publishing/ui/drafts/drafts-card";
 import { PeopleList } from "./people-list";
 import { ProfileBackgroundEditor } from "./profile-background-editor";
 import { coverCard, coverColors, decoded } from "./profile-cover-colors";
@@ -211,12 +215,19 @@ const ScopedAuthorProfile = ({
   const directEntry = useDirectMessageEntry();
   const author = useAuthors(),
     shell = useProductShell(),
+    compactProfile = shell.feedLayout === "single",
     isPreview = preview !== undefined,
     viewerId = isPreview ? null : author.viewer?.id,
     checking = isPreview ? false : author.checking,
     sessionError = isPreview ? false : author.sessionError,
-    authorRevision = isPreview ? 0 : author.revision,
     id = preview?.profile.id ?? state.authorId ?? viewerId ?? null,
+    // 我 reads again with the provider's own read (one shared request), never
+    // on a passive same-reader check; another author's page on every revision.
+    authorRevision = isPreview
+      ? 0
+      : id === viewerId
+        ? author.profileRevision
+        : author.revision,
     owner = !isPreview && (id === viewerId || id === null),
     cacheKey = `profile:${id}`;
   const authReturn = useAuthReturn();
@@ -234,6 +245,7 @@ const ScopedAuthorProfile = ({
         : ((author.cache.get(cacheKey) as AuthorProfile | undefined) ?? null),
     ),
     [error, setError] = useState(""),
+    [denied, setDenied] = useState(false),
     [modal, setModal] = useState<"edit" | "settings" | "background" | null>(
       authReturnView?.open ? "settings" : null,
     ),
@@ -255,8 +267,13 @@ const ScopedAuthorProfile = ({
     );
 
   const profile = preview?.profile ?? loadedProfile;
+  const lastSave = useRef(revision);
+  // The read last answered; a session check alone never reads again.
+  const answeredRead = useRef<string | null>(null);
   const root = useRef<HTMLElement>(null),
     topBar = useRef<HTMLElement>(null),
+    authorSummary = useRef<HTMLButtonElement>(null),
+    collectionReturn = useRef<{ tab: string; bodyOffset: number } | null>(null),
     profileHeader = useRef<HTMLElement>(null),
     identityPanel = useRef<HTMLDivElement>(null),
     identityHead = useRef<HTMLDivElement>(null),
@@ -269,7 +286,13 @@ const ScopedAuthorProfile = ({
     cardSampled = useRef(""),
     pendingScrollTop = useRef<number | null>(null),
     collapseHeight = useRef(0),
-    coverLayout = useRef({ photo: false, free: false, rest: 0, passedAt: 0 }),
+    coverLayout = useRef({
+      photo: false,
+      free: false,
+      rest: 0,
+      passedAt: 0,
+      collapse: 0,
+    }),
     pager = useRef<HorizontalPagerHandle<(typeof tabs)[number]>>(null),
     tabId = useId(),
     currentTab = state.tab === "comments" ? "works" : state.tab;
@@ -312,16 +335,39 @@ const ScopedAuthorProfile = ({
     // Keep the loaded profile (and its editor) while the session is rechecked.
     // Cleanup retires any earlier read before a failed check invalidates it.
     if (checking || sessionError) return;
+    const readKey = `${viewerId}:${id}:${authorRevision}:${revision}`;
+    if (answeredRead.current === readKey) return;
+    // Coalesce the provider's concurrent read for this reader. A local save
+    // requires its own fresh read even if an older one is still pending.
+    const share = id === viewerId && lastSave.current === revision;
+    lastSave.current = revision;
     void authorClient
-      .profile(id)
+      .profile(id, undefined, share ? authorRevision : undefined)
       .then((result) => {
         if (current) {
+          answeredRead.current = readKey;
+          setDenied(false);
           setProfile(result);
           author.cache.set(cacheKey, result);
         }
       })
       .catch((e) => {
         if (current) {
+          if (
+            e instanceof AuthorRequestError &&
+            [401, 403, 404].includes(e.status)
+          ) {
+            setDenied(true);
+            author.cache.delete(cacheKey);
+            author.cache.delete(`own-works:${id}`);
+            for (const key of author.cache.keys())
+              if (
+                key.startsWith("list:") &&
+                tabs.some((tab) => key.endsWith(`:${id}:${tab}`))
+              )
+                author.cache.delete(key);
+            forgetAuthorWorkSnapshots(id);
+          }
           setProfile(null);
           setError(e.message);
         }
@@ -400,7 +446,7 @@ const ScopedAuthorProfile = ({
   // A photo cover pins (compact cover, identity, tabs) only when the
   // collections still get room below; a taller identity (a long bio, a
   // landscape phone) scrolls freely instead.
-  const coverFree = () => {
+  const coverTooTall = () => {
     const cover = profileHeader.current?.getBoundingClientRect().height ?? 0,
       tabs =
         root.current?.querySelector<HTMLElement>('[role="tablist"]')
@@ -411,6 +457,10 @@ const ScopedAuthorProfile = ({
       cover - restTop() - pinShift() + tabs + COVER_MIN_COLLECTIONS > port
     );
   };
+  // Reading lets the complete identity leave the viewport; only the existing
+  // top bar and classification tabs remain above the works. Its geometry never
+  // changes on scroll, so native snapping and saved offsets stay stable.
+  const coverFree = () => compactProfile || coverTooTall();
   const pinned = () => hasPhoto() && !coverFree();
   // The glass card at the collections stage, in the photo box (which then
   // spans the screen from the top down to the tabs): around the identity by
@@ -557,14 +607,27 @@ const ScopedAuthorProfile = ({
     const photo = hasPhoto(),
       free = photo && coverFree();
     page.toggleAttribute("data-cover-free", free);
-    page.toggleAttribute("data-cover-snap", photo && !free);
     const rest = restTop(),
       shift = pinShift();
     const cover = profileHeader.current?.getBoundingClientRect().height ?? 0;
+    // A reading cover must also let every biography line and action be read
+    // before it leaves. The existing foot gap may extend past the viewport;
+    // longer complete identities scroll freely instead of snapping over text.
+    const port = scrollElement()?.clientHeight ?? 0;
+    const footGap =
+      Number.parseFloat(
+        getComputedStyle(panel).getPropertyValue("--yoyi-space-9"),
+      ) || 0;
+    const readingCoverFits =
+      !compactProfile || port <= 0 || cover <= port + footGap;
+    page.toggleAttribute(
+      "data-cover-snap",
+      photo && !coverTooTall() && readingCoverFits,
+    );
     page.style.setProperty("--cover-rest", `${rest}px`);
     page.style.setProperty(
       "--cover-pinned",
-      `${Math.max(0, cover - rest - shift)}px`,
+      `${compactProfile ? bar.offsetHeight : Math.max(0, cover - rest - shift)}px`,
     );
     // The photo layer keeps the full cover's size: the compact cover shows
     // its top part, and the tabs and collections cover the rest.
@@ -580,11 +643,15 @@ const ScopedAuthorProfile = ({
         ["height", card.height],
       ] as const)
         page.style.setProperty(`--cover-card-${name}`, `${value}px`);
+    const collapse = coverCollapse();
     coverLayout.current = {
       photo,
       free,
-      rest,
-      passedAt: panel.offsetTop - bar.offsetHeight - 1,
+      rest: compactProfile ? collapse : rest,
+      passedAt: compactProfile
+        ? collapse - 1
+        : panel.offsetTop - bar.offsetHeight - 1,
+      collapse,
     };
   };
   // Scroll-linked paint values only (no geometry writes; a pinned cover reads
@@ -643,6 +710,38 @@ const ScopedAuthorProfile = ({
         160,
       );
     }
+    const condensed =
+      compactProfile &&
+      profile !== null &&
+      coverLayout.current.collapse > 0 &&
+      top >= coverLayout.current.collapse - 1;
+    const readingReturn =
+      compactProfile && collectionReturn.current?.tab === viewTab && !condensed;
+    page.toggleAttribute("data-profile-condensed", condensed);
+    page.toggleAttribute("data-profile-reading-return", readingReturn);
+    const summary = authorSummary.current,
+      full = profileHeader.current,
+      active = document.activeElement;
+    summary?.toggleAttribute("inert", !condensed && !readingReturn);
+    summary?.setAttribute("aria-hidden", String(!condensed && !readingReturn));
+    if (summary)
+      summary.setAttribute(
+        "aria-label",
+        readingReturn
+          ? `返回${labels[viewTab]}展读`
+          : `查看${summary.querySelector("strong")?.textContent ?? ""}的完整资料`,
+      );
+    // The full identity is offscreen in Works. Keep keyboard navigation in the
+    // visible header; the explicit author button restores the complete cover.
+    if (condensed && active && full?.contains(active))
+      summary?.focus({ preventScroll: true });
+    full?.toggleAttribute("inert", condensed);
+    if (condensed) full?.setAttribute("aria-hidden", "true");
+    else full?.removeAttribute("aria-hidden");
+    if (!condensed && !readingReturn && active && summary?.contains(active))
+      identityHead.current
+        ?.querySelector<HTMLElement>("h1")
+        ?.focus({ preventScroll: true });
     const hint = scrollHint.current;
     // A passed bar is solid in the reader's page colour, in their theme.
     for (const [element, dark] of [
@@ -722,6 +821,7 @@ const ScopedAuthorProfile = ({
     scrollTab,
     state.entryId,
     profile?.isOwner,
+    compactProfile,
     shell.activeDestination,
     shell.platform,
   ]);
@@ -789,25 +889,87 @@ const ScopedAuthorProfile = ({
     isPreview,
     scrollTab,
     state.entryId,
+    compactProfile,
     shell.activeDestination,
     shell.platform,
   ]);
+  const showCompleteProfile = () => {
+    const node = scrollElement();
+    if (!node) return;
+    collectionReturn.current = {
+      tab: viewTab,
+      bodyOffset: Math.max(0, node.scrollTop - coverCollapse()),
+    };
+    node.scrollTop = 0;
+    positions.current[viewTab] = 0;
+    markCover(0);
+    if (!isPreview)
+      author.cache.set(`profile-scroll:${state.entryId}`, positions.current);
+    if (!embedded) onViewChange(viewTab, 0);
+    identityHead.current
+      ?.querySelector<HTMLElement>("h1")
+      ?.focus({ preventScroll: true });
+  };
+  const enterCollection = () => {
+    const node = scrollElement(),
+      remembered = collectionReturn.current;
+    const top = compactProfile
+      ? coverCollapse() +
+        (remembered?.tab === viewTab ? remembered.bodyOffset : 0)
+      : restStage();
+    collectionReturn.current = null;
+    if (!node || top <= 0) return;
+    node.scrollTo?.({
+      top,
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+    root.current
+      ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      ?.focus({ preventScroll: true });
+  };
   const panels = Object.fromEntries(
     tabs.map((tab) => [
       tab,
       <div className={styles.panelContent}>
+        {!isPreview &&
+          shell.feedLayout === "single" &&
+          ownProfile &&
+          profile &&
+          tab === "works" && (
+            <div className={styles.profileCollectionTools}>
+              <DraftsCard
+                accountId={profile.id}
+                active={
+                  viewTab === "works" &&
+                  (!embedded || shell.activeDestination === "user")
+                }
+                presentation="tool"
+              />
+            </div>
+          )}
         {isPreview ? (
           <div>
             <p>暂无可显示的内容</p>
           </div>
-        ) : (
+        ) : denied ? null : (
           <ProfileList
             key={`${viewerId ?? "guest"}:${id}:${tab}:${state.entryId}`}
             authorId={id}
             tab={tab}
             entryId={state.entryId}
             owner={owner}
-            active={tab === viewTab}
+            active={
+              tab === viewTab &&
+              (!embedded ||
+                (shell.activeDestination === "user" &&
+                  !shell.activeProfile &&
+                  !shell.activeContent &&
+                  !shell.activeEditor)) &&
+              !modal &&
+              !people
+            }
           />
         )}
       </div>,
@@ -862,6 +1024,7 @@ const ScopedAuthorProfile = ({
         } as CSSProperties
       }
       data-author-profile={id ?? "guest"}
+      data-compact-author={compactProfile ? "" : undefined}
       data-cover-photo={profile?.background ? "" : undefined}
     >
       {profile?.background && (
@@ -924,7 +1087,53 @@ const ScopedAuthorProfile = ({
             <Icon name="back" />
           </button>
         )}
-        <span />
+        {compactProfile && profile ? (
+          <button
+            ref={authorSummary}
+            type="button"
+            className={styles.profileSummary}
+            aria-label={`查看${name}的完整资料`}
+            aria-hidden="true"
+            inert
+            onClick={() =>
+              root.current?.hasAttribute("data-profile-condensed")
+                ? showCompleteProfile()
+                : enterCollection()
+            }
+            data-profile-summary=""
+          >
+            <span className={styles.summaryAvatar} aria-hidden="true">
+              {profile.avatar ? (
+                <img
+                  src={avatarThumbSrc(profile.avatar)}
+                  alt=""
+                  width={32}
+                  height={32}
+                />
+              ) : (
+                name.slice(0, 1)
+              )}
+            </span>
+            <span className={styles.summaryCopy}>
+              <strong>{name}</strong>
+              <span>{profile.studioName || `@${profile.handle}`}</span>
+            </span>
+            <span className={styles.summaryDisclosure} aria-hidden="true">
+              资料
+              <svg viewBox="0 0 24 24">
+                <path d="m6 14 6-6 6 6" />
+              </svg>
+            </span>
+            <span className={styles.summaryReturn}>
+              返回{labels[viewTab]}展读
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 9.5 6 6 6-6" />
+              </svg>
+            </span>
+          </button>
+        ) : (
+          <span />
+        )}
         {owner && !(embedded && shell.desktop) ? (
           <nav className={styles.profileActions} aria-label="主页管理">
             <button
@@ -1001,7 +1210,7 @@ const ScopedAuthorProfile = ({
               className={`${styles.identity} ${styles.coverNames}`}
               data-theme={coverTheme}
             >
-              <h1>{name}</h1>
+              <h1 tabIndex={-1}>{name}</h1>
               {profile && (
                 <p className={styles.coverMeta}>
                   {profile.studioName && (
@@ -1029,6 +1238,18 @@ const ScopedAuthorProfile = ({
                 </p>
               )}
               <div className={styles.coverBar} data-theme={coverTheme}>
+                {!isPreview && !embedded ? (
+                  <AndroidOpenInApp authorId={profile.id} />
+                ) : null}
+                {compactProfile && !profile.background && (
+                  <button
+                    type="button"
+                    className={styles.collectionEntry}
+                    onClick={enterCollection}
+                  >
+                    查看{labels[viewTab]}
+                  </button>
+                )}
                 {!isPreview &&
                   (profile.totals.following !== null ||
                     profile.totals.followers !== null) && (
@@ -1204,25 +1425,7 @@ const ScopedAuthorProfile = ({
             type="button"
             className={styles.scrollHint}
             aria-label={`向下查看${labels[viewTab as (typeof tabs)[number]] ?? "内容"}`}
-            onClick={() => {
-              const node = scrollElement(),
-                top = restStage();
-              if (!node || top <= 0) return;
-              node.scrollTo?.({
-                top,
-                behavior: window.matchMedia?.(
-                  "(prefers-reduced-motion: reduce)",
-                ).matches
-                  ? "auto"
-                  : "smooth",
-              });
-              // The hint leaves; focus goes on to the collection reached.
-              root.current
-                ?.querySelector<HTMLElement>(
-                  '[role="tab"][aria-selected="true"]',
-                )
-                ?.focus({ preventScroll: true });
-            }}
+            onClick={enterCollection}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M6 9.5l6 6 6-6" />
@@ -1387,6 +1590,10 @@ export const MyComments = ({
   const { items, page, total } = snapshot;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    readonly id: string;
+    readonly opener: HTMLElement | null;
+  } | null>(null);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const lock = useRef(false),
@@ -1432,6 +1639,38 @@ export const MyComments = ({
         lock.current = false;
         setBusy(false);
       }
+    }
+  };
+  useEffect(() => {
+    setPendingDelete(null);
+  }, [author.viewer?.id]);
+  const deleteCommentBody = async (id: string) => {
+    if (deletionLock.current) return;
+    deletionLock.current = true;
+    const run = epoch.current;
+    try {
+      await authorClient.command(
+        `discussion/items/${id}/branch`,
+        { requestId: requestIdentity() },
+        "DELETE",
+      );
+      if (run !== epoch.current) return;
+      const nextItems = snapshotRef.current.items.filter(
+        (current) => current.id !== id && current.rootId !== id,
+      );
+      const removed = snapshotRef.current.items.length - nextItems.length;
+      saveSnapshot({
+        ...snapshotRef.current,
+        items: nextItems,
+        total: Math.max(0, snapshotRef.current.total - removed),
+      });
+      await load();
+      author.mutate();
+    } catch (e) {
+      if (run === epoch.current)
+        setError(e instanceof Error ? e.message : "删除失败");
+    } finally {
+      deletionLock.current = false;
     }
   };
   useEffect(() => {
@@ -1489,44 +1728,15 @@ export const MyComments = ({
               {!item.deleted && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    if (
-                      !window.confirm("删除这条评论正文？其他人的回复会保留。")
-                    )
-                      return;
+                  onClick={(event) => {
                     if (deletionLock.current) return;
-                    deletionLock.current = true;
-                    const run = epoch.current;
-                    try {
-                      await authorClient.command(
-                        `discussion/items/${item.id}/body`,
-                        { requestId: requestIdentity() },
-                        "DELETE",
-                      );
-                      if (run !== epoch.current) return;
-                      saveSnapshot({
-                        ...snapshotRef.current,
-                        items: snapshotRef.current.items.map((current) =>
-                          current.id === item.id
-                            ? {
-                                ...current,
-                                text: "该正文已删除",
-                                deleted: true,
-                              }
-                            : current,
-                        ),
-                      });
-                      await load();
-                      author.mutate();
-                    } catch (e) {
-                      if (run === epoch.current)
-                        setError(e instanceof Error ? e.message : "删除失败");
-                    } finally {
-                      deletionLock.current = false;
-                    }
+                    setPendingDelete({
+                      id: item.id,
+                      opener: event.currentTarget,
+                    });
                   }}
                 >
-                  删除正文
+                  删除
                 </button>
               )}
             </div>
@@ -1554,6 +1764,17 @@ export const MyComments = ({
             重试读取
           </button>
         </p>
+      )}
+      {pendingDelete === null ? null : (
+        <CommentDeleteDialog
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const id = pendingDelete.id;
+            setPendingDelete(null);
+            void deleteCommentBody(id);
+          }}
+          opener={pendingDelete.opener}
+        />
       )}
     </section>
   );

@@ -1,5 +1,5 @@
 import type {
-  AdminOpClass,
+  AdminPreviewIdentity,
   AdminSaveEcho,
 } from "@moya/contracts/internal/admin-mcp";
 
@@ -13,7 +13,13 @@ import { isMissingRecord } from "../../editorial/transaction";
 import { articleContentSubset } from "../../editorial-content/approvals";
 import { saveArticleDraft } from "../../editorial-content/operations";
 import { clearedWithheldLinks } from "../records";
-import { requestKeyOf, type AdminOpContext } from "./define";
+import {
+  GENERATED_IDENTITY,
+  requestKeyOf,
+  requireAdmission,
+  type AdminOpContext,
+  type IdentitiesOf,
+} from "./define";
 
 /**
  * Saves on admin_execute: the operation the Admin's batch route runs, plus what a
@@ -100,44 +106,80 @@ const mediaIdsOf = (value: unknown): readonly string[] =>
       )
     : [];
 
+/** Each value once, under the first field that names it. */
+const distinct = (
+  named: readonly AdminPreviewIdentity[],
+): AdminPreviewIdentity[] => {
+  const seen = new Set<string>();
+  return named.filter(({ value }) => {
+    if (seen.has(value)) return false;
+    seen.add(value);
+    return true;
+  });
+};
+
 /**
- * What identity claims read on this save: the record's own two, and the provenance
- * the save leaves it with. The two cannot change, so a different one sent here stays
+ * What a Catalog save binds for good, as identity claims read it. A new record binds
+ * its own two, and the provenance it starts with that no record holds yet. An edit
+ * binds the record's own two and the provenance the save leaves it with, where no
+ * record holds them yet; the two cannot change, so a different one sent here stays
  * the save's own IDENTITY_IMMUTABLE and never reads as a new identity.
  */
-export const classifyCatalogSave = async (
-  raw: unknown,
-  context: AdminOpContext,
-): Promise<AdminOpClass> => {
+export const newIdentitiesOfCatalogSave: IdentitiesOf = async (
+  raw,
+  context,
+) => {
   const { id, content } = raw as SaveCommand;
-  if (id === undefined) return "irreversible";
   if (
     Array.isArray(content.provenance) &&
     content.provenance.length > CLASSIFY_MAX_PROVENANCE
   )
     throw new EditorialError("CONTENT_INVALID", 400, ["provenance"]);
+  const provenanceOf = (value: unknown) =>
+    sourceIdsOf(value).map((sourceId) => ({
+      field: "provenance.sourceId",
+      value: sourceId,
+    }));
+  const unbound = async (named: readonly AdminPreviewIdentity[]) => {
+    const values = new Set(
+      await unboundEditorialIdentities(context.req, [
+        ...new Set(named.map(({ value }) => value)),
+      ]),
+    );
+    return named.filter(({ value }) => values.has(value));
+  };
+  if (id === undefined) {
+    // A created record is bound to its own two whatever else holds them.
+    const own = (["catalogId", "sourceId"] as const).flatMap((field) =>
+      typeof content[field] === "string"
+        ? [{ field, value: content[field] }]
+        : [],
+    );
+    return distinct([
+      ...own,
+      ...(await unbound(provenanceOf(content.provenance))),
+    ]);
+  }
   const before = await beforeOf(context, "catalogs", id);
-  if (before === undefined) return "reversible";
-  const identities = [
-    String(before.catalogId),
-    String(before.sourceId),
-    ...sourceIdsOf(
-      Object.hasOwn(content, "provenance")
-        ? content.provenance
-        : before.provenance,
-    ),
-  ];
-  const unbound = await unboundEditorialIdentities(context.req, [
-    ...new Set(identities),
-  ]);
-  return unbound.length > 0 ? "irreversible" : "reversible";
+  if (before === undefined) return [];
+  return unbound(
+    distinct([
+      { field: "catalogId", value: String(before.catalogId) },
+      { field: "sourceId", value: String(before.sourceId) },
+      ...provenanceOf(
+        Object.hasOwn(content, "provenance")
+          ? content.provenance
+          : before.provenance,
+      ),
+    ]),
+  );
 };
 
-/** An Article's public id is set once, on create. An edit binds nothing. */
-export const classifyArticleSave = async (
-  raw: unknown,
-): Promise<AdminOpClass> =>
-  (raw as SaveCommand).id === undefined ? "irreversible" : "reversible";
+/** An Article's public id is generated once, on create. An edit binds nothing. */
+export const newIdentitiesOfArticleSave: IdentitiesOf = async (raw) =>
+  (raw as SaveCommand).id === undefined
+    ? [{ field: "articleId", value: GENERATED_IDENTITY }]
+    : [];
 
 const gone = (from: readonly string[], to: readonly string[]) => {
   const kept = new Set(to);
@@ -256,6 +298,7 @@ export const saveCatalogDraft = async (
   raw: unknown,
   context: AdminOpContext,
 ) => {
+  requireAdmission(context);
   const { allowRemoving, ...command } = raw as SaveCommand;
   const before =
     command.id === undefined
@@ -272,6 +315,7 @@ export const saveCatalogDraft = async (
 };
 
 export const saveArticle = async (raw: unknown, context: AdminOpContext) => {
+  requireAdmission(context);
   const { allowRemoving, ...command } = raw as SaveCommand;
   const before =
     command.id === undefined

@@ -41,12 +41,14 @@ const labels = {
 // panel is dark in the combined journey even though every track's own tests
 // pass. This adapter is integration code: neither track's branch is changed.
 const LiveDirectMessages = ({
+  active,
   onOpenProfile,
   onDepthChange,
   backRequested,
   onTitleChange,
   desktop = false,
 }: {
+  readonly active: boolean;
   readonly desktop?: boolean;
   readonly onOpenProfile: (id: string) => void;
   readonly onDepthChange: (depth: number) => void;
@@ -67,6 +69,7 @@ const LiveDirectMessages = ({
   }, [directEntry]);
   return (
     <DirectMessagePanel
+      active={active}
       desktop={desktop}
       openWith={directEntry?.request ?? openWith}
       onOpenProfile={(userId) => {

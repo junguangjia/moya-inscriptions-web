@@ -32,12 +32,16 @@ import {
   PostgresFeedbackAdapter,
   PostgresPublishingOperatorAdapter,
   PostgresThreadAdapter,
+  PostgresTimelineOperatorAdapter,
+  PostgresWorkPublishingAdapter,
   runCommunityMigrations,
 } from "@moya/community-postgres";
 import {
   AI_OPERATOR_ROUTES,
+  aiCountQuerySchema,
   aiCountResultSchema,
   aiFindResultSchema,
+  aiSelectResultSchema,
 } from "@moya/contracts/internal/admin-mcp";
 import {
   articlePendingCandidateSchema,
@@ -45,6 +49,9 @@ import {
   operatorReportAiPageSchema,
   operatorReportAiSchema,
   operatorReportSchema,
+  operatorTimelinePageSchema,
+  operatorTimelinePostPageSchema,
+  operatorTimelineSummarySchema,
   operatorUserAiPageSchema,
   operatorUserPageSchema,
 } from "@moya/contracts/internal/community-operator";
@@ -331,6 +338,9 @@ const seed = async () => {
     "UPDATE community.works SET title='',text='',media_ids='{}',public_revision_id=NULL,author_revision_id=NULL,visibility='self',deleted_at=CURRENT_TIMESTAMP WHERE id=$1",
     [ids.deletedWork],
   );
+  await db.query("DELETE FROM community.work_revisions WHERE work_id=$1", [
+    ids.deletedWork,
+  ]);
 };
 
 beforeAll(async () => {
@@ -376,6 +386,7 @@ beforeAll(async () => {
       publishingOperatorPort: new PostgresPublishingOperatorAdapter(app),
       articlePublicationOperatorPort: new PostgresArticleAuthoringAdapter(app),
       threadPort: new PostgresThreadAdapter(app),
+      timelineOperatorPort: new PostgresTimelineOperatorAdapter(app),
       feedbackPort: new PostgresFeedbackAdapter(app),
       directMessagePort: new PostgresDirectMessageAdapter(app),
       aiOperatorReader: new PostgresAiOperatorReader(app),
@@ -601,6 +612,13 @@ const readSweep = (): Readonly<Record<string, readonly string[]>> => {
       `ai/count?${query({ source: "works", search: canary })}`,
       `ai/count?${query({ source: "work_submissions" })}`,
     ],
+    "ai/select": [
+      `ai/select?${query({ source: "comments", ids: `${ids.selfComment},${ids.selfReply},${ids.publicComment}` })}`,
+      `ai/select?${query({ source: "works", ids: `${ids.selfWork},${ids.publicWork}` })}`,
+      `ai/select?${query({ source: "reports", ids: [ids.selfReport, ids.commentReport, ids.replyReport, ids.rightsReport].join(",") })}`,
+      `ai/select?${query({ source: "jobs", ids: ids.job })}`,
+      `ai/select?${query({ source: "users", ids: ids.author })}`,
+    ],
     reports: ["reports?pageSize=100", "reports?status=open&pageSize=100"],
     "reports/:id": [
       `reports/${ids.selfReport}`,
@@ -664,12 +682,31 @@ const readSweep = (): Readonly<Record<string, readonly string[]>> => {
       `publishing/accounts/${ids.author}/capacity`,
     ],
     "publishing/jobs": ["publishing/jobs?pageSize=50"],
+    "ai/settlement": [
+      `ai/settlement?${query({ type: "work", id: ids.selfWork, intent: "withdraw" })}`,
+      `ai/settlement?${query({ type: "item", id: ids.item, intent: "withdraw" })}`,
+      `ai/settlement?${query({ type: "user", id: ids.author, intent: "withdraw" })}`,
+      `ai/settlement?${query({ type: "article", id: `article-${"0".repeat(32)}`, intent: "publish" })}`,
+    ],
     "articles/submissions": ["articles/submissions"],
     "articles/:id/submission": [
       `articles/article-${"0".repeat(32)}/submission`,
     ],
     "articles/:id/submission-media": [
       `articles/article-${"0".repeat(32)}/submission-media?variant=display`,
+    ],
+    // Reference rows with no self-only record: nothing here may carry a canary.
+    "timeline-entries": [
+      "timeline-entries?pageSize=50",
+      `timeline-entries?${query({ search: canary })}`,
+      "timeline-entries?issue=not_published&hidden=include",
+    ],
+    "timeline-summary": ["timeline-summary"],
+    // timeline-posts-v1: a self-only work is left out of every page and total.
+    "timeline-posts": [
+      "timeline-posts?pageSize=50",
+      `timeline-posts?${query({ workId: ids.selfWork })}`,
+      "timeline-posts?state=attached",
     ],
   };
 };
@@ -681,7 +718,8 @@ describe("the canary sweep", () => {
       ({ klass, credentials }) =>
         klass === "read" && credentials.includes("community"),
     ).map(({ path }) => path.replace("/internal/community/", ""));
-    expect(Object.keys(sweep).sort()).toEqual([...rows].sort());
+    // A route with a row per query value is one route here.
+    expect(Object.keys(sweep).sort()).toEqual([...new Set(rows)].sort());
     for (const routes of Object.values(sweep))
       for (const route of routes) {
         const read = await ai(route);
@@ -1306,6 +1344,105 @@ describe("ai/count", () => {
     },
   );
 
+  /** Where each source's list is. */
+  const LISTS = {
+    reports: "reports",
+    comments: "comments",
+    works: "works",
+    users: "users",
+    work_submissions: "publishing/submissions",
+    jobs: "publishing/jobs",
+  } as const;
+  const none = (prefix: string) => `${prefix}-${"0".repeat(32)}`;
+  const LONG_AGO = "2001-01-01T00:00:00Z";
+  const FAR_OFF = "2100-01-01T00:00:00Z";
+  /**
+   * Each filter's value that holds rows, then one that holds none where the filter can
+   * say so: a filter the SQL dropped would read every row, and never zero.
+   */
+  const filtersOf = (): Record<
+    keyof typeof LISTS,
+    Record<string, readonly [string, string?]>
+  > => ({
+    reports: {
+      status: ["open", "reviewing"],
+      unresolved: ["true"],
+      urgent: ["false", "true"],
+      targetType: ["work", "thread"],
+      targetId: [ids.publicWork, none("work")],
+      affectedUserId: [ids.author, none("user")],
+      reporterId: [ids.reporter, none("user")],
+    },
+    comments: {
+      moderation: ["visible", "hidden"],
+      kind: ["comment", "reply"],
+      catalogId: [ids.publicWork, none("work")],
+      search: ["Public comment", `nosuch${run}`],
+      authorId: [ids.reporter, none("user")],
+      from: [LONG_AGO, FAR_OFF],
+      to: [FAR_OFF, LONG_AGO],
+    },
+    works: {
+      search: ["Public", `nosuch${run}`],
+      authorId: [ids.author, none("user")],
+      workId: [ids.publicWork, none("work")],
+      from: [LONG_AGO, FAR_OFF],
+      to: [FAR_OFF, LONG_AGO],
+    },
+    users: {
+      search: [`author-${run}`, `nosuch${run}`],
+      userId: [ids.author, none("user")],
+    },
+    work_submissions: {
+      state: ["approved", "rejected"],
+      authorId: [ids.author, none("user")],
+      workId: [ids.publicWork, none("work")],
+    },
+    jobs: {
+      state: ["queued", "failed"],
+      kind: ["publish_media", "purge_blob"],
+      subjectId: [ids.item, none("media-item")],
+      id: [ids.job, none("publishing-job")],
+    },
+  });
+
+  it.each(Object.keys(LISTS) as (keyof typeof LISTS)[])(
+    "answers %s with its list's own total under each filter, one at a time",
+    async (source) => {
+      const filters = filtersOf()[source];
+      // Every filter the count takes, so one added there is one tested here.
+      const option = aiCountQuerySchema.options.find(
+        (candidate) => candidate.shape.source.value === source,
+      )!;
+      expect(Object.keys(filters).sort()).toEqual(
+        Object.keys(option.shape)
+          .filter((key) => key !== "source" && key !== "groupBy")
+          .sort(),
+      );
+      for (const [key, [holds, holdsNone]] of Object.entries(filters))
+        for (const [value, expected] of [
+          [holds, "some"],
+          ...(holdsNone === undefined ? [] : [[holdsNone, "none"]]),
+        ] as const) {
+          const page = (
+            await ai(
+              `${LISTS[source]}?${query({ pageSize: "1", [key]: value })}`,
+            )
+          ).json as { total: number };
+          const counted = await count({ source, [key]: value });
+          expect({ key, value, total: counted.total }).toEqual({
+            key,
+            value,
+            total: page.total,
+          });
+          // The fixture holds a row for each, so equal is never zero against zero.
+          expect(counted.total > 0 ? "some" : "none", `${key}=${value}`).toBe(
+            expected,
+          );
+        }
+    },
+  );
+
   it("reads no withheld case's reason or target back through a group", async () => {
     const byReason = await count({ source: "reports", groupBy: "reason" });
     const groups = Object.fromEntries(
@@ -1358,6 +1495,157 @@ describe("ai/count", () => {
       expect(read.status).toBe(503);
       expect(read.code).toBe("READ_TIMED_OUT");
       expect(read.text).not.toContain("total");
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+  }, 30_000);
+});
+
+// S8-08: the stamps a preview freezes, by ids, in one statement a source.
+describe("ai/select by ids", () => {
+  const select = async (source: string, named: readonly string[]) => {
+    const read = await ai(
+      `ai/select?${query({ source, ids: named.join(",") })}`,
+    );
+    expect(read.status, read.text).toBe(200);
+    expectNoCanary(read.text, `ai/select ${source}`);
+    const answer = aiSelectResultSchema.parse(read.json);
+    return {
+      answer,
+      byId: new Map(answer.items.map((item) => [item.id, item])),
+    };
+  };
+
+  it("stamps each named comment, marks a withheld one by why alone, and leaves a missing one out", async () => {
+    const missing = opaque("comment");
+    const { answer, byId } = await select("comments", [
+      ids.publicComment,
+      ids.selfComment,
+      ids.selfReply,
+      missing,
+    ]);
+    expect(answer.excluded).toEqual(["self_only"]);
+    expect(byId.get(ids.publicComment)).toMatchObject({
+      state: "visible",
+      kind: "comment",
+      affected: 1,
+    });
+    for (const id of [ids.selfComment, ids.selfReply])
+      expect(byId.get(id)).toEqual({
+        id,
+        stamp: "withheld",
+        withheld: "self_only",
+      });
+    expect(byId.has(missing)).toBe(false);
+    expect(answer.items).toHaveLength(3);
+  });
+
+  it("moves a comment's stamp when its moderation moves, and a reply joins its thread's count", async () => {
+    // An author of its own, so no other read here meets these rows.
+    const author = opaque("user");
+    await setup.query(
+      "INSERT INTO community.public_users(id,handle,display_name) VALUES($1,$2,'Stamped')",
+      [author, `stamped-${run}`],
+    );
+    const root = opaque("comment");
+    await setup.query(
+      "INSERT INTO community.catalog_comments(id,catalog_id,target_type,author_id,text,moderation) VALUES($1,$2,'work',$3,'Stamped','visible')",
+      [root, ids.publicWork, author],
+    );
+    const before = (await select("comments", [root])).byId.get(root)!;
+    expect(before.affected).toBe(1);
+    await setup.query(
+      "INSERT INTO community.catalog_comment_replies(id,root_comment_id,author_id,text,moderation) VALUES($1,$2,$3,'Reply','visible')",
+      [opaque("comment"), root, author],
+    );
+    const replied = (await select("comments", [root])).byId.get(root)!;
+    expect(replied).toMatchObject({ stamp: before.stamp, affected: 2 });
+    await setup.query(
+      "UPDATE community.catalog_comments SET moderation='hidden' WHERE id=$1",
+      [root],
+    );
+    const hidden = (await select("comments", [root])).byId.get(root)!;
+    expect(hidden.state).toBe("hidden");
+    expect(hidden.stamp).not.toBe(before.stamp);
+  });
+
+  it("marks a case on a self-only work self_only and a person's own privacy request personal_info, with no contact", async () => {
+    const reporting = new PostgresCommunityReportingAdapter(setup);
+    const { id: privacy } = await reporting.create(ids.reporter, {
+      kind: "standard",
+      target: { type: "user", id: ids.reporter },
+      reason: "privacy",
+      description: `Privacy ${run}`,
+      requestId: randomUUID(),
+    });
+    const { answer, byId } = await select("reports", [
+      ids.selfReport,
+      ids.commentReport,
+      ids.rightsReport,
+      privacy,
+    ]);
+    expect(answer.excluded).toEqual(["self_only", "personal_info"]);
+    for (const id of [ids.selfReport, ids.commentReport])
+      expect(byId.get(id)).toEqual({
+        id,
+        stamp: "withheld",
+        withheld: "self_only",
+      });
+    expect(byId.get(privacy)).toEqual({
+      id: privacy,
+      stamp: "withheld",
+      withheld: "personal_info",
+    });
+    const rights = byId.get(ids.rightsReport)!;
+    expect(rights).toMatchObject({ kind: "rights_notice" });
+    expect(rights.stamp).toBe(`r${rights.version}`);
+  });
+
+  it("stamps works, users and jobs, and withholds a job on a self-only work", async () => {
+    const purge = opaque("publishing-job");
+    await setup.query(
+      "INSERT INTO community.publishing_jobs(id,kind,subject_id,state,run_after) VALUES($1,'purge_trashed_work',$2,'failed',CURRENT_TIMESTAMP)",
+      [purge, ids.selfWork],
+    );
+    const works = await select("works", [ids.publicWork, ids.selfWork]);
+    expect(works.byId.get(ids.publicWork)).toMatchObject({
+      version: expect.any(Number) as number,
+      state: expect.any(String) as string,
+    });
+    expect(works.byId.get(ids.selfWork)).toEqual({
+      id: ids.selfWork,
+      stamp: "withheld",
+      withheld: "self_only",
+    });
+    const users = await select("users", [ids.author]);
+    expect(users.answer.excluded).toEqual([]);
+    expect(users.byId.get(ids.author)).toMatchObject({ state: "active" });
+    const jobs = await select("jobs", [ids.job, purge]);
+    expect(jobs.byId.get(ids.job)).toMatchObject({
+      state: "queued",
+      kind: "publish_media",
+      stamp: "jqueued.0",
+    });
+    expect(jobs.byId.get(purge)).toEqual({
+      id: purge,
+      stamp: "withheld",
+      withheld: "self_only",
+    });
+  });
+
+  it("answers no stamps when it runs out of time", async () => {
+    const blocker = await setup.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(
+        "LOCK TABLE community.publishing_jobs IN ACCESS EXCLUSIVE MODE",
+      );
+      const read = await ai(
+        `ai/select?${query({ source: "jobs", ids: ids.job })}`,
+      );
+      expect(read.status).toBe(503);
+      expect(read.code).toBe("READ_TIMED_OUT");
     } finally {
       await blocker.query("ROLLBACK");
       blocker.release();
@@ -1569,6 +1857,18 @@ describe("a bad input on the AI path", () => {
     ["a forged cursor", "articles/submissions?cursor=forged"],
     ["a forged job state", "publishing/jobs?state=nosuch"],
     ["an impossible page size", "comments?pageSize=51"],
+    ["a NUL in a timeline search", "timeline-entries?search=%00"],
+    [
+      "a timeline range ending before it starts",
+      "timeline-entries?yearFrom=900&yearTo=700",
+    ],
+    ["a timeline view the read has not", "timeline-entries?view=compact"],
+    ["a query on the timeline summary", "timeline-summary?range=30d"],
+    ["a post state the rows have not", "timeline-posts?state=hidden"],
+    [
+      "a post range ending before it starts",
+      `timeline-posts?${query({ from: "2026-11-07T00:00:00Z", to: "2026-11-01T00:00:00Z" })}`,
+    ],
   ])("answers a named refusal for %s", async (_, route) => {
     const read = await ai(route);
     expect(read.status, route).toBe(400);
@@ -1593,5 +1893,304 @@ describe("a bad input on the AI path", () => {
       "NOT_FOUND",
     );
     expect((await ai("publishing/submissions/nosuch")).code).toBe("NOT_FOUND");
+  });
+});
+
+describe("the timeline as AI reads it", () => {
+  const entryId = `ai-read-${run}`;
+  const linkedId = `ai-read-linked-${run}`;
+
+  beforeAll(async () => {
+    // The import's shape, written as the migration role writes it.
+    await setup.query(
+      `INSERT INTO community.timeline_entries(entry_id,title,full_title,start_year,end_year,precision,on_axis,chapter,disputed,catalog_id,position)
+       VALUES($1,'合成条目','合成朝合成条目',618,618,'year',true,'唐',false,NULL,0),
+             ($2,'合成链接','合成朝合成链接',619,619,'year',true,'唐',false,$3,0)`,
+      [entryId, linkedId, `catalog-${run}`],
+    );
+  });
+
+  it("answers the same rows and counts as the Owner's, on the community credential only", async () => {
+    const page = operatorTimelinePageSchema.parse(
+      (await ai("timeline-entries?pageSize=50")).json,
+    );
+    expect(page.items.map(({ id }) => id)).toEqual([entryId, linkedId]);
+    expect(page.items[1]).toMatchObject({
+      linkState: "not_published",
+      createdBy: "import",
+      version: 1,
+    });
+    expect((await owner("timeline-entries?pageSize=50")).json).toEqual(page);
+    const summary = operatorTimelineSummarySchema.parse(
+      (await ai("timeline-summary")).json,
+    );
+    expect(summary.entries.total).toBe(2);
+    expect(summary.links).toEqual({
+      unlinked: 1,
+      published: 0,
+      notPublished: 1,
+    });
+    expect(summary.issues.notPublished).toBe(1);
+    expect(
+      operatorTimelinePageSchema
+        .parse(
+          (
+            await ai(
+              `timeline-entries?${query({ ids: `${linkedId},${entryId}`, linked: "not_published" })}`,
+            )
+          ).json,
+        )
+        .items.map(({ id }) => id),
+    ).toEqual([linkedId]);
+    for (const route of ["timeline-entries", "timeline-summary"])
+      expect(await get(baseToken, route), route).toMatchObject({
+        status: 403,
+        code: "AI_ROUTE_FORBIDDEN",
+      });
+  });
+
+  // timeline-posts-v1: the self-only work sits on the row too, and only the Owner sees it.
+  it("leaves a self-only post out of AI's post rows and of every row's count", async () => {
+    await setup.query(
+      "INSERT INTO community.timeline_entry_posts(work_id,entry_id,attached_by,updated_by) VALUES($1,$3,'author','author'),($2,$3,'author','author')",
+      [ids.publicWork, ids.selfWork, entryId],
+    );
+    try {
+      const route = `timeline-posts?${query({ entryId, pageSize: "50" })}`;
+      const asAi = await ai(route);
+      expectNoCanary(asAi.text, route);
+      expect(asAi.text).not.toContain(ids.selfWork);
+      const aiPage = operatorTimelinePostPageSchema.parse(asAi.json);
+      expect(aiPage.items.map(({ workId }) => workId)).toEqual([
+        ids.publicWork,
+      ]);
+      expect(aiPage.total).toBe(1);
+      const owners = operatorTimelinePostPageSchema.parse(
+        (await owner(route)).json,
+      );
+      expect(owners.total).toBe(2);
+      expect(owners.items.map(({ workId }) => workId).sort()).toEqual(
+        [ids.publicWork, ids.selfWork].sort(),
+      );
+      expect(owners.items.map(({ title }) => title)).toContain(
+        CANARY.selfTitle,
+      );
+      // The count is the public one for both: it never says a self-only post exists.
+      for (const read of [ai, owner]) {
+        const page = operatorTimelinePageSchema.parse(
+          (await read(`timeline-entries?${query({ id: entryId })}`)).json,
+        );
+        expect(page.items[0]?.postCount).toBe(1);
+        expect(
+          operatorTimelineSummarySchema.parse(
+            (await read("timeline-summary")).json,
+          ).posts,
+        ).toEqual({ total: 1, entries: 1 });
+      }
+      expect(await get(baseToken, route)).toMatchObject({
+        status: 403,
+        code: "AI_ROUTE_FORBIDDEN",
+      });
+    } finally {
+      // Rows of this table are never deleted by the runtime; the setup role may.
+      await setup.query(
+        "DELETE FROM community.timeline_entry_posts WHERE work_id=ANY($1::text[])",
+        [[ids.publicWork, ids.selfWork]],
+      );
+    }
+  });
+});
+
+// Last, because its rows stay: the totals above count this database's comments and cases.
+describe("a deleted work that still holds its text", () => {
+  /** A work whose text a read could meet, with a revision, a comment and a case on it. */
+  const holdingText = async () => {
+    const canary = `heldcanary${randomBytes(4).toString("hex")}`;
+    const work = opaque("work");
+    const revision = opaque("work-revision");
+    const comment = opaque("comment");
+    await setup.query(
+      "INSERT INTO community.works(id,author_id,title,text,first_published_at) VALUES($1,$2,$3,$3,CURRENT_TIMESTAMP)",
+      [work, ids.author, canary],
+    );
+    await setup.query(
+      `INSERT INTO community.work_revisions(id,work_id,author_id,sequence,origin,title,body,authorship_kind,requested_visibility,content_sha256,disposition,submitted_at)
+       VALUES($1,$2,$3,50,'submission',$4,$4,'original','public',$5,'pending',CURRENT_TIMESTAMP)`,
+      [revision, work, ids.author, canary, "a".repeat(64)],
+    );
+    await setup.query(
+      "INSERT INTO community.catalog_comments(id,catalog_id,target_type,author_id,text,moderation) VALUES($1,$2,'work',$3,$4,'visible')",
+      [comment, work, ids.reporter, canary],
+    );
+    const { id: report } = await new PostgresCommunityReportingAdapter(
+      setup,
+    ).create(ids.reporter, {
+      kind: "standard",
+      target: { type: "work", id: work },
+      reason: "other",
+      description: canary,
+      requestId: randomUUID(),
+    });
+    return { canary, work, revision, comment, report };
+  };
+
+  /** Made self-only or not by its author, then trashed, then the trash purge ran. */
+  const trashPurged = async (work: string, visibility: string) => {
+    await setup.query(
+      "UPDATE community.works SET visibility=$2,trashed_at=CURRENT_TIMESTAMP-interval '31 days',trash_purge_after=CURRENT_TIMESTAMP-interval '1 day' WHERE id=$1",
+      [work, visibility],
+    );
+    expect(
+      await new PostgresWorkPublishingAdapter(app).purgeTrashedWork(
+        work,
+        new Date(),
+      ),
+    ).toBe("purged");
+  };
+
+  /** As #126's delete left a work: `deleted_at` alone, so no `trashed_at`. */
+  const deletedAlone = async (work: string, visibility: string) => {
+    await setup.query(
+      "UPDATE community.works SET visibility=$2,deleted_at=CURRENT_TIMESTAMP WHERE id=$1",
+      [work, visibility],
+    );
+  };
+
+  it.each([
+    ["trashed and purged", "self", trashPurged, true],
+    ["trashed and purged", "public", trashPurged, true],
+    ["deleted with no trashed_at", "self", deletedAlone, false],
+    ["deleted with no trashed_at", "public", deletedAlone, false],
+  ] as const)(
+    "withholds a work %s as %s, which still holds its text, on every read",
+    async (_, visibility, deleted, trashed) => {
+      const { canary, work, revision, comment, report } = await holdingText();
+      await deleted(work, visibility);
+      const { rows } = await setup.query(
+        "SELECT title,text,deleted_at,trashed_at FROM community.works WHERE id=$1",
+        [work],
+      );
+      expect(rows[0]!.title).toBe(canary);
+      expect(rows[0]!.deleted_at).not.toBeNull();
+      expect(rows[0]!.trashed_at !== null).toBe(trashed);
+      for (const route of [
+        `ai/find?${query({ text: canary })}`,
+        `ai/find?${query({ text: canary, source: "works" })}`,
+        `ai/find?${query({ text: canary, source: "comments" })}`,
+        `ai/find?${query({ text: canary, source: "reports" })}`,
+        `ai/find?${query({ type: "work", id: work })}`,
+        `ai/find?${query({ type: "comment", id: comment })}`,
+        `ai/find?${query({ type: "work_revision", id: revision })}`,
+        `ai/find?${query({ type: "report", id: report })}`,
+        `ai/count?${query({ source: "works", search: canary })}`,
+        `ai/count?${query({ source: "comments", search: canary })}`,
+        `works?${query({ search: canary })}`,
+        `works?${query({ workId: work })}`,
+        `featured?${query({ search: canary })}`,
+        `comments?${query({ search: canary })}`,
+        `comments?${query({ catalogId: work })}`,
+        `comments/${comment}`,
+        `reports/${report}`,
+        "reports?pageSize=100",
+        `publishing/submissions/${revision}`,
+        `publishing/submissions?${query({ workId: work })}`,
+      ]) {
+        const read = await ai(route);
+        expect(read.status, route).not.toBe(500);
+        expect(read.text, route).not.toContain(canary);
+      }
+      expect((await ai(`comments/${comment}`)).code).toBe(
+        "SELF_ONLY_OWNER_REVIEW",
+      );
+      expect((await ai(`reports/${report}`)).json).toMatchObject({
+        ownerOnly: true,
+      });
+      // Not blind: the row is there, and the Owner reads it as ever.
+      expect((await owner(`works?${query({ workId: work })}`)).text).toContain(
+        canary,
+      );
+    },
+  );
+
+  /** Each holds text an erasure removes, on a work otherwise as an erasure leaves it. */
+  it.each([
+    [
+      "its title",
+      "UPDATE community.works SET title='Kept' WHERE id=$1 AND author_id=$2",
+    ],
+    [
+      "its text",
+      "UPDATE community.works SET text='Kept' WHERE id=$1 AND author_id=$2",
+    ],
+    [
+      "its media list",
+      "UPDATE community.works SET media_ids='{\"kept\"}' WHERE id=$1 AND author_id=$2",
+    ],
+    [
+      "a revision",
+      `INSERT INTO community.work_revisions(work_id,author_id,id,sequence,origin,title,body,authorship_kind,requested_visibility,content_sha256,disposition,submitted_at)
+       VALUES($1,$2,'work-revision-'||md5($1),1,'submission','Kept','Kept','original','public',repeat('a',64),'rejected',CURRENT_TIMESTAMP)`,
+    ],
+    [
+      "a draft",
+      `INSERT INTO community.work_drafts(work_id,owner_id,id,content,content_sha256)
+       VALUES($1,$2,'work-draft-'||md5($1),'{}'::jsonb,repeat('a',64))`,
+    ],
+    [
+      "a draft snapshot",
+      `INSERT INTO community.work_draft_snapshots(work_id,owner_id,id,kind,content)
+       VALUES($1,$2,'work-snapshot-'||md5($1),'saved','{}'::jsonb)`,
+    ],
+    [
+      "an edit draft",
+      `INSERT INTO community.work_edit_drafts(work_id,author_id,id,version,base_work_version,base_draft_version,title,text,media_ids)
+       VALUES($1,$2,'draft-'||md5($1),1,1,0,'Kept','Kept','{}')`,
+    ],
+  ])(
+    "withholds a deleted work that holds only %s, with no trashed_at, on a scan and by id",
+    async (_, hold) => {
+      const work = opaque("work");
+      await setup.query(
+        "INSERT INTO community.works(id,author_id,title,text,visibility,deleted_at,created_via) VALUES($1,$2,'','','self',CURRENT_TIMESTAMP,'publishing')",
+        [work, ids.author],
+      );
+      const comment = opaque("comment");
+      await setup.query(
+        "INSERT INTO community.catalog_comments(id,catalog_id,target_type,author_id,text,moderation) VALUES($1,$2,'work',$3,'Under it','visible')",
+        [comment, work, ids.reporter],
+      );
+      const works = `works?${query({ workId: work })}`;
+      const comments = `comments?${query({ catalogId: work })}`;
+      expect((await ai(works)).json).toMatchObject({ total: 1 });
+      expect((await ai(comments)).json).toMatchObject({ total: 1 });
+      expect((await ai(`comments/${comment}`)).status).toBe(200);
+      await setup.query(hold, [work, ids.author]);
+      expect((await ai(works)).json).toMatchObject({ total: 0 });
+      expect((await ai(comments)).json).toMatchObject({ total: 0 });
+      expect((await ai(`comments/${comment}`)).code).toBe(
+        "SELF_ONLY_OWNER_REVIEW",
+      );
+    },
+  );
+
+  it("leaves a work readable once a real erasure has emptied it", async () => {
+    const { canary, work, comment, report } = await holdingText();
+    await new PostgresWorkPublishingAdapter(app).deleteWork(
+      ids.author,
+      work,
+      { requestId: randomUUID() },
+      new Date(),
+    );
+    const listed = await ai(`works?${query({ workId: work })}`);
+    expect(listed.status).toBe(200);
+    expect(listed.json).toMatchObject({ total: 1 });
+    expect(listed.text).not.toContain(canary);
+    // Its comment and its case were public when written, and they stay with AI.
+    const read = await ai(`comments/${comment}`);
+    expect(read.status).toBe(200);
+    expect(read.text).toContain(canary);
+    const opened = await ai(`reports/${report}`);
+    expect(opened.status).toBe(200);
+    expect(opened.json).not.toHaveProperty("ownerOnly");
   });
 });

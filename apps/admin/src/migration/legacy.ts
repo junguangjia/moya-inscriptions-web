@@ -1,13 +1,11 @@
 import { z } from "zod";
 
 import {
-  CATALOG_IMPORT_CITATION_SCOPE_ORDER,
-  sourceIdSchema,
-} from "@moya/contracts/internal/catalog-import";
-import {
+  CATALOG_CITATION_SCOPE_ORDER,
   EDITORIAL_FIELD_NAMES,
   editorialDraftSchema,
   editorialPublishSchema,
+  sourceIdSchema,
   type EditorialDraft,
 } from "@moya/contracts/internal/editorial";
 import {
@@ -472,7 +470,7 @@ export function prepareLegacyEditorialMigration(input: unknown) {
     );
   const optional = (key: string, value: unknown) =>
     value === null ? {} : { [key]: value };
-  const scopeOrder: readonly string[] = CATALOG_IMPORT_CITATION_SCOPE_ORDER;
+  const scopeOrder: readonly string[] = CATALOG_CITATION_SCOPE_ORDER;
 
   const originalPositions = new Map(
     rows.catalog_entries.map((entry, row) => [entry, row]),

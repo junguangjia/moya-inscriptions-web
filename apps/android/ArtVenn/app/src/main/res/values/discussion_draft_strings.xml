@@ -1,0 +1,14 @@
+<resources>
+    <string name="discussion_draft_warning">本机文字草稿已达 8 MiB，请及时整理。</string>
+    <string name="discussion_draft_full">本机文字草稿已达 16 MiB，未能保存。请整理旧稿再重试。</string>
+    <string name="discussion_draft_failed">本次修改未保存，请检查空间或其他页面的草稿。</string>
+    <string name="discussion_draft_unreadable">无法读取本机草稿，已保留原件。</string>
+    <string name="discussion_draft_leave">本次修改尚未保存。离开可能丢失修改，确定离开吗？</string>
+    <string name="discussion_draft_uncertain">上次发送结果未确认，请核对后再发送。</string>
+    <string name="discussion_draft_parent">原回复对象暂不可见，请加载原评论或取消回复。</string>
+    <string name="discussion_draft_parent_short">对象暂不可见</string>
+    <string name="colophon_draft_warning">草稿达 8 MiB</string>
+    <string name="colophon_draft_full">草稿已满</string>
+    <string name="colophon_draft_failed">未能保存</string>
+    <string name="colophon_draft_unreadable">草稿读取失败</string>
+</resources>

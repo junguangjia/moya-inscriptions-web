@@ -9,12 +9,15 @@ export function usePreviewNavigationHistory({
   depth,
   onBack,
   nativeModal = false,
+  letShellRestoreParent = false,
   stateKey = "yoyiPreviewNavigation",
 }: {
   depth: number;
   onBack: (targetDepth: number) => void;
   /** This child owns the currently open native viewer, rather than sitting below it. */
   nativeModal?: boolean;
+  /** A Back jump can reveal this covered parent while also closing its child. */
+  letShellRestoreParent?: boolean;
   /** A nested modal preserves the underlying preview's own navigation marker. */
   stateKey?: string;
 }) {
@@ -23,8 +26,8 @@ export function usePreviewNavigationHistory({
   const pending = useRef(false);
   const correcting = useRef(false);
   const generation = useRef(0);
-  const latest = useRef({ depth, onBack, nativeModal });
-  latest.current = { depth, onBack, nativeModal };
+  const latest = useRef({ depth, onBack, nativeModal, letShellRestoreParent });
+  latest.current = { depth, onBack, nativeModal, letShellRestoreParent };
   useEffect(() => {
     const run = ++generation.current;
     const pop = (event: PopStateEvent) => {
@@ -62,7 +65,11 @@ export function usePreviewNavigationHistory({
       const targetDepth = entry.depth;
       // Another child can own this step while retaining our unchanged marker.
       if (currentDepth.current === targetDepth) return;
-      event.stopImmediatePropagation();
+      if (
+        !latest.current.letShellRestoreParent ||
+        targetDepth > currentDepth.current
+      )
+        event.stopImmediatePropagation();
       if (targetDepth > currentDepth.current) {
         // The local state for a dismissed child is no longer on the stack.
         correcting.current = true;

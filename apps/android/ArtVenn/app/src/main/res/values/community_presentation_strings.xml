@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="messages_followers">粉丝</string>
+    <string name="messages_no_followers">暂无粉丝</string>
+    <string name="messages_comments_received">收到的评论</string>
+    <string name="messages_comments_sent">发出的评论</string>
+    <string name="messages_comments_mention_me">提到我</string>
+    <string name="messages_previous_page">上一页</string>
+    <string name="messages_next_page">下一页</string>
+</resources>

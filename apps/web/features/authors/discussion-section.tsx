@@ -1,13 +1,19 @@
 "use client";
+import { useState } from "react";
 import type { DiscussionTarget as ContentIdentity } from "@moya/contracts";
 import { QuickCommentReport } from "../reporting/report-actions";
 import { CommentSection } from "../comments/comment-section";
 import { useProductShell } from "../product-shell/product-shell";
 import { useAuthors, contentKey } from "./author-context";
+import { CommentDeleteDialog } from "./comment-delete-dialog";
 import { useDiscussionThread } from "./use-discussion-thread";
 const ScopedDiscussionSection = ({ target }: { target: ContentIdentity }) => {
   const shell = useProductShell();
   const t = useDiscussionThread({ target });
+  const [pendingDelete, setPendingDelete] = useState<{
+    readonly id: string;
+    readonly opener: HTMLElement | null;
+  } | null>(null);
   return (
     <div>
       {t.locatedPage !== null && (
@@ -52,9 +58,15 @@ const ScopedDiscussionSection = ({ target }: { target: ContentIdentity }) => {
         }
         onToggleLike={(root, reply) => t.toggleLike(root, reply)}
         onOpenAuthor={(id, opener) => shell.openProfile(id, opener)}
-        onDeleteBody={(id) => {
-          if (!window.confirm("删除正文？其他人的回复将保留。")) return;
-          t.deleteBody(id);
+        onDeleteBody={(id, opener) => {
+          setPendingDelete({
+            id,
+            opener:
+              opener ??
+              (document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null),
+          });
         }}
         {...(t.highlightId ? { highlightCommentId: t.highlightId } : {})}
         renderReport={(id) => <QuickCommentReport key={id} id={id} />}
@@ -82,6 +94,17 @@ const ScopedDiscussionSection = ({ target }: { target: ContentIdentity }) => {
         <button className="phase4-button" onClick={t.retry}>
           重试读取评论
         </button>
+      )}
+      {pendingDelete === null ? null : (
+        <CommentDeleteDialog
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const id = pendingDelete.id;
+            setPendingDelete(null);
+            t.deleteBody(id);
+          }}
+          opener={pendingDelete.opener}
+        />
       )}
     </div>
   );

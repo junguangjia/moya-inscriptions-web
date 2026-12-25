@@ -14,8 +14,6 @@ The authority order is:
 4. approved Plan and implementation prompt;
 5. model, agent, or tool inference.
 
-The active amendments are:
-
 - [`2026-08-24 machine-verified review and merge`](docs/governance/amendments/2026-08-24-machine-verified-review-and-merge.md),
   which reserves Owner involvement for visual or real-device judgment,
   major-direction decisions, production authority, and unresolved STOP gates;
@@ -38,7 +36,7 @@ The active amendments are:
   Owner-controlled publication setting and moderation — through the Mission 2A →
   2B → 2C sequence, with the Owner's product decisions recorded.
 - [`2026-09-16 Agent Administration V1`](docs/governance/amendments/2026-09-16-agent-administration-v1.md),
-  Development-only machine administration behind the Backend agent boundary.
+  retired on 2026-11-29 by item 2 of the 2026-11-29 consolidation (history).
 - [`2026-09-16 explicit validation profiles`](docs/governance/amendments/2026-09-16-validation-profiles.md),
   which replaces the shared 120-second daily budget and the Issue-lifetime
   functional balance with explicit per-plan profiles (feedback 120 s cap; Apple
@@ -48,6 +46,19 @@ The active amendments are:
 - [`2026-09-22 content, Threads and direct messages (three-track Community scope)`](docs/governance/amendments/2026-09-22-content-community-completion-scope.md)
 - [`2026-10-04 unified media pipeline`](docs/governance/amendments/2026-10-04-unified-media-pipeline.md)
 - [`2026-11-03 Admin MCP completion`](docs/governance/amendments/2026-11-03-admin-mcp-completion.md)
+- [`2026-11-05 Admin MCP login door (signed under delegation)`](docs/governance/amendments/2026-11-05-admin-mcp-oauth-door.md)
+- [`2026-11-06 Home timeline under Admin MCP`](docs/governance/amendments/2026-11-06-home-timeline-admin-mcp.md)
+- [`2026-11-07 posts on the Home timeline`](docs/governance/amendments/2026-11-07-timeline-posts.md)
+- [`2026-11-29 Threads proposed by users`](docs/governance/amendments/2026-11-29-user-proposed-threads.md)
+- [`2026-11-29 Admin MCP consolidation`](docs/governance/amendments/2026-11-29-admin-mcp-consolidation.md)
+- [`2026-11-29 catalog-import retirement`](docs/governance/amendments/2026-11-29-catalog-import-retirement.md)
+- [`2026-11-30 read-only Admin reviewer`](docs/governance/amendments/2026-11-30-admin-reviewer-role.md)
+- [`2026-11-30 Catalog relations, photo roles, evidence and private objects`](docs/governance/amendments/2026-11-30-catalog-relations-storage.md)
+- [`2026-12-01 Personal Discover feed`](docs/governance/amendments/2026-12-01-discover-personal-feed.md)
+- [`2026-12-01 Android native client`](docs/governance/amendments/2026-12-01-android-native-client.md)
+- [`2026-12-02 Catalog intake upload`](docs/governance/amendments/2026-12-02-catalog-intake-upload.md)
+- [`2026-12-24 Home timeline without ceilings`](docs/governance/amendments/2026-12-24-timeline-without-ceilings.md)
+- [`2026-12-25 HarmonyOS native client`](docs/governance/amendments/2026-12-25-harmony-native-client.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.
@@ -88,9 +99,10 @@ the shared task, verification, review and handoff convention for every tool. For
 an Apple task, also read [`apps/apple/AGENTS.md`](apps/apple/AGENTS.md), even
 when the session starts at the repository root. For a HarmonyOS task, also read
 [`apps/harmony/AGENTS.md`](apps/harmony/AGENTS.md), even when the session starts
-at the repository root. For other affected directories, read their applicable
-existing local instructions. Reading another platform's instructions or
-interfaces does not grant write authority there.
+at the repository root. For Android tasks, read `apps/android/AGENTS.md`. For
+other affected directories, read their applicable existing local instructions.
+Reading another platform's instructions or interfaces does not grant write
+authority there.
 
 Scope follows the current task, actual changed paths and necessary dependencies.
 It does not follow the model, tool, author account or branch prefix. Codex and

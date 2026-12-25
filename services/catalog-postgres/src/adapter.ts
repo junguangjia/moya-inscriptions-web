@@ -9,6 +9,7 @@ import {
   listCatalogAliasesSql,
   listCatalogCitationScopesSql,
   listCatalogCitationsSql,
+  listCatalogContributorsManySql,
   listCatalogContributorsSql,
   listCatalogEntriesSql,
   listCatalogMediaDeliverySql,
@@ -22,6 +23,7 @@ import {
   mapCatalogEntryRow,
   mapCatalogMediaRows,
   mapCitationRows,
+  mapContributorRowsByCatalog,
   mapRepresentativeMediaRows,
 } from "./row-mapper.js";
 import {
@@ -271,21 +273,29 @@ export class PostgresCatalogQueryAdapter
         sql.listValues,
       );
       const catalogIds = entries.rows.map((row) => String(row.catalog_id));
-      const [aliasRows, mediaRows] =
+      const canReadContributors =
+        entries.rows.length > 0 && entries.rows[0]?.has_contributors !== false;
+      const aliasRows =
         catalogIds.length === 0
-          ? [
-              { rows: [] as CatalogAliasRow[] },
-              { rows: [] as CatalogMediaRow[] },
-            ]
-          : await Promise.all([
-              client.query<CatalogAliasRow>(listCatalogAliasesSql, [
-                catalogIds,
-              ]),
-              client.query<CatalogMediaRow>(this.representativeMediaSql, [
-                catalogIds,
-              ]),
+          ? { rows: [] as CatalogAliasRow[] }
+          : await client.query<CatalogAliasRow>(listCatalogAliasesSql, [
+              catalogIds,
+            ]);
+      const contributorRows =
+        catalogIds.length === 0 || !canReadContributors
+          ? { rows: [] as CatalogContributorRow[] }
+          : await client.query<CatalogContributorRow>(
+              listCatalogContributorsManySql,
+              [catalogIds],
+            );
+      const mediaRows =
+        catalogIds.length === 0
+          ? { rows: [] as CatalogMediaRow[] }
+          : await client.query<CatalogMediaRow>(this.representativeMediaSql, [
+              catalogIds,
             ]);
       const aliases = mapAliasRows(aliasRows.rows);
+      const contributors = mapContributorRowsByCatalog(contributorRows.rows);
       const representativeMedia = mapRepresentativeMediaRows(mediaRows.rows);
       return {
         items: entries.rows.map((row) => ({
@@ -293,6 +303,7 @@ export class PostgresCatalogQueryAdapter
             row,
             aliases.get(String(row.catalog_id)) ?? [],
             representativeMedia.get(String(row.catalog_id)),
+            contributors.get(String(row.catalog_id)),
           ),
           matchKind: mapSearchMatchKind(row.search_rank),
         })),
@@ -322,21 +333,30 @@ export class PostgresCatalogQueryAdapter
       const catalogIds = entriesResult.rows.map((row) =>
         String(row.catalog_id),
       );
-      const [aliasesResult, representativeMediaResult] =
+      const canReadContributors =
+        entriesResult.rows.length > 0 &&
+        entriesResult.rows[0]?.has_contributors !== false;
+      const aliasesResult =
         catalogIds.length === 0
-          ? [
-              { rows: [] as CatalogAliasRow[] },
-              { rows: [] as CatalogMediaRow[] },
-            ]
-          : await Promise.all([
-              client.query<CatalogAliasRow>(listCatalogAliasesSql, [
-                catalogIds,
-              ]),
-              client.query<CatalogMediaRow>(this.representativeMediaSql, [
-                catalogIds,
-              ]),
+          ? { rows: [] as CatalogAliasRow[] }
+          : await client.query<CatalogAliasRow>(listCatalogAliasesSql, [
+              catalogIds,
+            ]);
+      const contributorsResult =
+        catalogIds.length === 0 || !canReadContributors
+          ? { rows: [] as CatalogContributorRow[] }
+          : await client.query<CatalogContributorRow>(
+              listCatalogContributorsManySql,
+              [catalogIds],
+            );
+      const representativeMediaResult =
+        catalogIds.length === 0
+          ? { rows: [] as CatalogMediaRow[] }
+          : await client.query<CatalogMediaRow>(this.representativeMediaSql, [
+              catalogIds,
             ]);
       const aliases = mapAliasRows(aliasesResult.rows);
+      const contributors = mapContributorRowsByCatalog(contributorsResult.rows);
       const representativeMedia = mapRepresentativeMediaRows(
         representativeMediaResult.rows,
       );
@@ -347,6 +367,7 @@ export class PostgresCatalogQueryAdapter
             row,
             aliases.get(String(row.catalog_id)) ?? [],
             representativeMedia.get(String(row.catalog_id)),
+            contributors.get(String(row.catalog_id)),
           ),
         ),
         total,

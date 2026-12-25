@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Catalog 照片整理 · 核对工作台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/grouping.css" />
+    <script src="/app.js" defer></script>
+    <script src="/grouping.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <b>艺</b><strong id="batch-title">照片整理 · 核对</strong
+        ><small>物件、照片与依据放在一起</small>
+      </div>
+      <span id="progress">正在载入</span>
+      <button id="organize-all" class="arr-launch">调整分组</button>
+      <button id="undo-last">撤销上一次修改</button>
+      <button id="refresh">重新载入</button>
+    </header>
+    <div id="notice" role="status"></div>
+    <main>
+      <aside id="library">
+        <div class="library-tools">
+          <input
+            id="search"
+            type="search"
+            placeholder="作品 / 文件名 / 日期 / 可见文字"
+          />
+          <label class="certainty-label"
+            >判断程度<select id="certainty-filter">
+              <option value="all">全部</option>
+              <option value="confirmed">身份已确定</option>
+              <option value="probable">大概确定 · 有候选</option>
+              <option value="partial">部分信息已定 · 尚有缺项</option>
+              <option value="unknown">具体身份未定</option>
+              <option value="context">环境 / 同框资料</option>
+            </select></label
+          >
+          <label class="certainty-label"
+            >核对状态<select id="review-filter">
+              <option value="all">全部</option>
+              <option value="todo">我还没核对的</option>
+              <option value="done">我已核对的</option>
+              <option value="adjusted">我改过的</option>
+              <option value="noted">有留言的</option>
+            </select></label
+          >
+          <label class="certainty-label"
+            >拍摄日期<select id="date-filter">
+              <option value="all">全部日期</option>
+            </select></label
+          >
+          <label class="certainty-label"
+            >排列<select id="sort-filter">
+              <option value="date">按拍摄顺序</option>
+              <option value="count">照片多的在前</option>
+              <option value="title">按名称</option>
+            </select></label
+          >
+          <p id="library-count"></p>
+        </div>
+        <div id="items"></div>
+      </aside>
+      <section id="workspace">
+        <div id="welcome">
+          <h1>按物件核对，直接更正</h1>
+          <div id="welcome-counts"></div>
+          <p>
+            选择左侧物件，查看全部照片、每张照片读到的文字和归在一起的依据。
+          </p>
+          <p>
+            照片放错了、一件被拆散、一组里混了多件：点“调整分组”，先看到修改结果再保存。照片的拍摄范围、物件部位和物件之间的关系在右侧直接改。每一次保存都能撤销。
+          </p>
+        </div>
+        <div id="viewer" hidden>
+          <div class="object-head">
+            <div>
+              <p id="kind"></p>
+              <h1 id="object-title"></h1>
+              <div id="identity-status"></div>
+              <p id="object-summary"></p>
+            </div>
+            <div class="arr-actions">
+              <button id="mark-reviewed" class="review-toggle"></button>
+              <button id="organize-current" class="arr-launch">
+                选图移组 / 合并
+              </button>
+              <button id="group-info">作品资料与分组依据</button>
+            </div>
+          </div>
+          <div class="view-columns">
+            <section class="image-column">
+              <div class="image-tools">
+                <button id="prev">← 上一张</button>
+                <span id="photo-position"></span>
+                <button id="next">下一张 →</button>
+                <button id="zoom-out">−</button>
+                <button id="zoom-reset">适应画面</button>
+                <button id="zoom-in">＋</button>
+                <button id="compare">并排对照</button>
+                <button id="gallery">整组浏览 / 批量标注</button>
+                <button id="enlarge">大图</button>
+                <button id="organize-photo">更正这张归属</button>
+              </div>
+              <div id="canvas"><img id="main-image" alt="" /></div>
+              <div class="file-line">
+                <strong id="file-name"></strong><span id="file-meta"></span>
+              </div>
+              <div class="strip-tools">
+                <label
+                  >只看
+                  <select id="role-filter">
+                    <option value="all">全部照片</option>
+                  </select></label
+                >
+                <span id="strip-count"></span>
+              </div>
+              <div id="filmstrip"></div>
+            </section>
+            <aside id="inspector">
+              <nav>
+                <button id="image-info-tab" class="active">这张照片</button>
+                <button id="object-info-tab">整个物件</button>
+              </nav>
+              <div id="evidence"></div>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+    <dialog id="details">
+      <button id="close-details">关闭</button>
+      <div id="details-body"></div>
+    </dialog>
+  </body>
+</html>

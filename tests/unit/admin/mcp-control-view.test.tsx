@@ -65,6 +65,10 @@ const props = (
 
 const owner = { collection: "users", role: "owner", _strategy: "local-jwt" };
 
+const AWAITING = "8c3f1e2a-1234-4abc-8def-0123456789ab";
+const STALLED = "9d4f2e3b-2345-4bcd-9ef0-123456789abc";
+const SEAL = "a".repeat(64);
+
 const PAGE: AdminMcpControlPage = {
   pause: false,
   threshold: 20,
@@ -94,8 +98,47 @@ const PAGE: AdminMcpControlPage = {
       lastUsedAt: null,
     },
   ],
+  runs: {
+    awaiting: [
+      {
+        runId: AWAITING,
+        op: "editorial.save-draft",
+        credential: "key:7",
+        credentialLabel: "synthetic key",
+        reason: "<b>合成</b> reason",
+        count: 25,
+        conflicts: 1,
+        impact: { affectedReplies: 4 },
+        sample: [
+          { index: 0, ref: 11 },
+          { index: 1, ref: null },
+        ],
+        consequences: ["identity_bound_permanently", "subject_notified"],
+        userNotifications: 3,
+        newIdentities: {
+          count: 25,
+          first: [{ index: 0, field: "catalogId", value: "synthetic-1" }],
+        },
+        expiresAt: "2026-11-07T00:00:00.000Z",
+        sealHash: SEAL,
+      },
+    ],
+    stalled: [
+      {
+        runId: STALLED,
+        op: "community.moderate-comment",
+        credential: "conn:synthetic",
+        credentialLabel: null,
+        state: "running",
+        count: 3,
+        done: 1,
+        updatedAt: "2026-11-06T00:00:00.000Z",
+      },
+    ],
+  },
   figures: {
     irreversibleTargets: 3,
+    irreversibleByCredential: [{ credential: "key:7", targets: 3 }],
     outcomeUnknown: 2,
     timings: [
       { tool: "admin_whoami", calls: 200, p95Ms: 40, budgetMs: 100 },
@@ -157,9 +200,15 @@ describe("the control view gate", () => {
 });
 
 describe("the control page", () => {
-  const page = (overrides: Partial<AdminMcpControlPage> = {}) =>
+  const page = (
+    overrides: Partial<AdminMcpControlPage> = {},
+    connections = true,
+  ) =>
     renderToStaticMarkup(
-      createElement(McpControlClient, { page: { ...PAGE, ...overrides } }),
+      createElement(McpControlClient, {
+        connections,
+        page: { ...PAGE, ...overrides },
+      }),
     );
 
   it("shows pause, threshold and policy-text status for each switch", () => {
@@ -171,6 +220,44 @@ describe("the control page", () => {
     expect(html).toContain('data-mcp-policy="uncovered"');
     expect(html).toContain('data-mcp-switch="rawIp"');
     expect(html).toContain('data-mcp-policy="covered"');
+  });
+
+  it("links to the AI connections page, and labels its key list for automation", () => {
+    const html = page();
+    expect(html).toContain('href="/admin/agent-connections"');
+    expect(html).toContain("即将到期的自动化密钥");
+    expect(html).toContain("暂停后所有 AI 连接和密钥只能调用 admin_whoami");
+  });
+
+  it("reads as it did before the login door while the door is off", () => {
+    for (const pause of [false, true]) {
+      const html = page({ pause }, false);
+      expect(html).not.toContain('href="/admin/agent-connections"');
+      expect(html).not.toContain("AI 连接");
+      expect(html).toContain(
+        pause
+          ? "已暂停。所有密钥只能调用 admin_whoami，下一次请求起生效。"
+          : "运行中。暂停后所有密钥只能调用 admin_whoami，后台页面不受影响。",
+      );
+      expect(html).toContain("即将到期的密钥");
+      // The links that were there before stay.
+      expect(html).toContain('href="/admin/collections/mcp-audit-events"');
+    }
+  });
+
+  it("takes the door's state from the server view", async () => {
+    try {
+      vi.stubEnv("NODE_ENV", "production");
+      expect(await render(props(owner, { cookie: COOKIE }))).not.toContain(
+        'href="/admin/agent-connections"',
+      );
+      vi.stubEnv("ADMIN_MCP_OAUTH_ENABLED", "true");
+      expect(await render(props(owner, { cookie: COOKIE }))).toContain(
+        'href="/admin/agent-connections"',
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("offers a resume while paused", () => {
@@ -186,6 +273,9 @@ describe("the control page", () => {
     expect(html).toContain("续期 30 天");
     expect(html).toContain('data-mcp-timing="admin_whoami"');
     expect(html).toContain("<td>100</td>");
+    // The 24-hour irreversible figure, and the same by credential.
+    expect(html).toContain("24 小时内不可逆操作对象数");
+    expect(html).toContain("其中 key:7");
     expect(html).toContain('href="/admin/collections/mcp-audit-events"');
     expect(html).toContain('href="/admin/collections/payload-mcp-api-keys"');
   });
@@ -194,6 +284,38 @@ describe("the control page", () => {
     const html = page({ figures: null });
     expect(html).toContain("操作记录暂时无法读取");
     expect(html).not.toContain("24 小时内不可逆操作对象数");
+  });
+
+  // S8-11: a run past the threshold, as its preview froze it, and one left stalled.
+  it("lists a run waiting for the Owner by what its preview froze, the caller's words as text", () => {
+    const html = page();
+    expect(html).toContain(`data-mcp-run="${AWAITING}"`);
+    expect(html).toContain("editorial.save-draft");
+    expect(html).toContain("25 个对象");
+    expect(html).toContain("另有 1 个预览时已冲突，不会执行");
+    expect(html).toContain("synthetic key（key:7）");
+    expect(html).toContain('data-mcp-consequence="identity_bound_permanently"');
+    expect(html).toContain("每个新身份会永久绑定到它的记录");
+    expect(html).toContain("每位当事人都会收到一条关于此操作的消息");
+    expect(html).toContain("3 位当事人会收到消息");
+    expect(html).toContain("永久绑定 25 个新身份，例如：catalogId synthetic-1");
+    expect(html).toContain("#0 11、#1");
+    // What the caller wrote is text: escaped, never markup.
+    expect(html).toContain("&lt;b&gt;合成&lt;/b&gt; reason");
+    expect(html).not.toContain("<b>合成</b>");
+    expect(html).toContain(`data-mcp-run-confirm="${AWAITING}"`);
+    expect(html).toContain(`data-mcp-stalled-run="${STALLED}"`);
+    expect(html).toContain("已完成 1 / 3");
+    expect(html).toContain("来自 conn:synthetic");
+  });
+
+  it("says when nothing waits, and when the runs cannot be read, rather than showing none", () => {
+    const empty = page({ runs: { awaiting: [], stalled: [] } });
+    expect(empty).toContain("没有等待确认的操作。");
+    expect(empty).not.toContain("data-mcp-stalled-runs");
+    const unread = page({ runs: null });
+    expect(unread).toContain("操作列表暂时无法读取。");
+    expect(unread).not.toContain("没有等待确认的操作");
   });
 });
 
@@ -217,7 +339,7 @@ describe("the control page's writes", () => {
     fetchMock.mockResolvedValue(Response.json({ result: {} }));
     runtime.refresh.mockReset();
     vi.stubGlobal("fetch", fetchMock);
-    mount(createElement(McpControlClient, { page: PAGE }));
+    mount(createElement(McpControlClient, { connections: true, page: PAGE }));
   });
 
   afterEach(() => {
@@ -332,5 +454,61 @@ describe("the control page's writes", () => {
       method: "POST",
       credentials: "same-origin",
     });
+  });
+
+  const runRow = (attribute: string, id: string) =>
+    document.querySelector(`[${attribute}="${id}"]`) as HTMLElement;
+
+  it("confirms a run by its own route, bound to the seal the page showed", async () => {
+    fireEvent.click(
+      runRow("data-mcp-run", AWAITING).querySelector(
+        "[data-mcp-run-confirm]",
+      ) as HTMLButtonElement,
+    );
+    await waitFor(() => expect(runtime.refresh).toHaveBeenCalledOnce());
+    expect(lastCall()).toEqual({
+      url: `/api/mcp-control/runs/${AWAITING}/confirm`,
+      method: "POST",
+      credentials: "same-origin",
+      body: { expectedSealHash: SEAL },
+    });
+    expect(screen.getByRole("status").textContent).toContain("已确认");
+  });
+
+  it("cancels a waiting run and a stalled one by its own route", async () => {
+    for (const [attribute, id] of [
+      ["data-mcp-run", AWAITING],
+      ["data-mcp-stalled-run", STALLED],
+    ] as const) {
+      runtime.refresh.mockReset();
+      fireEvent.click(
+        runRow(attribute, id).querySelector(
+          "[data-mcp-run-cancel]",
+        ) as HTMLButtonElement,
+      );
+      await waitFor(() => expect(runtime.refresh).toHaveBeenCalledOnce());
+      expect(lastCall()).toMatchObject({
+        url: `/api/mcp-control/runs/${id}/cancel`,
+        method: "POST",
+        credentials: "same-origin",
+      });
+    }
+  });
+
+  it("names a run's refusal and does not re-read", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ error: "SEAL_HASH_MISMATCH" }, { status: 409 }),
+    );
+    fireEvent.click(
+      runRow("data-mcp-run", AWAITING).querySelector(
+        "[data-mcp-run-confirm]",
+      ) as HTMLButtonElement,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "和页面显示的不一致",
+      ),
+    );
+    expect(runtime.refresh).not.toHaveBeenCalled();
   });
 });

@@ -31,16 +31,20 @@ import type {
   PublishingSnapshotPage,
   PublishingUploadResult,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
   SavePublishingDraftCommand,
   WorkSubmissionCommand,
   WorkSubmissionReceipt,
   WorkSubmissionResult,
+  WorkTimelineEntryCommand,
+  WorkTimelineEntryResult,
   WorkVisibilityCommand,
   WorkVisibilityResult,
 } from "@moya/contracts";
 import type { PublishingMediaProcessorPort } from "../ports/publishing-media-processor-port.js";
+import type { PublishingDirectUploadService } from "./publishing-direct-upload-service.js";
 import type {
   PublishingMediaByteRange,
   PublishingMediaReadResult,
@@ -328,6 +332,7 @@ export type PublishingComponentUploadOutcome =
 export interface WorkPublishingServiceOptions {
   /** Private media bytes; without it uploads and media reads are unavailable. */
   readonly store?: PublishingMediaStorePort | undefined;
+  readonly directUploads?: PublishingDirectUploadService | undefined;
   /** Derivative processing; without it no media item is accepted. */
   readonly processor?: PublishingMediaProcessorPort | undefined;
   /** Shared with a worker in the same process; a private one otherwise. */
@@ -365,6 +370,7 @@ const positiveMilliseconds = (value: number, name: string): number => {
 export class WorkPublishingService {
   readonly transfers: PublishingTransferRegistry;
   readonly transferPolicy: PublishingTransferPolicy;
+  readonly directUploads: PublishingDirectUploadService | undefined;
   private readonly store: PublishingMediaStorePort | undefined;
   private readonly processor: PublishingMediaProcessorPort | undefined;
   private readonly clock: () => Date;
@@ -376,6 +382,7 @@ export class WorkPublishingService {
   ) {
     this.store = options.store;
     this.processor = options.processor;
+    this.directUploads = this.acceptsMedia ? options.directUploads : undefined;
     this.transfers = options.transfers ?? new PublishingTransferRegistry();
     this.clock = options.clock ?? (() => new Date());
     this.logger = options.logger ?? console;
@@ -516,6 +523,14 @@ export class WorkPublishingService {
     return this.port.setVisibility(actorId, workId, command, this.clock());
   }
 
+  setTimelineEntry(
+    actorId: string,
+    workId: string,
+    command: WorkTimelineEntryCommand,
+  ): Promise<WorkTimelineEntryResult> {
+    return this.port.setTimelineEntry(actorId, workId, command, this.clock());
+  }
+
   createSession(
     actorId: string,
     command: CreatePublishingSessionCommand,
@@ -598,7 +613,7 @@ export class WorkPublishingService {
     actorId: string,
     itemId: string,
     role: MediaComponentRole,
-    command: PublishingCommandIdentity,
+    command: ResetMediaComponentCommand,
   ): Promise<PublishingMediaItem> {
     this.mediaStore();
     const before = this.transfers.mark();

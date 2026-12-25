@@ -17,18 +17,6 @@ export const ADMIN_MCP_NATIVE_TOOLS = [
   "admin_execute_irreversible",
 ] as const;
 
-/** The local stdio process beside the client. It never runs on the server. */
-export const ADMIN_MCP_COMPANION_TOOLS = [
-  "files_upload",
-  "files_download",
-  "files_import",
-  "files_status",
-  "files_render_preview",
-  "files_master_plan",
-  "files_master_attach",
-  "files_account_provision",
-] as const;
-
 /**
  * Every op an `ai_operator` key can name, as family plus existing endpoint name
  * (admin-mcp-completion-v1 section 5). adminOpMeta in apps/admin is a
@@ -81,6 +69,13 @@ export const ADMIN_OP_NAMES = [
   "community.read-publishing-jobs",
   "community.retry-publishing-job",
   "community.abandon-publishing-job",
+  "community.read-timeline",
+  "community.read-timeline-summary",
+  "community.create-timeline-entry",
+  "community.update-timeline-entry",
+  "community.reorder-timeline",
+  "community.read-timeline-posts",
+  "community.set-timeline-post",
   // editorial/endpoints.ts, every route.
   "editorial.owner-drafts",
   "editorial.owner-history",
@@ -128,6 +123,7 @@ export const ADMIN_OP_NAMES = [
   "list.invitations",
   "list.masters",
   "list.runs",
+  "list.relations",
   // CMS, on the Local API.
   "catalog.publish",
   "catalog.withdraw",
@@ -145,8 +141,13 @@ export const ADMIN_OP_NAMES = [
   "collection.restore",
   "collection.duplicate",
   "media.register_existing",
-  "media.register_upload",
   "media.update_metadata",
+  "media.ingest_start",
+  "media.ingest_complete",
+  "media.ingest_abandon",
+  "media.ingest_verify",
+  "relation.create",
+  "relation.delete",
   "document.lock_takeover",
   "document.lock_release",
   "catalog_search.status",
@@ -157,11 +158,9 @@ export const ADMIN_OP_NAMES = [
   "ops.invitation.revoke",
   "ops.access.revoke",
   "ops.access.restore",
-  "ops.account.provision",
   "ops.master.candidates",
   "ops.master.status",
   "ops.master.guard",
-  "ops.master.attach",
   "ops.master.attach_existing",
   "ops.master.requeue",
   "ops.master.set_limit",
@@ -179,4 +178,18 @@ export const ADMIN_OP_NAMES = [
 
 export type AdminOpName = (typeof ADMIN_OP_NAMES)[number];
 export type AdminMcpNativeTool = (typeof ADMIN_MCP_NATIVE_TOOLS)[number];
-export type AdminMcpCompanionTool = (typeof ADMIN_MCP_COMPANION_TOOLS)[number];
+
+/** An op's earlier name, and the op that now answers it. Dates are UTC days. */
+export interface AdminOpAlias {
+  readonly use: AdminOpName;
+  readonly since: string;
+  readonly until: string;
+}
+
+/**
+ * Renamed ops, by their earlier name (extensibility plan 2.8). Until `until` that name
+ * runs `use` and the answer says so in meta.deprecated; after it the name answers
+ * OP_RETIRED with `use`. A row stays once retired, so an earlier name is never answered
+ * as a typo. The window is at least 30 days and one Production release, the longer.
+ */
+export const ADMIN_OP_ALIASES: Readonly<Record<string, AdminOpAlias>> = {};

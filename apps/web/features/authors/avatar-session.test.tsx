@@ -585,7 +585,16 @@ it("shares the viewer's own avatar for small slots as its smallest rendition", a
       ...profile,
       avatar: { ...media, renditions: [rendition(128), rendition(512)] },
     });
-  await focus();
+  // A passive focus keeps the own-profile read; a new load reads again.
+  await act(async () => root.unmount());
+  root = createRoot(node);
+  await act(async () =>
+    root.render(
+      <AuthorProvider signInHref="/dev/community">
+        <Harness />
+      </AuthorProvider>,
+    ),
+  );
   expect(node.querySelector("output")?.getAttribute("data-shared-avatar")).toBe(
     `${media.src}/avatar-128`,
   );

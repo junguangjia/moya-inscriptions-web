@@ -13,6 +13,7 @@ export interface AuthorDialogNavigationHandle {
 export const AuthorDialog = ({
   title,
   titleContent,
+  active = true,
   onBack,
   navigationDepth,
   navigationRef,
@@ -28,6 +29,8 @@ export const AuthorDialog = ({
 }: {
   title: string;
   titleContent?: ReactNode;
+  /** Leave the native modal and its history closed while keeping children mounted. */
+  active?: boolean;
   /** Restore the local view represented by the given child depth. */
   onBack?: ((targetDepth: number) => void) | undefined;
   /** Opt in to browser history for local child pages; the modal root is zero. */
@@ -84,6 +87,7 @@ export const AuthorDialog = ({
       window.confirm("更改尚未保存，放弃这些更改？"));
   const close = () => {
     if (
+      !active ||
       consumed.current ||
       pending.current ||
       closeApproved.current ||
@@ -99,7 +103,7 @@ export const AuthorDialog = ({
     } else latest.current.onClose();
   };
   const back = () => {
-    if (consumed.current) return;
+    if (!active || consumed.current) return;
     // Preserve older callers whose local Back is deliberately not a child page.
     if (latest.current.navigationDepth === undefined && latest.current.onBack) {
       if (latest.current.dismissible) latest.current.onBack(0);
@@ -116,14 +120,22 @@ export const AuthorDialog = ({
   };
   useImperativeHandle(navigationRef, () => ({ back }));
   useEffect(() => {
+    if (!active) return;
     const dialog = ref.current;
     dialog?.showModal();
     const releaseViewport =
       dialog?.open === true ? acquireDesktopViewportScrollLock() : () => {};
     const marker = id.current;
     const run = ++generation.current;
+    const ownsEntry = window.history.state?.phase4Dialog === marker;
+    historyDepth.current = ownsEntry
+      ? Math.max(0, Number(window.history.state.phase4DialogDepth) || 0)
+      : 0;
     consumed.current = false;
-    if (window.history.state?.phase4Dialog !== marker)
+    closeApproved.current = false;
+    stepApproved.current = false;
+    pending.current = false;
+    if (!ownsEntry)
       window.history[
         window.history.state?.phase4Dialog ? "replaceState" : "pushState"
       ](
@@ -205,9 +217,9 @@ export const AuthorDialog = ({
         else window.history.back();
       });
     };
-  }, []);
+  }, [active]);
   useEffect(() => {
-    if (navigationDepth === undefined || consumed.current) return;
+    if (!active || navigationDepth === undefined || consumed.current) return;
     const depth = Math.max(0, navigationDepth);
     if (depth > historyDepth.current) {
       for (let next = historyDepth.current + 1; next <= depth; next++) {
@@ -227,14 +239,15 @@ export const AuthorDialog = ({
       stepApproved.current = true;
       window.history.go(depth - historyDepth.current);
     }
-  }, [navigationDepth]);
+  }, [active, navigationDepth]);
   useEffect(() => {
-    if (closeRequested) close();
-  }, [closeRequested]);
+    if (active && closeRequested) close();
+  }, [active, closeRequested]);
   return (
     <dialog
       ref={ref}
       className={`phase4-dialog ${className ?? ""}`}
+      hidden={!active}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();

@@ -96,11 +96,8 @@ const taskGraph = (task: string, filters: string[]) => {
 };
 
 describe("PostgreSQL preparation shares ordinary test build hashes", () => {
-  it("retains all eleven dependency builds inside the existing verification plan", async () => {
-    const filters = [
-      "@moya/backend-production...",
-      "@moya/catalog-importer...",
-    ];
+  it("retains all ten dependency builds inside the existing verification plan", async () => {
+    const filters = ["@moya/backend-production..."];
     const graph = taskGraph("test", ["@moya/tests"]);
     const preparation = taskGraph("build", filters);
     expect([...preparation.keys()].sort()).toEqual(
@@ -109,7 +106,6 @@ describe("PostgreSQL preparation shares ordinary test build hashes", () => {
         "@moya/api#build",
         "@moya/backend-production#build",
         "@moya/backend-runtime#build",
-        "@moya/catalog-importer#build",
         "@moya/catalog-postgres#build",
         "@moya/community-postgres#build",
         "@moya/contracts#build",
@@ -188,10 +184,7 @@ describe("ordinary tests and production task boundaries", () => {
     expect(graph.has("admin#build")).toBe(false);
     expect(graph.has("web#build")).toBe(false);
 
-    const filters = [
-      "@moya/backend-production...",
-      "@moya/catalog-importer...",
-    ];
+    const filters = ["@moya/backend-production..."];
     const preparation = taskGraph("build", filters);
     for (const [id, task] of preparation) {
       expect(task.hash).toMatch(/^[a-f0-9]{16}$/);
@@ -255,7 +248,7 @@ describe("bounded daily browser selection", () => {
       ["README.md", "docs/governance/OWNER-DEVELOPMENT-CONSTITUTION.md"],
       "none",
     ],
-    [["services/catalog-importer/src/cli.ts"], "smoke"],
+    [["services/catalog-postgres/src/index.ts"], "smoke"],
     [["tests/unit/backend/parser.test.ts"], "smoke"],
     [["apps/web/app/page.tsx"], "smoke"],
     [["packages/contracts/src/catalog.ts"], "smoke"],
@@ -263,7 +256,7 @@ describe("bounded daily browser selection", () => {
     [["docs/design-system/assets/card.svg"], "smoke"],
     [["pnpm-lock.yaml"], "smoke"],
     [[".github/workflows/ci.yml"], "smoke"],
-    [["README.md", "services/catalog-importer/src/cli.ts"], "smoke"],
+    [["README.md", "services/catalog-postgres/src/index.ts"], "smoke"],
     [["unknown.ts"], "smoke"],
   ])("%j => %s for both PR and main", (paths, expected) => {
     for (const event of ["pull_request", "push"])

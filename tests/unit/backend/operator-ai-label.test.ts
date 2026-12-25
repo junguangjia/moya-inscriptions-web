@@ -8,6 +8,7 @@ import {
   startServer,
   stopServer,
 } from "@moya/backend-runtime";
+import { AI_OPERATOR_REQUEST_ID_HEADER } from "@moya/contracts/internal/admin-mcp";
 import { MappedStorageUrlResolver } from "@moya/image";
 import { handleOperatorRequest } from "@moya/backend-runtime/internal/community-operator";
 import type { OperatorRouteDependencies } from "@moya/backend-runtime/internal/community-operator";
@@ -48,6 +49,9 @@ const start = async () => {
   const threadService = {
     operatorCreate: vi.fn(async () => ({})),
   };
+  const timelineService = {
+    operatorCreate: vi.fn(async () => ({})),
+  };
   const directMessageService = {
     operatorRead: vi.fn(async () => ({})),
   };
@@ -58,6 +62,7 @@ const start = async () => {
     moderationService: {},
     aiServices: { moderationService: {} },
     threadService,
+    timelineService,
     directMessageService,
     contentOperatorPort,
     operatorCredential: ownerToken,
@@ -87,7 +92,13 @@ const start = async () => {
     );
     expect(response.status, route).toBe(200);
   };
-  return { post, threadService, directMessageService, contentOperatorPort };
+  return {
+    post,
+    threadService,
+    timelineService,
+    directMessageService,
+    contentOperatorPort,
+  };
 };
 
 describe("the label the operator services are handed", () => {
@@ -99,6 +110,11 @@ describe("the label the operator services are handed", () => {
     const command = { requestId: randomUUID() };
     await backend.post(token, "threads", command);
     expect(backend.threadService.operatorCreate).toHaveBeenCalledWith(
+      label,
+      command,
+    );
+    await backend.post(token, "timeline-entries", command);
+    expect(backend.timelineService.operatorCreate).toHaveBeenCalledWith(
       label,
       command,
     );
@@ -166,6 +182,8 @@ describe("the service factory per label", () => {
         headers: {
           authorization: `Bearer ${token}`,
           "content-type": "application/json",
+          // The Owner's routes read no key, and AI's keyed ones need one.
+          [AI_OPERATOR_REQUEST_ID_HEADER]: randomUUID(),
         },
         body: JSON.stringify(body),
       });

@@ -9,6 +9,7 @@ import {
   CommunityNotFoundError,
   CommunityContentOperatorService,
   isCommunityConflictError,
+  isCommunityIdempotencyConflictError,
   isCommunityInputError,
   isCommunityNotFoundError,
   isCommunityReadTimedOutError,
@@ -39,30 +40,38 @@ import {
   AI_OPERATOR_RUN_HEADER,
   aiOperatorRouteFor,
   aiOperatorRouteId,
+  isAiRunHeader,
   SELF_ONLY_OWNER_REVIEW,
   type AiOperatorCredential,
   type AiOperatorReader,
 } from "@moya/contracts/internal/admin-mcp";
 
-import { aiInputRefusal, handleAiOperatorRead } from "./ai-operator.js";
+import {
+  aiCommentReceipt,
+  aiInputRefusal,
+  aiPolicyReceipt,
+  aiRecordRefusal,
+  aiUserReceipt,
+  featuringSelfOnly,
+  handleAiOperatorRead,
+} from "./ai-operator.js";
 import { deliverPublishingMedia } from "./publishing-media-read.js";
 import { JsonBodyError, readJsonBody } from "../http/json-body.js";
 import { sendJson } from "../http/json-response.js";
 import { sendCommentJson } from "../http/comment-json-response.js";
 import { failureLabel } from "../http/request-boundary.js";
 import { collectTransportQuery } from "../http/transport-query.js";
-import { handleAgentRequest } from "./agent-handler.js";
 import { handlePublishingOperatorRequest } from "./work-publishing-handler.js";
 import {
   handleFeedbackOperatorRequest,
   handleFeedbackOperatorImageRequest,
 } from "./feedback-handler.js";
 import { handleThreadOperatorRequest } from "./thread-handler.js";
+import { handleTimelineOperatorRequest } from "./timeline-handler.js";
 import { handleDirectMessageOperatorRequest } from "./direct-message-handler.js";
 import { handleArticlePublicationOperatorRequest } from "./article-publication-operator-handler.js";
 
 import type {
-  AgentAdministrationService,
   ArticlePublicationOperatorService,
   CommunityContentOperatorPort,
   DiscussionPort,
@@ -70,6 +79,7 @@ import type {
   DirectMessageService,
   PublishingOperatorService,
   ThreadService,
+  TimelineOperatorService,
   FeedbackService,
 } from "@moya/api";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -110,10 +120,10 @@ export interface OperatorRouteDependencies extends OperatorLabelledServices {
     (() => Promise<CatalogRenderBacklogReport>) | undefined;
   readonly contentOperatorPort?: CommunityContentOperatorPort | undefined;
   readonly discussionPort?: DiscussionPort | undefined;
-  /** Agent administration (Development only); absent leaves agent/* unrouted. */
-  readonly agentAdministrationService?: AgentAdministrationService | undefined;
   /** Threads (content-community-completion-v1, Development only); absent leaves threads/* unrouted. */
   readonly threadService?: ThreadService | undefined;
+  /** Home timeline rows (home-timeline-v1); absent leaves timeline-* unrouted. */
+  readonly timelineService?: TimelineOperatorService | undefined;
   readonly feedbackService?: FeedbackService | undefined;
   /** DM moderation (content-community-completion-v1, Development only). */
   readonly directMessageService?: DirectMessageService | undefined;
@@ -174,8 +184,8 @@ export const resolveOperatorActor = (
 
 /**
  * What stands between an AI credential and a route. Default deny: only a row of
- * the route table naming this credential passes, so `agent/*` refuses on every AI
- * credential. No sensitive category is provisioned on this path yet, so a sensitive
+ * the route table naming this credential passes, so an unlisted or retired path
+ * refuses on every AI credential. No sensitive category is provisioned on this path yet, so a sensitive
  * row refuses, binary routes included.
  */
 export const aiOperatorRefusal = (
@@ -190,9 +200,10 @@ export const aiOperatorRefusal = (
   );
   if (route === undefined || !route.credentials.includes(credential))
     return "AI_ROUTE_FORBIDDEN";
+  // Only a run id passes: a header any caller could fill with a word is no run.
   if (
     route.klass === "irreversible" &&
-    !request.headers[AI_OPERATOR_RUN_HEADER]
+    !isAiRunHeader(request.headers[AI_OPERATOR_RUN_HEADER])
   )
     return "AI_RUN_REQUIRED";
   if (route.klass.startsWith("sensitive:")) return "SENSITIVE_SWITCH_OFF";
@@ -212,6 +223,10 @@ const sendFailure = (response: ServerResponse, error: unknown): void => {
   }
   if (isCommunityNotFoundError(error)) {
     sendOperatorError(response, 404, "NOT_FOUND");
+    return;
+  }
+  if (isCommunityIdempotencyConflictError(error)) {
+    sendOperatorError(response, 409, "IDEMPOTENCY_CONFLICT");
     return;
   }
   if (isCommunityConflictError(error)) {
@@ -249,13 +264,6 @@ const numericQuery = (value: unknown): number | undefined => {
   return Number(value);
 };
 
-const stringQuery = (value: unknown): string | undefined => {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string")
-    throw new CommunityInputError("Operator query is invalid");
-  return value;
-};
-
 /** A malformed percent escape is a missing subject, never a 500. */
 const decodeSegment = (segment: string): string | undefined => {
   try {
@@ -270,20 +278,25 @@ const queryOf = (request: IncomingMessage) =>
     new URL(request.url ?? "/", "http://request.invalid").searchParams,
   );
 
-const withDefined = <Value>(
-  entries: readonly (readonly [string, Value | undefined])[],
-): Record<string, Value> =>
-  Object.fromEntries(
-    entries.filter(
-      (entry): entry is readonly [string, Value] => entry[1] !== undefined,
-    ),
-  );
+/**
+ * The whole query, as the service's strict schema reads it: a key no schema knows is
+ * refused there, never dropped here, so a filter the Owner set always reaches the SQL.
+ * Only the page numbers are read as numbers first.
+ */
+const pagedQueryOf = (request: IncomingMessage) => {
+  const { page, pageSize, ...query } = queryOf(request);
+  return {
+    ...query,
+    ...(page === undefined ? {} : { page: numericQuery(page) }),
+    ...(pageSize === undefined ? {} : { pageSize: numericQuery(pageSize) }),
+  };
+};
 
 /**
  * Routes, all behind the operator credential:
  *   GET  /internal/community/publication-policy
  *   PUT  /internal/community/publication-policy
- *   GET  /internal/community/comments?moderation&kind&catalogId&search&order&page&pageSize
+ *   GET  /internal/community/comments?moderation&kind&catalogId&search&authorId&from&to&order&page&pageSize
  *   POST /internal/community/comments/moderation          (selected items, bounded)
  *   GET  /internal/community/comments/{id}                (detail with context)
  *   GET  /internal/community/comments/{id}/analysis       (advisory state only)
@@ -292,6 +305,7 @@ const withDefined = <Value>(
  *   GET  /internal/community/moderation-events?subjectId&action&page&pageSize
  *   GET  /internal/community/summary?range
  *   …    /internal/community/publishing/*                  (work-publishing-handler.ts)
+ *   …    /internal/community/timeline-*                    (timeline-handler.ts)
  * The subject id always travels in the route; a body carries the command only.
  */
 export const handleOperatorRequest = async (
@@ -314,8 +328,8 @@ export const handleOperatorRequest = async (
     aiCredentials,
     contentOperatorPort,
     discussionPort,
-    agentAdministrationService,
     threadService,
+    timelineService,
     feedbackService,
     directMessageService,
   }: OperatorRouteDependencies,
@@ -381,11 +395,12 @@ export const handleOperatorRequest = async (
           return;
         }
         const id = decodeSegment(aiOperatorRouteId(route, pathname) ?? "");
-        if (
-          id !== undefined &&
-          (await aiOperatorReader.isSelfOnly(route.selfOnly, id))
-        ) {
-          sendOperatorError(response, 403, SELF_ONLY_OWNER_REVIEW);
+        const refusal =
+          id === undefined
+            ? null
+            : await aiRecordRefusal(request, route, id, aiOperatorReader);
+        if (refusal !== null) {
+          sendOperatorError(response, 403, refusal);
           return;
         }
       }
@@ -455,6 +470,7 @@ export const handleOperatorRequest = async (
         response,
         pathname,
         reportingService,
+        actor.label === AI_OPERATOR_LABEL,
       );
       return;
     }
@@ -544,19 +560,9 @@ export const handleOperatorRequest = async (
       ))
     )
       return;
-    // Every operator route family, including the Agent, publishing, direct-
-    // message and Thread handlers, runs inside this boundary: an error they do
-    // not map themselves becomes a bounded operator failure for this request.
-    if (
-      agentAdministrationService !== undefined &&
-      (await handleAgentRequest(
-        request,
-        response,
-        pathname,
-        agentAdministrationService,
-      ))
-    )
-      return;
+    // Every operator route family, including the publishing, direct-message
+    // and Thread handlers, runs inside this boundary: an error they do not map
+    // themselves becomes a bounded operator failure for this request.
     if (
       publishingOperatorService !== undefined &&
       (await handlePublishingOperatorRequest(
@@ -585,6 +591,17 @@ export const handleOperatorRequest = async (
         response,
         pathname,
         threadService,
+        actor.label,
+      ))
+    )
+      return;
+    if (
+      timelineService !== undefined &&
+      (await handleTimelineOperatorRequest(
+        request,
+        response,
+        pathname,
+        timelineService,
         actor.label,
       ))
     )
@@ -636,11 +653,18 @@ export const handleOperatorRequest = async (
         return;
       }
       if (pathname === "/internal/community/featured" && method === "PUT") {
-        sendJson(
-          response,
-          200,
-          await operatorService.setFeatured(await commandBody()),
-        );
+        const command = await commandBody();
+        if (actor.label === AI_OPERATOR_LABEL) {
+          if (aiOperatorReader === undefined) {
+            sendOperatorError(response, 503, "OPERATOR_UNAVAILABLE");
+            return;
+          }
+          if (await featuringSelfOnly(command, aiOperatorReader)) {
+            sendOperatorError(response, 403, SELF_ONLY_OWNER_REVIEW);
+            return;
+          }
+        }
+        sendJson(response, 200, await operatorService.setFeatured(command));
         return;
       }
       if (
@@ -750,11 +774,15 @@ export const handleOperatorRequest = async (
         return;
       }
       if (method === "PUT") {
+        const command = await readJsonBody(request);
         sendJson(
           response,
           200,
           await moderationService.setPublicationPolicy(
-            await readJsonBody(request),
+            command,
+            actor.label === AI_OPERATOR_LABEL
+              ? aiPolicyReceipt(request, command)
+              : undefined,
           ),
         );
         return;
@@ -768,27 +796,11 @@ export const handleOperatorRequest = async (
         methodNotAllowed();
         return;
       }
-      const query = queryOf(request);
       sendCommentJson(
         request,
         response,
         200,
-        await moderationService.readComments({
-          ...withDefined([
-            ["moderation", stringQuery(query.moderation)],
-            ["kind", stringQuery(query.kind)],
-            ["catalogId", stringQuery(query.catalogId)],
-            ["search", stringQuery(query.search)],
-            ["authorId", stringQuery(query.authorId)],
-            ["from", stringQuery(query.from)],
-            ["to", stringQuery(query.to)],
-            ["order", stringQuery(query.order)],
-          ]),
-          ...withDefined([
-            ["page", numericQuery(query.page)],
-            ["pageSize", numericQuery(query.pageSize)],
-          ]),
-        }),
+        await moderationService.readComments(pagedQueryOf(request)),
       );
       return;
     }
@@ -813,20 +825,10 @@ export const handleOperatorRequest = async (
         methodNotAllowed();
         return;
       }
-      const query = queryOf(request);
       sendJson(
         response,
         200,
-        await moderationService.readModerationEvents({
-          ...withDefined([
-            ["subjectId", stringQuery(query.subjectId)],
-            ["action", stringQuery(query.action)],
-          ]),
-          ...withDefined([
-            ["page", numericQuery(query.page)],
-            ["pageSize", numericQuery(query.pageSize)],
-          ]),
-        }),
+        await moderationService.readModerationEvents(pagedQueryOf(request)),
       );
       return;
     }
@@ -836,13 +838,10 @@ export const handleOperatorRequest = async (
         methodNotAllowed();
         return;
       }
-      const query = queryOf(request);
       sendJson(
         response,
         200,
-        await moderationService.readSummary(
-          withDefined([["range", stringQuery(query.range)]]),
-        ),
+        await moderationService.readSummary(queryOf(request)),
       );
       return;
     }
@@ -888,12 +887,16 @@ export const handleOperatorRequest = async (
         methodNotAllowed();
         return;
       }
+      const command = requireHumanModerationReason(await readJsonBody(request));
       sendJson(
         response,
         200,
         await moderationService.moderateComment(
           id.data,
-          requireHumanModerationReason(await readJsonBody(request)),
+          command,
+          actor.label === AI_OPERATOR_LABEL
+            ? aiCommentReceipt(request, id.data, command)
+            : undefined,
         ),
       );
       return;
@@ -916,12 +919,16 @@ export const handleOperatorRequest = async (
         sendOperatorError(response, 404, "NOT_FOUND");
         return;
       }
+      const command = requireHumanModerationReason(await readJsonBody(request));
       sendJson(
         response,
         200,
         await moderationService.moderateUser(
           id.data,
-          requireHumanModerationReason(await readJsonBody(request)),
+          command,
+          actor.label === AI_OPERATOR_LABEL
+            ? aiUserReceipt(request, id.data, command)
+            : undefined,
         ),
       );
       return;

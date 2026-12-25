@@ -1,5 +1,11 @@
 # P2-02 remote HTTPS Pilot
 
+> **Retired — historical record only.** The Pilot CLI
+> (`pilot prepare|apply|media`), the Backend's Pilot configuration and the
+> `MOYA_PILOT_*` variables were removed on 2026-11-29 with the catalog-import
+> protocol (Issue #426); the Backend now refuses those variables. The commands
+> below no longer exist. `infra/pilot/` is kept until a separate cleanup.
+
 This is a bounded non-production deployment of the existing Web, production
 backend composition, PostgreSQL and the frozen twenty COS objects. The Owner's
 2026-09-06 remote Pilot instruction supplies this scope. It supersedes the
@@ -203,7 +209,7 @@ local file. Deliver it to the server only over the verified SSH connection and
 produce a password hash readable by root and the Nginx worker group. Do not put
 the password in argv, command history, URLs, logs or chat. The Owner reads the
 local file privately and transfers it through their password manager. This is a
-separate identity from COS API/operator credentials. Nginx Basic authentication
+separate identity from COS API/operator credentials. The Nginx `auth_basic` gate
 protects every permitted HTTPS page, static asset, status page and same-origin
 API. Strip `Authorization` and `Proxy-Authorization` before forwarding. The
 existing Web and backend listeners remain on loopback.
@@ -364,7 +370,7 @@ References:
 [HTTP-01 challenge](https://letsencrypt.org/docs/challenge-types/),
 [Validation firewall requirements](https://letsencrypt.org/docs/integration-guide/#firewall-configuration),
 [End of expiry emails](https://letsencrypt.org/2025/01/22/ending-expiration-emails),
-[Nginx Basic authentication](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html),
+[Nginx auth_basic module](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html),
 [Nginx proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html),
 [PostgreSQL pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html),
 [PostgreSQL pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html).

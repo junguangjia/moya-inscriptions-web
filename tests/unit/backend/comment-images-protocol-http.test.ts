@@ -7,6 +7,7 @@ import {
   startServer,
   stopServer,
 } from "@moya/backend-runtime";
+import type { DiscussionTarget } from "@moya/contracts";
 import { handleOperatorRequest } from "@moya/backend-runtime/internal/community-operator";
 import type {
   AuthorCommunityService,
@@ -102,7 +103,10 @@ describe("comment response capability negotiation", () => {
     }));
     const service = {
       discussion: {
-        readDiscussion: async () => page,
+        readDiscussion: async (subject: DiscussionTarget) => ({
+          ...page,
+          items: [{ ...root, target: subject }],
+        }),
         readDiscussionReplies: async () => ({ ...page, items: [item] }),
         submitDiscussion: submit,
       },
@@ -181,6 +185,19 @@ describe("comment response capability negotiation", () => {
         version === "1",
       );
     }
+    const articleId = `article-${"e".repeat(32)}`;
+    const article = await fetch(
+      `${base}/v1/community/discussion/article/${articleId}`,
+      {
+        headers: negotiation("1"),
+      },
+    );
+    expect(article.status).toBe(200);
+    expect(await article.json()).toMatchObject({
+      items: [
+        { target: { type: "article", id: articleId }, images: item.images },
+      ],
+    });
     expect(item.text).toBe("");
     expect(submit).toHaveBeenCalledTimes(2);
     expect(

@@ -1,6 +1,7 @@
 import {
   requireHumanModerationReason,
   isCommunityConflictError,
+  isCommunityIdempotencyConflictError,
   isCommunityInputError,
   isCommunityNotFoundError,
   isCommunityStoreUnavailableError,
@@ -8,6 +9,7 @@ import {
   parseWorkPublishingSegment as segment,
 } from "@moya/api";
 import { workPublishingFailureCodeSchema } from "@moya/contracts/schemas";
+import { PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES } from "@moya/contracts/publishing-direct-upload-protocol";
 
 import { sendApiError } from "../http/api-error-response.js";
 import { JsonBodyError, readJsonBody } from "../http/json-body.js";
@@ -131,6 +133,62 @@ export const handleWorkPublishingRequest = async (
       requireActor();
       noQuery();
       reply(await service.limits());
+      return;
+    }
+
+    if (method === "GET" && route === "direct-upload-capabilities") {
+      requireActor();
+      noQuery();
+      reply(
+        service.directUploads === undefined
+          ? { available: false }
+          : {
+              available: true,
+              preferredPartBytes: PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+            },
+      );
+      return;
+    }
+    if (
+      resource === "direct-uploads" &&
+      (segments.length === 2 ||
+        (segments.length === 3 && (leaf === "parts" || leaf === "complete"))) &&
+      method === "POST"
+    ) {
+      const actor = requireActor();
+      const direct = service.directUploads;
+      if (direct === undefined) throw new MediaUnavailable();
+      const component = segment("componentId", id);
+      noQuery();
+      const requestBody = await readJsonBody(request, 1024);
+      switch (leaf) {
+        case "parts":
+          reply(
+            await direct.sign(
+              actor,
+              component,
+              command("signDirectUploadPart", requestBody),
+            ),
+          );
+          break;
+        case "complete":
+          reply(
+            await direct.complete(
+              actor,
+              component,
+              command("completeDirectUpload", requestBody),
+            ),
+          );
+          break;
+        default:
+          reply(
+            await direct.start(
+              actor,
+              component,
+              command("startDirectUpload", requestBody),
+            ),
+          );
+      }
       return;
     }
 
@@ -272,6 +330,19 @@ export const handleWorkPublishingRequest = async (
         );
         return;
       }
+      // timeline-posts-v1: attach, move or detach the work's timeline entry.
+      if (method === "POST" && leaf === "timeline-entry") {
+        const actor = requireActor();
+        const workId = segment("workId", id);
+        reply(
+          await service.setTimelineEntry(
+            actor,
+            workId,
+            command("timelineEntry", await body()),
+          ),
+        );
+        return;
+      }
     }
 
     if (resource === "sessions" && method === "POST") {
@@ -401,7 +472,7 @@ export const handleWorkPublishingRequest = async (
             actor,
             itemId,
             role,
-            command("requestIdentity", await body()),
+            command("resetComponent", await body()),
           ),
         );
         return;
@@ -634,6 +705,8 @@ export const handlePublishingOperatorRequest = async (
       sendOperatorError(response, 400, "INVALID_COMMAND");
     else if (isCommunityNotFoundError(error))
       sendOperatorError(response, 404, "NOT_FOUND");
+    else if (isCommunityIdempotencyConflictError(error))
+      sendOperatorError(response, 409, "IDEMPOTENCY_CONFLICT");
     else if (isCommunityConflictError(error))
       sendOperatorError(response, 409, "STATE_CONFLICT");
     else if (isCommunityInputError(error))

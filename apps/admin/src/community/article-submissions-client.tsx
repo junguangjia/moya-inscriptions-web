@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -34,6 +35,8 @@ export const ArticleSubmissionsQueueClient = () => {
   const pathname = usePathname();
   const router = useRouter();
   const { openModal, closeModal } = useModal();
+  // A reviewer reads the queue; approve, reject and their reason are the Owner's.
+  const readOnly = useReadOnly();
   const rawCursor = params.get("cursor");
   const cursor =
     rawCursor !== null && /^[A-Za-z0-9_-]{1,512}$/u.test(rawCursor)
@@ -138,7 +141,7 @@ export const ArticleSubmissionsQueueClient = () => {
   }, [item, revision]);
 
   const decide = async (decision: Decision) => {
-    if (lock.current) return;
+    if (lock.current || readOnly) return;
     lock.current = true;
     setBusy(true);
     try {
@@ -178,6 +181,7 @@ export const ArticleSubmissionsQueueClient = () => {
   };
   const ask = (action: ModerateArticlePendingCommand["action"]) => {
     if (
+      readOnly ||
       detail === null ||
       reason === null ||
       busy ||
@@ -234,7 +238,7 @@ export const ArticleSubmissionsQueueClient = () => {
       {notice === null ? null : (
         <p className={styles.notice} role="status">
           {notice}
-          {retry === null ? null : (
+          {retry === null || readOnly ? null : (
             <button
               type="button"
               disabled={busy}
@@ -331,88 +335,97 @@ export const ArticleSubmissionsQueueClient = () => {
                   candidate={detail}
                   onAvailabilityChange={setPreviewReady}
                 />
-                <ModerationReasonInput
-                  label="文章审核理由（必填）"
-                  value={reasonDraft}
-                  onChange={setReasonDraft}
-                  disabled={busy || retry !== null}
-                />
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.actionButton}
-                    data-primary="true"
-                    disabled={
-                      busy || retry !== null || !previewReady || reason === null
-                    }
-                    onClick={() => ask("approve")}
-                  >
-                    通过并公开…
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.actionButton}
-                    data-danger="true"
-                    disabled={busy || retry !== null || reason === null}
-                    onClick={() => ask("reject")}
-                  >
-                    拒绝…
-                  </button>
-                </div>
+                {readOnly ? null : (
+                  <>
+                    <ModerationReasonInput
+                      label="文章审核理由（必填）"
+                      value={reasonDraft}
+                      onChange={setReasonDraft}
+                      disabled={busy || retry !== null}
+                    />
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className={styles.actionButton}
+                        data-primary="true"
+                        disabled={
+                          busy ||
+                          retry !== null ||
+                          !previewReady ||
+                          reason === null
+                        }
+                        onClick={() => ask("approve")}
+                      >
+                        通过并公开…
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.actionButton}
+                        data-danger="true"
+                        disabled={busy || retry !== null || reason === null}
+                        onClick={() => ask("reject")}
+                      >
+                        拒绝…
+                      </button>
+                    </div>
+                  </>
+                )}
               </>
             )}
           </aside>
         )}
       </div>
-      <ConfirmationModal
-        modalSlug={CONFIRM}
-        heading={
-          confirmation?.command.action === "reject"
-            ? "确认拒绝作者文章"
-            : "确认通过作者文章"
-        }
-        cancelLabel="取消"
-        confirmLabel={
-          confirmation?.command.action === "reject"
-            ? "确认拒绝"
-            : "确认通过并公开"
-        }
-        confirmingLabel="处理中…"
-        body={
-          confirmation === null ? (
-            <p />
-          ) : (
-            <>
-              <p>
-                「{confirmation.item.title || "未命名文章"}」候选版本{" "}
-                {confirmation.command.candidateVersion}。
-              </p>
-              <p>
-                {confirmation.command.action === "approve"
-                  ? "这个版本将成为文章的公开版本。"
-                  : "这个版本不会公开；已有公开版本保持不变，作者可继续编辑。"}
-              </p>
-              <p className={styles.reportText}>
-                处置理由：{confirmation.command.reason}
-              </p>
-              <p>只处理已查看的精确版本；文章若已变化，本次决定不会执行。</p>
-            </>
-          )
-        }
-        onCancel={() => setConfirmation(null)}
-        onConfirm={async () => {
-          closeModal(CONFIRM);
-          const decision = confirmation;
-          setConfirmation(null);
-          if (
-            decision !== null &&
-            currentDetail.current === decision.item &&
-            (decision.command.action === "reject" || previewReady)
-          )
-            await decide(decision);
-          else setNotice("详情已刷新，请重新检查当前版本后决定。");
-        }}
-      />
+      {readOnly ? null : (
+        <ConfirmationModal
+          modalSlug={CONFIRM}
+          heading={
+            confirmation?.command.action === "reject"
+              ? "确认拒绝作者文章"
+              : "确认通过作者文章"
+          }
+          cancelLabel="取消"
+          confirmLabel={
+            confirmation?.command.action === "reject"
+              ? "确认拒绝"
+              : "确认通过并公开"
+          }
+          confirmingLabel="处理中…"
+          body={
+            confirmation === null ? (
+              <p />
+            ) : (
+              <>
+                <p>
+                  「{confirmation.item.title || "未命名文章"}」候选版本{" "}
+                  {confirmation.command.candidateVersion}。
+                </p>
+                <p>
+                  {confirmation.command.action === "approve"
+                    ? "这个版本将成为文章的公开版本。"
+                    : "这个版本不会公开；已有公开版本保持不变，作者可继续编辑。"}
+                </p>
+                <p className={styles.reportText}>
+                  处置理由：{confirmation.command.reason}
+                </p>
+                <p>只处理已查看的精确版本；文章若已变化，本次决定不会执行。</p>
+              </>
+            )
+          }
+          onCancel={() => setConfirmation(null)}
+          onConfirm={async () => {
+            closeModal(CONFIRM);
+            const decision = confirmation;
+            setConfirmation(null);
+            if (
+              decision !== null &&
+              currentDetail.current === decision.item &&
+              (decision.command.action === "reject" || previewReady)
+            )
+              await decide(decision);
+            else setNotice("详情已刷新，请重新检查当前版本后决定。");
+          }}
+        />
+      )}
     </div>
   );
 };

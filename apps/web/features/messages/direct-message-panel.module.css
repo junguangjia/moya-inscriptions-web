@@ -93,6 +93,15 @@
   white-space: nowrap;
 }
 
+.titleAvatarButton {
+  display: inline-grid;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--yoyi-radius-full);
+  background: transparent;
+}
+
 /*
  * The participant in the host's dialog header (accepted .chatTitle). The
  * doubled class outranks the shared dialog header's button style.

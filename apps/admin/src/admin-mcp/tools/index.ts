@@ -1,12 +1,16 @@
 import {
+  ADMIN_MCP_CONTRACT_VERSION,
   ADMIN_MCP_RESULT_SCHEMA,
   ADMIN_MCP_TOOL_PROFILES,
   adminActionsInputSchema,
   adminAnalyticsInputSchema,
-  adminExecuteInputSchema,
+  adminExecuteCallSchema,
   adminFindInputSchema,
   adminGetInputSchema,
+  adminJobInputSchema,
+  adminPreviewInputSchema,
   adminReadInputSchema,
+  adminRunInputSchema,
   adminViewMediaInputSchema,
 } from "@moya/contracts/internal/admin-mcp";
 import type {
@@ -25,11 +29,14 @@ import { analyticsEnvelope } from "../analytics/service";
 import { controlFor } from "../control/state";
 import type { AdminMcpKey } from "../door";
 import { findEnvelope } from "../locate";
+import { textHash } from "../text-window";
 import {
   ACTIONS_DESCRIPTION,
   ACTIONS_TOOL_NAME,
+  actionsCatalogHash,
   actionsContinuation,
   actionsEnvelope,
+  actionsListedInput,
 } from "./actions";
 import {
   ANALYTICS_DESCRIPTION,
@@ -44,13 +51,40 @@ import {
   executeListedInput,
   executeReferences,
 } from "./execute";
-import { FIND_DESCRIPTION, FIND_TOOL_NAME, findContinuation } from "./find";
+import {
+  EXECUTE_IRREVERSIBLE_DESCRIPTION,
+  EXECUTE_IRREVERSIBLE_TOOL_NAME,
+  executeIrreversibleEnvelope,
+  executeIrreversibleListedInput,
+  runReferences,
+} from "./execute-irreversible";
+import {
+  FIND_DESCRIPTION,
+  FIND_TOOL_NAME,
+  findContinuation,
+  findListedInput,
+} from "./find";
 import {
   GET_DESCRIPTION,
   GET_TOOL_NAME,
   getContinuation,
   getEnvelope,
+  getListedInput,
 } from "./get";
+import {
+  JOB_DESCRIPTION,
+  JOB_TOOL_NAME,
+  jobContinuation,
+  jobEnvelope,
+  jobListedInput,
+} from "./job";
+import {
+  PREVIEW_DESCRIPTION,
+  PREVIEW_TOOL_NAME,
+  previewListedInput,
+  previewReferences,
+  previewToolEnvelope,
+} from "./preview";
 import {
   READ_DESCRIPTION,
   READ_TOOL_NAME,
@@ -105,6 +139,7 @@ export interface AdminMcpTool {
     readonly count?: number;
     readonly targetType?: string;
     readonly targetId?: string;
+    readonly runId?: string;
   };
   /** How a result cut at the size cap continues, from the records it kept. */
   continuation?(
@@ -128,6 +163,14 @@ const EXECUTE_ANNOTATIONS: AdminMcpAnnotations = {
   openWorldHint: false,
 };
 
+/** Irreversible, and the same requestId and run replay: a target never runs twice. */
+const EXECUTE_IRREVERSIBLE_ANNOTATIONS: AdminMcpAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+
 /** Listing order is this order. A slice adds a tool here, never at runtime. */
 export const ADMIN_MCP_TOOLS: readonly AdminMcpTool[] = [
   {
@@ -137,7 +180,8 @@ export const ADMIN_MCP_TOOLS: readonly AdminMcpTool[] = [
     klass: "read",
     profiles: ADMIN_MCP_TOOL_PROFILES,
     input: whoamiInputSchema,
-    run: async (_input, { key, tools }) => whoamiEnvelope(key, tools),
+    run: async (_input, { key, tools }) =>
+      whoamiEnvelope(key, tools, contractOf(key)),
   },
   {
     name: FIND_TOOL_NAME,
@@ -146,9 +190,11 @@ export const ADMIN_MCP_TOOLS: readonly AdminMcpTool[] = [
     klass: "read",
     profiles: ADMIN_MCP_TOOL_PROFILES,
     input: adminFindInputSchema,
-    run: async (input, { tools, req }) =>
+    listedInput: findListedInput,
+    run: async (input, { key, tools, req }) =>
       findEnvelope(req, input as AdminFindInput, {
         tools,
+        userId: key.user.id,
         switches: await controlFor(req),
       }),
     continuation: findContinuation,
@@ -160,9 +206,11 @@ export const ADMIN_MCP_TOOLS: readonly AdminMcpTool[] = [
     klass: "read",
     profiles: ADMIN_MCP_TOOL_PROFILES,
     input: adminGetInputSchema,
-    run: async (input, { tools, req }) =>
+    listedInput: getListedInput,
+    run: async (input, { key, tools, req }) =>
       getEnvelope(req, input as AdminGetInput, {
         tools,
+        userId: key.user.id,
         switches: await controlFor(req),
       }),
     continuation: getContinuation,
@@ -194,6 +242,7 @@ export const ADMIN_MCP_TOOLS: readonly AdminMcpTool[] = [
     klass: "read",
     profiles: ADMIN_MCP_TOOL_PROFILES,
     input: adminActionsInputSchema,
+    listedInput: actionsListedInput,
     run: async (input, { tools, req }) =>
       actionsEnvelope(input, tools, await controlFor(req)),
     continuation: actionsContinuation,
@@ -209,18 +258,113 @@ export const ADMIN_MCP_TOOLS: readonly AdminMcpTool[] = [
     run: (input, { req }) => viewMediaAnswer(req, input as AdminViewMediaInput),
   },
   {
+    name: JOB_TOOL_NAME,
+    description: JOB_DESCRIPTION,
+    annotations: READ_ANNOTATIONS,
+    klass: "read",
+    profiles: ADMIN_MCP_TOOL_PROFILES,
+    input: adminJobInputSchema,
+    listedInput: jobListedInput,
+    run: (input, { req }) => jobEnvelope(input, req),
+    continuation: jobContinuation,
+  },
+  {
+    name: PREVIEW_TOOL_NAME,
+    description: PREVIEW_DESCRIPTION,
+    // It writes only the run ledger, and the same requestId answers the same run.
+    annotations: EXECUTE_ANNOTATIONS,
+    klass: "reversible",
+    profiles: ["operate", "full"],
+    input: adminPreviewInputSchema,
+    listedInput: previewListedInput,
+    references: previewReferences,
+    run: (input, { key, req, tools }) =>
+      previewToolEnvelope(input, { key, req, tools }),
+  },
+  {
     name: EXECUTE_TOOL_NAME,
     description: EXECUTE_DESCRIPTION,
     annotations: EXECUTE_ANNOTATIONS,
     klass: "reversible",
     profiles: ["operate", "full"],
-    input: adminExecuteInputSchema,
+    input: adminExecuteCallSchema,
     listedInput: executeListedInput,
     references: executeReferences,
     run: (input, { key, req }) => executeEnvelope(input, { key, req }),
     continuation: executeContinuation,
   },
+  {
+    name: EXECUTE_IRREVERSIBLE_TOOL_NAME,
+    description: EXECUTE_IRREVERSIBLE_DESCRIPTION,
+    annotations: EXECUTE_IRREVERSIBLE_ANNOTATIONS,
+    klass: "irreversible",
+    profiles: ["full"],
+    input: adminRunInputSchema,
+    listedInput: executeIrreversibleListedInput,
+    references: runReferences,
+    run: (input, { key, req }) =>
+      executeIrreversibleEnvelope(input, { key, req }),
+  },
 ];
+
+const isEmptyObject = (value: unknown) =>
+  typeof value === "object" &&
+  value !== null &&
+  Object.keys(value).length === 0;
+
+/**
+ * Held by the runtime check alone, which names the path when one fails: a model writes
+ * no other call for a length or a pattern, and admin_actions shows them per op.
+ */
+const LISTED_WITHOUT: ReadonlySet<string> = new Set([
+  "minLength",
+  "maxLength",
+  "minItems",
+  "pattern",
+]);
+
+/**
+ * What changes no call, and keeps tools/list inside its budget: Zod's safe-integer
+ * bounds, string lengths, patterns and least item counts, and the empty keys of an open
+ * object. A closed object stays closed, and maxItems, bounds and choices stay, because a
+ * model reads those.
+ */
+const withoutNoise = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutNoise);
+  if (value === null || typeof value !== "object") return value;
+  const source = value as Record<string, unknown>;
+  const open = isEmptyObject(source.additionalProperties);
+  return Object.fromEntries(
+    Object.entries(source)
+      .filter(
+        ([key, item]) =>
+          !(
+            LISTED_WITHOUT.has(key) ||
+            ((key === "maximum" || key === "minimum") &&
+              Math.abs(item as number) === Number.MAX_SAFE_INTEGER) ||
+            (open &&
+              (key === "additionalProperties" ||
+                key === "propertyNames" ||
+                (key === "properties" && isEmptyObject(item))))
+          ),
+      )
+      .map(([key, item]) => [
+        key,
+        key === "properties"
+          ? propertiesWithoutNoise(item)
+          : withoutNoise(item),
+      ]),
+  );
+};
+
+/** Field names are never schema keywords: a field called `pattern` stays listed. */
+const propertiesWithoutNoise = (value: unknown): unknown =>
+  Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([name, schema]) => [
+      name,
+      withoutNoise(schema),
+    ]),
+  );
 
 /** 2020-12 is the default dialect when a schema names none: 52 bytes a tool saved. */
 const inputSchemaOf = (input: z.ZodObject) => {
@@ -230,7 +374,7 @@ const inputSchemaOf = (input: z.ZodObject) => {
     unrepresentable: "any",
   });
   delete schema.$schema;
-  return schema;
+  return withoutNoise(schema) as typeof schema;
 };
 
 export const listingTable = (tools: readonly AdminMcpTool[]) =>
@@ -261,6 +405,20 @@ export const toolListingFor = (
         (!paused || tool.name === WHOAMI_TOOL_NAME),
     )
     .map(({ listing }) => listing);
+
+/**
+ * What admin_whoami says of the contract: the version served, the op catalog and this
+ * key's tools/list, each as a short hash, so a client can tell a release changed them.
+ */
+export const contractOf = (
+  key: Pick<AdminMcpKey, "toolProfile" | "paused">,
+) => ({
+  version: ADMIN_MCP_CONTRACT_VERSION,
+  catalog: actionsCatalogHash(),
+  tools: textHash(
+    JSON.stringify(toolListingFor(key.toolProfile, key.paused)),
+  ).slice(0, 16),
+});
 
 /** A tool outside the key's profile does not exist for that key. */
 export const toolFor = (

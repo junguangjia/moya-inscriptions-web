@@ -14,7 +14,11 @@ import {
 import path from "node:path";
 
 import { PostgresNotificationAdapter } from "@moya/community-postgres";
-import { NotificationSignals } from "@moya/backend-runtime";
+import { NotificationSignals, TimelineSnapshots } from "@moya/backend-runtime";
+import {
+  createDevelopmentPublishingDirectUploads,
+  PublishingDirectUploadService,
+} from "@moya/backend-runtime/internal/publishing-direct-upload";
 import { NotificationWorker } from "./notifications/worker.js";
 import {
   createConfiguredProductionAuthService,
@@ -46,7 +50,6 @@ import {
 import {
   createWrapperStore,
   selectOwnArticleThumbnail,
-  PostgresAgentAdministrationAdapter,
   PostgresArticleAuthoringAdapter,
   PostgresAiOperatorReader,
   PostgresCommunityContentOperatorAdapter,
@@ -56,10 +59,13 @@ import {
   PostgresCommunityAuthAdapter,
   PostgresCommunityIdentityAdapter,
   PostgresThreadAdapter,
+  PostgresTimelineOperatorAdapter,
+  PostgresTimelinePostsAdapter,
   PostgresFeedbackAdapter,
   PostgresDirectMessageAdapter,
   PostgresPublishingOperatorAdapter,
   PostgresWorkPublishingAdapter,
+  PostgresPublishingDirectUploadAdapter,
   PostgresMediaPublicationAdapter,
   catalogMembershipStore,
   resolveCatalogRenditionRead,
@@ -78,7 +84,6 @@ import { withPublishedReads } from "./publication/delivery.js";
 import { createPublicationWorkers } from "./publication/runtime.js";
 import { createCatalogZoomGate } from "./publication/worker.js";
 import { createLocalPublicationReadHandler } from "./publication/local-read.js";
-import { loadPilotConfiguration, openPilotPool } from "./pilot-config.js";
 import { articleBackendConfigurationFrom } from "./article-authoring/runtime-config.js";
 import { parseCommunityPostgresConfig } from "./community-postgres-config.js";
 import {
@@ -109,6 +114,7 @@ import {
   parsePublishingMediaConfig,
   parsePublishingStoreDirectory,
   parseProductionPublishingStoreConfig,
+  parseProductionPublishingDirectUploadSwitch,
 } from "./publishing/config.js";
 import { externalPublishingProcessor } from "./publishing/external-processor.js";
 import {
@@ -136,6 +142,7 @@ import {
 } from "./publishing/catalog-delivery-intents.js";
 import { LocalCatalogSourceReader } from "./storage/catalog-source.js";
 import { createLocalStorageUrlResolver } from "./storage/local-media.js";
+import { CosPublishingDirectStaging } from "./storage/publishing-cos-direct.js";
 import {
   ProductionCosStorageUrlResolver,
   productionCosOptions,
@@ -147,6 +154,7 @@ import type {
   RuntimeEnvironment,
 } from "@moya/backend-runtime";
 import type { PublishingMediaStoreRuntime } from "./publishing/config.js";
+import { createPublishingCosTransport } from "./storage/publishing-cos-transport.js";
 import type { PublishingCosTransport } from "./storage/publishing-cos-transport.js";
 import type { RequestListener } from "node:http";
 
@@ -155,6 +163,11 @@ export interface PreparedProductionBackend {
   readonly readinessCheck: () => Promise<void>;
   readonly requestListener: RequestListener;
   readonly runtimeConfig: RuntimeConfig;
+  /**
+   * Finishes the Home timeline in memory before the listener opens, so the
+   * first visitor does not wait for it: at most 5 s, and it never rejects.
+   */
+  readonly warmUp: () => Promise<void>;
   /**
    * Starts notifications and, when media is configured, publishing work
    * once the listener is up.
@@ -325,34 +338,31 @@ export const prepareProductionBackend = async (
   const contentSource = environment.MOYA_CONTENT_SOURCE ?? "legacy";
   if (contentSource !== "legacy" && contentSource !== "payload")
     throw new Error("MOYA_CONTENT_SOURCE must be legacy or payload");
-  const hasPilotConfiguration =
-    environment.MOYA_PILOT_SCOPE_FILE !== undefined ||
-    environment.MOYA_PILOT_MEDIA_FILE !== undefined;
+  // The Pilot was retired with the catalog-import protocol (Issue #426). A
+  // leftover Pilot variable is refused rather than silently ignored.
   if (
-    runtimeConfig.nodeEnv === "development" &&
-    (contentSource !== "payload" || hasPilotConfiguration)
+    environment.MOYA_PILOT_SCOPE_FILE !== undefined ||
+    environment.MOYA_PILOT_MEDIA_FILE !== undefined
   )
     throw new Error(
-      "Local development requires Payload without Pilot configuration",
+      "MOYA_PILOT_SCOPE_FILE and MOYA_PILOT_MEDIA_FILE are retired",
     );
+  if (runtimeConfig.nodeEnv === "development" && contentSource !== "payload")
+    throw new Error("Local development requires Payload");
   const postgresConfig = parsePostgresConfig(environment);
   const communityPostgresConfig = parseCommunityPostgresConfig(environment);
   if (runtimeConfig.nodeEnv === "development")
     assertLocalDevelopmentDatabase(environment, runtimeConfig.host);
-  const pilot = hasPilotConfiguration
-    ? await loadPilotConfiguration(environment)
-    : undefined;
   // Resolver configuration fails before opening the database pool. Only
   // published database projections can supply keys to the public read service.
   // Development names Catalog renditions on this Backend's own listener.
-  const storageUrlResolver = pilot
-    ? pilot.storage.createStorageUrlResolver()
-    : runtimeConfig.nodeEnv === "development"
+  const storageUrlResolver =
+    runtimeConfig.nodeEnv === "development"
       ? createLocalStorageUrlResolver(environment, runtimeConfig)
       : new ProductionCosStorageUrlResolver(productionCosOptions(environment));
   // CMS supplies only current published Catalog metadata. Rendition and block
   // facts stay on the separate App connection; no CMS/community cross-DB join
-  // or extra CMS grant is needed. The Pilot still delivers no renditions.
+  // or extra CMS grant is needed.
   const catalogReaders = { renditions: false };
   // Where media processing runs (W2): Production always leaves it to the
   // separate media worker and opens only the COS store; Development hosts it
@@ -393,19 +403,28 @@ export const prepareProductionBackend = async (
       MEDIA_CATALOG_ZOOM_BLOCKS_RENDER,
       runtimeConfig.nodeEnv,
     );
+  const productionPublishingConfig =
+    runtimeConfig.nodeEnv === "production"
+      ? parseProductionPublishingStoreConfig(environment)
+      : undefined;
+  const productionDirectTransport =
+    productionPublishingConfig !== undefined &&
+    parseProductionPublishingDirectUploadSwitch(environment)
+      ? (dependencies.publishingCosTransport ??
+        createPublishingCosTransport(productionPublishingConfig))
+      : undefined;
   const publishing = await (async (): Promise<{
     readonly store: PublishingMediaStoreRuntime;
     readonly media?: Awaited<ReturnType<typeof openPublishingMedia>>;
     readonly concurrency: number;
   } | null> => {
-    if (runtimeConfig.nodeEnv === "production") {
-      const config = parseProductionPublishingStoreConfig(environment);
+    if (productionPublishingConfig !== undefined) {
+      const transport =
+        productionDirectTransport ?? dependencies.publishingCosTransport;
       return {
         store: openProductionPublishingStore(
-          config,
-          dependencies.publishingCosTransport === undefined
-            ? {}
-            : { transport: dependencies.publishingCosTransport },
+          productionPublishingConfig,
+          transport === undefined ? {} : { transport },
         ),
         concurrency: 1,
       };
@@ -444,9 +463,7 @@ export const prepareProductionBackend = async (
   const onUnexpectedIdleError = () => {
     console.error("[backend-production] unexpected PostgreSQL pool error");
   };
-  const pool = pilot
-    ? openPilotPool(environment, pilot.scope)
-    : createPostgresPool(postgresConfig, { onUnexpectedIdleError });
+  const pool = createPostgresPool(postgresConfig, { onUnexpectedIdleError });
 
   try {
     // Discovery reads the published Payload discovery view through this
@@ -478,7 +495,13 @@ export const prepareProductionBackend = async (
     ),
   });
   const upstreamCatalogResolver = catalogUrlResolver;
+  // Both wrappers pass on how long the signed URLs of resolveMany answer.
+  const urlTtl =
+    upstreamCatalogResolver.urlTtlSeconds === undefined
+      ? {}
+      : { urlTtlSeconds: upstreamCatalogResolver.urlTtlSeconds };
   catalogUrlResolver = {
+    ...urlTtl,
     resolveMany: (locators) =>
       upstreamCatalogResolver.resolveMany(
         locators.filter(
@@ -505,6 +528,7 @@ export const prepareProductionBackend = async (
   const existingCatalogResolver = catalogUrlResolver;
   if (allowsEdgeDelivery(publicationConfig))
     catalogUrlResolver = {
+      ...urlTtl,
       resolveMany: (locators) => existingCatalogResolver.resolveMany(locators),
       ...(existingCatalogResolver.catalogFacts
         ? { catalogFacts: existingCatalogResolver.catalogFacts }
@@ -534,6 +558,54 @@ export const prepareProductionBackend = async (
   const workPublishingPort = new PostgresWorkPublishingAdapter(communityPool, {
     publication: { allowPublish, isPublic },
   });
+  const directDevelopment = (() => {
+    // Only the isolated loopback Development listener serves local part grants.
+    if (
+      runtimeConfig.nodeEnv !== "development" ||
+      environment.MOYA_DEVELOPMENT_DIRECT_UPLOAD !== "true"
+    )
+      return undefined;
+    const directory = parsePublishingStoreDirectory(environment);
+    if (
+      runtimeConfig.host !== "127.0.0.1" ||
+      directory === null ||
+      publishing === null
+    )
+      throw new Error(
+        "Development direct uploads require a private store and loopback Backend",
+      );
+    return createDevelopmentPublishingDirectUploads({
+      port: new PostgresPublishingDirectUploadAdapter(communityPool),
+      media: publishing.store,
+      directory,
+      origin: "http://127.0.0.1:" + runtimeConfig.port,
+    });
+  })();
+  const directProduction =
+    productionPublishingConfig !== undefined &&
+    productionDirectTransport !== undefined &&
+    publishing !== null
+      ? new PublishingDirectUploadService(
+          new PostgresPublishingDirectUploadAdapter(communityPool),
+          new CosPublishingDirectStaging(
+            productionPublishingConfig,
+            productionDirectTransport,
+          ),
+          publishing.store,
+        )
+      : undefined;
+  const directUploads = directDevelopment?.service ?? directProduction;
+  const directSweep =
+    directUploads === undefined
+      ? []
+      : [
+          {
+            label: "publishing direct upload cleanup",
+            intervalMs: 60_000,
+            run: () => directUploads.cleanup(),
+            detached: true,
+          },
+        ];
   // One upload registry shared by the HTTP upload route and the worker: a
   // session the worker expires stops its transfers still streaming here.
   const publishingTransfers = workPublishingPort
@@ -561,6 +633,7 @@ export const prepareProductionBackend = async (
             ...(blocksRender && catalogSources ? { catalogBlocks: true } : {}),
             concurrency: publishing.concurrency,
             extraMaintenance: [
+              ...directSweep,
               // Detached, as in the media worker (catalog-scale-v1 W4): a sync
               // of a large Catalog never holds the tick and its job claims;
               // stopping waits for it before the pools close.
@@ -664,6 +737,7 @@ export const prepareProductionBackend = async (
             pollIntervalMs: 5_000,
             kinds: UPLOAD_COUPLED_JOB_KINDS,
             maintenance: { requeue: true, cleanup: true, sweep: true },
+            extraMaintenance: directSweep,
             handlers: createPublishingJobHandlers({
               port: workPublishingPort,
               store: publishing.store,
@@ -745,6 +819,7 @@ export const prepareProductionBackend = async (
         notificationSignals.publish(ids),
       )
     : undefined;
+  const timelineSnapshots = new TimelineSnapshots();
   const closeResources = async (): Promise<void> => {
     // Running jobs finish or give their leases back before the pools close.
     await Promise.all([
@@ -798,7 +873,7 @@ export const prepareProductionBackend = async (
     : undefined;
   const catalogQueryPort = new PostgresCatalogQueryAdapter(pool, {
     ...catalogReaders,
-    ...(catalogZoomGate === undefined || pilot
+    ...(catalogZoomGate === undefined
       ? {}
       : { zoom: catalogZoomGate, zoomPool: communityPool }),
   });
@@ -904,6 +979,12 @@ export const prepareProductionBackend = async (
             }
           : {}),
         nodeEnv: runtimeConfig.nodeEnv,
+        ...(directDevelopment === undefined
+          ? {}
+          : { developmentPublishingDirectUploads: directDevelopment }),
+        ...(directProduction === undefined
+          ? {}
+          : { productionPublishingDirectUploads: directProduction }),
         analytics: {
           port: analyticsPort,
           policy: analyticsConfiguration.policy,
@@ -982,7 +1063,7 @@ export const prepareProductionBackend = async (
             new PostgresCommunityDiscoveryAdapter(communityPool, {
               catalogPool: pool,
             }),
-            ["browse", "collection", "card"],
+            ["browse", "collection", "card", "queuePage"],
             deliveryOptions,
           ),
           // Published editorial views through the public read role.
@@ -992,13 +1073,27 @@ export const prepareProductionBackend = async (
             ["listThreadPosts"],
             deliveryOptions,
           ),
+          // Rows on the App connection; link state on the published Catalog
+          // read connection, as the public timeline read takes it.
+          timelineOperatorPort: new PostgresTimelineOperatorAdapter(
+            communityPool,
+            { catalogPool: pool },
+          ),
+          // timeline-posts-v1: an entry's posts are Works, so their media
+          // maps to published delivery as the Works page's does.
+          timelinePostsPort: withPublishedReads(
+            new PostgresTimelinePostsAdapter(communityPool),
+            ["listTimelinePosts"],
+            deliveryOptions,
+          ),
+          timelineSnapshots,
           directMessagePort: new PostgresDirectMessageAdapter(communityPool),
           feedbackPort: new PostgresFeedbackAdapter(communityPool),
           authorCommunityPort: withPublishedReads(
             new PostgresAuthorCommunityAdapter(communityPool, {
               profileRenditions,
             }),
-            ["readWork", "listWorks"],
+            ["readWork", "listWorks", "listWorkCards"],
             deliveryOptions,
           ),
           ...(workPublishingPort && publishingTransfers
@@ -1008,13 +1103,6 @@ export const prepareProductionBackend = async (
             communityPool,
             { publication: { allowPublish, isPublic } },
           ),
-          ...(runtimeConfig.nodeEnv === "development"
-            ? {
-                agentAdministrationPort: new PostgresAgentAdministrationAdapter(
-                  communityPool,
-                ),
-              }
-            : {}),
           ...(publishing
             ? {
                 publishingMediaStore: publishing.store,
@@ -1068,10 +1156,14 @@ export const prepareProductionBackend = async (
         communityOperatorCredential: parseOperatorCredential(environment),
         operatorAiBaseCredential,
         operatorAiCommunityCredential,
-        aiOperatorReader: new PostgresAiOperatorReader(communityPool),
+        aiOperatorReader: new PostgresAiOperatorReader(communityPool, {
+          allowPublish,
+          isPublic,
+        }),
       }),
     ),
     closeResources,
+    warmUp: () => timelineSnapshots.warmUp(),
     startBackgroundWork: () => {
       publishingWorker?.start();
       publicationWorkers.forEach((lane) => lane.start());
@@ -1086,6 +1178,7 @@ export const startProductionBackend = async (
   environment: RuntimeEnvironment,
 ): Promise<BackendProcessHandle> => {
   const prepared = await prepareProductionBackend(environment);
+  await prepared.warmUp();
   const handle = await startBackendProcess({
     closeResources: prepared.closeResources,
     listen: prepared.runtimeConfig,

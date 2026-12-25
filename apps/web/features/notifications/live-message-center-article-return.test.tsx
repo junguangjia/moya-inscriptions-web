@@ -83,7 +83,11 @@ const { inbox, author, client, shell } = vi.hoisted(() => {
       sessionError: false,
       cache: new Map(),
     },
-    client: { locate: vi.fn(async () => ({})), card: vi.fn(async () => ({})) },
+    client: {
+      locate: vi.fn(async () => ({})),
+      card: vi.fn(async () => ({})),
+      badge: vi.fn(async () => ({ avatar: null })),
+    },
   };
 });
 vi.mock("./notification-context", () => ({ useNotifications: () => inbox }));

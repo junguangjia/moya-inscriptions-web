@@ -61,9 +61,9 @@ export const sourceFactsSql = `SELECT s.action_key,s.kind,s.actor_id,s.created_a
     AND (w.author_id IS NULL OR community.accounts_can_interact(s.actor_id,w.author_id))
     AND (authored.owner_id IS NULL OR community.accounts_can_interact(s.actor_id,authored.owner_id))
     AND CASE WHEN s.kind IN ('comment','comment_like') THEN
-      c.moderation='visible' AND c.body_deleted_at IS NULL AND c.thread_removed_at IS NULL AND ca.status='active'
+      c.moderation='visible' AND c.body_deleted_at IS NULL AND c.thread_removed_at IS NULL AND c.author_deleted_at IS NULL AND ca.status='active'
       AND community.accounts_can_interact(s.actor_id,c.author_id)
-      AND (r.id IS NULL OR (r.moderation='visible' AND r.body_deleted_at IS NULL AND ra.status='active'))
+      AND (r.id IS NULL OR (r.moderation='visible' AND r.body_deleted_at IS NULL AND r.author_deleted_at IS NULL AND ra.status='active'))
       ELSE true END
     AND CASE WHEN s.kind='work_like' THEN EXISTS(SELECT 1 FROM community.content_relations l
       WHERE l.user_id=s.actor_id AND l.content_type='work' AND l.content_id=s.subject_id AND l.relation='like')

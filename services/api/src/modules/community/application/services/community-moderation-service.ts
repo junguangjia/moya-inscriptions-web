@@ -6,6 +6,7 @@ import {
   moderationEventQuerySchema,
   moderationSummaryQuerySchema,
   moderationSummarySchema,
+  markForAiOperator,
   operatorCommentDetailSchema,
   operatorCommentPageSchema,
   operatorCommentQuerySchema,
@@ -59,10 +60,7 @@ import type {
 import type { CommunityIdentityPort } from "../ports/community-identity-port.js";
 import type { RandomBytes } from "../session-token.js";
 
-import type {
-  CommandReceipt,
-  ModeratedSubject,
-} from "../ports/community-comment-port.js";
+import type { CommandReceipt } from "../ports/community-comment-port.js";
 import type { CommunityContentOperatorPort } from "../ports/community-content-operator-port.js";
 export interface CommunityModerationServiceOptions {
   readonly contentOperatorPort?: CommunityContentOperatorPort;
@@ -162,10 +160,35 @@ export class CommunityModerationService {
 
   /**
    * Switching affects new submissions only: no existing row is rewritten, and
-   * no bulk publication or takedown is part of the setting.
+   * no bulk publication or takedown is part of the setting. Only the AI path
+   * passes a `receipt`, and it is told what the Owner's answer never says.
    */
-  async setPublicationPolicy(body: unknown): Promise<PublicationPolicyState> {
+  async setPublicationPolicy(
+    body: unknown,
+    receipt?: CommandReceipt,
+  ): Promise<PublicationPolicyState> {
     const command = this.parse(setPublicationPolicyCommandSchema, body);
+    if (receipt !== undefined) {
+      const at = this.clock();
+      const written = await this.commentPort.writePublicationPolicy(
+        command.policy,
+        this.operatorLabel,
+        at,
+        this.draft("set_publication_policy", at, { detail: command.policy }),
+        receipt,
+      );
+      if (written === null) throw new Error("The store kept no receipt");
+      const answer = publicationPolicyStateSchema.parse({
+        policy: written.policy,
+        updatedAt: isoUtc(written.updatedAt),
+        updatedBy: written.updatedBy,
+      });
+      if (written.replayed === true)
+        return markForAiOperator(this.operatorLabel, answer, "replayed");
+      return written.unchanged === true
+        ? markForAiOperator(this.operatorLabel, answer, "alreadyInPlace")
+        : answer;
+    }
     // Choosing the mode already in force changes nothing and records nothing.
     const current = await this.readPublicationPolicy();
     if (current.policy === command.policy) return current;
@@ -262,17 +285,6 @@ export class CommunityModerationService {
   }
 
   /**
-   * The authoritative result this exact command already committed, or null.
-   * Read-only, so a caller deciding whether a target was applied can ask
-   * without acting: a cancelled chunk must not mutate to find out.
-   */
-  async findAppliedComment(
-    receipt: CommandReceipt,
-  ): Promise<ModeratedSubject | null> {
-    return this.commentPort.findCommandReceipt(this.operatorLabel, receipt);
-  }
-
-  /**
    * One transition. A subject in a state the edge cannot leave is a conflict
    * (409): nothing changes and nothing is recorded, so a stale queue can never
    * produce a misleading audit entry.
@@ -281,14 +293,14 @@ export class CommunityModerationService {
     id: CatalogCommentId,
     body: unknown,
     /**
-     * Optional execution receipt (Issue #141 r4). When present the store
+     * Optional command receipt, passed by the AI operator path. When present the store
      * writes it in the same transaction as the transition and its audit row,
      * so a repeated identical command returns its original result instead of
      * mutating again, and the same identity carrying a different command is a
      * conflict. Ordinary Owner moderation passes none.
      */
     receipt?: CommandReceipt,
-  ): Promise<ModerationResult> {
+  ): Promise<ModerationResult & { readonly replayed?: true }> {
     const { action, reason } = this.parse(moderateCommentCommandSchema, body);
     const at = this.clock();
     const transition = moderationTransitions[action];
@@ -311,7 +323,11 @@ export class CommunityModerationService {
         `Comment is ${current.moderation}; ${action} requires ${transition.from.join(" or ")}`,
       );
     }
-    return { id: moderated.id, moderation: moderated.moderation };
+    return {
+      id: moderated.id,
+      moderation: moderated.moderation,
+      ...(moderated.replayed === true ? { replayed: true as const } : {}),
+    };
   }
 
   /**
@@ -368,12 +384,15 @@ export class CommunityModerationService {
    * state. The audit row commits with the status change, and only when the
    * status actually changed, so a retried command never records twice. A
    * deleted account (account-deletion-v1) is terminal: the port changes
-   * nothing for it and the command is refused as a conflict.
+   * nothing for it and the command is refused as a conflict. A `receipt` is
+   * the AI path's, as on a comment: a repeat answers what it stored, whatever
+   * has happened to the user since.
    */
   async moderateUser(
     id: PublicUserId,
     body: unknown,
-  ): Promise<UserModerationResult> {
+    receipt?: CommandReceipt,
+  ): Promise<UserModerationResult & { readonly alreadyInPlace?: true }> {
     const { action, reason } = this.parse(moderateUserCommandSchema, body);
     const at = this.clock();
     const result = await this.identityPort.setUserStatus(
@@ -381,17 +400,23 @@ export class CommunityModerationService {
       action === "suspend" ? "suspended" : "active",
       at,
       this.draft(action, at, { ...(reason === undefined ? {} : { reason }) }),
+      receipt,
     );
     if (result === null) throw new CommunityNotFoundError("User was not found");
     if (result.user.status === "deleted")
       throw new CommunityConflictError(
         "A deleted account cannot be suspended or reinstated",
       );
-    return {
+    const answer = {
       id: result.user.id,
       status: result.user.status,
       revokedSessions: result.revokedSessions,
     };
+    if (result.replayed === true)
+      return markForAiOperator(this.operatorLabel, answer, "replayed");
+    return result.unchanged === true
+      ? markForAiOperator(this.operatorLabel, answer, "alreadyInPlace")
+      : answer;
   }
 
   /** The operation history, newest first, from the authoritative audit table. */

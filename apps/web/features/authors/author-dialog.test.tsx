@@ -230,6 +230,55 @@ const popDialog = async (state: unknown) =>
   });
 
 describe("author modal child navigation", () => {
+  it("suspends history ownership without replacing the conversation or its draft", async () => {
+    const onBack = vi.fn();
+    const onClose = vi.fn();
+    const node = document.createElement("div");
+    document.body.append(node);
+    root = createRoot(node);
+    const primary = window.history.state;
+    const show = (active: boolean) =>
+      act(async () => {
+        root!.render(
+          <StrictMode>
+            <AuthorDialog
+              active={active}
+              title="私信"
+              navigationDepth={1}
+              onBack={onBack}
+              onClose={onClose}
+            >
+              <input aria-label="私信内容" />
+            </AuthorDialog>
+          </StrictMode>,
+        );
+      });
+
+    await show(true);
+    const dialog = node.querySelector("dialog")!;
+    const draft = dialog.querySelector("input")!;
+    draft.value = "未发送的草稿";
+    expect(window.history.state.phase4DialogDepth).toBe(1);
+    await popDialog(primary);
+    expect(onClose).toHaveBeenCalledOnce();
+    await show(false);
+    expect(dialog.open).toBe(false);
+    expect(dialog.hidden).toBe(true);
+
+    const underlying = vi.fn();
+    window.addEventListener("popstate", underlying, { once: true });
+    await popDialog(primary);
+    expect(underlying).toHaveBeenCalledOnce();
+
+    await show(true);
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector("input")).toBe(draft);
+    expect(draft.value).toBe("未发送的草稿");
+    expect(window.history.state.phase4DialogDepth).toBe(1);
+    await popDialog({ ...window.history.state, phase4DialogDepth: 0 });
+    expect(onBack).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
   it("returns profile to fans to messages before dismissing the modal", async () => {
     const close = vi.fn(),
       underlying = vi.fn();

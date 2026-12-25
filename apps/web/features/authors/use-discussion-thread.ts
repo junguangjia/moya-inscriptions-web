@@ -62,7 +62,7 @@ export interface DiscussionThreadOptions {
   readonly enabled?: boolean;
   /** Default `comments-window:${contentKey(target)}`. */
   readonly authReturnSlot?: string;
-  /** Default true. Colophon passes false: never consumes author.cache "discussion-location". */
+  /** Default true. Feed colophons leave exact comment links for Detail. */
   readonly consumeLocation?: boolean;
   /** Default "detail" (today's behaviour, byte-for-byte). */
   readonly mode?: "detail" | "colophon";
@@ -285,6 +285,14 @@ export function useDiscussionThread({
     else replyInFlight.current.delete(root);
     setRepliesLoading(new Set(replyInFlight.current));
   };
+  const pendingLocation = () => {
+    if (!consumeLocation) return;
+    const location = author.cache.get("discussion-location") as
+      { target: DiscussionTarget; id: string } | undefined;
+    return location && contentKey(location.target) === contentKey(target)
+      ? location
+      : undefined;
+  };
   /** Resolves true once the page is committed. */
   const load = async (next = 1, reset = false): Promise<boolean> => {
     if (reset) {
@@ -292,7 +300,10 @@ export function useDiscussionThread({
       loading.current = false;
       forgetReplyReads();
     }
-    if (loading.current) return false;
+    // An exact link needs page one's pinned ids. Neither the end sentinel
+    // nor auth return may page past it while the session is being checked.
+    if (loading.current || (next > 1 && page === 1 && pendingLocation()))
+      return false;
     loading.current = true;
     setBusy(true);
     setError(null);
@@ -378,11 +389,14 @@ export function useDiscussionThread({
     try {
       let remaining = 0;
       let rows: CommentReply[] = [];
+      let lastPage = begin;
       for (let n = begin; n <= finish; n++) {
         const result = await authorClient.replies(target, root, n);
         if (run !== epoch.current || listRun !== listEpoch.current) return;
         rows = [...rows, ...result.items.map(row)];
         remaining = Math.max(0, result.total - result.page * result.pageSize);
+        lastPage = n;
+        if (remaining === 0) break;
       }
       settleLikes(began);
       rows = rows.map(keepLike);
@@ -398,7 +412,7 @@ export function useDiscussionThread({
         );
       setItems(update);
       setHot(update);
-      replyPages.current.set(root, finish);
+      replyPages.current.set(root, lastPage);
     } catch (e) {
       if (run === epoch.current && listRun === listEpoch.current) {
         if (colophon)
@@ -515,17 +529,14 @@ export function useDiscussionThread({
     }
   };
   useEffect(() => {
-    if (!consumeLocation || !enabled) return;
-    const location = author.cache.get("discussion-location") as
-      { target: DiscussionTarget; id: string } | undefined;
-    if (
-      author.checking ||
-      page !== 1 ||
-      !location ||
-      contentKey(location.target) !== contentKey(target)
-    )
-      return;
+    if (!enabled || author.checking || page !== 1) return;
+    const location = pendingLocation();
+    if (!location) return;
     author.cache.delete("discussion-location");
+    // Locating replaces the list. Hold the same lock as pagination until
+    // the target's replies are ready so a late append cannot duplicate it.
+    loading.current = true;
+    setBusy(true);
     const run = epoch.current,
       listRun = listEpoch.current;
     const locate = async () => {
@@ -551,10 +562,15 @@ export function useDiscussionThread({
       } catch {
         if (run === epoch.current && listRun === listEpoch.current)
           setNotice("这条评论的位置已不可用，原文仍可在“我的评论”查看");
+      } finally {
+        if (run === epoch.current && listRun === listEpoch.current) {
+          loading.current = false;
+          setBusy(false);
+        }
       }
     };
     void locate();
-  }, [page, author.checking, enabled]);
+  }, [page, author.checking, enabled, consumeLocation]);
   const send = async (
     text: string,
     root?: string,
@@ -750,7 +766,7 @@ export function useDiscussionThread({
     deleteBody: (id) =>
       void mutateItem(
         id,
-        `discussion/items/${id}/body`,
+        `discussion/items/${id}/branch`,
         { requestId: requestIdentity() },
         "DELETE",
       ),

@@ -1,13 +1,18 @@
 import type {
   AuthorListQuery,
+  CatalogKind,
   ContentCard,
   ContentIdentity,
   ContentState,
   DiscoveryQuery,
+  DiscoverQueuePage,
+  DiscoverInterestOptions,
+  DiscoverQueueRequest,
   InscriptionFilterOptions,
   MediaFeedFraming,
   MediaId,
   MediaRendition,
+  TimelineEntry,
 } from "@moya/contracts";
 import type { CatalogMediaRenditionProjection } from "../../../catalog/application/catalog-read-projections.js";
 import type { AuthorPage } from "./author-community-port.js";
@@ -78,7 +83,22 @@ export interface DiscoveryPageRecord {
   readonly nextAfter: number;
   readonly hasMore: boolean;
 }
+/** The timeline in its order, before the service resolves Catalog images. */
+export interface TimelineRecord {
+  /** `catalogId` is set only when its record is published right now. */
+  readonly entries: readonly Omit<TimelineEntry, "media">[];
+  /** One card per linked entry, each without a gallery: rows show one image. */
+  readonly cards: readonly DiscoveryCardRecord[];
+}
+export type DiscoverQueuePageRecord = Omit<DiscoverQueuePage, "items"> & {
+  items: readonly DiscoveryCardRecord[];
+};
 export interface CommunityDiscoveryPort {
+  queuePage(
+    viewer: string | null,
+    request: DiscoverQueueRequest,
+  ): Promise<DiscoverQueuePageRecord>;
+  interestOptions(viewer: string | null): Promise<DiscoverInterestOptions>;
   browse(
     viewer: string | null,
     query: DiscoveryQuery,
@@ -94,5 +114,6 @@ export interface CommunityDiscoveryPort {
     viewer: string | null,
   ): Promise<DiscoveryCardRecord>;
   state(target: ContentIdentity, actor: string | null): Promise<ContentState>;
-  filterOptions(): Promise<InscriptionFilterOptions>;
+  filterOptions(kind?: CatalogKind): Promise<InscriptionFilterOptions>;
+  timeline(): Promise<TimelineRecord>;
 }

@@ -88,11 +88,14 @@ export const discoverWorkspaces = async (
     const groupRoot = path.join(root, group);
     const entries = await readdir(groupRoot, { withFileTypes: true });
     for (const entry of entries) {
-      // Native Apple and HarmonyOS clients are not JS workspaces. Keep
+      // Native clients are outside the JS workspace scan. Keep
       // manifest errors visible for every other existing/future Web workspace.
       if (
         entry.isDirectory() &&
-        !(group === "apps" && ["apple", "harmony"].includes(entry.name))
+        !(
+          group === "apps" &&
+          ["apple", "android", "harmony"].includes(entry.name)
+        )
       )
         roots.push(path.join(groupRoot, entry.name));
     }
@@ -166,9 +169,13 @@ export const declaredDependencies = (
   ...manifest.peerDependencies,
 });
 
-/** Both the reviewed package name and matching manifest capability are required. */
+/**
+ * Both the reviewed package name and matching manifest capability are required.
+ * No package holds the capability since the Catalog importer was retired
+ * (Issue #426).
+ */
 export const authorizedRawSourceImporterPackageNames: ReadonlySet<string> =
-  new Set(["@moya/catalog-importer"]);
+  new Set<string>();
 
 const permanentFrontendWorkspaceNames = new Set(["web", "admin", "@moya/ui"]);
 const browserRuntimeDependencies = new Set(["next", "react-dom"]);
@@ -267,6 +274,38 @@ const webCommunityServerImports: ReadonlyMap<string, string> = new Map([
   [
     path.join(webRoot, "app", "product-access.ts"),
     "{fetchServerCurrentUser,fetchServerProductAccess,}",
+  ],
+  // timeline-fast-load-v1: the home page's own read of the timeline's
+  // manifest and first part.
+  [
+    path.join(
+      webRoot,
+      "features",
+      "home",
+      "timeline",
+      "load-timeline-start.ts",
+    ),
+    "{fetchServerTimelineManifest,fetchServerTimelinePart,}",
+  ],
+  // timeline-fast-load-v1: this route stands before the community relay and
+  // hands back the one path under it that names no part.
+  [
+    path.join(
+      webRoot,
+      "app",
+      "api",
+      "community",
+      "timeline",
+      "parts",
+      "[partId]",
+      "route.ts",
+    ),
+    "{relayServerAuthorCommunity}",
+  ],
+  // S2: the embedded editor verifies the native session before mounting.
+  [
+    path.join(webRoot, "app", "article-authoring", "embedded", "page.tsx"),
+    "{fetchServerCurrentUser}",
   ],
   [
     path.join(
@@ -930,21 +969,6 @@ const isRuntimeDatasetReference = (reference: string): boolean => {
   );
 };
 
-const catalogImportContractFileNames = new Set([
-  "00_manifest.csv",
-  "catalog.csv",
-  "aliases.csv",
-  "provenance.csv",
-]);
-
-const isCatalogImportContractMetadata = (
-  filePath: string,
-  reference: string,
-): boolean =>
-  normalizedReference(filePath).endsWith(
-    "/packages/contracts/src/internal/catalog-import/specification.ts",
-  ) && catalogImportContractFileNames.has(normalizedReference(reference));
-
 export const dataFileReferences = (
   filePath: string,
   source: string,
@@ -982,7 +1006,6 @@ export const runtimeDatasetReferences = (
   const violations: string[] = [];
 
   for (const literal of stringLiterals(source)) {
-    if (isCatalogImportContractMetadata(filePath, literal)) continue;
     if (isRuntimeDatasetReference(literal)) violations.push(literal);
 
     if (literal.startsWith(".")) {
@@ -1011,6 +1034,7 @@ const serverOnlyPackages = [
   "@moya/community-postgres",
   "@moya/contracts/json-schema",
   "@moya/contracts/internal",
+  "@moya/contracts/publishing-direct-upload-protocol",
   "@moya/contracts/schemas",
   "@moya/image",
   "@moya/public-api",
@@ -1037,6 +1061,11 @@ const isForbiddenServerReference = (specifier: string): boolean => {
 };
 
 const allowedClientContractTypes = new Set([
+  // Public personal Discover request and response types (Issue #445).
+  "DiscoverInterestOptions",
+  "DiscoverInterests",
+  "DiscoverQueuePage",
+  "DiscoverQueueRequest",
   // #358 canonical static image references, not provider/storage details.
   "CommentImage",
   "CommentImageInput",
@@ -1063,6 +1092,8 @@ const allowedClientContractTypes = new Set([
   "ContentIdentity",
   "ContentCard",
   "AuthorProfile",
+  "AuthorBadge",
+  "AuthorWorkCardPage",
   "AuthorMedia",
   "UserWork",
   "AuthorPrivacy",
@@ -1075,6 +1106,16 @@ const allowedClientContractTypes = new Set([
   "DiscoveryQuery",
   "InscriptionFilters",
   "InscriptionFilterOptions",
+  // home-timeline-v1 read-only timeline DTOs.
+  "Timeline",
+  "TimelineChapter",
+  "TimelineEntry",
+  "TimelinePrecision",
+  // timeline-posts-v1 per-viewer post reads and the author's attach command.
+  "TimelinePostCounts",
+  "ContentTimelineEntry",
+  "WorkTimelineEntryCommand",
+  "WorkTimelineEntryResult",
 
   // special-article-editor-v1 public authoring document and human-review DTOs.
   "ArticleApprovalCandidate",
@@ -1110,6 +1151,10 @@ const allowedClientContractTypes = new Set([
   "DiscussionTarget",
   "ThreadId",
   "ThreadListQuery",
+  // contextual-publish-entry-v1 (#390 r2): a member's Thread proposal and its
+  // refusal codes. The operator's CreateThreadCommand stays unlisted.
+  "ProposeThreadCommand",
+  "ThreadProposalFailureCode",
   "ThreadPage",
   "ThreadReadResult",
   "ThreadStatus",
@@ -1278,20 +1323,19 @@ export const isAuthorizedCmsServerFile = (
     // Backend operator client; the browser modules are listed with the
     // type-only exceptions below.
     /^src\/community\/(?:View|DashboardCard)\.tsx$/.test(relative) ||
-    /^src\/community\/(?:backend|endpoints|agent-operations)\.ts$/.test(
-      relative,
-    ) ||
-    // Agent Administration V1: the MCP tool adapter is a server module.
-    relative === "src/agent-admin/mcp-tools.ts" ||
+    /^src\/community\/(?:backend|endpoints)\.ts$/.test(relative) ||
     // admin-mcp-completion-v1: the server-side MCP path, named one by one like
     // the connection boundary below.
-    /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|surfaces|text-window)\.ts$/.test(
+    /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|settlement|surfaces|text-window)\.ts$/.test(
       relative,
     ) ||
-    /^src\/admin-mcp\/ops\/(?:cms|cms-writes|community|community-reads|define|editorial|list|list-sources|locks|patch-text|saves|scripts)\.ts$/.test(
+    /^src\/admin-mcp\/ops\/(?:cms|cms-writes|community|community-reads|community-writes|define|editorial|ingest|list|list-sources|locks|patch-text|relations|saves|scripts|target)\.ts$/.test(
       relative,
     ) ||
-    /^src\/admin-mcp\/tools\/(?:actions|analytics|execute|find|get|get-community|get-window|index|read|view-media|whoami)\.ts$/.test(
+    /^src\/admin-mcp\/runs\/(?:answer|executor|hash|keys|ledger|ops|preview|sources|state)\.ts$/.test(
+      relative,
+    ) ||
+    /^src\/admin-mcp\/tools\/(?:actions|analytics|examples|execute|execute-irreversible|find|get|get-community|get-window|index|job|preview|read|view-media|whoami)\.ts$/.test(
       relative,
     ) ||
     /^src\/admin-mcp\/analytics\/(?:cache|service|umami-guard)\.ts$/.test(
@@ -1306,7 +1350,7 @@ export const isAuthorizedCmsServerFile = (
     // restricted principal and answer the Payload MCP plugin — and they are
     // named one by one rather than by directory, so a browser module added
     // under the same folder later does not inherit the allowance.
-    /^src\/agent-connections\/(?:admission|authority|authorization|composition|consent|contracts|decide|discovery|endpoints|index|lifecycle|principal|resolve|resource|runtime)\.ts$/.test(
+    /^src\/agent-connections\/(?:account-hooks|admission|authority|authorization|composition|consent|contracts|decide|discovery|endpoints|index|lifecycle|principal|resolve|resource|runtime)\.ts$/.test(
       relative,
     ) ||
     // The Owner-only consent and connection views. Server components: they
@@ -1320,6 +1364,11 @@ export const isAuthorizedCmsServerFile = (
       relative,
     ) ||
     /^src\/(?:users|runtime-settings|mcp|payload-types)\.ts$/.test(relative) ||
+    // admin-reviewer-role-v1: the two reviewer write guards outside collection
+    // access, a Payload plugin and the server-function wrappers, named one by one.
+    /^src\/reviewer\/(?:lock-guard|query-guard|server-functions)\.ts$/.test(
+      relative,
+    ) ||
     /^app\/\(payload\)\/.*(?:page|layout|route|importMap)\.tsx?$/.test(relative)
   );
 };
@@ -1347,7 +1396,6 @@ const isOwnerWorkflowTypes = (
         "src/community/users-client.tsx",
         "src/community/settings-client.tsx",
         "src/community/history-client.tsx",
-        "src/community/agent-operations-client.tsx",
         // content-community-completion-v1: Threads and DM moderation views.
         "src/community/threads-client.tsx",
         "src/community/dm-moderation-client.tsx",
@@ -1509,6 +1557,13 @@ export const frontendBoundaryViolations = (
     path.resolve(filePath) ===
       path.join(webPublicApiRoot, "analytics-server.ts") &&
     /import\s*["']server-only["']/u.test(source);
+  // timeline-fast-load-v1: hands the Backend's compressed bytes on unopened,
+  // which `fetch` cannot. No neighbor inherits the raw HTTP client.
+  const isTimelineRelay =
+    !hasUseClientDirective(source) &&
+    path.resolve(filePath) ===
+      path.join(webPublicApiRoot, "timeline-relay.ts") &&
+    /import\s*["']server-only["']/u.test(source);
   const isWebTestFile =
     isPathInside(webRoot, filePath) && /\.test\.[cm]?[jt]sx?$/.test(filePath);
   const isDomainAgnosticUi = isPathInside(
@@ -1581,6 +1636,17 @@ export const frontendBoundaryViolations = (
         isAuthSourceTransport &&
         reference.kind === "static-import" &&
         ["node:crypto", "node:net"].includes(reference.specifier)
+      ) &&
+      !(
+        isTimelineRelay &&
+        reference.kind === "static-import" &&
+        (["node:http", "node:https", "node:stream"].includes(
+          reference.specifier,
+        ) ||
+          (reference.specifier === "./server" &&
+            /import\s*\{\s*parsePublicApiBaseUrl\s*\}\s*from\s*["']\.\/server["']/u.test(
+              source,
+            )))
       ) &&
       !(isPreviewTransport && reference.specifier === "next/headers") &&
       !(

@@ -7,6 +7,7 @@ import type {
 import { call, describeFailure, formatTime, userStatusLabels } from "./api";
 import { BulkActions } from "./bulk-actions";
 import styles from "./community.module.css";
+import { useReadOnly } from "../workspace/read-only";
 
 export const CommunityUsers = ({
   disabled,
@@ -28,6 +29,8 @@ export const CommunityUsers = ({
   locationQuery?: { page: number; search: string };
   onQueryChange?: (query: { page: number; search: string }) => void;
 }) => {
+  // A reviewer (Issue #441) sees the list without recommend or bulk controls.
+  const readOnly = useReadOnly();
   const [localQuery, setLocalQuery] = useState({ page: 1, search: "" });
   const query = locationQuery ?? localQuery;
   const setQuery = (
@@ -119,82 +122,88 @@ export const CommunityUsers = ({
       </p>
       {error ? <p role="alert">{error}</p> : null}
       {loading ? <p role="status">读取中…</p> : null}
-      <BulkActions
-        view="users"
-        count={selected.size}
-        disabled={bulkGate}
-        onBusy={onBusy}
-        onPending={(count) => {
-          setPending(count);
-          onPending?.(count);
-        }}
-        choices={[
-          { value: "enable", label: "批量推荐用户" },
-          { value: "disable", label: "批量取消推荐用户" },
-        ]}
-        prepare={(action) =>
-          rows
-            .filter((u) => selected.has(u.id))
-            .map((u) => ({
-              id: u.id,
-              label: u.displayName,
-              name: "recommend-user",
-              input: {
+      {readOnly ? null : (
+        <BulkActions
+          view="users"
+          count={selected.size}
+          disabled={bulkGate}
+          onBusy={onBusy}
+          onPending={(count) => {
+            setPending(count);
+            onPending?.(count);
+          }}
+          choices={[
+            { value: "enable", label: "批量推荐用户" },
+            { value: "disable", label: "批量取消推荐用户" },
+          ]}
+          prepare={(action) =>
+            rows
+              .filter((u) => selected.has(u.id))
+              .map((u) => ({
                 id: u.id,
-                enabled: action === "enable",
-                expectedVersion: u.recommendationVersion,
-              },
-            }))
-        }
-        onComplete={async () => {
-          setRefresh((r) => r + 1);
-          setSelected(new Set());
-        }}
-      />
+                label: u.displayName,
+                name: "recommend-user",
+                input: {
+                  id: u.id,
+                  enabled: action === "enable",
+                  expectedVersion: u.recommendationVersion,
+                },
+              }))
+          }
+          onComplete={async () => {
+            setRefresh((r) => r + 1);
+            setSelected(new Set());
+          }}
+        />
+      )}
       <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  aria-label="选择本页所有用户"
-                  disabled={blocked || rows.length === 0}
-                  checked={
-                    rows.length > 0 && rows.every((u) => selected.has(u.id))
-                  }
-                  onChange={(e) =>
-                    setSelected(
-                      new Set(e.target.checked ? rows.map((u) => u.id) : []),
-                    )
-                  }
-                />
-              </th>
+              {readOnly ? null : (
+                <th>
+                  <input
+                    type="checkbox"
+                    aria-label="选择本页所有用户"
+                    disabled={blocked || rows.length === 0}
+                    checked={
+                      rows.length > 0 && rows.every((u) => selected.has(u.id))
+                    }
+                    onChange={(e) =>
+                      setSelected(
+                        new Set(e.target.checked ? rows.map((u) => u.id) : []),
+                      )
+                    }
+                  />
+                </th>
+              )}
               <th>用户</th>
               <th>状态</th>
               <th>已提交作品</th>
-              <th>操作</th>
+              <th>{readOnly ? "推荐" : "操作"}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((u) => (
               <tr key={u.id}>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`选择用户：${u.displayName}`}
-                    disabled={blocked}
-                    checked={selected.has(u.id)}
-                    onChange={(e) =>
-                      setSelected((old) => {
-                        const next = new Set(old);
-                        if (e.target.checked) next.add(u.id);
-                        else next.delete(u.id);
-                        return next;
-                      })
-                    }
-                  />
-                </td>
+                {readOnly ? null : (
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`选择用户：${u.displayName}`}
+                      disabled={blocked}
+                      checked={selected.has(u.id)}
+                      onChange={(e) =>
+                        setSelected((old) => {
+                          const next = new Set(old);
+                          if (e.target.checked) next.add(u.id);
+                          else next.delete(u.id);
+                          return next;
+                        })
+                      }
+                    />
+                  </td>
+                )}
                 <td>
                   <button
                     type="button"
@@ -216,6 +225,10 @@ export const CommunityUsers = ({
                       earlier recommendation can still be withdrawn. */}
                   {u.status === "deleted" && !u.recommended ? (
                     <span className={styles.secondary}>不可推荐</span>
+                  ) : readOnly ? (
+                    <span className={styles.secondary}>
+                      {u.recommended ? "已推荐" : "未推荐"}
+                    </span>
                   ) : (
                     <button
                       type="button"

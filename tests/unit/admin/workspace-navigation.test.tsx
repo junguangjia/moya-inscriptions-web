@@ -199,7 +199,7 @@ describe("flat Admin workspace navigation", () => {
     expect([...seen].sort()).toEqual([...canonicalRoutes].sort());
   });
 
-  it("shows AI tabs only in Development and never prefetches connection consent", () => {
+  it("shows AI 连接 only in Development, never AI 操作, and never prefetches connection consent", () => {
     location("/admin/agent-connections/consent");
     const view = render(createElement(WorkspaceTabs));
     expect(screen.queryByRole("link", { name: "AI 操作" })).toBeNull();
@@ -207,15 +207,81 @@ describe("flat Admin workspace navigation", () => {
     view.rerender(
       createElement(WorkspaceTabs, { developmentAgentsEnabled: true }),
     );
-    expect(
-      screen.getByRole("link", { name: "AI 操作" }).getAttribute("href"),
-    ).toBe("/admin/community-moderation/agent-operations");
+    // Agent Administration V1 was retired on 2026-11-29.
+    expect(screen.queryByRole("link", { name: "AI 操作" })).toBeNull();
     const connection = screen.getByRole("link", { name: "AI 连接" });
     expect(connection.getAttribute("aria-current")).toBe("page");
     expect(connection.getAttribute("data-prefetch")).toBe("false");
     expect(screen.queryByRole("link", { name: /consent/ })).toBeNull();
     for (const link of screen.getAllByRole("link"))
       expect(link.getAttribute("data-prefetch")).toBe("false");
+  });
+
+  it("shows AI 连接 in Production once the login door is on, and never AI 操作", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false }) as unknown as Response),
+    );
+    location("/admin/editorial-workflow");
+    render(createElement(WorkspaceTabs, { agentConnectionsEnabled: true }));
+    const connection = screen.getByRole("link", { name: "AI 连接" });
+    expect(connection.getAttribute("href")).toBe("/admin/agent-connections");
+    expect(connection.getAttribute("data-prefetch")).toBe("false");
+    expect(screen.queryByRole("link", { name: "AI 操作" })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("reads nothing for the notice while the login door is off", () => {
+    const read = vi.fn();
+    vi.stubGlobal("fetch", read);
+    location("/admin/editorial-workflow");
+    render(createElement(WorkspaceTabs));
+    expect(read).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("tells an owner of a new connection on the dashboard, which has no tabs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          ({
+            ok: true,
+            json: async () => ({
+              result: {
+                connections: [
+                  {
+                    mine: false,
+                    tool: "Claude",
+                    authorizedBy: "other@editorial.example.invalid",
+                    consentedAt: "2026-11-04T00:00:00.000Z",
+                  },
+                ],
+              },
+            }),
+          }) as unknown as Response,
+      ),
+    );
+    runtime.getPreference.mockResolvedValue(null);
+    location("/admin");
+    render(createElement(WorkspaceTabs, { agentConnectionsEnabled: true }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "授权了「Claude」",
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("offers an account other than an owner no notice", () => {
+    const read = vi.fn();
+    vi.stubGlobal("fetch", read);
+    runtime.user = { collection: "users", role: "automation" };
+    location("/admin");
+    const view = render(
+      createElement(WorkspaceTabs, { agentConnectionsEnabled: true }),
+    );
+    expect(view.container.textContent).toBe("");
+    expect(read).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it.each([

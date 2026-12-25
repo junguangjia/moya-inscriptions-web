@@ -162,10 +162,18 @@ describe("one canonical skill body per skill, one adapter per tool", () => {
     assert.match(agents, /## Task lifecycle skills/u);
     assert.match(agents, /When entering a task context/u);
     assert.match(agents, /delivery stop\s+is that task's authorization/u);
-    // 122 = 120 plus one registration line each for the 2026-10-04 and
-    // 2026-11-03 amendments, so that no other authority entry is rewritten to
-    // fit the cap.
-    assert.ok(agents.split("\n").length <= 122, "root instructions stay brief");
+    // 130 = 120 plus one registration line each for the 2026-10-04,
+    // 2026-11-03, 2026-11-05, 2026-11-06 and 2026-11-07 amendments, the three
+    // 2026-11-29 amendments (user-proposed Threads, Admin MCP consolidation,
+    // catalog-import retirement) and the two 2026-11-30 amendments (read-only
+    // Admin reviewer; Catalog relations storage), so that no other authority
+    // entry is rewritten to fit the cap. The 2026-12-01 Personal Discover feed
+    // registration fits by dropping the list's two-line lead-in.
+    // 131 adds the Android registration and routing lines.
+    // 132 adds the 2026-12-02 Catalog intake upload registration.
+    // 133 adds the 2026-12-24 Home timeline without ceilings registration.
+    // 134 adds the 2026-12-25 HarmonyOS native client registration.
+    assert.ok(agents.split("\n").length <= 134, "root instructions stay brief");
   });
 });
 
@@ -177,7 +185,7 @@ describe("project-scoped Claude permissions: positive allowlist first, fail clos
     for (const rule of allow) {
       assert.match(
         rule,
-        /^Bash\((?:git (?:status|diff|log|show|rev-parse|branch|worktree (?:list|add)|fetch origin|ls-remote|merge-base|cherry|merge (?:--no-edit )?origin\/main\)|stash (?:list|show)|add)|gh (?:pr (?:view|list|diff|checks|create --draft|comment)|issue (?:view|list|create)|run (?:view|list))|(?:\/opt\/homebrew\/bin\/mise exec -- )?node (?:scripts\/verify(?:-task|-apple)?\.mjs|scripts\/test-target\.mjs check|scripts\/task-git\.mjs (?:commit --message|push\))|scripts\/task-context\.mjs (?:snapshot|verify) --task|scripts\/task-resources\.mjs (?:prepare|inspect) --task|--test scripts\/)|(?:\/opt\/homebrew\/bin\/mise exec -- )?pnpm (?:(?:dev:task:(?:prepare|inspect)|task:(?:snapshot|verify-context)) --task|verify|test:e2e:smoke|format:check|lint|typecheck|install --frozen-lockfile|--filter \* exec vitest run))/u,
+        /^Bash\((?:git (?:status|diff|log|show|rev-parse|branch|worktree (?:list|add)|fetch origin|ls-remote|merge-base|cherry|merge (?:--no-edit )?origin\/main\)|stash (?:list|show)|add)|gh (?:pr (?:view|list|diff|checks|create --draft|comment)|issue (?:view|list|create)|run (?:view|list))|(?:\/opt\/homebrew\/bin\/mise exec -- )?node (?:scripts\/verify(?:-task|-apple|-android)?\.mjs|scripts\/test-target\.mjs check|scripts\/task-git\.mjs (?:commit --message|push\))|scripts\/task-context\.mjs (?:snapshot|verify) --task|scripts\/task-resources\.mjs (?:prepare|inspect) --task|--test scripts\/)|(?:\/opt\/homebrew\/bin\/mise exec -- )?pnpm (?:(?:dev:task:(?:prepare|inspect)|task:(?:snapshot|verify-context)) --task|verify|test:e2e:smoke|format:check|lint|typecheck|install --frozen-lockfile|--filter \* exec vitest run))/u,
         rule,
       );
       assert.doesNotMatch(
@@ -389,7 +397,7 @@ describe("precise mise and task helper permissions", () => {
     for (const rule of allow.filter((r) => r.includes("mise exec"))) {
       assert.match(
         rule,
-        /^Bash\(\/opt\/homebrew\/bin\/mise exec -- (?:node (?:scripts\/(?:verify(?:-task|-apple)?|test-target|task-git|task-context|task-resources)\.mjs|--test scripts\/)|pnpm (?:(?:dev:task:(?:prepare|inspect)|task:(?:snapshot|verify-context)) --task|verify|test:e2e:smoke|format:check|lint|typecheck|install --frozen-lockfile|--filter))/u,
+        /^Bash\(\/opt\/homebrew\/bin\/mise exec -- (?:node (?:scripts\/(?:verify(?:-task|-apple|-android)?|test-target|task-git|task-context|task-resources)\.mjs|--test scripts\/)|pnpm (?:(?:dev:task:(?:prepare|inspect)|task:(?:snapshot|verify-context)) --task|verify|test:e2e:smoke|format:check|lint|typecheck|install --frozen-lockfile|--filter))/u,
       );
     }
     assert.ok(!allow.includes("Bash(/opt/homebrew/bin/mise exec -- *)"));
@@ -572,7 +580,7 @@ describe("task records, templates and the Owner guide", () => {
       /delivered by independent review, then an expected-head squash merge/u,
     );
     assert.match(delivery, /Write a Draft limit here only when one applies/u);
-    assert.match(form, /- Web\n\s+- Apple\n\s+- Shared/u);
+    assert.match(form, /- Web\n\s+- Apple\n\s+- Android\n\s+- Shared/u);
     assert.match(
       read(".github/ISSUE_TEMPLATE/config.yml"),
       /^blank_issues_enabled: true\n$/u,

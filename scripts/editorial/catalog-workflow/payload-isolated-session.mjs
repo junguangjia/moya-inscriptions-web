@@ -1,6 +1,6 @@
 import path from "node:path";
 import { MEDIA_UPLOAD_CHUNK_BYTES } from "../../../packages/contracts/dist/internal/editorial/index.js";
-import { privateJSON } from "../../curation/adapter.mjs";
+import { privateJSON } from "./private-json.mjs";
 import { withLocalHTTPCheckpointStore } from "./checkpoint-store.mjs";
 import {
   createPayloadIsolatedNativeHTTP,

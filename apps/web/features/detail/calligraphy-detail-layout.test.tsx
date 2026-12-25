@@ -1,9 +1,15 @@
-import { createRef } from "react";
+// @vitest-environment jsdom
+import { act, createRef } from "react";
 import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CatalogDetailScreen } from "./catalog-detail-screen";
 import type { CatalogDetailPresentation } from "./catalog-detail-presentation";
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const record: CatalogDetailPresentation = {
   id: "vertical-record",
@@ -118,9 +124,14 @@ describe("calligraphy Detail composition", () => {
 
   it("reads an untitled text-only work in the same strip without inventing an image or title", () => {
     const markup = render({
-      ...record,
+      id: "untitled-work",
       contentType: "work",
       title: "",
+      aliases: [],
+      facts: [],
+      sections: [{ key: "description", title: "正文", text: "只有正文。" }],
+      source: "qa",
+      sourceCitations: [],
       media: [],
       authorId: "writer",
       authorName: "作者",
@@ -130,7 +141,135 @@ describe("calligraphy Detail composition", () => {
     expect(markup).toContain("data-detail-untitled");
     expect(markup).not.toContain("data-detail-calligraphy-media");
     expect(markup).not.toContain("暂无公开图像");
+    expect(markup).not.toContain("data-detail-section-rail");
     expect(markup).toContain("data-detail-reading-strip");
     expect(markup).toContain("data-test-colophon");
+  });
+
+  it("keeps the region under media untouched and renders a 详情-only section rail without duplicating comments", () => {
+    const markup = render();
+    expect(markup).not.toContain("data-detail-quick-glance");
+    expect(markup.indexOf("data-test-actions")).toBeLessThan(
+      markup.indexOf("data-detail-reading-navigation"),
+    );
+    expect(markup.indexOf("data-detail-reading-navigation")).toBeLessThan(
+      markup.indexOf("data-detail-section-rail"),
+    );
+    expect(markup.indexOf("data-detail-section-rail")).toBeLessThan(
+      markup.indexOf("data-detail-reading-strip"),
+    );
+    const railMatch = markup.match(
+      /<nav[^>]*data-detail-section-rail=""[^>]*>([\s\S]*?)<\/nav>/,
+    );
+    expect(railMatch).not.toBeNull();
+    const railMarkup = railMatch![1]!;
+    for (const key of [
+      "overview",
+      "facts",
+      "description",
+      "transcription",
+      "historicalContext",
+      "scholarlyResearch",
+      "sources",
+    ]) {
+      expect(railMarkup).toContain(`data-detail-section-jump="${key}"`);
+    }
+    expect(railMarkup).not.toContain("题跋");
+    expect(railMarkup).not.toContain("评论");
+    expect(markup).not.toContain('role="progressbar"');
+  });
+
+  it("omits missing archive sections from the section rail and hides the rail when only one section exists", () => {
+    const sparse: CatalogDetailPresentation = {
+      id: "sparse-record",
+      kind: "inscription",
+      title: "孤本残碑",
+      aliases: [],
+      facts: [],
+      sections: [],
+      source: "qa",
+      sourceCitations: [],
+      media: [],
+    };
+    const markup = render(sparse);
+    expect(markup).not.toContain("data-detail-section-rail");
+    expect(markup).not.toContain("data-detail-facts");
+    expect(markup).not.toContain("基本资料");
+    expect(markup).not.toContain("资料来源");
+  });
+
+  it("hides the 详情目录 top bar when switched to comments so the space goes to the colophon area", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() =>
+      root.render(
+        <CatalogDetailScreen
+          activeMediaIndex={0}
+          backButtonRef={createRef()}
+          calligraphy
+          colophon={
+            <section>
+              <header data-colophon-head="">题跋</header>
+            </section>
+          }
+          detailActions={<div data-test-actions="">操作</div>}
+          onActiveMediaIndexChange={vi.fn()}
+          onBack={vi.fn()}
+          onOpenViewer={vi.fn()}
+          orientation="portrait"
+          platform="phone"
+          state={{ state: "loaded", detail: record }}
+        />,
+      ),
+    );
+    const strip = host.querySelector<HTMLElement>(
+      "[data-detail-reading-strip]",
+    )!;
+    Object.defineProperty(strip, "scrollTo", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    expect(
+      host
+        .querySelector("[data-detail-section-rail-wrap]")
+        ?.hasAttribute("data-detail-rail-open"),
+    ).toBe(true);
+    expect(host.querySelector("[data-detail-rail-freed]")).toBeNull();
+
+    const commentsButton = host.querySelector<HTMLButtonElement>(
+      '[data-detail-reading-target="comments"]',
+    )!;
+    act(() => commentsButton.click());
+
+    const collapsedWrap = host.querySelector(
+      "[data-detail-section-rail-wrap]",
+    )!;
+    expect(collapsedWrap.hasAttribute("data-detail-rail-open")).toBe(false);
+    expect(collapsedWrap.getAttribute("aria-hidden")).toBe("true");
+    expect(
+      host
+        .querySelector<HTMLButtonElement>("[data-detail-section-jump]")
+        ?.getAttribute("tabindex"),
+    ).toBe("-1");
+    expect(host.querySelector("[data-detail-rail-freed]")).not.toBeNull();
+
+    const infoButton = host.querySelector<HTMLButtonElement>(
+      '[data-detail-reading-target="information"]',
+    )!;
+    act(() => infoButton.click());
+
+    expect(collapsedWrap.hasAttribute("data-detail-rail-open")).toBe(true);
+    expect(collapsedWrap.getAttribute("aria-hidden")).toBe("false");
+    expect(
+      host
+        .querySelector<HTMLButtonElement>("[data-detail-section-jump]")
+        ?.getAttribute("tabindex"),
+    ).toBe("0");
+    expect(host.querySelector("[data-detail-rail-freed]")).toBeNull();
+
+    act(() => root.unmount());
+    host.remove();
   });
 });

@@ -5,7 +5,9 @@ import {
   ADMIN_OP_TOOLS,
   adminActionDetailsSchema,
   adminActionsIndexSchema,
+  adminActionsInputSchema,
   adminReadRowsDataSchema,
+  adminToolDetailSchema,
   adminUnknownOpDataSchema,
 } from "@moya/contracts/internal/admin-mcp";
 import type {
@@ -13,24 +15,36 @@ import type {
   AdminActionsIndex,
   AdminActionsInput,
   AdminMcpEnvelope,
+  AdminMcpNativeTool,
   AdminMcpNext,
   AdminMcpSensitiveCategory,
   AdminOpName,
+  AdminToolDetail,
 } from "@moya/contracts/internal/admin-mcp";
 import { z } from "zod";
 
 import { failedEnvelope, inputInvalidEnvelope, okEnvelope } from "../envelope";
+import { built } from "../not-built";
 import {
   adminOpMeta,
-  isAdminOpName,
+  currentOpName,
+  lookupOp,
   nearestOps,
   opUnavailable,
 } from "../registry";
-import type { AdminOpEntry } from "../registry";
+import type { AdminOpDeprecation, AdminOpEntry } from "../registry";
+import { textHash } from "../text-window";
+import { ADMIN_TOOL_EXAMPLES } from "./examples";
+import { retiredOpEnvelope, withDeprecation } from "./read";
 
 export const ACTIONS_TOOL_NAME = "admin_actions";
 
-export const ACTIONS_DESCRIPTION = `Op catalog for admin_read and the execute tools. No arguments: an index by tool, rows as name(required,fields). {ops:[up to ${ADMIN_ACTIONS_MAX_OPS} names]}: each op's JSON Schema, class, recovery, completion and an example. Inputs refuse unknown fields.`;
+export const ACTIONS_DESCRIPTION = `Op catalog. No arguments: an index by tool, rows as name(required,fields). {ops:[up to ${ADMIN_ACTIONS_MAX_OPS}]}: each op's JSON Schema, class, recovery, completion and example. {tool}: that tool's worked examples. Inputs refuse unknown fields.`;
+
+/** What tools/list shows: the tool names grow with the design, so `tool` is a string. */
+export const actionsListedInput = adminActionsInputSchema.extend({
+  tool: z.string().optional(),
+});
 
 export type ActionSwitches = Readonly<
   Partial<Record<AdminMcpSensitiveCategory, boolean>>
@@ -120,10 +134,30 @@ const rowOf = (name: AdminOpName): string => {
   return required.length === 0 ? name : `${name}(${required.join(",")})`;
 };
 
+let catalogHash: string | undefined;
+
+/**
+ * The op catalog as one short hash: each name, its tool, its class and its input, as
+ * admin_actions gives them. Whatever a key may call, so it says what changed in a release.
+ */
+export const actionsCatalogHash = (): string =>
+  (catalogHash ??= textHash(
+    JSON.stringify(
+      ADMIN_OP_NAMES.map((name) => [
+        name,
+        entryOf(name).tool,
+        entryOf(name).klass,
+        inputSchemaOf(name) ?? null,
+      ]),
+    ),
+  ).slice(0, 16));
+
 /** The index a key sees: only the tools it can call now, in listing order. */
 export const actionsIndex = (
   tools: readonly string[],
   switches: ActionSwitches,
+  configured?: Parameters<typeof opUnavailable>[2],
+  open?: Parameters<typeof opUnavailable>[3],
 ): AdminActionsIndex => {
   const groups = ADMIN_OP_TOOLS.filter((tool) => tools.includes(tool)).map(
     (tool) => {
@@ -133,7 +167,7 @@ export const actionsIndex = (
       const ops: string[] = [];
       const unavailable: Record<string, string[]> = {};
       for (const name of names) {
-        const code = opUnavailable(entryOf(name), switches);
+        const code = opUnavailable(entryOf(name), switches, configured, open);
         if (code === undefined) ops.push(rowOf(name));
         else (unavailable[code] ??= []).push(rowOf(name));
       }
@@ -193,6 +227,19 @@ export const actionDetail = (
     : { ...detail, outputOmitted: true };
 };
 
+/** A tool's worked examples, where this credential can call it, as an op detail says. */
+export const toolDetail = (
+  tool: AdminMcpNativeTool,
+  tools: readonly string[],
+): AdminToolDetail => {
+  const examples = built(ADMIN_TOOL_EXAMPLES[tool]);
+  return adminToolDetailSchema.parse(
+    tools.includes(tool) && examples !== undefined
+      ? { tool, available: true, examples: structuredClone(examples) }
+      : { tool, available: false, unavailable: "tool_not_listed" },
+  );
+};
+
 const askedNames = (rawInput: unknown): readonly string[] => {
   const { op, ops } = rawInput as AdminActionsInput;
   return [...new Set([...(op === undefined ? [] : [op]), ...(ops ?? [])])];
@@ -204,30 +251,49 @@ export const actionsEnvelope = (
   switches: ActionSwitches,
 ): AdminMcpEnvelope => {
   const names = askedNames(rawInput);
+  const { tool } = rawInput as AdminActionsInput;
+  if (tool !== undefined)
+    return names.length === 0
+      ? okEnvelope(toolDetail(tool, tools))
+      : inputInvalidEnvelope([{ path: ["tool"], code: "not_with_ops" }]);
   if (names.length === 0) return okEnvelope(actionsIndex(tools, switches));
   if (names.length > ADMIN_ACTIONS_MAX_OPS)
     return inputInvalidEnvelope([{ path: ["ops"], code: "too_big" }]);
-  const unknown = names.find((name) => !isAdminOpName(name));
+  const found = names.map((name) => ({ name, found: lookupOp(name) }));
+  const unknown = found.find(({ found }) => "unknown" in found);
   if (unknown !== undefined)
     return failedEnvelope("UNKNOWN_OP", {
-      data: adminUnknownOpDataSchema.parse({ nearest: nearestOps(unknown) }),
+      data: adminUnknownOpDataSchema.parse({
+        nearest: nearestOps(unknown.name),
+      }),
     });
-  return okEnvelope(
-    adminActionDetailsSchema.parse({
-      details: (names as AdminOpName[]).map((name) =>
-        actionDetail(name, tools, switches),
-      ),
-    }),
+  const ops: AdminOpName[] = [];
+  const deprecated: AdminOpDeprecation[] = [];
+  for (const { found: one } of found) {
+    if ("retired" in one) return retiredOpEnvelope(one.retired);
+    if ("unknown" in one) continue;
+    if (!ops.includes(one.op)) ops.push(one.op);
+    if (one.deprecated !== undefined) deprecated.push(one.deprecated);
+  }
+  return withDeprecation(
+    okEnvelope(
+      adminActionDetailsSchema.parse({
+        details: ops.map((name) => actionDetail(name, tools, switches)),
+      }),
+    ),
+    deprecated,
   );
 };
 
-/** A cut detail call continues with the names it did not reach. */
+/** A cut detail call continues with the names it did not reach, by the registry's name. */
 export const actionsContinuation = (
   rawInput: unknown,
   kept: readonly unknown[],
 ): AdminMcpNext | undefined => {
   const reached = new Set(kept.map((detail) => (detail as { op: string }).op));
-  const rest = askedNames(rawInput).filter((name) => !reached.has(name));
+  const rest = [...new Set(askedNames(rawInput).map(currentOpName))].filter(
+    (name) => !reached.has(name),
+  );
   return rest.length === 0
     ? undefined
     : { tool: ACTIONS_TOOL_NAME, args: { ops: rest } };

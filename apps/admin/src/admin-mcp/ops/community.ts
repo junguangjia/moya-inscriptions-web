@@ -2,7 +2,9 @@ import {
   communityOperationDefinitions,
   type CommunityOperationName,
 } from "../../community/endpoints";
+import { built, type Unbuilt } from "../not-built";
 import { COMMUNITY_READ_FACTS } from "./community-reads";
+import { COMMUNITY_WRITE_FACTS } from "./community-writes";
 import {
   asynchronous,
   example,
@@ -13,9 +15,24 @@ import {
 } from "./define";
 
 /** Per-target outcomes need single calls, so the bulk route has no op of its own. */
-type CommunityOpRoute = Exclude<CommunityOperationName, "moderate-comments">;
+export type CommunityOpRoute = Exclude<
+  CommunityOperationName,
+  "moderate-comments"
+>;
 
 const dm = { sensitive: "dm", tool: "admin_sensitive_read" } as const;
+
+/** A synthetic timeline row; its chapter is one of the contract's own names. */
+const timelineEntryExample = {
+  id: "synthetic-entry",
+  title: "Synthetic stele",
+  fullTitle: "Synthetic stele, full title",
+  startYear: 148,
+  endYear: 148,
+  precision: "year",
+  onAxis: true,
+  chapter: "东汉",
+} as const;
 
 const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
   "read-reports": readOp("Report cases by status and urgency.", {
@@ -87,7 +104,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     "receipt",
     {
       example: {
-        requestId: example.requestId,
         id: example.user,
         enabled: true,
         expectedVersion: 0,
@@ -102,7 +118,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       selectorSources: ["list.works"],
       example: {
         id: example.work,
-        requestId: example.requestId,
         state: "hidden",
         expectedVersion: 2,
         reason: example.reason,
@@ -117,7 +132,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     "receipt",
     {
       example: {
-        requestId: example.requestId,
         target: { type: "work", id: example.work },
         enabled: true,
         position: 0,
@@ -130,7 +144,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     "receipt",
     {
       example: {
-        requestId: example.requestId,
         enabledQuantity: 10,
         expectedVersion: 0,
       },
@@ -186,19 +199,19 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       },
     },
   ),
-  "read-threads": readOp("Operator-managed Threads.", {
-    example: { includeHidden: true },
-  }),
+  "read-threads": readOp(
+    "Threads, operator-created or user-proposed; filter by origin or proposerId.",
+    { example: { includeHidden: true, origin: "user" } },
+  ),
   "create-thread": reversibleOp("Create a Thread.", "receipt", {
-    example: { requestId: example.requestId, title: "Synthetic thread" },
+    example: { title: "Synthetic thread" },
   }),
   "update-thread": reversibleOp(
-    "Edit, close, hide or reorder a Thread.",
+    "Edit, close, hide or reorder a Thread; hiding a user Thread withdraws it.",
     "receipt",
     {
       example: {
         id: example.thread,
-        requestId: example.requestId,
         expectedVersion: 1,
         status: "closed",
       },
@@ -210,7 +223,7 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
   "read-policy": readOp("The comment publication policy.", { example: {} }),
   "set-policy": reversibleOp(
     "Change the comment publication policy.",
-    "cas_read_back",
+    "receipt",
     { example: { policy: "PRE_MODERATION" } },
   ),
   "read-comments": readOp("Comments by moderation state, kind or Catalog.", {
@@ -231,14 +244,10 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       },
     },
   ),
-  "moderate-user": reversibleOp(
-    "Suspend or reinstate a user.",
-    "cas_read_back",
-    {
-      completion: asynchronous,
-      example: { id: example.user, action: "suspend", reason: example.reason },
-    },
-  ),
+  "moderate-user": reversibleOp("Suspend or reinstate a user.", "receipt", {
+    completion: asynchronous,
+    example: { id: example.user, action: "suspend", reason: example.reason },
+  }),
   "read-events": readOp("The moderation history of a subject.", {
     example: { subjectId: example.comment },
   }),
@@ -254,7 +263,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     "receipt",
     {
       example: {
-        requestId: example.requestId,
         expectedVersion: 1,
         policy: "PRE_MODERATION",
         maxItemsPerWork: 9,
@@ -287,7 +295,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       completion: asynchronous,
       example: {
         id: example.article,
-        requestId: example.requestId,
         expectedVersion: 1,
         candidateVersion: 1,
         fingerprint: example.digest,
@@ -309,7 +316,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       completion: asynchronous,
       example: {
         id: example.revision,
-        requestId: example.requestId,
         action: "approve",
         expectedVersion: 1,
         reason: example.reason,
@@ -325,7 +331,6 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     {
       example: {
         accountId: example.user,
-        requestId: example.requestId,
         capacityClass: "ordinary",
         expectedVersion: 0,
       },
@@ -340,7 +345,7 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     {
       completion: asynchronous,
       selectorSources: ["list.jobs"],
-      example: { id: example.job, requestId: example.requestId },
+      example: { id: example.job },
     },
   ),
   "abandon-publishing-job": irreversibleOp(
@@ -349,6 +354,65 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     {
       selectorSources: ["list.jobs"],
       example: { id: example.job, requestId: example.requestId },
+    },
+  ),
+  // home-timeline-v1 (Issue #384 r3): rows the database holds. An entry id is
+  // its writer's own text: a read's rows carry it marked, a write goes by index.
+  "read-timeline": readOp(
+    "Home timeline rows by year, chapter, link or issue.",
+    {
+      example: { yearFrom: 100, yearTo: 220, linked: "unlinked" },
+    },
+  ),
+  "read-timeline-summary": readOp("Counts and issues of the Home timeline.", {
+    example: {},
+  }),
+  "create-timeline-entry": reversibleOp(
+    "Add a Home timeline row under a new id.",
+    "receipt",
+    { example: timelineEntryExample },
+  ),
+  "update-timeline-entry": reversibleOp(
+    "Edit, hide, link or regroup a Home timeline row.",
+    "receipt",
+    {
+      example: {
+        id: timelineEntryExample.id,
+        expectedVersion: 1,
+        hidden: true,
+      },
+    },
+  ),
+  "reorder-timeline": reversibleOp(
+    "Order one start year's timeline rows, within each display rank.",
+    "receipt",
+    {
+      example: {
+        startYear: timelineEntryExample.startYear,
+        entries: [
+          { id: "synthetic-other-entry", expectedVersion: 1 },
+          { id: timelineEntryExample.id, expectedVersion: 2 },
+        ],
+      },
+    },
+  ),
+  // timeline-posts-v1: users' posts on timeline rows, one row per work. A write
+  // names its work, so a self-only one answers its refusal.
+  "read-timeline-posts": readOp(
+    "Posts on Home timeline rows, by row or work.",
+    {
+      example: { entryId: timelineEntryExample.id, state: "attached" },
+    },
+  ),
+  "set-timeline-post": reversibleOp(
+    "Attach a public post to a timeline row, move it or take it off.",
+    "receipt",
+    {
+      example: {
+        id: example.work,
+        entryId: timelineEntryExample.id,
+        expectedVersion: 0,
+      },
     },
   ),
 };
@@ -362,6 +426,11 @@ const CALLS_NO_BACKEND: ReadonlySet<CommunityOpRoute> = new Set([
   "read-feature-catalogs",
 ]);
 
+/** Every route's facts, whole: a read's or a write's, or the slice that brings them. */
+const FACTS: Readonly<
+  Record<CommunityOpRoute, Partial<AdminOpEntry> | Unbuilt>
+> = { ...COMMUNITY_READ_FACTS, ...COMMUNITY_WRITE_FACTS };
+
 /** Each row takes its input and output from the definition its route runs. */
 export const communityOps = Object.fromEntries(
   (Object.entries(rows) as [CommunityOpRoute, AdminOpEntry][]).map(
@@ -370,7 +439,7 @@ export const communityOps = Object.fromEntries(
       const credential = CALLS_NO_BACKEND.has(route) ? "none" : "community";
       return [
         `community.${route}`,
-        { ...row, credential, input, output, ...COMMUNITY_READ_FACTS[route] },
+        { ...row, credential, input, output, ...built(FACTS[route]) },
       ] as const;
     },
   ),

@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
+
+import { apiErrorSchema } from "@moya/contracts/schemas";
 
 import { sendJson } from "../http/json-response.js";
 
@@ -38,7 +41,13 @@ const notFound = (response: ServerResponse): void =>
   sendJson(
     response,
     404,
-    { error: { status: 404, message: "Not Found" } },
+    apiErrorSchema.parse({
+      error: {
+        code: "ITEM_NOT_FOUND",
+        message: "Catalog rendition is unavailable",
+        requestId: randomUUID(),
+      },
+    }),
     privateHeaders,
   );
 

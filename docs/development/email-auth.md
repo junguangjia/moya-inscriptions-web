@@ -90,6 +90,67 @@ the contact.
 
 ## Sessions
 
+[Native Session Public API v1](../governance/amendments/2026-12-03-native-session-public-api.md)
+allows the Android app to use the published Backend authentication operations
+directly in Development. Use the Backend loopback origin over `adb reverse` and
+select sign-in and account security actions from `getAuthCapabilities`. Native
+requests carry a Bearer credential where the operation requires one. The Web
+continues to use its server relay and HttpOnly cookies.
+
+- Password sign-in, successful sign-in challenge verification, registration and
+  factor updates carry `session { token, expiresAt, profile }`. The credential
+  has the same absolute lifetime as the Web, seven days by default. Persist its
+  expiry with the encrypted, account-scoped credential. `getCurrentUser`
+  confirms the profile and identity when resuming or switching.
+- Registration and password-reset handoffs, reauthentication proofs and
+  challenge continuation proofs are purpose-bound. A successful password reset
+  ends the account's existing sessions. Use explicit password sign-in to obtain
+  the next session. Link or replace a factor using the bound session, the
+  reauthentication proof, and the target challenge. An exact factor retry may
+  recover the prior grant while its receipt is open. A closed-beta gate can
+  refuse the rotated credential before replay; sign in again to recover.
+- Keep at most three accounts locally. Call `signOutPublicSession` with each
+  credential being signed out or removed, and with its account assertion. Keep
+  an unconfirmed session for retry until sign-out returns 204 or returns 401
+  with `AUTH_UNAUTHENTICATED`. A rotated credential can already fail an identity
+  check while its factor-change receipt is still open. Retrying sign-out with
+  that credential allows the Backend to close the receipt. For
+  `AUTH_ACCOUNT_SUSPENDED` on asserted sign-out, retry with that exact held
+  credential and omit the optional assertion. Access refusal (403
+  `ACCESS_RESTRICTED`) leaves the session held. Check `getProductAccess` for
+  current standing. A rejected purpose proof calls for restarting that
+  verification step.
+- Read exact HTTP statuses and error reasons from OpenAPI. Auth reasons are in
+  `error.message`; the envelope also carries `error.code` and `requestId`. Auth
+  JSON is capped at 4096 bytes. Use the existing idempotency keys, cooldowns,
+  and attempt budgets. The Mac and phone share the socket-source budget when
+  both connect through the same loopback address.
+- For device QA, the Owner can register independent test users on their
+  Development instance with the local Mailpit capture under `email-first`
+  (`full-local` also supplies simulated phone codes). Use three accounts for
+  switching and a separate disposable account for destructive A3 acceptance. The
+  legacy seeded handle flow remains separate from public authentication.
+
+Development restricted appeal sign-in uses `signInForAppeal` or
+`createAppealSignInChallenge` followed by `verifyAppealSignInChallenge`. It
+returns its own 30-minute credential. Keep it separate from the ordinary account
+slot and use it for the approved case operations. Call `readOwnAppealSession` to
+verify its identity and expiry and `signOutAppealSession` to end it. If an OTP
+verification succeeded and its grant was lost, obtain a fresh challenge after
+cooldown. The Web relay continues to keep this credential in its own HttpOnly
+cookie.
+
+Use the B1 `reauthenticate` challenge before self-service account deletion. If
+deletion's response is uncertain, retry with the same Bearer, account assertion
+and request before discarding the original credential. The deletion receipt
+remains readable through that exact retry after revocation. Use a disposable
+account for this test.
+
+For device acceptance of private case attachments, set
+`MOYA_REPORT_EVIDENCE_DIRECTORY` to an absolute, private directory owned by the
+Development process. Use synthetic case evidence. Download the returned
+Backend-relative `downloadPath` with the authorized case Bearer.
+
 `CommunitySessionService.identify` remains the current-user check. Revocation
 sets `community.sessions.revoked_at`. Factor replacement and unlinking revoke
 other sessions and issue a fresh one for the current device. Ordinary sign-in

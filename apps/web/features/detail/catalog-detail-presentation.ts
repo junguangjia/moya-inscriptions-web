@@ -130,7 +130,7 @@ export type CatalogDetailPresentation = DetailPresentationBase &
         readonly available: boolean;
         /** Null until the first public exposure; never labelled as pending. */
         readonly firstPublishedAt?: string | null;
-        /** Set after a real content update; shown as 已编辑 beside the first publication time. */
+        /** Set after a real content update; shown as 编辑于 <date> instead of the first publication time. */
         readonly editedAt?: string | null;
         /** Author-only: the requested visibility of the author's own work. */
         readonly visibility?: WorkVisibility;
@@ -264,7 +264,11 @@ export const toCatalogDetailPresentation = (
   for (const contributor of detail.contributors ?? []) {
     facts.push({
       label: contributorRoleLabels[contributor.role],
-      value: contributor.name,
+      // 传 (#438): traditionally attributed to this person.
+      value:
+        contributor.attribution === "traditional"
+          ? `传${contributor.name}`
+          : contributor.name,
     });
   }
   for (const [label, value] of [

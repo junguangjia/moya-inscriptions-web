@@ -51,8 +51,8 @@ chain. They cannot amend it.
   [`adr/`](adr/README.md) describe the active system and approved architecture
   boundaries.
 - Current domain and implementation specifications live in areas such as
-  [`catalog-import/`](catalog-import/), [`design-system/`](design-system/), and
-  the relevant package or service README files.
+  [`design-system/`](design-system/) and the relevant package or service README
+  files.
 
 Current architecture documents describe the active system. They do not replace
 dynamic status reporting or the authority chain.

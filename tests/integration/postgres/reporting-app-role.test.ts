@@ -991,6 +991,82 @@ describe("complete reporting runtime through the canonical non-owner App role", 
       ),
     ).toBe(true);
   });
+  it("names an active proposer as the affected user of a member Thread's report, never in its snapshot", async () => {
+    // contextual-publish-entry-v1 (Issue #390 r2): warn, restrict and suspend
+    // apply to the proposer of a member's Thread; an operator Thread and an
+    // inactive proposer's Thread name nobody.
+    const reporter = await seedUser(),
+      proposer = await seedUser(),
+      suspended = await seedUser(),
+      deleted = await seedUser();
+    const seedThread = async (by: string | null) => {
+      const id = opaque("thread");
+      await setup!.query(
+        "INSERT INTO community.threads(id,title,description,created_by,proposer_id) VALUES($1,'合成话题','合成说明',$2,$3)",
+        [id, by === null ? "owner" : "user", by],
+      );
+      return id;
+    };
+    const reportOn = async (thread: string) =>
+      service.operatorRead(
+        (
+          await service.create(reporter, {
+            kind: "standard",
+            target: { type: "thread", id: thread },
+            reason: "spam_scam",
+            requestId: randomUUID(),
+          })
+        ).id,
+      );
+    const member = await seedThread(proposer);
+    const memberCase = await reportOn(member);
+    expect(memberCase.affectedUserId).toBe(proposer);
+    expect(memberCase.allowedActions).toEqual(
+      expect.arrayContaining([
+        "retain",
+        "hide",
+        "warn",
+        "restrict_comments",
+        "suspend",
+      ]),
+    );
+    expect(memberCase.snapshot).toEqual({
+      title: "合成话题",
+      description: "合成说明",
+    });
+    expect(JSON.stringify(memberCase.snapshot)).not.toContain(proposer);
+    // The proposer's own decision record lists the Thread decision.
+    await service.decide(memberCase.id, {
+      expectedVersion: memberCase.version,
+      action: "warn",
+      reason: "合成提醒理由",
+    });
+    expect(
+      (await service.decisions(proposer, 1, 100)).items.some(
+        (item) => item.target.id === member,
+      ),
+    ).toBe(true);
+
+    const operatorCase = await reportOn(await seedThread(null));
+    expect(operatorCase.affectedUserId).toBeNull();
+    expect(operatorCase.allowedActions).toEqual(["retain", "hide"]);
+
+    const suspendedThread = await seedThread(suspended);
+    const deletedThread = await seedThread(deleted);
+    await setup!.query(
+      "UPDATE community.public_users SET status='suspended' WHERE id=$1",
+      [suspended],
+    );
+    await setup!.query(
+      "UPDATE community.public_users SET status='deleted' WHERE id=$1",
+      [deleted],
+    );
+    for (const thread of [suspendedThread, deletedThread]) {
+      const inactive = await reportOn(thread);
+      expect(inactive.affectedUserId).toBeNull();
+      expect(inactive.allowedActions).toEqual(["retain", "hide"]);
+    }
+  });
   it("uses the two new native flags and the coarse-location upsert without identity rewrites", async () => {
     const reporter = await seedUser(),
       author = await seedUser();

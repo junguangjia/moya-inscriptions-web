@@ -18,6 +18,15 @@ concurrency:
 permissions:
   contents: read
 
+# The one switch for every step that uses a PostgreSQL 18 service. Paused by
+# the Owner on 2026-11-05: 「可以修改规则暂时不测18，因为现在主体在16」.
+# While it is not "on", those steps are skipped and the test milestone and the
+# agent-connections acceptance run on the PostgreSQL 16 service; every other
+# PostgreSQL 16 step is unchanged. Set it to "on" to run PostgreSQL 18 again.
+# The 18 service containers stay defined, so they still start (unused).
+env:
+  CI_POSTGRES_18: "off"
+
 jobs:
   classify_e2e:
     name: classify-task
@@ -30,6 +39,8 @@ jobs:
       cms: ${{ steps.classify.outputs.cms }}
       contracts: ${{ steps.classify.outputs.contracts }}
       apple: ${{ steps.classify.outputs.apple }}
+      android: ${{ steps.classify.outputs.android }}
+      android_hosted: ${{ steps.classify.outputs.android_hosted }}
       lightweight: ${{ steps.classify.outputs.lightweight }}
       plan: ${{ steps.classify.outputs.plan }}
     steps:
@@ -86,8 +97,12 @@ jobs:
     if: needs.classify_e2e.outputs.contracts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v6
         with:
@@ -237,30 +252,44 @@ jobs:
           restore-keys: |
             library-${{ runner.os }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'turbo.json', 'tsconfig.base.json') }}-
       - name: Mark the CI PostgreSQL service as a disposable test target
+        if: env.CI_POSTGRES_18 == 'on'
         run: >-
           docker exec -i "${{ job.services.postgres.id }}" psql -v
           ON_ERROR_STOP=1 -U moya_test -d moya_test -f -
           <infra/test/disposable-test-target.sql
 
-      # Persistent opt-in for full PR and merged-main test runs only.
-      # Preparation, all tests and cleanup run to completion (Owner,
-      # 2026-10-07); the job's timeout-minutes is the containment and the
-      # milestone's own ceiling only stops a hung run inside it.
-      - name: Complete CI test milestone
-        run: node scripts/verify.mjs test --ci-milestone
-
-      - name: Catalog workflow client regressions
-        if: env.MOYA_VERIFY_WORKSPACES != ''
-        run: pnpm test:catalog-workflow-client
-
+      # Before both milestones: the PostgreSQL 16 one below uses this service.
       - name: Mark the CI PostgreSQL 16 service as a disposable test target
         run: >-
           docker exec -i "${{ job.services.postgres16.id }}" psql -v
           ON_ERROR_STOP=1 -U moya_test -d moya_test -f -
           <infra/test/disposable-test-target.sql
 
+      # Persistent opt-in for full PR and merged-main test runs only.
+      # Preparation, all tests and cleanup run to completion (Owner,
+      # 2026-10-07); the job's timeout-minutes is the containment and the
+      # milestone's own ceiling only stops a hung run inside it. Exactly one of
+      # the two milestone steps runs: this one on the job's PostgreSQL 18
+      # database, or the next one on PostgreSQL 16 while 18 is paused.
+      - name: Complete CI test milestone
+        if: env.CI_POSTGRES_18 == 'on'
+        run: node scripts/verify.mjs test --ci-milestone
+
+      - name: Complete CI test milestone on PostgreSQL 16
+        if: env.CI_POSTGRES_18 != 'on'
+        env:
+          DATABASE_URL: postgresql://moya_test:synthetic-ci-postgres-password@127.0.0.1:5433/moya_test
+          TEST_DATABASE_URL: postgresql://moya_test:synthetic-ci-postgres-password@127.0.0.1:5433/moya_test
+          TEST_DATABASE_EXPECTED_VERSION_NUM: "160015"
+        run: node scripts/verify.mjs test --ci-milestone
+
+      - name: Catalog workflow client regressions
+        if: env.MOYA_VERIFY_WORKSPACES != ''
+        run: pnpm test:catalog-workflow-client
+
       # The same migrations and PostgreSQL integration suite on the minimum
-      # supported major, as their own explicit complete profile.
+      # supported major, as their own explicit complete profile. While 18 is
+      # paused it repeats the milestone's PostgreSQL slice on the same database.
       - name: PostgreSQL 16 migrations and integration
         env:
           DATABASE_URL: postgresql://moya_test:synthetic-ci-postgres-password@127.0.0.1:5433/moya_test
@@ -319,12 +348,14 @@ jobs:
           restore-keys: |
             library-${{ runner.os }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'turbo.json', 'tsconfig.base.json') }}-
       - name: Mark the CI PostgreSQL service as a disposable test target
+        if: env.CI_POSTGRES_18 == 'on'
         run: >-
           docker exec -i "${{ job.services.postgres.id }}" psql -v
           ON_ERROR_STOP=1 -U cms_qa -d cms_synthetic_test -f -
           <infra/test/disposable-test-target.sql
       # Each CMS check is an independent explicit CMS COMPLETE profile.
       - name: Real Payload migrations and PostgreSQL integration
+        if: env.CI_POSTGRES_18 == 'on'
         env:
           # Explicitly fictional, isolated CI database; no cloud access.
           CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5432/cms_synthetic_test
@@ -352,6 +383,7 @@ jobs:
           pnpm --filter @moya/tests exec playwright install --with-deps --only-shell chromium
           pnpm --filter admin build
       - name: Native Owner create, publish, autosave, batch approval and restore
+        if: env.CI_POSTGRES_18 == 'on'
         env:
           CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5432/cms_synthetic_test
         run: pnpm test:cms:browser --profile complete
@@ -359,17 +391,35 @@ jobs:
         env:
           CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5433/cms_synthetic_test
         run: pnpm test:cms:browser --profile complete
-      # Mandatory, and last so the Production Admin browser check above runs
-      # against a tree this harness has not touched. The harness owns
-      # everything it uses: a database it creates beside the one named below,
-      # its own SQL roles, its own authorization listener, its own Backend,
-      # its own Admin dist directory and its own browser -- and it drops all
-      # of them. It writes no artifact: the tokens and the Owner handoff stay
-      # in a mode-restricted session directory that is removed on the way out.
-      - name: Development OAuth consent, revocation and a real Backend tool read
+      # After both Production Admin browser checks, so they run against a tree
+      # this harness has not touched. The harness owns everything it uses: a
+      # database it creates beside the one named below, its own SQL roles, its
+      # own authorization listener, its own Backend, its own Admin dist
+      # directory and its own browser -- and it drops all of them. It writes no
+      # artifact: the tokens and the Owner handoff stay in a mode-restricted
+      # session directory that is removed on the way out.
+      #
+      # The login door: a real issuer, a real consent in Chromium and WebKit, and the
+      # official SDK to a tool call on the door. It is the one connection surface
+      # since the 2026-11-29 Admin MCP consolidation amendment retired the read-only
+      # and management presets, whose read-only run these two steps replace. Its
+      # names for this environment are equal because the harness sets them so.
+      - name: Login door consent and SDK client on PostgreSQL 18
+        if: env.CI_POSTGRES_18 == 'on'
         env:
           CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5432/cms_synthetic_test
-        run: pnpm test:cms:agent-connections --profile complete
+        run: |
+          pnpm --filter @moya/tests exec playwright install --with-deps webkit
+          pnpm test:cms:agent-connections --profile complete
+      # Mandatory and unconditional: the same acceptance on the minimum supported
+      # major.
+      - name: Login door consent in two browsers and the official SDK client
+        env:
+          CMS_TEST_DATABASE_URL: postgresql://cms_qa@127.0.0.1:5433/cms_synthetic_test
+          TEST_DATABASE_EXPECTED_VERSION_NUM: "160015"
+        run: |
+          pnpm --filter @moya/tests exec playwright install --with-deps webkit
+          pnpm test:cms:agent-connections --profile complete
 
   build:
     needs: classify_e2e
@@ -428,6 +478,55 @@ jobs:
             ${{ runner.temp }}/apple-${{ github.run_id }}-${{ github.run_attempt }}/phase-checkpoint.json
             ${{ runner.temp }}/apple-${{ github.run_id }}-${{ github.run_attempt }}/diagnostic.json
           include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    needs: classify_e2e
+    # Android paths, and from A1 also published contract changes (D24).
+    if: needs.classify_e2e.outputs.android_hosted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ANDROID_SOURCE_SHA:
+        ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare the selected Android toolchain and dependencies
+        timeout-minutes: 12
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$ANDROID_USER_HOME"
+          printf 'ANDROID_USER_HOME=%s\n' "$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          android_cli="$ANDROID_HOME/cmdline-tools/latest/bin/android"
+          if test -x "$android_cli"; then
+            "$android_cli" --no-metrics --sdk="$ANDROID_HOME" sdk install 'platforms/android-37.2' 'build-tools/37.0.0' platform-tools
+          else
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-37.2' 'build-tools;37.0.0' platform-tools
+          fi
+          node scripts/verify-android.mjs --prepare --output "$RUNNER_TEMP/android-prepare-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      # The verifier owns the 600 s ceiling. This step limits a hung process.
+      - name: Validate the selected native Android project
+        timeout-minutes: 12
+        run: >-
+          JAVA_HOME="$JAVA_HOME_21_X64" node scripts/verify-android.mjs
+          --profile full --output
+          "$RUNNER_TEMP/android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Preserve native Android validation evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/android-prepare-${{ github.run_id }}-${{ github.run_attempt }}/summary.json
+            ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/summary.json
+            ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/phase-checkpoint.json
+            ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/diagnostic.json
           if-no-files-found: error
           retention-days: 14
 
@@ -592,6 +691,7 @@ jobs:
       - cms
       - build
       - apple
+      - android
       - browser_gate
     runs-on: ubuntu-latest
     steps:

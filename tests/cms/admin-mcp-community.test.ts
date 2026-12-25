@@ -41,6 +41,7 @@ import {
   PostgresFeedbackAdapter,
   PostgresPublishingOperatorAdapter,
   PostgresThreadAdapter,
+  PostgresTimelineOperatorAdapter,
   runCommunityMigrations,
 } from "@moya/community-postgres";
 import { emptyArticleDocument } from "@moya/contracts/schemas";
@@ -76,7 +77,12 @@ import {
   openCommunityAiMedia,
 } from "admin/community-backend";
 
-import { connectClient, serveRoutes } from "./admin-mcp-wire.js";
+import {
+  connectClient,
+  relayRewriting,
+  serveRoutes,
+  withFieldAdded,
+} from "./admin-mcp-wire.js";
 
 if (process.env.CMS_ENVIRONMENT !== "synthetic")
   throw new Error("SYNTHETIC_CMS_TARGET_REQUIRED");
@@ -196,6 +202,8 @@ const ids = {
   publicMediaArticle: opaque("article"),
   selfMediaArticle: opaque("article"),
   deletedComment: opaque("comment"),
+  timelineEntry: `entry-${run}`,
+  hiddenTimelineEntry: `hidden-entry-${run}`,
   deletedCommentReport: "",
   redactedReport: "",
   rightsReport: "",
@@ -349,6 +357,31 @@ const seed = async () => {
   await db.query(
     "INSERT INTO community.publishing_jobs(id,kind,subject_id,state,run_after) VALUES($1,'publish_media',$2,'queued',CURRENT_TIMESTAMP)",
     [ids.job, ids.item],
+  );
+  // Timeline rows hold the Owner's words, and link a Catalog record that is not published.
+  await db.query(
+    `INSERT INTO community.timeline_entries(entry_id,title,full_title,start_year,end_year,precision,date_label,on_axis,chapter,
+       polity,disputed,group_id,group_title,province,holder,catalog_id,position,hidden_at)
+     VALUES($1,$2,$3,148,148,'year',$4,TRUE,'东汉',$5,FALSE,$6,$7,$8,$9,$10,0,NULL),
+       ($11,'Hidden entry','Hidden entry',150,150,'year',NULL,FALSE,'东汉',NULL,FALSE,NULL,NULL,NULL,NULL,NULL,0,CURRENT_TIMESTAMP)`,
+    [
+      ids.timelineEntry,
+      hostile("timelinetitle"),
+      hostile("timelinefulltitle"),
+      hostile("datelabel"),
+      hostile("polity"),
+      `group-${run}`,
+      hostile("grouptitle"),
+      hostile("province"),
+      hostile("holder"),
+      `timeline-catalog-${run}`,
+      ids.hiddenTimelineEntry,
+    ],
+  );
+  // timeline-posts-v1: a public post and a self-only one on the same row.
+  await db.query(
+    "INSERT INTO community.timeline_entry_posts(work_id,entry_id,attached_by,updated_by) VALUES($1,$3,'author','author'),($2,$3,'author','author')",
+    [ids.publicWork, ids.selfWork, ids.timelineEntry],
   );
   const reporting = new PostgresCommunityReportingAdapter(setup);
   const standard = (id: string, description: string) =>
@@ -591,6 +624,9 @@ const seed = async () => {
     "UPDATE community.works SET title='',text='',media_ids='{}',public_revision_id=NULL,author_revision_id=NULL,visibility='self',deleted_at=CURRENT_TIMESTAMP WHERE id=$1",
     [ids.deletedWork],
   );
+  await db.query("DELETE FROM community.work_revisions WHERE work_id=$1", [
+    ids.deletedWork,
+  ]);
   await seedPendingArticle(
     ids.pendingArticle,
     hostile("articletitle"),
@@ -717,6 +753,7 @@ const backendOn = (pool: Pool): Server =>
       publishingOperatorPort: new PostgresPublishingOperatorAdapter(pool),
       articlePublicationOperatorPort: new PostgresArticleAuthoringAdapter(pool),
       threadPort: new PostgresThreadAdapter(pool),
+      timelineOperatorPort: new PostgresTimelineOperatorAdapter(pool),
       feedbackPort: new PostgresFeedbackAdapter(pool),
       directMessagePort: new PostgresDirectMessageAdapter(pool),
       aiOperatorReader: new PostgresAiOperatorReader(pool),
@@ -971,6 +1008,20 @@ const inputsOf = (op: string): readonly Json[] => {
     ],
     "read-account-capacity": [{ accountId: ids.author }],
     "read-publishing-jobs": [{}],
+    "read-timeline": [
+      {},
+      { id: ids.timelineEntry },
+      { ids: [ids.timelineEntry, ids.hiddenTimelineEntry], hidden: "only" },
+      { search: HOSTILE },
+      { linked: "not_published", issue: "not_published" },
+    ],
+    "read-timeline-summary": [{}],
+    "read-timeline-posts": [
+      {},
+      { entryId: ids.timelineEntry },
+      { workId: ids.selfWork },
+      { state: "attached", attachedBy: "author" },
+    ],
   };
   const listed: Readonly<Record<string, string>> = {
     "list.comments": "read-comments",
@@ -997,7 +1048,6 @@ const inputsOf = (op: string): readonly Json[] => {
 const NOT_BUILT_HERE: ReadonlySet<string> = new Set([
   "list.invitations",
   "list.masters",
-  "list.runs",
   "ops.invitation.status",
   "ops.master.candidates",
   "ops.master.status",
@@ -1005,8 +1055,14 @@ const NOT_BUILT_HERE: ReadonlySet<string> = new Set([
   "ops.upload_gc.plan",
 ]);
 
-/** A list on the CMS side, or on the worker's backlog: no community row is near it. */
-const FROM_ELSEWHERE: ReadonlySet<string> = new Set(["list.render_backlog"]);
+/**
+ * A list on the CMS side, or on the worker's backlog: no community row is near it.
+ * list.relations reads one Catalog record's relations and needs that record (#454).
+ */
+const FROM_ELSEWHERE: ReadonlySet<string> = new Set([
+  "list.render_backlog",
+  "list.relations",
+]);
 
 describe("the canary sweep", () => {
   const READ_OPS = ADMIN_OP_NAMES.filter(
@@ -1070,6 +1126,98 @@ describe("the canary sweep", () => {
         "list.overview",
       ]),
     );
+  });
+
+  // home-timeline-v1 (Issue #384 r3): so the sweep of the timeline reads its rows.
+  it("reads the Home timeline's rows and counts, with every word of the Owner's marked", async () => {
+    const rows = await ok("admin_read", {
+      op: "community.read-timeline",
+      view: "full",
+      input: { ids: [ids.timelineEntry, ids.hiddenTimelineEntry] },
+    });
+    expect(rows.data.total).toBe(2);
+    expect(
+      rows.data.rows.map(({ id, state, linkState, version }: Json) => [
+        id,
+        state,
+        linkState,
+        version,
+      ]),
+    ).toEqual([
+      [ids.timelineEntry, "visible", "not_published", 1],
+      [ids.hiddenTimelineEntry, "hidden", "unlinked", 1],
+    ]);
+    expect(rows.data.rows[0].updatedBy).toBe("import");
+    expect(expectHostileMarked(rows)).toBe(7);
+    expect(
+      await ok("admin_read", { op: "community.read-timeline-summary" }),
+    ).toMatchObject({
+      data: {
+        entries: { total: 2, visible: 1, hidden: 1 },
+        links: { unlinked: 1, published: 0, notPublished: 1 },
+        groups: { total: 1, folding: 0 },
+        issues: { notPublished: 1 },
+      },
+    });
+    // No count in SQL: the summary is the timeline's count.
+    expect(
+      await read({ op: "community.read-timeline", view: "count" }),
+    ).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+  });
+
+  // timeline-posts-v1: the row holds a public post and a self-only one.
+  it("reads a row's posts with no self-only one, names it withheld, and counts the public post alone", async () => {
+    const posts = await ok("admin_read", {
+      op: "community.read-timeline-posts",
+      view: "full",
+      input: { entryId: ids.timelineEntry },
+    });
+    expect(posts.data.total).toBe(1);
+    expect(posts.data.rows).toEqual([
+      {
+        id: ids.publicWork,
+        title: hostile("worktitle"),
+        state: "attached",
+        version: 1,
+        entryId: ids.timelineEntry,
+        publiclyVisible: true,
+        authorId: ids.author,
+        attachedBy: "author",
+        updatedAt: expect.any(String),
+        withheldEntryId: null,
+        workState: "visible",
+        attachedAt: expect.any(String),
+        updatedBy: "author",
+      },
+    ]);
+    expect(posts.meta.excluded).toEqual(["self_only"]);
+    expect(expectHostileMarked(posts)).toBe(1);
+    // Asked by its id, the self-only work is no row and no total.
+    const asked = await ok("admin_read", {
+      op: "community.read-timeline-posts",
+      input: { workId: ids.selfWork },
+    });
+    expect(asked.data).toMatchObject({ rows: [], total: 0 });
+    expect(asked.meta.excluded).toEqual(["self_only"]);
+    const row = await ok("admin_read", {
+      op: "community.read-timeline",
+      input: { id: ids.timelineEntry },
+    });
+    expect(row.data.rows[0].postCount).toBe(1);
+    expect(
+      (
+        await ok("admin_read", {
+          op: "community.read-timeline",
+          input: { posts: "without" },
+        })
+      ).data.rows.map(({ id }: Json) => id),
+    ).toEqual([ids.hiddenTimelineEntry]);
+    expect(
+      await ok("admin_read", { op: "community.read-timeline-summary" }),
+    ).toMatchObject({ data: { posts: { total: 1, entries: 1 } } });
+    expect(
+      await read({ op: "community.read-timeline-posts", view: "count" }),
+    ).toMatchObject({ ok: false, code: "INPUT_INVALID" });
   });
 
   it("walks every queue to its end with next alone, and no page, cut or way on holds anything withheld", async () => {
@@ -2815,6 +2963,139 @@ describe("admin_read on a queue", () => {
     expect(all.data.rows[0]).toMatchObject({ id: hidden, state: "hidden" });
   });
 
+  // contextual-publish-entry-v1 (Issue #390 r2): a member's Thread is listed by who
+  // started it and by its proposer, and names that account; its title is the
+  // member's own words, so it is marked like any other.
+  it("narrows threads by origin and proposer, and names the proposer", async () => {
+    const proposed = opaque("thread");
+    const operated = opaque("thread");
+    const tag = `Origin ${run}`;
+    await setup.query(
+      "INSERT INTO community.threads(id,title,description,created_by,proposer_id) VALUES($1,$2,$3,'user',$4)",
+      [
+        proposed,
+        `${tag} ${HOSTILE}`,
+        hostile("proposaldescription"),
+        ids.author,
+      ],
+    );
+    await setup.query(
+      "INSERT INTO community.threads(id,title,description,created_by) VALUES($1,$2,'x','owner')",
+      [operated, `${tag} operated`],
+    );
+    const ofIds = (envelope: Json) =>
+      envelope.data.rows.map(({ id }: Json) => id).sort();
+
+    const users = await ok("admin_read", {
+      op: "list.threads",
+      input: { search: tag, origin: "user" },
+    });
+    expect(users.data.total).toBe(1);
+    expect(users.data.rows).toEqual([
+      expect.objectContaining({ id: proposed, proposerId: ids.author }),
+    ]);
+    expect(users.data.filter).toMatchObject({ search: tag, origin: "user" });
+    expect(expectHostileMarked(users)).toBeGreaterThan(0);
+    const operators = await ok("admin_read", {
+      op: "list.threads",
+      input: { search: tag, origin: "operator" },
+    });
+    expect(ofIds(operators)).toEqual([operated]);
+    expect(operators.data.rows[0]).not.toHaveProperty("proposerId");
+    const both = await ok("admin_read", {
+      op: "list.threads",
+      input: { search: tag },
+    });
+    expect(both.data.total).toBe(2);
+    expect(ofIds(both)).toEqual([operated, proposed].sort());
+
+    // An account's Threads, from its id alone: this suite proposes no other.
+    const mine = await ok("admin_read", {
+      op: "list.threads",
+      input: { proposerId: ids.author },
+    });
+    expect(ofIds(mine)).toEqual([proposed]);
+    expect(mine.data.filter).toMatchObject({ proposerId: ids.author });
+    const nobody = await ok("admin_read", {
+      op: "list.threads",
+      input: { proposerId: ids.reporter },
+    });
+    expect(nobody.data.total).toBe(0);
+    const crossed = await ok("admin_read", {
+      op: "list.threads",
+      input: { proposerId: ids.author, origin: "operator" },
+    });
+    expect(crossed.data.total).toBe(0);
+    for (const [input, field] of [
+      [{ proposerId: handles.author }, "proposerId"],
+      [{ origin: "member" }, "origin"],
+    ] as const) {
+      const refused = await read({ op: "list.threads", input });
+      expect(refused).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+      expect(refused.issues[0].path).toEqual(["input", field]);
+    }
+
+    const full = await ok("admin_read", {
+      op: "list.threads",
+      view: "full",
+      input: { id: proposed },
+    });
+    expect(full.data.rows[0]).toMatchObject({
+      id: proposed,
+      proposerId: ids.author,
+      createdBy: "user",
+      proposerHandle: handles.author,
+      proposerName: hostile("authorname"),
+      proposerStatus: "active",
+      description: { state: "VALUE" },
+    });
+    expect(expectHostileMarked(full)).toBeGreaterThan(0);
+    const operatorFull = await ok("admin_read", {
+      op: "list.threads",
+      view: "full",
+      input: { id: operated },
+    });
+    expect(operatorFull.data.rows[0]).toMatchObject({
+      createdBy: "owner",
+      proposerHandle: null,
+      proposerName: null,
+      proposerStatus: null,
+    });
+    expect(operatorFull.data.rows[0]).not.toHaveProperty("proposerId");
+
+    const record = await ok("admin_get", { type: "thread", id: proposed });
+    const facts = Object.fromEntries(
+      record.data.fields.map(({ name, value }: Json) => [name, value]),
+    );
+    expect(facts).toMatchObject({
+      createdBy: "user",
+      proposerId: ids.author,
+      proposerHandle: handles.author,
+      proposerName: hostile("authorname"),
+      proposerStatus: "active",
+    });
+    expect(expectHostileMarked(record)).toBeGreaterThan(0);
+    const wholeRecord = await ok("admin_get", {
+      type: "thread",
+      id: proposed,
+      view: "full",
+    });
+    expectHostileMarked(wholeRecord);
+    const operatorRecord = await ok("admin_get", {
+      type: "thread",
+      id: operated,
+    });
+    const states = Object.fromEntries(
+      operatorRecord.data.fields.map(({ name, state }: Json) => [name, state]),
+    );
+    expect(states).toMatchObject({
+      proposerId: "ABSENT",
+      proposerHandle: "ABSENT",
+      proposerName: "ABSENT",
+      proposerStatus: "ABSENT",
+    });
+  });
+
   it("answers a named failure when the Backend is gone, and the token not being placed", async () => {
     vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", "http://127.0.0.1:9/");
     expect(await read({ op: "list.works" })).toMatchObject({
@@ -3181,7 +3462,7 @@ describe("what comes back from the Backend", () => {
         const { envelope, text } = await send("admin_read", args);
         expect(envelope).toMatchObject({
           ok: false,
-          code: "COMMUNITY_UNAVAILABLE",
+          code: "BACKEND_CONTRACT_MISMATCH",
         });
         expect(text).not.toContain(CANARY.contact);
       }
@@ -3189,7 +3470,7 @@ describe("what comes back from the Backend", () => {
         type: "report",
         id: ids.rightsReport,
       });
-      expect(got.envelope.code).toBe("COMMUNITY_UNAVAILABLE");
+      expect(got.envelope.code).toBe("BACKEND_CONTRACT_MISMATCH");
       expect(got.text).not.toContain(CANARY.contact);
     } finally {
       stub.closeAllConnections();
@@ -3489,6 +3770,95 @@ describe("the release record's App-role preflight", () => {
       await pool.end();
       await setup.query(`DROP OWNED BY ${narrow}`);
       await admin.query(`DROP ROLE ${narrow}`);
+    }
+  });
+});
+
+describe("a Backend released first, with a field this Admin does not know", () => {
+  const UNKNOWN = `unknownfield${run}`;
+
+  /** Every read: as the real Backend answers it, then with the field in every object. */
+  const sweep = async (relayed: boolean) => {
+    const answers: { label: string; code: string; text: string }[] = [];
+    const reads = (label: string, { envelope, text }: Json) =>
+      answers.push({ label, code: envelope.code as string, text });
+    for (const op of ADMIN_OP_NAMES.filter(
+      (name) =>
+        adminOpMeta[name].tool === "admin_read" &&
+        /^(?:community|list)\./u.test(name) &&
+        !NOT_BUILT_HERE.has(name) &&
+        !FROM_ELSEWHERE.has(name),
+    ))
+      for (const input of inputsOf(op))
+        for (const view of adminOpMeta[op].readArgs === undefined
+          ? [{}]
+          : [{}, { view: "full" }, { view: "count" }])
+          reads(
+            `${op} ${JSON.stringify({ input, view })}`,
+            await send("admin_read", { op, input, ...view }),
+          );
+    for (const query of [`Reporter ${run}`, ids.publicWork, ids.rightsReport])
+      reads(`find ${query}`, await send("admin_find", { query }));
+    for (const [type, id] of [
+      ["user", ids.author],
+      ["work", ids.publicWork],
+      ["comment", ids.publicComment],
+      ["report", ids.rightsReport],
+      ["work_revision", ids.publicRevision],
+    ] as const)
+      reads(`get ${type}`, await send("admin_get", { type, id }));
+    reads(
+      "job settlement",
+      await send("admin_job", {
+        kind: "settlement",
+        refs: [{ type: "work", id: ids.publicWork, intent: "publish" }],
+      }),
+    );
+    expect(relayed || answers.length > 40).toBe(true);
+    return answers;
+  };
+
+  it("answers every read as it did, and the field reaches no answer", async () => {
+    const before = await sweep(false);
+    const relay = await relayRewriting(backendOrigin, (body) =>
+      withFieldAdded(body, UNKNOWN),
+    );
+    try {
+      vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", relay.origin);
+      const after = await sweep(true);
+      expect(after.map(({ label, code }) => ({ label, code }))).toEqual(
+        before.map(({ label, code }) => ({ label, code })),
+      );
+      for (const { label, text } of after)
+        expect(text, label).not.toContain(UNKNOWN);
+      // Not a sweep of refusals: the field reached the Admin and was dropped there.
+      expect(after.filter(({ code }) => code === "OK").length).toBeGreaterThan(
+        40,
+      );
+    } finally {
+      vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", backendOrigin);
+      await relay.close();
+    }
+  });
+
+  it("names an answer that breaks its contract, and says retrying cannot help", async () => {
+    const relay = await relayRewriting(backendOrigin, (body) =>
+      Array.isArray((body as Json).items)
+        ? { ...(body as Json), total: "many" }
+        : body,
+    );
+    try {
+      vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", relay.origin);
+      const { envelope } = await send("admin_read", { op: "list.reports" });
+      expect(envelope).toMatchObject({
+        ok: false,
+        code: "BACKEND_CONTRACT_MISMATCH",
+      });
+      expect(envelope).not.toHaveProperty("retryable");
+      expect(envelope).not.toHaveProperty("next");
+    } finally {
+      vi.stubEnv("COMMUNITY_OPERATOR_BASE_URL", backendOrigin);
+      await relay.close();
     }
   });
 });

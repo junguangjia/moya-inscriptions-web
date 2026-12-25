@@ -150,6 +150,8 @@ const matchesVerifiedIngest = (
 
 type MediaAccess = {
   read: Access;
+  /** Never the read rule: a reviewer reads media and updates none (Issue #441). */
+  update: Access;
   canWrite: (
     req: PayloadRequest,
     catalogId: string,
@@ -177,7 +179,7 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
       create: async ({ req, data }) =>
         typeof data?.catalogId === "string" &&
         options.canWrite(req, data.catalogId),
-      update: options.read,
+      update: options.update,
       delete: () => false,
     },
     upload: {

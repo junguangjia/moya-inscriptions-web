@@ -17,6 +17,7 @@ import {
   EditorialReceipts,
   editorialEndpoints,
 } from "./src/editorial";
+import { oauthSurfaceEnabled } from "./src/agent-connections/composition";
 import { agentConnectionEndpoints } from "./src/agent-connections/endpoints";
 import { agentConnectionAuthenticateHeader } from "./src/agent-connections/discovery";
 import { communityEndpoints } from "./src/community/endpoints";
@@ -24,6 +25,7 @@ import { analyticsEndpoints } from "./src/analytics/endpoints";
 import { editorialMcp } from "./src/mcp";
 import { adminMcpDispatchPlugin } from "./src/admin-mcp/dispatch";
 import { McpAuditEvents } from "./src/admin-mcp/audit";
+import { CatalogRelations } from "./src/editorial/relations";
 import { mcpControlEndpoints } from "./src/admin-mcp/control/endpoints";
 import { McpControl } from "./src/admin-mcp/control/global";
 import { createCatalogIngestEndpoints } from "./src/media/catalog-ingest";
@@ -33,10 +35,13 @@ import { createResumableMediaEndpoints } from "./src/media/resumable-upload";
 import { createEditorialStoragePlugin } from "./src/media/storage";
 import {
   canEditCatalog,
+  catalogReadAccess,
   catalogScopeAccess,
   actsAsOwner,
 } from "./src/editorial/access";
 import { adminPreviewURL, editorialPreviewEndpoint } from "./src/preview";
+import { guardReviewerWrites } from "./src/reviewer/lock-guard";
+import { guardReviewerQueries } from "./src/reviewer/query-guard";
 import {
   cmsDatabasePool,
   assertCmsProductionEnvironment,
@@ -53,6 +58,8 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 // the Admin workspace the process starts in, exactly as Payload already reads
 // a relative upload directory. One absolute path serves every consumer.
 const mediaDirectory = path.resolve(requiredSetting("CMS_MEDIA_DIR"));
+// Reviewer rules that need the sanitized config (Issue #441): writes on two
+// collections Payload adds after plugins run, and queries that read accounts.
 export default buildConfig({
   secret: requiredSetting("CMS_SECRET"),
   admin: {
@@ -76,6 +83,7 @@ export default buildConfig({
         path: "/src/workspace/Navigation#WorkspaceNavigation",
         clientProps: {
           developmentAgentsEnabled: process.env.NODE_ENV === "development",
+          agentConnectionsEnabled: oauthSurfaceEnabled(),
         },
       },
       header: [
@@ -83,6 +91,7 @@ export default buildConfig({
           path: "/src/workspace/Navigation#WorkspaceTabs",
           clientProps: {
             developmentAgentsEnabled: process.env.NODE_ENV === "development",
+            agentConnectionsEnabled: oauthSurfaceEnabled(),
           },
         },
       ],
@@ -183,8 +192,9 @@ export default buildConfig({
           path: "/community-moderation/work-submissions",
           exact: true,
         },
-        // Agent Connections (Development): the Owner's own list of AI
-        // connections, and the review page the consent landing continues to.
+        // Agent Connections: the list of AI connections, and the review page the
+        // consent landing continues to. Each is reserved to an Owner browser
+        // session and refuses by itself while the login door is off.
         // The LANDING itself is deliberately not here -- it lives outside
         // /admin because it must render for a browser that withheld the
         // SameSite=Strict session on the provider's cross-site redirect.
@@ -206,13 +216,6 @@ export default buildConfig({
         communityPublishingJobs: {
           Component: "/src/community/View#PublishingJobsView",
           path: "/community-moderation/publishing-jobs",
-          exact: true,
-        },
-        // Agent Administration V1 (Development): principals, delegations and
-        // prepared operations awaiting the Owner's approval.
-        communityAgentOperations: {
-          Component: "/src/community/View#AgentOperationsView",
-          path: "/community-moderation/agent-operations",
           exact: true,
         },
       },
@@ -289,7 +292,8 @@ export default buildConfig({
       ],
     },
     createMediaCollection({
-      read: ({ req }) => catalogScopeAccess(req),
+      read: ({ req }) => catalogReadAccess(req),
+      update: ({ req }) => catalogScopeAccess(req),
       canWrite: canEditCatalog,
       canRegister: actsAsOwner,
       localDirectory: mediaDirectory,
@@ -297,6 +301,8 @@ export default buildConfig({
     EditorialIdentities,
     EditorialApprovals,
     EditorialReceipts,
+    // catalog-relations-storage-v1 (#438): typed relations between records.
+    CatalogRelations,
     // content-community-completion-v1: editorial content collections.
     Articles,
     ArticleCollections,
@@ -358,4 +364,6 @@ export default buildConfig({
     autoGenerate: false,
     outputFile: path.resolve(dirname, "src/payload-types.ts"),
   },
-});
+})
+  .then(guardReviewerWrites)
+  .then(guardReviewerQueries);

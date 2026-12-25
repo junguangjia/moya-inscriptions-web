@@ -3,23 +3,29 @@ import { z } from "zod";
 import {
   catalogContributorSchema,
   catalogIdSchema,
-  catalogKindSchema,
   catalogSummarySchema,
   mediaIdSchema,
   publicMediaSchema,
   publicSourceCitationSchema,
 } from "../../schemas.js";
 import {
-  aliasImportRowSchema,
-  canonicalDescriptionImportFieldSchema,
-  canonicalFactualImportFieldSchema,
-  canonicalHistoricalContextImportFieldSchema,
-  canonicalScholarlyResearchImportFieldSchema,
-  canonicalScriptStyleImportFieldSchema,
-  canonicalTranscriptionImportFieldSchema,
-  provenanceImportRowSchema,
+  editorialAliasSchema,
+  editorialDescriptionFieldSchema,
+  editorialFactualFieldSchema,
+  editorialHistoricalContextFieldSchema,
+  editorialProvenanceSchema,
+  editorialScholarlyResearchFieldSchema,
+  editorialScriptStyleFieldSchema,
+  editorialTranscriptionFieldSchema,
   sourceIdSchema,
-} from "../catalog-import/schemas.js";
+} from "./fields.js";
+import {
+  PRIVATE_OBJECT_KIND,
+  catalogEvidenceSchema,
+  catalogPhotoPartsSchema,
+  catalogPhotoScopeSchema,
+  editorialCatalogKindSchema,
+} from "./catalog-model.js";
 
 /** These are complete versioned values, not independent mutable relations. */
 export const EDITORIAL_STATEFUL_FIELDS = [
@@ -56,28 +62,24 @@ export const editorialMediaSchema = z.strictObject({
   isRepresentative: z.boolean(),
   rights: exactText(2_000).optional(),
   orderConfidence: z.enum(["HIGH", "LOW"]).optional(),
-});
-
-const editorialAliasSchema = aliasImportRowSchema.omit({
-  catalogImportId: true,
-});
-const editorialProvenanceSchema = provenanceImportRowSchema.omit({
-  catalogImportId: true,
+  /** 拍摄范围 and 物件部位 (#438). Private: no public view selects them. */
+  scope: catalogPhotoScopeSchema.optional(),
+  parts: catalogPhotoPartsSchema.optional(),
 });
 
 const statefulShape = {
-  dynasty: canonicalFactualImportFieldSchema,
-  dateText: canonicalFactualImportFieldSchema,
-  province: canonicalFactualImportFieldSchema,
-  prefecture: canonicalFactualImportFieldSchema,
-  county: canonicalFactualImportFieldSchema,
-  currentLocation: canonicalFactualImportFieldSchema,
-  currentCustodian: canonicalFactualImportFieldSchema,
-  description: canonicalDescriptionImportFieldSchema,
-  scriptStyle: canonicalScriptStyleImportFieldSchema,
-  transcription: canonicalTranscriptionImportFieldSchema,
-  historicalContext: canonicalHistoricalContextImportFieldSchema,
-  scholarlyResearch: canonicalScholarlyResearchImportFieldSchema,
+  dynasty: editorialFactualFieldSchema,
+  dateText: editorialFactualFieldSchema,
+  province: editorialFactualFieldSchema,
+  prefecture: editorialFactualFieldSchema,
+  county: editorialFactualFieldSchema,
+  currentLocation: editorialFactualFieldSchema,
+  currentCustodian: editorialFactualFieldSchema,
+  description: editorialDescriptionFieldSchema,
+  scriptStyle: editorialScriptStyleFieldSchema,
+  transcription: editorialTranscriptionFieldSchema,
+  historicalContext: editorialHistoricalContextFieldSchema,
+  scholarlyResearch: editorialScholarlyResearchFieldSchema,
 };
 
 export const FILTER_DIMENSIONS = [
@@ -140,7 +142,7 @@ export const catalogFilterMetadataSchema = z.strictObject({
 const contentShape = {
   catalogId: catalogIdSchema,
   sourceId: sourceIdSchema,
-  kind: catalogKindSchema,
+  kind: editorialCatalogKindSchema,
   title: catalogSummarySchema.shape.title,
   summary: catalogSummarySchema.shape.summary,
   periodLabel: catalogSummarySchema.shape.periodLabel,
@@ -152,6 +154,8 @@ const contentShape = {
   media: z.array(editorialMediaSchema).default([]),
   ownerNote: exactText(2_000).optional(),
   filterMetadata: catalogFilterMetadataSchema.optional(),
+  /** 依据 (#438): private, never in a public view, the Public API or Web. */
+  evidence: catalogEvidenceSchema.optional(),
 };
 
 export const EDITORIAL_FIELD_NAMES = Object.keys(
@@ -296,6 +300,14 @@ export const editorialDraftSchema =
 export const editorialPublishSchema = completeContentSchema
   .superRefine(validateContent)
   .superRefine((content, context) => {
+    // A private object record (#438) is never published.
+    if (content.kind === PRIVATE_OBJECT_KIND) {
+      context.addIssue({
+        code: "custom",
+        path: ["kind"],
+        message: "A private object record cannot be published",
+      });
+    }
     let previousPosition = -1;
     for (const [index, media] of content.media.entries()) {
       if (media.position <= previousPosition) {
@@ -369,6 +381,22 @@ export const editorialContentFromDocument = (
       )
     )
       delete content.filterMetadata;
+  }
+  // New optional lists (#438) are absent when empty, so a record saved before
+  // they existed keeps its content fingerprint and its approvals.
+  if (Array.isArray(content.evidence) && content.evidence.length === 0)
+    delete content.evidence;
+  if (Array.isArray(content.media)) {
+    for (const item of content.media) {
+      if (
+        item !== null &&
+        typeof item === "object" &&
+        !Array.isArray(item) &&
+        Array.isArray(item.parts) &&
+        item.parts.length === 0
+      )
+        delete item.parts;
+    }
   }
   // Payload reads an unselected hasMany select as []. The contract represents
   // an unspecified citation scope by omission, and still rejects explicit []

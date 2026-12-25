@@ -4,11 +4,17 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  ActiveHomeFeedProvider,
+  createActiveHomeFeed,
+  useHomeTimelineActive,
+} from "./active-home-feed";
 import { HomeScreen } from "./home-screen";
 import { ProductShell } from "../product-shell/product-shell";
 
+import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import type { HomeSurfaceData } from "./home-feed";
+import type { HomeFeed, HomeSurfaceData } from "./home-feed";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -21,7 +27,7 @@ const elementScrollToDescriptor = Object.getOwnPropertyDescriptor(
 );
 const emptyHome: HomeSurfaceData = {
   discover: { state: "empty" },
-  nearby: { state: "empty" },
+  timeline: { state: "empty" },
   topics: { state: "empty" },
 };
 
@@ -32,7 +38,16 @@ const mediaQuery = (): MediaQueryList =>
     removeEventListener: vi.fn(),
   }) as unknown as MediaQueryList;
 
-const renderHome = (platform: "phone" | "tablet" | "pc" = "phone") => {
+const renderHome = (
+  platform: "phone" | "tablet" | "pc" = "phone",
+  {
+    onFeedChange,
+    navigationAction,
+  }: {
+    readonly onFeedChange?: (feed: HomeFeed) => void;
+    readonly navigationAction?: ReactNode;
+  } = {},
+) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -42,14 +57,25 @@ const renderHome = (platform: "phone" | "tablet" | "pc" = "phone") => {
       <ProductShell
         user={<p>Calligraphy panel</p>}
         developmentPlatformOverride={platform}
-        home={<HomeScreen data={emptyHome} />}
+        home={
+          <HomeScreen
+            data={emptyHome}
+            {...(onFeedChange ? { onFeedChange } : {})}
+          />
+        }
         initialPlatform={platform}
         discussion={<p>Inscriptions panel</p>}
+        {...(navigationAction ? { navigationAction } : {})}
       />,
     );
   });
   return container;
 };
+
+/** The dock's view of the Home feed, as the create action reads it. */
+const HomeTimelineProbe = () => (
+  <span data-home-timeline-probe={String(useHomeTimelineActive())} />
+);
 
 const feedTab = (container: ParentNode, feed: string) =>
   container.querySelector<HTMLButtonElement>(`[data-tab-key="${feed}"]`)!;
@@ -124,7 +150,7 @@ describe("HomeScreen integration", () => {
         return (
           Math.max(
             0,
-            ["discover", "nearby", "inscriptions", "calligraphy"].indexOf(
+            ["discover", "timeline", "inscriptions", "calligraphy"].indexOf(
               feed ?? "",
             ),
           ) * 390
@@ -165,7 +191,7 @@ describe("HomeScreen integration", () => {
 
     expect(tabs.map(({ textContent }) => textContent)).toEqual([
       "发现",
-      "附近",
+      "时间轴",
       "碑刻",
       "书帖",
     ]);
@@ -205,8 +231,8 @@ describe("HomeScreen integration", () => {
       discover: container.querySelector<HTMLElement>(
         '[data-home-feed-panel="discover"]',
       )!,
-      nearby: container.querySelector<HTMLElement>(
-        '[data-home-feed-panel="nearby"]',
+      timeline: container.querySelector<HTMLElement>(
+        '[data-home-feed-panel="timeline"]',
       )!,
       inscriptions: container.querySelector<HTMLElement>(
         '[data-home-feed-panel="inscriptions"]',
@@ -228,11 +254,11 @@ describe("HomeScreen integration", () => {
     }
 
     panels.discover.scrollTop = 137;
-    act(() => feedTab(container, "nearby").click());
+    act(() => feedTab(container, "timeline").click());
     await act(async () => vi.runAllTimers());
     expect(home.scrollTop).toBe(0);
-    expect(panels.nearby.scrollTop).toBe(0);
-    panels.nearby.scrollTop = 88;
+    expect(panels.timeline.scrollTop).toBe(0);
+    panels.timeline.scrollTop = 88;
     act(() => feedTab(container, "calligraphy").click());
     await act(async () => vi.runAllTimers());
     panels.calligraphy.scrollTop = 44;
@@ -243,9 +269,9 @@ describe("HomeScreen integration", () => {
     act(() => feedTab(container, "discover").click());
     await act(async () => vi.runAllTimers());
     expect(panels.discover.scrollTop).toBe(137);
-    act(() => feedTab(container, "nearby").click());
+    act(() => feedTab(container, "timeline").click());
     await act(async () => vi.runAllTimers());
-    expect(panels.nearby.scrollTop).toBe(88);
+    expect(panels.timeline.scrollTop).toBe(88);
     act(() => feedTab(container, "inscriptions").click());
     await act(async () => vi.runAllTimers());
     expect(panels.inscriptions.scrollTop).toBe(212);
@@ -266,7 +292,7 @@ describe("HomeScreen integration", () => {
       ),
     ).toEqual({
       discover: true,
-      nearby: true,
+      timeline: true,
       inscriptions: true,
       calligraphy: true,
     });
@@ -308,7 +334,7 @@ describe("HomeScreen integration", () => {
     scrollTo.mockClear();
 
     documentScroller.scrollTop = 137;
-    act(() => feedTab(container, "nearby").click());
+    act(() => feedTab(container, "timeline").click());
     await act(async () => vi.runAllTimers());
     expect(scrollTo).toHaveBeenLastCalledWith({ behavior: "auto", top: 0 });
 
@@ -363,5 +389,53 @@ describe("HomeScreen integration", () => {
 
     expect(discover.scrollTop).toBe(180);
     expect(home.scrollTop).toBe(0);
+  });
+
+  it("reports each committed feed to the store the dock action reads (#390 r2 D2)", async () => {
+    const homeFeed = createActiveHomeFeed("discover");
+    const onFeedChange = vi.fn(homeFeed.set);
+    const container = renderHome("phone", {
+      onFeedChange,
+      navigationAction: (
+        <ActiveHomeFeedProvider value={homeFeed}>
+          <HomeTimelineProbe />
+        </ActiveHomeFeedProvider>
+      ),
+    });
+    await act(async () => vi.runAllTimers());
+    const timelineProbe = () =>
+      container
+        .querySelector<HTMLElement>("[data-home-timeline-probe]")
+        ?.getAttribute("data-home-timeline-probe");
+    const primaryButton = (label: string) =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.getAttribute("aria-label") === label,
+      )!;
+
+    // HomeScreen reports on mount.
+    expect(onFeedChange).toHaveBeenCalledWith("discover");
+    expect(timelineProbe()).toBe("false");
+
+    act(() => feedTab(container, "timeline").click());
+    await act(async () => vi.runAllTimers());
+    expect(homeFeed.get()).toBe("timeline");
+    expect(timelineProbe()).toBe("true");
+
+    act(() => feedTab(container, "inscriptions").click());
+    await act(async () => vi.runAllTimers());
+    expect(homeFeed.get()).toBe("inscriptions");
+    expect(timelineProbe()).toBe("false");
+
+    // The feed stays 时间轴 under 讨论, but the context belongs to Home only.
+    act(() => feedTab(container, "timeline").click());
+    await act(async () => vi.runAllTimers());
+    expect(timelineProbe()).toBe("true");
+    act(() => primaryButton("讨论").click());
+    await act(async () => vi.runAllTimers());
+    expect(homeFeed.get()).toBe("timeline");
+    expect(timelineProbe()).toBe("false");
+    act(() => primaryButton("首页").click());
+    await act(async () => vi.runAllTimers());
+    expect(timelineProbe()).toBe("true");
   });
 });

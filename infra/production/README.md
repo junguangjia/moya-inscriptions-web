@@ -3,9 +3,10 @@
 This directory prepares code and deployment templates for a future partner-owned
 Tencent Cloud CVM, TencentDB PostgreSQL and private COS. **It does not execute a
 deployment.** Current cloud resources and production content have not migrated;
-Stage B, production release, content cutover and XLSX write-entry retirement
-have not happened. Partner-account resources, TencentDB and formal COS are not
-yet created. Existing Owner-account testing remains separate evidence.
+Stage B, production release and content cutover have not happened. The XLSX/CSV
+import entry was retired on 2026-11-29 (Issue #426). Partner-account resources,
+TencentDB and formal COS are not yet created. Existing Owner-account testing
+remains separate evidence.
 
 The architecture remains `apps/web` Public Web, `apps/admin` Payload Catalog
 Admin, and `services/backend-production` as the only public Backend composition.
@@ -76,17 +77,19 @@ users, or changed initial credentials fail without resetting or adopting an
 account. Provisioning is transactional and audited; it does not create contacts,
 challenges, or sessions. Use the normal website login to verify each account.
 
-The Admin Owner is a separate native Payload user. On a migrated, empty Admin
-user table, run
+The Admin Owner is a separate native Payload user. On a migrated Admin user
+table holding no account, which means only the one `ai_operator` row the
+migrations seed for the login door (it has no password), run
 `pnpm --filter admin exec payload run scripts/provision-initial-owner.ts` with
 the protected Admin configuration, `CMS_ENVIRONMENT=production`, and
 `CMS_INITIAL_OWNER_INPUT` pointing to a mode `0600`, operator-owned regular JSON
 file containing only `email` and `password` (20–128 characters). The command
-serializes setup, refuses any nonempty user table, and creates one native Owner
-without an API key. Then use normal Admin login. Outside the synthetic test
-profile, both the native public `/api/users/first-register` endpoint and the
-`/admin/create-first-user` page are closed. This command is initial
-provisioning, not a password reset or public-user privilege promotion.
+serializes setup, refuses a user table holding any row beside that exact one,
+and creates one native Owner without an API key. Then use normal Admin login.
+Outside the synthetic test profile, both the native public
+`/api/users/first-register` endpoint and the `/admin/create-first-user` page are
+closed. This command is initial provisioning, not a password reset or
+public-user privilege promotion.
 
 These instructions describe the operator boundary. Local synthetic checks do not
 establish that a release was deployed or that real acceptance passed.
@@ -119,6 +122,7 @@ runtime option; it does not establish storage provisioning or live cutover.
 | Backend        | `yoyi-backend`               | `127.0.0.1:3001` | `/etc/yoyi/backend.env`               |
 | Admin          | `yoyi-admin`                 | `127.0.0.1:3002` | `/etc/yoyi/admin.env`                 |
 | Article issuer | `yoyi-article-authorization` | `127.0.0.1:3003` | `/etc/yoyi/article-authorization.env` |
+| Admin issuer   | `yoyi-admin-authorization`   | `127.0.0.1:3004` | `/etc/yoyi/admin-authorization.env`   |
 
 All names, paths, hostnames and provider identifiers in these templates are
 fictional examples. Replace them in private deployment input after actual
@@ -173,6 +177,14 @@ explicitly validate rendered Nginx config (`nginx -t`), units
 certificate issuance, firewall edits, installation, service activation or cloud
 requests run in this task. No Swarm, Kubernetes, PM2, Redis or extra controller
 is introduced.
+
+Nginx compresses the public JSON lists: `/api/catalog`, its details and search,
+and the timeline and Discover reads under `/api/community/` (gzip level 5). Each
+of these locations turns it on for itself and has nothing else of its own, so it
+keeps the server's headers and limits; sign-in, account, message and MCP answers
+stay uncompressed. An answer that arrives compressed, as the timeline's manifest
+and parts do, passes unchanged with its strong ETag; one that Nginx compresses
+gets a weak ETag.
 
 ### Analytics client-IP trust
 
@@ -376,9 +388,9 @@ deployment work.
 `ProductionCosStorageUrlResolver` uses the existing official COS SDK signing,
 short lifetimes, timeout and error handling against an already-authorized
 database object key. It does not upload, consume a Pilot manifest, enforce a
-20-object ceiling, or make a bucket public. Pilot upload/manifest guards remain
-inside the Pilot module. Non-Pilot composition resolves only keys returned by
-the published database projection. Public API keeps only `PublicMedia.src`; no
+20-object ceiling, or make a bucket public. The Pilot module was removed on
+2026-11-29 (Issue #426). Composition resolves only keys returned by the
+published database projection. Public API keeps only `PublicMedia.src`; no
 independent bucket, region, objectKey, credential or signature fields are added,
 and clients cannot request arbitrary object keys. The browser reads the signed
 COS URL directly. No media proxy or new public HTTP Contract is introduced.
@@ -393,10 +405,14 @@ Offline SDK tests in this PR do not substitute for that cloud acceptance.
 
 `COS_SIGNED_URL_TTL_SECONDS` is 300 in the template, with an allowed range of
 60–600 seconds. Request timeouts and configuration errors fail closed. Signed
-URLs are not persisted or logged, Public responses remain uncached, and pages
-retain `no-referrer`. Withdrawal stops new URLs; previously issued URLs can
-remain usable until expiry, and downloaded bytes cannot be recalled. Drafts,
-Admin preview and future private UGC use authenticated permission interfaces.
+URLs are not persisted or logged, and pages retain `no-referrer`. Public
+responses remain uncached, except the Home timeline: the Backend answers a
+finished list that holds a signed URL for half that lifetime at most, and a
+browser may keep the list's parts
+([closed-beta access](../../docs/production/closed-beta-access-v1.md#where-it-is-enforced)).
+Withdrawal stops new URLs; previously issued URLs can remain usable until
+expiry, and downloaded bytes cannot be recalled. Drafts, Admin preview and
+future private UGC use authenticated permission interfaces.
 
 After filing and formal public launch, a separately scoped custom CDN with
 private COS origin authentication and necessary URL authentication can replace
@@ -549,14 +565,17 @@ The additional Article issuer uses `yoyi-article-authorization.service`,
 loopback3003 and the separate HTTPS cookie host `article-auth.example.invalid`.
 Nginx overwrites Host and trusted HTTPS forwarding headers and clears Forwarded.
 Backend exposes only exact `/mcp/article-authoring` and its protected-resource
-metadata, plus the existing authenticated human consent/approval routes. Generic
-Admin Agent/OAuth remains Development-only; the Admin's key-only `/api/mcp` is
-described below. The issuer does not share its private signing JWKS or SQL
-credential with Backend/Web. Backend has App and separate Article-control
-credentials; issuer has only its own SQL credential. Role-only
-`*_DATABASE_TARGET` metadata cannot contain passwords. Public-read, CMS,
-App/resource, Article-control and Article-issuer must remain five distinct roles
-on one database, with verified TLS for remote PostgreSQL.
+metadata, plus the existing authenticated human consent/approval routes. The
+Admin's one OAuth surface is the login door on `/api/mcp`, described below; the
+plugin's `artvenn_*` agent tools and its Development connection path for the
+`read-only` and `management` presets were retired by the 2026-11-29 Admin MCP
+consolidation amendment, so `operator` is the only preset in any environment.
+The issuer does not share its private signing JWKS or SQL credential with
+Backend/Web. Backend has App and separate Article-control credentials; issuer
+has only its own SQL credential. Role-only `*_DATABASE_TARGET` metadata cannot
+contain passwords. Public-read, CMS, App/resource, Article-control and
+Article-issuer must remain five distinct roles on one database, with verified
+TLS for remote PostgreSQL.
 
 The Admin's MCP key path is `/api/mcp`
 ([record](../../docs/development/admin-mcp-completion-v1.md)). Nginx gives it
@@ -564,8 +583,16 @@ The Admin's MCP key path is `/api/mcp`
 answering 429, and a 4 MiB body limit. These are starting values to confirm in
 the isolated environment. A key bound to `ai_operator` reaches the native
 handler, POST only and stateless JSON; a present `Origin` must equal the origin
-of `CMS_PUBLIC_URL`. Automation keys reach the MCP plugin as before. The door
-adds no server setting.
+of `CMS_PUBLIC_URL`. Automation keys still reach the MCP plugin, which no longer
+has the five `editorial_*` tools or the ten `artvenn_*` tools
+([amendment 2026-11-29](../../docs/governance/amendments/2026-11-29-admin-mcp-consolidation.md),
+signed by the Owner on 2026-11-29), so on MCP such a key has only
+`admin_whoami`; editorial batches use the automation REST key and `batch.mjs`.
+The plugin refuses every connection token; those belong to the login door. Those
+tools' permission columns stay in `payload_mcp_api_keys`, unused, until a later
+release drops them, because a release migration runs while the earlier Admin
+still reads them. The key door adds no server setting; the login door's are in
+[Admin MCP login door](#admin-mcp-login-door) below.
 
 The key migration gives every existing key an expiry 30 days after it runs, so
 renew an automation key in the Admin before that date. A key bound to the Owner
@@ -615,6 +642,119 @@ isolated acceptance; main selects real transports. Real providers, approved
 legal copy, external client and real COS verification remain separately recorded
 gates.
 
+### Admin MCP login door
+
+An administrator connects an AI tool by adding the `/api/mcp` address or
+clicking a button in that tool, signing in with their usual Admin account and
+clicking 允许 ([amendment](../../docs/governance/amendments/2026-11-05-admin-mcp-oauth-door.md),
+[record](../../docs/development/admin-mcp-completion-v1.md) section 22). No key
+is issued to a person. Three parts carry it.
+
+- The issuer, `yoyi-admin-authorization.service`: its own user, loopback 3004,
+  `/etc/yoyi/admin-authorization.env`, and the same
+  `services/agent-authorization/dist/main.js` the Article issuer runs. It runs
+  from its own runtime root (`/srv/yoyi/admin-authorization/current` in the
+  template), never `/srv/yoyi/current`: the release prepares that root at its
+  pinned commit before the first start, so the issuer never starts on code that
+  is not live yet, and no Web, Backend or Admin release moves it by accident. A
+  later release that changes `services/agent-authorization`, the community
+  agent-connection stores or the Admin's consent and wrapper formats moves the
+  issuer's root to that same commit in that same release, before the Admin
+  restarts: the two share the wrapper seal and its label, the consent rows and
+  the resume parameter, and the migration ledger check does not catch a
+  mismatch. The unit unsets `ARTICLE_AUTHORING_ENABLED` and the file holds no
+  Article setting, so the process runs only the Admin listener. It reads the
+  community migration ledger before it listens and refuses with
+  `ADMIN_SCHEMA_NOT_READY` until the login door migrations have run. Create its
+  user, its runtime root and its signing file (nonsymlink, single-link, mode
+  0600, owned by that user) before the first start.
+- The issuer host (`admin-auth.example.invalid` in the template): a server block
+  of its own, the Article issuer's forwarding headers under its own Host, a
+  per-address limit (`yoyi_admin_auth`, 5 r/s, burst 30) and a total for the
+  whole host (`yoyi_admin_auth_total`, 20 r/s, burst 60), both answering 429.
+  These are starting values. It has a certificate of its own, issued by the same
+  method as the other hosts' certificate and renewed by a timer of its own, so
+  no other host's renewal depends on this name; the release checks that the
+  shared certificate, its renewal settings and its timer are byte-identical
+  before and after. Taking the name away later means removing its certificate
+  and timer first and its DNS record after. The host stays on direct DNS to the
+  origin, off EdgeOne: the resume route's query carries a one-time secret, and
+  EdgeOne's own request logs keep the whole URL with its query, so the secret
+  would reach a third party's logs. Direct, the peer is the client, which the
+  per-address limit relies on. The same secret is why the host's status log uses
+  `yoyi_admin_auth`, which names each step by a fixed class (`token`, `resume`
+  and so on) and never a URI or query, the security log keeps `yoyi_status`, and
+  the error log, which would print the request line, is off. Both logs carry the
+  client address; the status log rotates with the other IP-bearing logs in
+  `logrotate/yoyi-traffic`.
+- The Admin, on the apex: exact locations for
+  `/.well-known/oauth-protected-resource`,
+  `/.well-known/oauth-protected-resource/api/mcp` and
+  `/.well-known/oauth-authorization-server` (everything else under
+  `/.well-known/` stays with Web), for the consent landing
+  `/agent-connections/consent/<uid>` and for the review page
+  `/admin/agent-connections/consent`. Those two pages and every `/admin`
+  location send `Content-Security-Policy: frame-ancestors 'none'` and
+  `Referrer-Policy: no-referrer`: the Admin's own frame refusal holds only for a
+  document load, and a tab change inside a framed Admin page is not one.
+  `/api/mcp` keeps its own limit, which now carries every person's tools
+  together. The route-class map gives the new paths existing classes only
+  (`machine-api`, `admin`), because the archive and the traffic summary refuse
+  any other. The two root documents, `/.well-known/oauth-protected-resource` and
+  `/.well-known/oauth-authorization-server`, now belong to the Admin: an Article
+  client follows the `resource_metadata` in Backend's 401 to its path-suffixed
+  document, which still reaches Backend, and one that falls back to a root
+  document reaches the Admin issuer, which refuses the Article resource.
+
+`admin.env` gains `ADMIN_MCP_OAUTH_ENABLED=true`, the issuer, the resource, the
+client list, database URLs for the Admin's consent and resource roles,
+`AGENT_DATABASE_SSL_CA_FILE` and the two wrapper keys. It carries no
+`AGENT_AUTHORIZATION_ENVIRONMENT`: in Production the issuer is held to
+`production`, and `CMS_ENVIRONMENT=production` names the Admin's side, so the
+two cannot disagree. `AGENT_CONNECTIONS_ENABLED` and
+`AGENT_AUTHORIZATION_ENABLED` stay unset or false in Production, and
+`article-authorization.env` keeps `AGENT_AUTHORIZATION_ENABLED=false`. A bad
+Admin setting refuses by a bare code on the first request that loads the
+configuration, not at start, so a release check makes one request before it
+reads the journal for `agent-connections composition refused`.
+
+Before the Admin restarts with the door on, the release checks these, printing
+no value:
+
+1. `AGENT_AUTHORIZATION_RESOURCE` is the same in both files and equals
+   `CMS_PUBLIC_URL` plus `/api/mcp`, byte for byte. Discovery names the
+   resource, so a tool connects only then.
+2. The origin of `AGENT_AUTHORIZATION_CONSENT_URL` equals the origin of
+   `CMS_PUBLIC_URL`. The Admin checks every allow, deny and disconnect against
+   that origin and would refuse them all otherwise.
+3. `AGENT_AUTHORIZATION_CLIENTS` is byte-identical in both files, and so are
+   `ADMIN_MCP_OAUTH_ENABLED`, `AGENT_AUTHORIZATION_ISSUER` and the two
+   `AGENT_CONNECTION_WRAPPER_*` keys.
+4. The issuer host is neither the Article issuer's host nor the host of
+   `CMS_PUBLIC_URL`, and it is the issuer block's `server_name`. Port 3004 is
+   the same in the unit, the file and the upstream.
+5. The issuer, consent, resource, CMS runtime and public-read roles are five
+   distinct roles on one database, each remote URL with verified TLS, the
+   Admin's two ending in exactly `?sslmode=verify-full`. The three new roles
+   hold only what `sql/admin-mcp-oauth-grants.sql` grants.
+6. No new key equals another one or any Article key, and the signing file is not
+   the Article issuer's. The issuer refuses what it can see; each process sees
+   only its own file, so the release also compares hashes on the host.
+7. Before `COMMUNITY_OPERATOR_AI_TOKEN` is placed, the App role holds every
+   grant of the record's App-role preflight (section 2), the work draft tables
+   included; otherwise the release stops and names each missing grant.
+
+Staged copies of both files get the same change. To close the door, set
+`ADMIN_MCP_OAUTH_ENABLED=false` in `admin.env` and its staged copies, restart
+the Admin and stop and disable the issuer
+(`systemctl disable --now yoyi-admin-authorization`): the discovery paths then
+answer 404 and connection tokens are refused. A stop alone is not enough, since
+the unit is enabled and its own file still says true, so a reboot would start it
+again; reopening the door is `systemctl enable --now` after the Admin's file
+says true again. Migrations and roles stay. Tools reach the apex through
+EdgeOne, so a whole-request skip exception covers `/api/mcp` and the three
+discovery paths; the issuer host stays on direct DNS to the origin, as above.
+
 ## Profile image switches (increment 3a)
 
 Profile image renditions (avatars and covers; see the
@@ -652,8 +792,8 @@ turn the switches on, one at a time, each as a separately approved operation:
 
 An Admin built with the Catalog delivery guard (from #320 on) refuses to publish
 a record whose `editorial/` image has no complete, current-recipe and published
-rendition set: the Publish button, publish-approved and the MCP
-`editorial_publish_approved` tool all answer 409
+rendition set: the Publish button, publish-approved and the MCP op
+`editorial.publish-approved` all answer 409
 `CATALOG_DELIVERY_PREPARATION_REQUIRED`, and only the prepare/release flow can
 publish such a record. The Admin has no prepare or release controls yet.
 
@@ -829,12 +969,18 @@ URL or file name; the final key of an intent is
 
 `admin.env` gains `CMS_CATALOG_INGEST` (`off` or `on`; absent or empty means
 off) and `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT`, the https origin of the public
-COS API endpoint the staging URLs are signed for. Any other switch value (`ON`,
-`true`, a typo) refuses to load the Admin's configuration, which stops both the
-Admin and `payload migrate` until it is corrected (decision J of the design;
-every other ingest setting is read only by the routes). Two more settings are
-read only when the switch is on, each `on` or `off`; an invalid ingest setting
-makes every ingest request answer 503 `INGEST_CONFIGURATION_INVALID` (logged as
+COS API endpoint the staging URLs are signed for. COS mode also requires
+`CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
+`CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` from the dedicated signing
+principal. The Admin's existing COS identity reads, copies and cleans up staging
+and reads or registers originals. The signer only issues a short-lived PUT for
+the assigned staging key. Missing or reused credentials refuse ingest
+configuration. Any other switch value (`ON`, `true`, a typo) refuses to load the
+Admin's configuration, which stops both the Admin and `payload migrate` until it
+is corrected (decision J of the design; every other ingest setting is read only
+by the routes). Two more settings are read only when the switch is on, each `on`
+or `off`; an invalid ingest setting makes every ingest request answer 503
+`INGEST_CONFIGURATION_INVALID` (logged as
 `EDITORIAL_MEDIA_INGEST_CONFIGURATION_INVALID`):
 `CMS_CATALOG_INGEST_SERVER_SHA256` (default `on`: `complete` reads and hashes
 the staging object; `off`: MD5/ETag, header and tail checks only, decision D9)
@@ -887,7 +1033,7 @@ authenticated proxy, `POST /api/editorial/catalog-render-backlog`. The
 publication CLI's `run` and `publish` read it before a new prepare and return
 `WAITING_FOR_RENDER_BACKLOG` while the backlog needs more than 12 hours at 7
 images per minute (see
-[the publication workflow](../../docs/curation/catalog-publication-workflow-v1.md)).
+[the publication workflow](../../docs/cms/catalog-publication-workflow-v1.md)).
 The Admin refuses no prepare because of it. Release order: the Backend first,
 then the Admin, before a CLI checkout with this pacing is used for `publish` or
 `run`. Against an older Admin that CLI stops with
@@ -896,16 +1042,18 @@ then the Admin, before a CLI checkout with this pacing is used for `publish` or
 included.
 
 Switch-on is Owner-run, one separately approved step at a time, in this order.
-The plan CLI (`scripts/editorial/catalog-ingest-bucket-plan.mjs`) makes no
-request and needs no credential; it prints placeholders, digests and fixed codes
-only, reads its inputs (`--target`, `--current`) only from owner-only (0600)
-files, and writes real values only to a new 0600 file given by `--out`. The
-probe runner (`apps/admin/scripts/catalog-ingest-probes.ts`) is the only step
-that sends requests: it runs on the CVM with the Admin's protected configuration
-in the environment, as the Admin's own code, while the switch is still off.
+The split-identity L2 rollout for Catalog intake (Issue #429) uses CAM read-back
+and a normal single-image canary. Release the updated Admin with the switch off
+first. The plan CLI (`scripts/editorial/catalog-ingest-bucket-plan.mjs`) makes
+no requests. It uses owner-only (0600) input and output files for bound policies
+and lifecycle rules. The existing combined CAM output is for compatibility
+fixtures. Ask the Owner to approve the exact Production grants before applying
+them.
 
 1. S0, read-only checks; nothing changes:
-   - the policies attached to the Admin's COS write identity;
+   - the effective policies and resource grants for the dedicated signer and the
+     Admin's existing COS identity, including policies inherited from groups.
+     Verify the keys resolve to distinct CAM principals.
    - GetBucketVersioning (it must not be `Enabled`: forbid-overwrite does not
      protect a versioned bucket), GetBucketEncryption (none, or SSE-COS: the
      Admin refuses staging with KMS or customer-key encryption),
@@ -921,62 +1069,34 @@ in the environment, as the Admin's own code, while the switch is still off.
      default, which then stays on); only a public one allows MD5/ETag checks at
      `complete`, with the SHA-256 check left to the worker at render time
      (`CMS_CATALOG_INGEST_SERVER_SHA256=off`), and only once the Owner accepts
-     the risk described above; step 3 must also clear it;
+     the risk described above. Keep it on for this L2 rollout;
    - whether Codex's runtime may reach the public COS API host.
-2. The CAM statement (option 1, Codex and the CLI only), always the L1 form
-   first, since step 3 tests tagging with it:
-   `node scripts/editorial/catalog-ingest-bucket-plan.mjs cam --lifecycle L1`
-   prints it with placeholders; with
-   `--target <private target.json> --out <new private file>` (`target.json` is
-   `{"region", "appId", "bucket"}`) it writes the bound statement and prints its
-   SHA-256. Add it as one more statement on the Admin's COS write identity:
-   `PutObject`, `GetObject`, `HeadObject`, `DeleteObject` and `PutObjectTagging`
-   on `catalog-ingest/v1/*` only; no list, multipart, ACL or bucket permission.
-   Keep the policy as read in S0 as the undo file.
-3. The staging dry run, on the CVM, with the Admin's configuration and
-   `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT` (step 5's value) in the environment:
-   `pnpm --filter admin exec payload run scripts/catalog-ingest-probes.ts -- --lifecycle L1 --out <new private file> --keep-source`
-   (an absolute `--out` path: the command runs in `apps/admin`;
-   `node scripts/editorial/catalog-ingest-bucket-plan.mjs probes --lifecycle L1`
-   lists every probe and the Owner's own checks). It builds every request with
-   the Admin's code: the staging PUT URL with its signer (SigV4 query signature,
-   `x-id=PutObject`, the signed headers of `start`), the copy in the S3 API
-   spellings COS's S3-compatible layer must honour
-   (`x-amz-copy-source: <bucket>/<key>`, `x-amz-copy-source-if-match`,
-   `x-amz-metadata-directive: COPY`, `x-amz-tagging-directive: REPLACE`, plus
-   `x-cos-forbid-overwrite: true`) and HEAD with its own parser. Then it makes
-   each probe: the signed PUT; a HEAD of a key never written (404, which
-   `complete` reads as absent); a second PUT (409); the same PUT through Node's
-   fetch, as the Codex library sends it; a wrong length, a missing
-   `x-cos-forbid-overwrite` or Content-MD5, another body, another key, another
-   method; one probe per unsigned header (copy-source, ACL, every grant,
-   tagging, metadata-directive, server-side encryption including customer keys,
-   storage class and user metadata, each in both spellings); unsigned standard
-   headers (refused, or not stored, or stored where HEAD shows them, so
-   `complete` refuses them); `?acl`, `?tagging` and `?uploads` added to a URL
-   signed for an object the run placed first, the first two signed for their own
-   document body (a READ grant to everyone, two tags) with no unsigned header
-   (exactly 403, and the object keeps its ETag and tag count and stays private:
-   a COS that ran the sub-resource would answer a key never written with 404);
-   anonymous reads of the staged object and of a copy; a PUT finishing after its
-   URL expired; the copy conditions (If-Match 412, forbid-overwrite 409); ETag
-   or CRC64 kept across the copy and no metadata on it (and, under L2, no tag);
-   the tag count on HEAD and the tag-stripping copy. It deletes every object it
-   wrote (with `--keep-source`, all but the first). Standard output carries the
-   verdicts (`always`, `md5Mode`, `l1`), the failed probe ids and the report's
-   SHA-256; the 0600 report holds status codes and booleans, never a URL or key.
-   `always` must pass: any honoured unsigned header or sub-resource stops the
-   rollout, because the signing identity can read every original. An `l1`
-   failure alone (no tag count on HEAD, or a copy that keeps the staging tag) is
-   no stop: it chooses L2 in step 4. `md5Mode` (the staging ETag is the body's
-   MD5 and the copy keeps it; CRC64 alone is not enough) must pass before
-   `CMS_CATALOG_INGEST_SERVER_SHA256=off`. Then, as the Owner, read the kept
-   object's tags (GetObjectTagging: exactly `moya-ingest-staging=v1`; the
-   Admin's identity has no GetObjectTagging) and delete it.
-4. The staging lifecycle. L1 when S0 showed tag filters are supported, step 3's
-   `l1` verdict passed (COS reports `x-cos-tagging-count` on HEAD; without it
-   every L1 `complete` answers 503 `INGEST_CONFIGURATION_INVALID`) and the kept
-   object carried exactly the staging tag; else L2.
+2. Verify one synthetic image in Development. Prepare the two L2 statements for
+   Owner approval, bound to the verified bucket and `catalog-ingest/v1/*`. The
+   signing principal receives only `PutObject`, with no access to originals. The
+   Admin's existing COS identity receives `GetObject`, `HeadObject` and
+   `DeleteObject` on staging and keeps its existing Catalog grants. Neither
+   staging grant includes listing, multipart, ACL, tagging or bucket
+   permissions. Keep both previous policies as undo files. Apply the approved
+   statements while ingest is off.
+3. Before requesting activation, read the policies and their attachments back
+   and compare them with the approved statements. Verify that both grants are
+   restricted to the intended principals, that the signing principal has no
+   permissions on original objects, and that the Admin's existing Catalog rights
+   are preserved. Record the policy digests and read-back results privately.
+   With separate switch approval, continue with steps 4 and 5, then the
+   Production canary in step 6.
+
+   The historical compatibility suite
+   (`apps/admin/scripts/catalog-ingest-probes.ts`) is for separately authorized
+   isolated fixtures with suitable privileges, including the temporary copy
+   destinations it needs. Its `always`, `md5Mode` and `l1` verdicts describe
+   that suite. Keep server SHA-256 enabled for this L2 rollout.
+
+4. The staging lifecycle. Issue #429 uses L2. For a separately approved L1
+   rollout, require support for tag filters, a passing compatibility `l1`
+   verdict and a read-back of the expected staging tag. COS must report
+   `x-cos-tagging-count` on HEAD for L1 `complete` to succeed.
    - L1:
      `node scripts/editorial/catalog-ingest-bucket-plan.mjs lifecycle --lifecycle L1 --current <captured lifecycle.json> --out <new private file>`
      appends one rule, a 1-day Expiration filtered by the prefix
@@ -993,34 +1113,41 @@ in the environment, as the Admin's own code, while the switch is still off.
      written file with read-merge-write, read the configuration back and compare
      (the plan run on the 0600 read-back must answer `"unchanged": true`); the
      captured file is the undo.
-   - L2: write nothing to the lifecycle. Replace the statement of step 2 with
-     the L2 form (`cam --lifecycle L2`, without `PutObjectTagging`) and run step
-     3 again with `--lifecycle L2` (without `--keep-source`); its `always`
-     verdict must pass under that statement. Staging objects then go at
-     `complete`, at `abandon`, through
-     `scripts/editorial/direct-ingest.mjs --abandon` for a batch given up, and
-     by an Owner listing of `catalog-ingest/v1/` after each batch (it should be
-     empty). The Admin derives each staging key from the caller, so `--abandon`
-     reaches only the objects of the credential that ran the batch, with that
-     batch's state file: it reports `abandoned` (removed), `absent` (nothing
-     staged), `notStarted`, and `INGEST_ACTOR_MISMATCH` for items another
-     credential started, which it leaves alone; without the state file it
-     refuses (`STATE_NOT_FOUND`). It rebuilds each item's intent from the
-     manifest and the MD5 the item's state row recorded (not secret), so it
-     still reaches an item whose local file changed or was removed since. A
-     batch of Codex's own script is abandoned by that script, with its identity.
+   - L2: leave the lifecycle unchanged. Staging objects are removed at
+     `complete` or `abandon`. Use
+     `scripts/editorial/direct-ingest.mjs --abandon` for a batch given up. After
+     each batch, the Owner lists `catalog-ingest/v1/` and confirms it is empty.
+     The Admin derives each staging key from the caller, so `--abandon` reaches
+     only the objects of the credential that ran the batch, with that batch's
+     state file. It reports `abandoned` (removed), `absent` (nothing staged),
+     `notStarted`, and `INGEST_ACTOR_MISMATCH` for items another credential
+     started. It refuses without the state file (`STATE_NOT_FOUND`). It rebuilds
+     each item's intent from the manifest and the MD5 recorded in the state row,
+     so cleanup also works when the local file changed or was removed. A batch
+     of Codex's own script is abandoned by that script and identity.
 
    Change `CMS_CATALOG_INGEST_STAGING_TAG` later only while `catalog-ingest/v1/`
    is empty (run `--abandon` for every unfinished batch first), so no staging
    object of the other lifecycle is copied.
 
-5. Switch on: set `CMS_CATALOG_INGEST=on` exactly (any other value but `off` or
-   empty stops the Admin and `payload migrate`),
-   `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT`, `CMS_CATALOG_INGEST_SERVER_SHA256`
-   (from steps 1 and 3) and `CMS_CATALOG_INGEST_STAGING_TAG` (`on` for L1, from
-   step 4) in `admin.env` and its staged copy, then restart the Admin.
-6. The 10-image canary, from the Owner's location, before any bulk batch: 10
-   originals of mixed sizes, at least four over 40 MiB, through
+5. After Owner approval, set `CMS_CATALOG_INGEST=on` exactly, set
+   `CMS_CATALOG_INGEST_UPLOAD_ENDPOINT` and the two dedicated signer settings,
+   and keep `CMS_CATALOG_INGEST_SERVER_SHA256=on` and
+   `CMS_CATALOG_INGEST_STAGING_TAG=off` for L2. Update `admin.env` and its
+   staged copy using the release tool and owner-only value files. Run the
+   same-root restart in an allowed timer window and require release verification
+   to pass.
+6. Verify one ordinary upload with the Owner-approved Admin MCP identity.
+   Confirm `admin_whoami` reports an available byte channel. Create a private
+   object draft and use one synthetic JPEG for `media.ingest_start` and the
+   signed PUT. Preview and execute `media.ingest_complete`, then use
+   `media.ingest_verify` and link the registered media to the draft. Confirm the
+   record and media remain private, the staging object was removed, and audit
+   evidence contains no signed URL. Keep the test record private. Roll back if
+   the canary fails.
+
+   Before any bulk batch, run the separate 10-image canary from the Owner's
+   location. Use 10 originals of mixed sizes, at least four over 40 MiB, through
    `scripts/editorial/direct-ingest.mjs` (or Codex's changed script). Its
    summary must show `"privacy": "private"`. The check fails closed, in the
    canary and in every batch: any answer but private (401 or 403) stops the run,
@@ -1042,6 +1169,7 @@ in the environment, as the Admin's own code, while the switch is still off.
    file's row (`metrics`). More than 5% of large PUTs failed at least once
    (`largePutsFailedOnce` over `largePuts`) stops the rollout (multipart staging
    is a later change); a slow canary leaves paid COS acceleration to the Owner.
+
 7. Paced batches: rendering stays at about 7 images per minute, so prepare the
    next wave only while the render backlog drains within 12 hours; ingested
    records can wait as drafts. Ingest itself is slower for one credential: the
@@ -1073,11 +1201,12 @@ in the environment, as the Admin's own code, while the switch is still off.
    credential.
 
 Rollback: set `CMS_CATALOG_INGEST=off` (or blank it), or redeploy the previous
-Admin. There is no migration. Ingested docs stay readable; a formal CLI without
-the ingest proof refuses a registered doc over 40 MiB when it parses it, so it
-fails closed. Ingest changes neither the worker nor the Backend; the pacing adds
-only the read-only Backend route and its Admin proxy, and a CLI checkout with
-pacing stops before any prepare against a Backend or Admin without them. Before
+Admin after the switch is off (step 1 of the signer retirement below). There is
+no migration. Ingested docs stay readable; a formal CLI without the ingest proof
+refuses a registered doc over 40 MiB when it parses it, so it fails closed.
+Ingest changes neither the worker nor the Backend; the pacing adds only the
+read-only Backend route and its Admin proxy, and a CLI checkout with pacing
+stops before any prepare against a Backend or Admin without them. Before
 switching off, while the routes still exist, run
 `scripts/editorial/direct-ingest.mjs --abandon` for every unfinished batch: once
 the switch is off or the previous Admin runs, `abandon` answers 404, and under
@@ -1085,8 +1214,32 @@ L2 no rule ever removes a staging object of up to 128 MiB. Each batch is
 abandoned with the credential that ran it and its state file (Codex's script
 batches by Codex, with its identity); an `INGEST_ACTOR_MISMATCH` count means the
 wrong credential. Then list `catalog-ingest/v1/` and delete what is left by
-hand. Keep the L1 lifecycle rule until `catalog-ingest/v1/` is empty; the CAM
-statement and the rule are then removed by writing back the captured undo files.
+hand. After the staging prefix is empty, restore both CAM policies from their
+captured baselines. Where the compatibility rollout added an L1 lifecycle rule,
+or a prefix age rule was added for L2, restore the bucket's captured lifecycle
+baseline at the same point.
+
+Then retire the dedicated signer, in this order, so that no step leaves a
+credential that can still write staging:
+
+1. Confirm `CMS_CATALOG_INGEST=off` in `/etc/yoyi/admin.env` and in its staged
+   copy (set with `env set` on both files, then a same-root Admin restart;
+   `verify` must pass). The switch must be off before the previous (pre-#463)
+   Admin is redeployed: that Admin signs with the data identity, and the split
+   policies give the data identity no PutObject on staging (after a baseline
+   restore this depends on what the baseline grants).
+2. Disable, then delete, the signer sub-user's access key in CAM, and read the
+   sub-user back: no active key. Delete the sub-user too when the split design
+   itself is being withdrawn.
+3. Once the key is deleted, `CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID` and
+   `CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY` are inert and may stay: the
+   Admin reads them only while the switch is on. The release tool's `env set`
+   cannot blank a key, so removing them means editing both env copies by hand,
+   then `adopt` (it records the change, and becomes the barrier `rollback` stops
+   at), then a same-root Admin restart and `verify`. A later `close-out` drops
+   the earlier env versions that still hold the old secret.
+4. Delete any private copy of the signer credential kept outside the host, or
+   move it to the Owner's password manager.
 
 ## Persistent runtime data and operational archives
 

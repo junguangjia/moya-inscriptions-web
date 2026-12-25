@@ -88,7 +88,10 @@ word selects the mode; an unknown or missing mode is a usage error, not a guess.
   `node scripts/verify-task.mjs --base origin/main --output <new private directory>`
   selects checks from the actual diff; pure Web work may use `pnpm verify`; pure
   Apple work `node scripts/verify-apple.mjs --output <new private directory>`.
-  For an intermediate revision preview after relevant delta checks, use
+  For pure Android work, use
+  `node scripts/verify-android.mjs --profile full --output <new private directory>`
+  after the separate Android preparation. For an intermediate revision preview
+  after relevant delta checks, use
   `node scripts/verify-task.mjs --mode feedback --base origin/main --output <new private directory>`.
   That result is labeled `FEEDBACK ONLY — NOT FULL ACCEPTANCE`: it is not formal
   Owner acceptance, not complete task validation, and not permission to merge.

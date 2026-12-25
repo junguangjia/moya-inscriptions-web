@@ -430,11 +430,16 @@ follow-up for the increment-4 format validation.
   exactly that `GET` target (no query), streams the committed blob of a
   rendition the view lists only while the Catalog read connection confirms the
   current published media id and object identity. It uses the recorded type
-  (WebP in increment 1) and length, `private, no-store` and `nosniff`, and
-  answers `404` otherwise. The Web rewrites those URLs to a same-origin
-  Development relay, so LAN phones see the same candidates. `pnpm dev:migrate`
-  applies the post-Community public read phase after the community migrations,
-  as the setup role with `public_read_role=yoyi_dev_public`.
+  (WebP for renditions, JPEG for Catalog zoom blocks) and length with
+  `private, no-store` and `nosniff`. The published operation is
+  `readDevelopmentCatalogRendition`. It answers `404 ITEM_NOT_FOUND` for
+  unavailable media, and the product access gate can return `401` or `403` in
+  closed beta before any delivery lookup. The Web rewrites those URLs to a
+  same-origin Development relay for LAN phones. Android uses the returned URL
+  over `adb reverse` and sends Bearer only to the configured Backend origin.
+  `pnpm dev:migrate` applies the post-Community public read phase after the
+  community migrations, as the setup role with
+  `public_read_role=yoyi_dev_public`.
 
 ## Retention hold
 
@@ -689,11 +694,26 @@ the increment-4 wording, for this slice only).
   master scaled to min(master, the Owner's limit, 8192 px long edge), for every
   aspect, never upscaled; CHECKs enforce it. Masters drive only the blocks:
   thumb, cover, display and viewer keep coming from the approved image.
+- **Shared images.** Since the 2026-12-02 amendment (section 2 item 2) one image
+  may be listed by several Catalog records; its object key stays its home
+  record's, so every published record that lists it names the same asset. A
+  master therefore belongs to the image, not to a record: `candidates` and
+  `status --catalog` show the same master under every published record that
+  lists the image, its blocks appear on each of those records' Detail, and
+  `detach --media` and `erase --master` affect every record that shows the
+  image. Withdrawing one record leaves the master serving the others. Neither
+  command has a preview today and the Admin MCP `ops.master.*` ops are not built
+  yet (Issue #355 S10): before a detach or erase, list the records that show the
+  image (`SELECT catalog_id FROM catalog_media WHERE media_id = …` on the
+  Catalog read connection), and the S10 preview of `ops.master.detach` and
+  `ops.master.erase` must list those records.
 - **The `catalog-master` command** (`node dist/catalog-master-cli.js` in
   `@moya/backend-production`) is the only way masters change: `candidates`,
-  `manifest` (on the Owner's Mac: drafts the approval document from the curation
-  lineage and the originals), `attach` / `attach-batch` (approval document with
-  each master's SHA-256, a private inbox, `--dry-run`),
+  `manifest` (on the Owner's Mac: drafts the approval document from a directory
+  of `lineage.json` records and the originals; the retired curation tool wrote
+  those records and, since #437, nothing in the repository does, so new photos
+  need existing records or a hand-written document), `attach` / `attach-batch`
+  (approval document with each master's SHA-256, a private inbox, `--dry-run`),
   `attach --existing-master` (re-attach without a second upload), `status`,
   `requeue`, `set-limit`, `detach`, `erase` and `guard`. Each Production run is
   an Owner run with the worker's environment. Attach refuses an image outside
@@ -755,11 +775,12 @@ the increment-4 wording, for this slice only).
   The blocks themselves are read once per image from
   `GET /v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks` (frame, edge 1024,
   overlap 2, one URL per row-major cell, all resolved or 404), behind the same
-  access gate; the Web reaches it through its same-origin proxy, parses it
-  strictly and, in Development, rewrites each URL to the same-origin relay. No
-  Detail, Article body or article tool output carries a block URL. Both reads
-  reach the published-blocks view through `LATERAL`, so a Detail reads only its
-  own images' rows.
+  access gate. The Web reaches it through its same-origin proxy and, in
+  Development, rewrites each URL to the relay. Android fetches the original
+  opaque block URLs from the manifest. A missing frame or unavailable block set
+  leaves the ordinary Viewer media available. Detail, Article body and article
+  tool responses carry no block URL. Both reads reach the published-blocks view
+  through `LATERAL`, so a Detail reads only its own images' rows.
 - **Breaker.** The read path is open only where blocks can be delivered (edge
   delivery, or the Development relay) and while the breaker is closed. The
   worker stores the image host's day-to-date requests and response traffic

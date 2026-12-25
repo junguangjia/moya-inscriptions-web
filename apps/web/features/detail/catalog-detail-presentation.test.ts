@@ -355,3 +355,26 @@ describe("Work authorship presentation", () => {
     });
   });
 });
+
+describe("Catalog Detail 传 attribution (catalog-relations-storage-v1)", () => {
+  it("shows 传 before a traditionally attributed name and nothing else changes", () => {
+    const presentation = toCatalogDetailPresentation(
+      {
+        ...completeDetail,
+        contributors: [
+          {
+            name: "合成书者",
+            role: "calligrapher",
+            attribution: "traditional",
+          },
+          { name: "合成撰文者", role: "textAuthor" },
+        ],
+      },
+      "runtime",
+    );
+    expect(presentation.facts.slice(0, 2)).toEqual([
+      { label: "书者", value: "传合成书者" },
+      { label: "撰文者", value: "合成撰文者" },
+    ]);
+  });
+});

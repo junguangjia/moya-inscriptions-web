@@ -10,7 +10,7 @@ app/page.tsx
   ├── readFormalRequestContext()
   └── loadProductionProductStates()
         ├── Home Discover
-        ├── truthful unavailable Nearby
+        ├── Timeline loading（feed 首次激活时由 client 读取）
         ├── truthful unavailable Topics
         ├── kind=inscription page 1
         └── kind=calligraphy page 1
@@ -49,10 +49,10 @@ content rather than invent values.
 Media only consumes Public API-resolved `PublicMedia.src`. Frontend does not
 receive object keys and must not derive provider/CDN URLs.
 
-Catalog Content V1 Contract, PostgreSQL/API read support, and
-`catalog-import/v2` are implemented. Frontend presentation of contributors,
-script style, transcription, historical context, scholarly research, and scoped
-citations is implemented as the bounded `T09-F1` task (PR #89).
+Catalog Content V1 Contract and PostgreSQL/API read support are implemented.
+Frontend presentation of contributors, script style, transcription, historical
+context, scholarly research, and scoped citations is implemented as the bounded
+`T09-F1` task (PR #89).
 
 ## Development, QA, and Prototype
 

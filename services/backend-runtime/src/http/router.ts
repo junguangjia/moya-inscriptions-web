@@ -9,6 +9,7 @@ import { handleArticleAuthoringRequest } from "../community/article-authoring-ha
 import { handleArticleDelegationHttpRequest } from "../community/article-delegation-handler.js";
 import type { BackendApplicationOptions } from "../application.js";
 import type { NotificationStreams } from "../community/notification-stream.js";
+import type { TimelineSnapshots } from "../community/timeline-snapshots.js";
 import type { NotificationService } from "@moya/api";
 import { ANALYTICS_INSIGHTS_PATH } from "@moya/contracts/internal/admin-mcp";
 import type { RequestListener, ServerResponse } from "node:http";
@@ -64,10 +65,10 @@ import type {
   CommunityAuthService,
   ArticlePublicationOperatorService,
   CommunitySessionService,
-  AgentAdministrationService,
   DirectMessageService,
   PublishingOperatorService,
   ThreadService,
+  TimelineOperatorService,
   FeedbackService,
   WorkPublishingService,
 } from "@moya/api";
@@ -109,16 +110,18 @@ export interface CommunityRouterDependencies {
   readonly authService?: CommunityAuthService;
   readonly authRequestSource?: AuthRequestSource;
   readonly authorService?: AuthorCommunityService;
+  /** The kept Home timeline; composed with the author service's discovery reads. */
+  readonly timelineSnapshots?: TimelineSnapshots;
   /** Work publishing author routes; composed with the author service. */
   readonly publishingService?: WorkPublishingService;
   /** Work publishing operator routes behind the private operator boundary. */
   readonly publishingOperatorService?: PublishingOperatorService;
-  /** Agent administration routes; composed only in Development with a port. */
-  readonly agentAdministrationService?: AgentAdministrationService;
   readonly contentOperatorPort?: CommunityContentOperatorPort | undefined;
   readonly discussionPort?: DiscussionPort | undefined;
   /** Operator-managed Thread routes. */
   readonly threadService?: ThreadService | undefined;
+  /** Operator-managed Home timeline rows (home-timeline-v1). */
+  readonly timelineService?: TimelineOperatorService | undefined;
   readonly feedbackService?: FeedbackService | undefined;
   /** Owner-only direct-message moderation routes. */
   readonly directMessageService?: DirectMessageService | undefined;
@@ -457,6 +460,7 @@ export const createRouter =
           community.authorService,
           community.sessionService,
           community.publishingService,
+          community.timelineSnapshots,
         ),
         apiFailure,
       );
@@ -552,8 +556,8 @@ export const createRouter =
           contentOperatorPort: community?.contentOperatorPort,
           discussionPort: community?.discussionPort,
           publishingOperatorService: community?.publishingOperatorService,
-          agentAdministrationService: community?.agentAdministrationService,
           threadService: community?.threadService,
+          timelineService: community?.timelineService,
           feedbackService: community?.feedbackService,
           directMessageService: community?.directMessageService,
           operatorCredential: community?.operatorCredential ?? "",

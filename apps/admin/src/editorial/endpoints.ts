@@ -19,7 +19,7 @@ import {
 import type { Endpoint, PayloadRequest } from "payload";
 import type { ZodType } from "zod";
 
-import { requireActor } from "./access";
+import { isHumanReviewer, requireActor } from "./access";
 import { ownerDraftPage, ownerHistoryPage } from "./owner";
 import {
   prepareCatalogDelivery,
@@ -45,6 +45,15 @@ import {
   saveArticleDraft,
 } from "../editorial-content/operations";
 
+/**
+ * The routes a reviewer may call: the two batch review reads. Every other route,
+ * read-draft and the delivery reads included, keeps requireActor (Issue #441).
+ */
+export const REVIEWER_EDITORIAL_READS: ReadonlySet<string> = new Set([
+  "owner-drafts",
+  "owner-history",
+]);
+
 const endpoint = (
   name: string,
   operation: (req: PayloadRequest, input: unknown) => Promise<unknown>,
@@ -53,7 +62,8 @@ const endpoint = (
   method: "post",
   handler: async (req) => {
     try {
-      requireActor(req);
+      if (!(isHumanReviewer(req) && REVIEWER_EDITORIAL_READS.has(name)))
+        requireActor(req);
       if (!req.json) throw new EditorialError("JSON_BODY_REQUIRED", 400);
       const input: unknown = await req.json();
       const result = await operation(req, input);

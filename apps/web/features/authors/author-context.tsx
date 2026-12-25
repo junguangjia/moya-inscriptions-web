@@ -1,5 +1,7 @@
 "use client";
 
+import { contentShareUrl } from "./content-share-url";
+
 import { useAuthReturn } from "../auth/auth-return";
 import {
   createContext,
@@ -25,6 +27,7 @@ import { requestIdentity } from "../shell/request-identity";
 import { useAvatarSave } from "./avatar-save";
 import type { AvatarSaveState } from "./avatar-save";
 import { takeSessionNotice } from "./session-change";
+import { confirmReaction } from "./content-state-bus";
 
 type Viewer = Awaited<ReturnType<typeof authorClient.me>>;
 interface Context {
@@ -37,6 +40,15 @@ interface Context {
   checking: boolean;
   sessionError: boolean;
   revision: number;
+  /** Unlike revision, a same-account focus check does not invalidate every page. */
+  listRevision: number;
+  /**
+   * When the viewer's own profile (its totals) must be read again: every
+   * listRevision, and a follow (refreshOwnProfile). The provider and 我
+   * read it with this as the shared key, so both make one request.
+   */
+  profileRevision: number;
+  collectionRevisions: { favorites: number; likes: number };
   notice: string;
   signInHref: string;
   refresh: () => Promise<void>;
@@ -53,6 +65,8 @@ interface Context {
   holdSession: () => () => void;
   notify: (text: string) => void;
   mutate: () => void;
+  /** A follow changes only the viewer's own totals, not any list. */
+  refreshOwnProfile: () => void;
   favorite: (target: ContentIdentity, enabled: boolean) => Promise<boolean>;
   like: (target: ContentIdentity, enabled: boolean) => Promise<boolean>;
   guestFavorites: readonly ContentIdentity[];
@@ -78,11 +92,19 @@ export const AuthorProvider = ({
     [checking, setChecking] = useState(true),
     [sessionError, setSessionError] = useState(false),
     [revision, setRevision] = useState(0),
+    [listRevision, setListRevision] = useState(0),
+    [profileRevision, setProfileRevision] = useState(0),
+    [collectionRevisions, setCollectionRevisions] = useState({
+      favorites: 0,
+      likes: 0,
+    }),
     [notice, setNotice] = useState(""),
     [guestFavorites, setGuestFavorites] = useState<ContentIdentity[]>([]);
   const cache = useRef(new Map<string, unknown>());
   const accountRef = useRef<string | null>(null),
+    profileRead = useRef<string | null>(null),
     epoch = useRef(0),
+    pendingReactions = useRef<Set<() => void> | null>(null),
     mergeWorker = useRef<Promise<void>>(Promise.resolve()),
     confirmed = useRef(false),
     // account-switching-v1: a message the page before this reload left (a
@@ -94,9 +116,14 @@ export const AuthorProvider = ({
     checkingRun = useRef<number | null>(null);
   const [held, setHeld] = useState(false);
   /** Readers refetch on a new revision; a held Session defers it (holdSession). */
-  const bumpRevision = useCallback(() => {
+  const bumpRevision = useCallback((keepLists = false) => {
     if (holds.current > 0) revisionDeferred.current = true;
-    else setRevision((v) => v + 1);
+    else {
+      setRevision((v) => v + 1);
+      if (keepLists) return;
+      setListRevision((v) => v + 1);
+      setProfileRevision((v) => v + 1);
+    }
   }, []);
   const [undo, setUndo] = useState<{
     target: ContentIdentity;
@@ -108,108 +135,115 @@ export const AuthorProvider = ({
     readGuestFavorites()
       .then(setGuestFavorites)
       .catch(() => setNotice("本机存储不可用"));
-  const refresh = useCallback(async () => {
-    if (holds.current > 0) {
-      deferred.current = true;
-      return;
-    }
-    const run = ++epoch.current;
-    checkingRun.current = run;
-    confirmed.current = false;
-    // Revalidation is not an account switch. Keep the confirmed identity so
-    // focus returning from a device picker cannot invalidate in-flight writes.
-    // A different /me identity or a failed check still invalidates the client.
-    setChecking(true);
-    try {
-      const next = await authorClient.me();
-      if (run !== epoch.current) return;
-      if (accountRef.current !== next.id) {
-        // account-switching-v1: a confirmed account replaced by another one
-        // means a switch in another tab (this tab reloads after its own).
-        const switched = accountRef.current !== null;
-        cache.current.clear();
-        setAvatarSrc(null);
-        setUndo(null);
-        setNotice(
-          switched ? `当前账户已在其他页面切换为「${next.displayName}」` : "",
-        );
+  const refresh = useCallback(
+    async (passive = false) => {
+      if (holds.current > 0) {
+        deferred.current = true;
+        return;
       }
-      authReturn?.identify(next.id);
-      accountRef.current = next.id;
-      authorClient.setAccount(next.id);
-      confirmed.current = true;
-      setViewer((old) =>
-        old?.id === next.id &&
-        old.displayName === next.displayName &&
-        old.studioName === next.studioName &&
-        old.handle === next.handle
-          ? old
-          : next,
-      );
-      setSessionError(false);
-      bumpRevision();
-      const merge = async () => {
-        if (run !== epoch.current || !confirmed.current) return;
-        try {
-          for (let i = 0; i < 5; i++) {
-            if (
-              run !== epoch.current ||
-              accountRef.current !== next.id ||
-              !confirmed.current
-            )
-              break;
-            const batch = await pendingGuestBatch(next.id);
-            if (run !== epoch.current) break;
-            if (!batch) {
-              const waiting = await hasOtherGuestBatch(next.id);
-              if (waiting && run === epoch.current)
-                setNotice("另一个账户有待确认的本机收藏，请登录原账户继续合并");
-              break;
-            }
-            const result = await authorClient.merge({
-              requestId: batch.requestId,
-              expectedAccountId: next.id,
-              items: batch.entries.map((e) => e.target),
-            });
-            await acknowledgeGuestBatch(batch, result.acknowledged);
-            if (run === epoch.current) {
-              await refreshGuest();
-              bumpRevision();
-              setNotice(
-                result.acknowledged.length
-                  ? "本机收藏已合并到账户"
-                  : "部分本机收藏尚未导入，可重试",
-              );
-            }
-            if (result.acknowledged.length === 0) break;
-          }
-        } catch {
-          if (run === epoch.current) setNotice("本机收藏仍保留，可重试合并");
+      const run = ++epoch.current;
+      checkingRun.current = run;
+      pendingReactions.current ??= new Set();
+      confirmed.current = false;
+      // Revalidation is not an account switch. Keep the confirmed identity so
+      // focus returning from a device picker cannot invalidate in-flight writes.
+      // A different /me identity or a failed check still invalidates the client.
+      setChecking(true);
+      try {
+        const next = await authorClient.me();
+        if (run !== epoch.current) return;
+        const sameReader = accountRef.current === next.id;
+        if (!sameReader) {
+          // account-switching-v1: a confirmed account replaced by another one
+          // means a switch in another tab (this tab reloads after its own).
+          const switched = accountRef.current !== null;
+          cache.current.clear();
+          setAvatarSrc(null);
+          setUndo(null);
+          setNotice(
+            switched ? `当前账户已在其他页面切换为「${next.displayName}」` : "",
+          );
         }
-      };
-      mergeWorker.current = mergeWorker.current.then(merge, merge);
-    } catch (error) {
-      if (run !== epoch.current) return;
-      authorClient.setAccount(null);
-      if (error instanceof AuthorRequestError && error.status === 401) {
-        if (accountRef.current !== null) cache.current.clear();
-        accountRef.current = null;
+        authReturn?.identify(next.id);
+        accountRef.current = next.id;
+        authorClient.setAccount(next.id);
         confirmed.current = true;
-        setViewer(null);
-        setAvatarSrc(null);
+        setViewer((old) =>
+          old?.id === next.id &&
+          old.displayName === next.displayName &&
+          old.studioName === next.studioName &&
+          old.handle === next.handle
+            ? old
+            : next,
+        );
         setSessionError(false);
-      } else setSessionError(true);
-    } finally {
-      if (checkingRun.current === run) checkingRun.current = null;
-      if (run === epoch.current) {
-        setChecking(false);
-        if (carriedNotice.current !== null) {
-          setNotice(carriedNotice.current);
-          carriedNotice.current = null;
+        bumpRevision(passive && sameReader);
+        const merge = async () => {
+          if (run !== epoch.current || !confirmed.current) return;
+          try {
+            for (let i = 0; i < 5; i++) {
+              if (
+                run !== epoch.current ||
+                accountRef.current !== next.id ||
+                !confirmed.current
+              )
+                break;
+              const batch = await pendingGuestBatch(next.id);
+              if (run !== epoch.current) break;
+              if (!batch) {
+                const waiting = await hasOtherGuestBatch(next.id);
+                if (waiting && run === epoch.current)
+                  setNotice(
+                    "另一个账户有待确认的本机收藏，请登录原账户继续合并",
+                  );
+                break;
+              }
+              const result = await authorClient.merge({
+                requestId: batch.requestId,
+                expectedAccountId: next.id,
+                items: batch.entries.map((e) => e.target),
+              });
+              await acknowledgeGuestBatch(batch, result.acknowledged);
+              if (run === epoch.current) {
+                await refreshGuest();
+                bumpRevision();
+                setNotice(
+                  result.acknowledged.length
+                    ? "本机收藏已合并到账户"
+                    : "部分本机收藏尚未导入，可重试",
+                );
+              }
+              if (result.acknowledged.length === 0) break;
+            }
+          } catch {
+            if (run === epoch.current) setNotice("本机收藏仍保留，可重试合并");
+          }
+        };
+        mergeWorker.current = mergeWorker.current.then(merge, merge);
+      } catch (error) {
+        if (run !== epoch.current) return;
+        authorClient.setAccount(null);
+        if (error instanceof AuthorRequestError && error.status === 401) {
+          if (accountRef.current !== null) cache.current.clear();
+          accountRef.current = null;
+          confirmed.current = true;
+          setViewer(null);
+          setAvatarSrc(null);
+          setSessionError(false);
+        } else setSessionError(true);
+      } finally {
+        if (checkingRun.current === run) checkingRun.current = null;
+        if (run === epoch.current) {
+          setChecking(false);
+          if (carriedNotice.current !== null) {
+            setNotice(carriedNotice.current);
+            carriedNotice.current = null;
+          }
         }
       }
-    }
-  }, [authReturn, bumpRevision]);
+    },
+    [authReturn, bumpRevision],
+  );
   const holdSession = useCallback(() => {
     holds.current += 1;
     setHeld(true);
@@ -229,13 +263,13 @@ export const AuthorProvider = ({
       setHeld(false);
       if (revisionDeferred.current) {
         revisionDeferred.current = false;
-        setRevision((v) => v + 1);
+        bumpRevision();
       }
       if (!deferred.current) return;
       deferred.current = false;
       void refresh();
     };
-  }, [refresh]);
+  }, [refresh, bumpRevision]);
   const avatarSave = useAvatarSave({
     accountId: viewer?.id ?? null,
     checking,
@@ -253,12 +287,22 @@ export const AuthorProvider = ({
       );
     },
   });
+  // A check temporarily unsubscribes rows. Publish successful reactions only
+  // once the confirmed reader's rows have subscribed again after commit.
+  const resumeReactions = useCallback(() => {
+    const pending = pendingReactions.current;
+    pendingReactions.current = null;
+    pending?.forEach((resume) => resume());
+  }, []);
+  useEffect(() => {
+    if (!checking && checkingRun.current === null) resumeReactions();
+  });
   useEffect(() => {
     carriedNotice.current ??= takeSessionNotice();
     void refresh();
     void refreshGuest();
     const update = () => {
-      void refresh();
+      void refresh(true);
       void refreshGuest();
     };
     window.addEventListener("focus", update);
@@ -266,17 +310,24 @@ export const AuthorProvider = ({
     return () => {
       epoch.current++;
       authorClient.setAccount(null);
+      resumeReactions();
       window.removeEventListener("focus", update);
       window.removeEventListener("storage", update);
     };
-  }, [refresh]);
+  }, [refresh, resumeReactions]);
   useEffect(() => {
     if (!viewer || checking || sessionError) return;
+    // A passive same-reader check keeps profileRevision and the last read; a
+    // follow, avatar save, merge or real check bumps it and reads again. 我
+    // passes the same key, so the two share one request.
+    const key = `${viewer.id}:${profileRevision}`;
+    if (profileRead.current === key) return;
     let active = true;
     void authorClient
-      .profile(viewer.id)
+      .profile(viewer.id, undefined, profileRevision)
       .then((profile) => {
         if (!active) return;
+        profileRead.current = key;
         // 我 mounts on first open (profile-media-startup-relief-v1); seeding it
         // here lets that first open render at once from this same read.
         cache.current.set(`profile:${profile.id}`, profile);
@@ -286,7 +337,7 @@ export const AuthorProvider = ({
     return () => {
       active = false;
     };
-  }, [viewer?.id, checking, sessionError, revision]);
+  }, [viewer?.id, checking, sessionError, profileRevision]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 6000);
@@ -300,28 +351,48 @@ export const AuthorProvider = ({
     );
     return () => window.clearTimeout(timer);
   }, [undo]);
-  const mutate = bumpRevision;
+  const mutate = useCallback(() => bumpRevision(), [bumpRevision]);
+  const refreshOwnProfile = useCallback(() => {
+    if (holds.current > 0) revisionDeferred.current = true;
+    else setProfileRevision((v) => v + 1);
+  }, []);
+  const saveReaction = async (
+    action: "like" | "favorite",
+    target: ContentIdentity,
+    enabled: boolean,
+  ) => {
+    const session = authorClient.accountEpoch();
+    await authorClient.command(`content/${action}`, {
+      requestId: requestIdentity(),
+      target,
+      enabled,
+    });
+    while (pendingReactions.current && authorClient.accountEpoch() === session)
+      await new Promise<void>((resume) =>
+        pendingReactions.current?.add(resume),
+      );
+    return confirmed.current && authorClient.accountEpoch() === session;
+  };
   const favorite = async (target: ContentIdentity, enabled: boolean) => {
     if (!confirmed.current || checking || sessionError) {
       notify("正在确认账户，请稍后重试");
       return false;
     }
-    const run = epoch.current,
-      account = accountRef.current;
+    const account = accountRef.current;
     try {
       if (viewer) {
-        await authorClient.command("content/favorite", {
-          requestId: requestIdentity(),
-          target,
-          enabled,
-        });
+        if (!(await saveReaction("favorite", target, enabled))) return false;
       } else {
+        const run = epoch.current;
         setGuestFavorites(await setGuestFavorite(target, enabled));
         notify(enabled ? "已收藏在本机；登录后可合并到账户" : "已取消本机收藏");
+        if (run !== epoch.current) return false;
       }
-      if (run !== epoch.current) return false;
       if (!enabled) setUndo({ target, account, expires: Date.now() + 6000 });
-      mutate();
+      setCollectionRevisions((old) => ({
+        ...old,
+        favorites: old.favorites + 1,
+      }));
       return true;
     } catch (error) {
       notify(error instanceof Error ? error.message : "收藏未完成");
@@ -334,12 +405,8 @@ export const AuthorProvider = ({
       return false;
     }
     try {
-      await authorClient.command("content/like", {
-        requestId: requestIdentity(),
-        target,
-        enabled,
-      });
-      mutate();
+      if (!(await saveReaction("like", target, enabled))) return false;
+      setCollectionRevisions((old) => ({ ...old, likes: old.likes + 1 }));
       return true;
     } catch (error) {
       notify(error instanceof Error ? error.message : "喜欢未完成");
@@ -357,12 +424,16 @@ export const AuthorProvider = ({
         checking,
         sessionError,
         revision,
+        listRevision,
+        profileRevision,
+        collectionRevisions,
         notice,
         signInHref,
         refresh,
         holdSession,
         notify,
         mutate,
+        refreshOwnProfile,
         favorite,
         like,
         guestFavorites,
@@ -389,6 +460,13 @@ export const AuthorProvider = ({
               if (undo.account !== accountRef.current) return;
               void favorite(undo.target, true).then((ok) => {
                 if (ok) {
+                  if (undo.account !== null)
+                    void confirmReaction(
+                      undo.account,
+                      undo.target,
+                      "favorite",
+                      true,
+                    );
                   setUndo(null);
                   notify("已恢复收藏");
                 }
@@ -411,15 +489,8 @@ export const AuthorProvider = ({
     </AuthorContext.Provider>
   );
 };
-export const safeContentUrl = (target: ContentIdentity) => {
-  const url = new URL("/", window.location.origin);
-  url.searchParams.set(
-    target.type === "catalog" ? "catalogId" : "workId",
-    target.id,
-  );
-  url.hash = "detail";
-  return url.href;
-};
+export const safeContentUrl = (target: ContentIdentity) =>
+  contentShareUrl(target, window.location.origin).href;
 export const shareContent = async (
   target: ContentIdentity,
   title: string,

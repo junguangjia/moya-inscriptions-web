@@ -3,6 +3,9 @@ import {
   articleReferences,
 } from "./article-authoring.ts";
 import {
+  authAccountSecuritySchema,
+  authChannelSchema,
+  authVerifyRequestSchema,
   studioNameDisplaySchema,
   studioNameSuffixSchema,
   refineStudioNameWrite,
@@ -86,6 +89,7 @@ export type {
 
 import {
   mediaFeedFramingSchema,
+  timelineEntryIdSchema,
   userWorkMediaSchema,
   workAuthorshipSchema,
   workCoverSrcSchema,
@@ -97,6 +101,8 @@ import {
   WORK_EXCERPT_MAXIMUM,
   WORK_ITEMS_HARD_MAXIMUM,
   codePointLength,
+  hasInvalidPublishingCharacters,
+  normalizePublishingLineBreaks,
 } from "./work-publishing-text.ts";
 
 // Explicit re-exports: bundlers resolving the `.js` specifiers to these
@@ -135,6 +141,7 @@ export {
   MEDIA_METADATA_MAXIMUM_BYTES,
   PUBLISHING_DRAFT_CHANGED,
   PUBLISHING_MEDIA_PATH_PREFIX,
+  PUBLISHING_UPLOAD_ATTEMPT_CHANGED,
   createPublishingDraftCommandSchema,
   createPublishingSessionCommandSchema,
   editableWorkSchema,
@@ -191,12 +198,20 @@ export {
   publishingSnapshotPageSchema,
   publishingSnapshotSchema,
   publishingUploadResultSchema,
+  publishingDirectUploadCapabilitiesSchema,
+  startPublishingDirectUploadCommandSchema,
+  signPublishingDirectUploadPartCommandSchema,
+  completePublishingDirectUploadCommandSchema,
+  publishingDirectUploadPartGrantSchema,
+  publishingDirectUploadStateSchema,
   registerMediaItemCommandSchema,
+  resetMediaComponentCommandSchema,
   resolvePublishingConflictCommandSchema,
   restorePublishingSnapshotCommandSchema,
   savePublishingDraftCommandSchema,
   standardComponentOutcomeSchema,
   storedPublishingTextSchema,
+  timelineEntryIdSchema,
   workAuthorshipKindSchema,
   workAuthorshipSchema,
   workCoverSrcSchema,
@@ -219,6 +234,8 @@ export {
   workSubmissionNotReadySchema,
   workSubmissionReceiptSchema,
   workSubmissionResultSchema,
+  workTimelineEntryCommandSchema,
+  workTimelineEntryResultSchema,
   workVisibilityCommandSchema,
   workVisibilityResultSchema,
   workVisibilitySchema,
@@ -271,6 +288,12 @@ export type {
   PublishingSnapshot,
   PublishingSnapshotPage,
   PublishingUploadResult,
+  PublishingDirectUploadCapabilities,
+  StartPublishingDirectUploadCommand,
+  SignPublishingDirectUploadPartCommand,
+  CompletePublishingDirectUploadCommand,
+  PublishingDirectUploadPartGrant,
+  PublishingDirectUploadState,
   RegisterMediaItemCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
@@ -290,6 +313,8 @@ export type {
   WorkSubmissionNotReady,
   WorkSubmissionReceipt,
   WorkSubmissionResult,
+  WorkTimelineEntryCommand,
+  WorkTimelineEntryResult,
   WorkVisibility,
   WorkVisibilityCommand,
   WorkVisibilityResult,
@@ -316,9 +341,17 @@ export const catalogContributorRoleSchema = z.enum([
   "calligrapher",
 ]);
 
+/**
+ * `traditional` (传): the work is traditionally attributed to this person.
+ * The record shows 传 before the name; filters treat the person as that
+ * person (catalog-relations-storage-v1, #438). Absent means a plain credit.
+ */
+export const catalogContributorAttributionSchema = z.enum(["traditional"]);
+
 export const catalogContributorSchema = z.strictObject({
   name: exactTextSchema(500),
   role: catalogContributorRoleSchema,
+  attribution: catalogContributorAttributionSchema.optional(),
 });
 
 export const catalogCitationScopeSchema = z.enum([
@@ -440,7 +473,51 @@ export const publicSourceCitationSchema = z.strictObject({
     .optional(),
 });
 
-export const catalogSummarySchema = z.strictObject({
+export const catalogContributorsSchema = z
+  .array(catalogContributorSchema)
+  .min(1)
+  .max(50)
+  .refine(
+    (contributors) => {
+      const pairs = contributors.map(({ name, role }) =>
+        JSON.stringify([name, role]),
+      );
+
+      return new Set(pairs).size === pairs.length;
+    },
+    { message: "Contributor name and role pairs must be unique" },
+  )
+  .meta({ uniqueItems: true });
+
+export const catalogScriptStyleSchema = exactTextSchema(2_000);
+
+export const catalogExcerptSourceSchema = z.enum([
+  "summary",
+  "description",
+  "transcription",
+]);
+
+/**
+ * Short card excerpt for official Catalog items (summary → description →
+ * transcription), bounded to the same 160 code points as work excerpts.
+ */
+export const catalogExcerptSchema = z
+  .string()
+  .min(1)
+  .max(WORK_EXCERPT_MAXIMUM * 2)
+  .refine(
+    (value) =>
+      value === value.trim() &&
+      codePointLength(value) <= WORK_EXCERPT_MAXIMUM &&
+      !value.includes("\u0000") &&
+      !/[\uD800-\uDFFF]/u.test(value),
+    {
+      message:
+        "Catalog excerpt must be trimmed, valid text within 160 code points",
+    },
+  );
+
+const catalogRecordCommonShape = {
   id: catalogIdSchema,
   kind: catalogKindSchema,
   title: titleSchema,
@@ -449,30 +526,33 @@ export const catalogSummarySchema = z.strictObject({
   periodLabel: exactTextSchema(200).optional(),
   /** Authoritative Catalog province; omitted when no value was supplied. */
   province: exactTextSchema(500).optional(),
+  contributors: catalogContributorsSchema.optional(),
+  scriptStyle: catalogScriptStyleSchema.optional(),
   representativeMedia: publicMediaSchema.optional(),
-});
+};
+
+export const catalogSummarySchema = z
+  .strictObject({
+    ...catalogRecordCommonShape,
+    /** Short reading excerpt (summary → description → transcription). */
+    excerpt: catalogExcerptSchema.optional(),
+    /** Origin of `excerpt`; present only when `excerpt` is set. */
+    excerptSource: catalogExcerptSourceSchema.optional(),
+  })
+  .superRefine((item, context) => {
+    if (item.excerptSource !== undefined && item.excerpt === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["excerptSource"],
+        message: "excerptSource requires excerpt",
+      });
+    }
+  });
 
 export const catalogDetailSchema = z.strictObject({
-  ...catalogSummarySchema.shape,
+  ...catalogRecordCommonShape,
   dynasty: exactTextSchema(500).optional(),
   dateText: exactTextSchema(500).optional(),
-  contributors: z
-    .array(catalogContributorSchema)
-    .min(1)
-    .max(50)
-    .refine(
-      (contributors) => {
-        const pairs = contributors.map(({ name, role }) =>
-          JSON.stringify([name, role]),
-        );
-
-        return new Set(pairs).size === pairs.length;
-      },
-      { message: "Contributor name and role pairs must be unique" },
-    )
-    .meta({ uniqueItems: true })
-    .optional(),
-  scriptStyle: exactTextSchema(2_000).optional(),
   province: exactTextSchema(500).optional(),
   prefecture: exactTextSchema(500).optional(),
   county: exactTextSchema(500).optional(),
@@ -610,7 +690,7 @@ export const catalogSearchTransportQuerySchema = z.strictObject({
     }),
 });
 
-export const catalogSearchItemSchema = catalogSummarySchema.extend({
+export const catalogSearchItemSchema = catalogSummarySchema.safeExtend({
   matchKind: catalogSearchMatchKindSchema,
 });
 
@@ -636,23 +716,78 @@ export const publicUserProfileSchema = z.strictObject({
   studioName: studioNameDisplaySchema.optional(),
 });
 
-/**
- * Development-only support operation between Web and the Backend; never
- * composed in Production. These runtime shapes live only on the server-only
- * `./schemas` subpath: they are not root Public DTO types and not OpenAPI.
- */
+/** Legacy Development-only Web sign-in request. */
 export const developmentSignInRequestSchema = z.strictObject({
   handle: publicUserHandleSchema,
 });
 
-/** Opaque bearer credential: 32 random bytes as base64url. Web moves it into the HttpOnly cookie. */
 export const sessionTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-/** The one-time grant handed to Web on Development sign-in; the token never appears anywhere else. */
-export const developmentSessionSchema = z.strictObject({
-  token: sessionTokenSchema,
+/** The Backend grant consumed by the Web relay and by native clients in Development. */
+export const authSessionGrantSchema = z.strictObject({
+  token: sessionTokenSchema.meta({
+    description:
+      "Opaque absolute-lifetime session credential. Native clients present it only in Authorization: Bearer. The Web relay moves it into an HttpOnly cookie. Keep it out of URLs, logs and caches.",
+  }),
   expiresAt: z.iso.datetime({ offset: false }),
   profile: publicUserProfileSchema,
+});
+
+/** Legacy Development-only Web sign-in grant. */
+export const developmentSessionSchema = authSessionGrantSchema;
+
+/** The restricted Backend grant is distinct from the token-free Web result. */
+export const authAppealSignedInResultSchema = z.strictObject({
+  outcome: z.literal("appeal_signed_in"),
+  session: authSessionGrantSchema.extend({
+    token: sessionTokenSchema.meta({
+      description:
+        "Restricted appeal credential. Present it only in Authorization: Bearer for approved case operations. It cannot authorize ordinary product operations.",
+    }),
+  }),
+});
+
+export const authSignedInResultSchema = z.strictObject({
+  outcome: z.literal("signed_in"),
+  session: authSessionGrantSchema,
+});
+
+const authProofSchema = authVerifyRequestSchema.shape.continuationToken;
+const authMaskedTargetSchema = z.string().min(1).max(80);
+
+export const authVerifyResultSchema = z.discriminatedUnion("outcome", [
+  authSignedInResultSchema,
+  z.strictObject({
+    outcome: z.literal("registration_required"),
+    handoffToken: authProofSchema,
+    maskedTarget: authMaskedTargetSchema,
+    channel: authChannelSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal("password_reset_required"),
+    handoffToken: authProofSchema,
+    channel: authChannelSchema,
+    maskedTarget: authMaskedTargetSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal("already_registered"),
+    channel: authChannelSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal("reauthenticated"),
+    reauthToken: authProofSchema,
+  }),
+]);
+
+export const authRegisteredResultSchema = z.strictObject({
+  outcome: z.literal("registered"),
+  session: authSessionGrantSchema,
+});
+
+export const authFactorUpdatedResultSchema = z.strictObject({
+  outcome: z.literal("updated"),
+  session: authSessionGrantSchema,
+  account: authAccountSecuritySchema,
 });
 
 /** Opaque, platform-generated comment identity; never a row serial. */
@@ -1185,6 +1320,10 @@ export const authorPersonSchema = z
   .superRefine((person, context) =>
     addProfileFamilyIssues(person.avatar, "avatar", context),
   );
+export const authorBadgeSchema = authorPersonSchema.safeExtend({
+  following: z.boolean(),
+});
+export type AuthorBadge = z.infer<typeof authorBadgeSchema>;
 export const authorPeoplePageSchema = pageOf(authorPersonSchema);
 export const workPageSchema = pageOf(workSchema);
 export const guestFavoriteMergeResultSchema = z.strictObject({
@@ -1298,13 +1437,24 @@ const contentCardFields = z.strictObject({
   aliases: catalogSummarySchema.shape.aliases,
   /** Present only for official Catalog content with a known province. */
   province: catalogSummarySchema.shape.province,
+  /** Present only for official Catalog content with a known period. */
+  periodLabel: catalogSummarySchema.shape.periodLabel,
+  /** Present only for official Catalog content with curated contributors. */
+  contributors: catalogContributorsSchema.optional(),
+  /** Present only for official Catalog content with a known script style. */
+  scriptStyle: catalogScriptStyleSchema.optional(),
   target: contentIdentitySchema,
   /** Empty for an untitled work; the UI never invents a title. */
   title: authorText(500),
-  /** The opening of a work body, for text cards. */
+  /**
+   * The opening of a work body (for works) or a Catalog reading excerpt
+   * (summary → description → transcription, for official Catalog content).
+   */
   excerpt: authorText(WORK_EXCERPT_MAXIMUM * 2)
     .refine((s) => codePointLength(s) <= WORK_EXCERPT_MAXIMUM)
     .optional(),
+  /** Origin of a Catalog card's `excerpt`; absent on works and when `excerpt` is omitted. */
+  excerptSource: catalogExcerptSourceSchema.optional(),
   /** A Live Photo cover: static image plus a LIVE indicator, never autoplay. */
   live: z.boolean().optional(),
   kind: catalogKindSchema.nullable(),
@@ -1363,6 +1513,28 @@ const addCardMediaFormIssues = (
 };
 export const contentCardSchema = contentCardFields.superRefine(
   (card, context) => {
+    if (card.target.type !== "catalog") {
+      for (const field of [
+        "periodLabel",
+        "contributors",
+        "scriptStyle",
+        "excerptSource",
+      ] as const) {
+        if (card[field] !== undefined) {
+          context.addIssue({
+            code: "custom",
+            path: [field],
+            message: `${field} is only allowed on official Catalog cards`,
+          });
+        }
+      }
+    } else if (card.excerptSource !== undefined && card.excerpt === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["excerptSource"],
+        message: "excerptSource requires excerpt",
+      });
+    }
     if (card.media !== null)
       addCardMediaFormIssues(card.target.type, card.media, context, ["media"]);
     if (card.target.type !== "work" && card.media?.feed !== undefined)
@@ -1415,6 +1587,37 @@ export const contentCardSchema = contentCardFields.superRefine(
     );
   },
 );
+/** Opt-in profile grid. The count is independent of the omitted gallery.
+ * Only the author may receive audience fields or an authenticated cover. */
+export const authorWorkCardSchema = z
+  .strictObject({
+    card: contentCardSchema.refine(
+      (card) =>
+        card.target.type === "work" &&
+        card.authorId !== null &&
+        card.kind === null &&
+        card.gallery === undefined &&
+        card.mediaCount === undefined,
+      "Expected a work cover without a gallery",
+    ),
+    mediaCount: z.number().int().nonnegative().max(WORK_ITEMS_HARD_MAXIMUM),
+    available: z.boolean(),
+    ownerVersion: z.boolean(),
+    visibility: workVisibilitySchema.optional(),
+    publiclyVisible: z.boolean().optional(),
+  })
+  .refine(
+    (item) =>
+      (item.visibility === undefined) ===
+        (item.publiclyVisible === undefined) &&
+      (!item.ownerVersion || item.visibility !== undefined) &&
+      (item.card.media === null || item.mediaCount > 0),
+    "Inconsistent author-only fields or image count",
+  );
+export const authorWorkCardPageSchema = pageOf(authorWorkCardSchema);
+export type AuthorWorkCard = z.infer<typeof authorWorkCardSchema>;
+export type AuthorWorkCardPage = z.infer<typeof authorWorkCardPageSchema>;
+
 const filterValues = z
   .array(authorText(80).min(1))
   .max(25)
@@ -1444,10 +1647,76 @@ export const discoveryQuerySchema = z
   })
   .refine(
     (q) =>
-      q.kind === "inscription" ||
-      Object.values(q.filters).every((v) => v.length === 0),
-    { message: "Advanced filters are inscription-only" },
+      q.kind !== "all" || Object.values(q.filters).every((v) => v.length === 0),
+    { message: "Filters require a specific catalog kind" },
+  )
+  .refine(
+    (q) => q.kind === "inscription" || q.filters.originalRegion.length === 0,
+    { message: "Original region is inscription-only" },
   );
+const discoverValues = z.array(z.string().min(1).max(32)).max(12);
+export const discoverInterestsSchema = z
+  .strictObject({
+    category: discoverValues.optional(),
+    script: discoverValues.optional(),
+    era: discoverValues.optional(),
+  })
+  .refine(
+    (set) =>
+      Object.values(set).reduce(
+        (sum, values) => sum + (values?.length ?? 0),
+        0,
+      ) <= 12,
+  );
+export const discoverQueueRequestSchema = z
+  .strictObject({
+    queue: z.uuid().optional(),
+    token: z.string().optional(),
+    after: z.number().int().nonnegative(),
+    passed: z.array(z.number().int().positive()).max(200),
+    pageSize: z.number().int().min(1).max(24).default(12),
+    interests: discoverInterestsSchema.optional(),
+    personalization: z.literal("off").optional(),
+  })
+  .refine((q) => new Set(q.passed).size === q.passed.length)
+  .refine(
+    (q) =>
+      q.queue !== undefined ||
+      (q.token === undefined && q.after === 0 && q.passed.length === 0),
+  );
+export const discoverQueuePageSchema = z
+  .strictObject({
+    queue: z.uuid(),
+    token: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/u)
+      .optional(),
+    items: z.array(contentCardSchema).max(24),
+    ordinals: z.array(z.number().int().positive()).max(24),
+    hasMore: z.boolean(),
+    rankingVersion: z.enum(["d1:open", "d1:tags"]),
+  })
+  .refine(
+    (page) =>
+      page.items.length === page.ordinals.length &&
+      page.ordinals.every((n, i, a) => i === 0 || n > a[i - 1]!),
+  );
+export const discoverInterestOptionsSchema = z.strictObject({
+  options: z.array(
+    z.strictObject({
+      dimension: z.enum(["category", "script", "era"]),
+      value: z.string().min(1).max(32),
+      label: z.string().min(1),
+      count: z.number().int().min(3),
+    }),
+  ),
+});
+export type DiscoverInterests = z.infer<typeof discoverInterestsSchema>;
+export type DiscoverQueueRequest = z.infer<typeof discoverQueueRequestSchema>;
+export type DiscoverQueuePage = z.infer<typeof discoverQueuePageSchema>;
+export type DiscoverInterestOptions = z.infer<
+  typeof discoverInterestOptionsSchema
+>;
 export const discoveryPageSchema = z.strictObject({
   items: z.array(contentCardSchema).max(50),
   sequence: z.string().uuid(),
@@ -1472,6 +1741,296 @@ export const inscriptionFilterOptionsSchema = z.strictObject({
   originalRegion: filterOptionSchema,
   script: filterOptionSchema,
 });
+/**
+ * home-timeline-v1: one entry of the Home timeline. A read-only reference row,
+ * not a Catalog record: most entries have no Catalog page, and `catalogId` plus
+ * `media` appear only when the row links a published Catalog record. Years are
+ * signed with no year 0 (-475 is 前475); an entry that cannot be placed
+ * precisely has `onAxis` false and lives on its chapter's shelf. The number of
+ * entries has no maximum (amendment 2026-12-24-timeline-without-ceilings).
+ */
+export const timelineChapterSchema = z.enum([
+  "商",
+  "西周",
+  "春秋",
+  "战国",
+  "秦",
+  "西汉",
+  "东汉",
+  "三国",
+  "两晋",
+  "南北朝",
+  "隋",
+  "唐",
+  "五代十国",
+  "宋辽金夏",
+  "元",
+  "明",
+  "清",
+  "民国",
+  "当代",
+]);
+
+/**
+ * Each chapter's span of start years, for the operator read's chapter check.
+ * Open-ended only for 当代. Chapters overlap where the dynasties do, so a row is
+ * out of place only outside its own span. Frontend code may not import runtime
+ * contracts, so the Web's chapter table holds the same spans and a unit test
+ * (tests/unit/backend/timeline-operator-http.test.ts) keeps the two equal.
+ */
+export const TIMELINE_CHAPTER_SPANS: Readonly<
+  Record<
+    z.infer<typeof timelineChapterSchema>,
+    readonly [number, number | null]
+  >
+> = {
+  商: [-1250, -1046],
+  西周: [-1046, -771],
+  春秋: [-770, -476],
+  战国: [-475, -221],
+  秦: [-221, -207],
+  西汉: [-206, 23],
+  东汉: [25, 220],
+  三国: [220, 280],
+  两晋: [265, 420],
+  南北朝: [420, 589],
+  隋: [581, 618],
+  唐: [618, 907],
+  五代十国: [907, 979],
+  宋辽金夏: [960, 1279],
+  元: [1271, 1368],
+  明: [1368, 1644],
+  清: [1644, 1911],
+  民国: [1912, 1949],
+  当代: [1949, null],
+};
+export const timelinePrecisionSchema = z.enum([
+  "year",
+  "reign",
+  "period",
+  "multi",
+  "dynasty",
+]);
+const timelineYearSchema = z
+  .number()
+  .int()
+  .min(-3000)
+  .max(3000)
+  .refine((year) => year !== 0);
+/**
+ * PostgreSQL stores neither NUL nor an unpaired UTF-16 surrogate as text (the
+ * rule of `authorText` above and of the editorial `isWellFormedEditorialText`,
+ * which this module cannot import). Refused here, a timeline command carrying
+ * one answers INVALID_COMMAND instead of failing in the store.
+ */
+const isWellFormedTimelineText = (value: string) =>
+  !value.includes("\u0000") && !/[\uD800-\uDFFF]/u.test(value);
+const timelineTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(isWellFormedTimelineText);
+const timelineEntryFields = {
+  id: timelineEntryIdSchema,
+  title: timelineTextSchema,
+  fullTitle: timelineTextSchema,
+  startYear: timelineYearSchema,
+  endYear: timelineYearSchema,
+  precision: timelinePrecisionSchema,
+  dateLabel: timelineTextSchema.nullable(),
+  onAxis: z.boolean(),
+  chapter: timelineChapterSchema,
+  polity: timelineTextSchema.nullable(),
+  disputed: z.boolean(),
+  groupId: z
+    .string()
+    .regex(/^[a-z0-9-]{1,64}$/)
+    .nullable(),
+  groupTitle: timelineTextSchema.nullable(),
+  province: timelineTextSchema.nullable(),
+  holder: timelineTextSchema.nullable(),
+  catalogId: catalogIdSchema.refine(isWellFormedTimelineText).nullable(),
+};
+const addTimelineEntryIssues = (
+  entry: {
+    readonly startYear: number;
+    readonly endYear: number;
+    readonly groupId: string | null;
+    readonly groupTitle: string | null;
+  },
+  context: z.RefinementCtx,
+) => {
+  if (entry.endYear < entry.startYear)
+    context.addIssue({
+      code: "custom",
+      message: "An entry ends no earlier than it starts",
+      path: ["endYear"],
+    });
+  if ((entry.groupId === null) !== (entry.groupTitle === null))
+    context.addIssue({
+      code: "custom",
+      message: "A group has both an id and a title",
+      path: ["groupTitle"],
+    });
+};
+export const timelineEntrySchema = z
+  .strictObject({
+    ...timelineEntryFields,
+    media: publicMediaSchema.nullable(),
+  })
+  .superRefine(addTimelineEntryIssues);
+export const timelineSchema = z.strictObject({
+  entries: z.array(timelineEntrySchema),
+});
+/**
+ * timeline-fast-load-v1: the same rows, cut for transport only. A part holds
+ * every row whose start year falls in one fixed range of years, in the list's
+ * order, so the parts in the manifest's order are the whole list. A part is
+ * named by its content: one id always answers the same rows, and a part that
+ * changes gets a new id. A reader swaps the whole list in at once and never
+ * shows a part of it on its own, except the list's beginning. Nothing here
+ * limits how many rows or parts there are.
+ */
+export const timelinePartIdSchema = z.string().regex(/^[0-9a-f]{32}$/u);
+export const timelineManifestSchema = z.strictObject({
+  /** Changes whenever the list does; also the manifest's entity tag. */
+  version: timelinePartIdSchema,
+  parts: z
+    .array(
+      z.strictObject({
+        id: timelinePartIdSchema,
+        /** The first year of the part's range, not of its first row. */
+        fromYear: z.number().int().min(-10_000).max(10_000),
+      }),
+    )
+    .refine(
+      (parts) =>
+        parts.every(
+          ({ fromYear }, at) => at === 0 || parts[at - 1]!.fromYear < fromYear,
+        ),
+      { message: "Parts follow the list's order" },
+    ),
+});
+export const timelinePartSchema = z.strictObject({
+  entries: z.array(timelineEntrySchema).min(1),
+});
+/**
+ * timeline-posts-v1: posts per timeline row for one viewer, only rows with at
+ * least one. A row counts the posts its post list shows that viewer (public
+ * works, plus the viewer's own works outside the recycle bin), so a count and
+ * its list always agree. A new route, so GET /v1/community/timeline keeps its
+ * response.
+ */
+export const timelinePostCountsSchema = z.strictObject({
+  counts: z.record(
+    timelineEntryIdSchema,
+    z.number().int().positive().max(2_147_483_647),
+  ),
+});
+/**
+ * timeline-posts-v1: the visible timeline row a work is attached to, or the
+ * row that links a published Catalog record; null when there is none. Enough
+ * to name the row ("收录于 · title") without loading the whole timeline.
+ */
+export const contentTimelineEntrySchema = z.strictObject({
+  entry: z
+    .strictObject({
+      id: timelineEntryIdSchema,
+      title: timelineTextSchema,
+      fullTitle: timelineTextSchema,
+    })
+    .nullable(),
+});
+/**
+ * The validated bulk file behind `scripts/import-timeline.mjs`: every row
+ * parses, and no id or Catalog link appears twice. `position` orders entries of
+ * one start year; the file itself never enters Git or the Web bundle. Group and
+ * chapter consistency are reported by the operator read, never refused.
+ */
+export const timelineImportEntrySchema = z
+  .strictObject({
+    ...timelineEntryFields,
+    position: z.number().int().nonnegative().max(2_000_000_000),
+  })
+  .superRefine(addTimelineEntryIssues);
+export const timelineImportFileSchema = z
+  .strictObject({
+    version: z.literal(1),
+    entries: z.array(timelineImportEntrySchema).min(1),
+  })
+  .superRefine((file, context) => {
+    const ids = new Set<string>();
+    const catalogs = new Set<string>();
+    file.entries.forEach((entry, index) => {
+      if (ids.has(entry.id))
+        context.addIssue({
+          code: "custom",
+          message: "Duplicate entry id",
+          path: ["entries", index, "id"],
+        });
+      ids.add(entry.id);
+      if (entry.catalogId === null) return;
+      if (catalogs.has(entry.catalogId))
+        context.addIssue({
+          code: "custom",
+          message: "A Catalog record links one entry",
+          path: ["entries", index, "catalogId"],
+        });
+      catalogs.add(entry.catalogId);
+    });
+  });
+/**
+ * A stored row's import fields as stored. A row stored before a rule tightened,
+ * or by direct SQL, may fail the import row.
+ */
+export type StoredTimelineEntry = {
+  readonly [Field in keyof TimelineImportEntry]: Field extends "catalogId"
+    ? string | null
+    : unknown;
+};
+/** One row an operator write stores: before it (null when new), after it, and hidden after it. */
+export interface TimelineEntryChange {
+  readonly before: StoredTimelineEntry | null;
+  readonly after: StoredTimelineEntry;
+  readonly hidden: boolean;
+}
+/** Why an operator write may not be stored; `index` names the row in `changes`. */
+export type TimelineEntryWriteIssue = {
+  readonly code: "ENTRY_INVALID";
+  readonly index: number;
+};
+const timelineImportFieldNames = Object.keys(
+  timelineImportEntrySchema.shape,
+) as readonly (keyof TimelineImportEntry)[];
+/**
+ * The check every operator write runs inside the shared lock, over the rows it
+ * stores. A write is refused only for what it makes worse, so a row that fails
+ * the contract can always be fixed, one at a time, and taken off the public
+ * read at once: a changed row must parse as an import row (ENTRY_INVALID) when
+ * it is visible after the write or the write changed one of its import fields;
+ * a write that only hides a row passes, and showing an invalid row is refused.
+ * Other stored rows never refuse a write, and neither does their number. Ids
+ * and Catalog links stay unique by the table's keys.
+ */
+export const checkTimelineEntryWrite = (
+  changes: readonly TimelineEntryChange[],
+):
+  | { readonly ok: true }
+  | { readonly ok: false; readonly issue: TimelineEntryWriteIssue } => {
+  for (const [index, change] of changes.entries()) {
+    const old = change.before;
+    const changed =
+      old === null ||
+      timelineImportFieldNames.some((name) => old[name] !== change.after[name]);
+    if (
+      (changed || !change.hidden) &&
+      !timelineImportEntrySchema.safeParse(change.after).success
+    )
+      return { ok: false, issue: { code: "ENTRY_INVALID", index } };
+  }
+  return { ok: true };
+};
 export const contentStateQuerySchema = z.strictObject({
   target: contentIdentitySchema,
 });
@@ -1491,6 +2050,16 @@ export type InscriptionFilters = z.infer<typeof inscriptionFiltersSchema>;
 export type InscriptionFilterOptions = z.infer<
   typeof inscriptionFilterOptionsSchema
 >;
+export type TimelineChapter = z.infer<typeof timelineChapterSchema>;
+export type TimelinePrecision = z.infer<typeof timelinePrecisionSchema>;
+export type TimelineEntry = z.infer<typeof timelineEntrySchema>;
+export type Timeline = z.infer<typeof timelineSchema>;
+export type TimelineManifest = z.infer<typeof timelineManifestSchema>;
+export type TimelinePart = z.infer<typeof timelinePartSchema>;
+export type TimelinePostCounts = z.infer<typeof timelinePostCountsSchema>;
+export type ContentTimelineEntry = z.infer<typeof contentTimelineEntrySchema>;
+export type TimelineImportFile = z.infer<typeof timelineImportFileSchema>;
+export type TimelineImportEntry = z.infer<typeof timelineImportEntrySchema>;
 
 export const ownCommentPageSchema = pageOf(ownCommentSchema).extend({
   totalPages: z.number().int().nonnegative(),
@@ -1595,6 +2164,9 @@ export const notificationPageSchema = z.strictObject({
 });
 export const notificationReadSchema = z.strictObject({
   observation: notificationObservationSchema,
+});
+export const notificationReadResultSchema = z.strictObject({
+  read: z.literal(true),
 });
 export const mentionLookupPageSchema = z.strictObject({
   items: z.array(publicUserProfileSchema).max(10),
@@ -1874,11 +2446,138 @@ export const threadReadResultSchema = z.strictObject({
 export type ThreadReadResult = z.infer<typeof threadReadResultSchema>;
 
 // ---------------------------------------------------------------------------
+// contextual-publish-entry-v1 (Issue #390 r2, amendment 2026-11-29): a
+// signed-in member proposes a Thread. The proposer is always the Session
+// account, never a body field. A proposed Thread is public at once; an
+// operator withdraws it by hiding it. r2 sets no frequency limit.
+// ---------------------------------------------------------------------------
+/** Thread title bound in UTF-16 code units, the unit `threadSummarySchema` reads. */
+export const THREAD_TITLE_MAXIMUM = 120;
+/** Thread description bound in UTF-16 code units, the unit `threadSummarySchema` reads. */
+export const THREAD_DESCRIPTION_MAXIMUM = 2000;
+/** Refusal codes carried in INVALID_INPUT messages of a Thread proposal. */
+export const threadProposalFailureCodeSchema = z.enum([
+  "thread_text_invalid",
+  "thread_proposal_restricted",
+]);
+export type ThreadProposalFailureCode = z.infer<
+  typeof threadProposalFailureCodeSchema
+>;
+/** Raw input may exceed the bound by this factor before normalization. */
+const THREAD_TEXT_RAW_FACTOR = 4;
+/* eslint-disable no-control-regex -- refuse C0 and C1 controls except LF */
+const threadControlCharacter = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/u;
+/* eslint-enable no-control-regex */
+/**
+ * Invisible format characters that garble the public list or let a title look
+ * empty (`trim()` keeps most of them): the zero width space, the direction
+ * marks, the bidi embeddings, overrides and isolates, and the line and
+ * paragraph separators.
+ */
+const threadFormatCharacter =
+  /[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029]/u;
+/**
+ * The zero width non-joiner and joiner stay allowed for emoji sequences and
+ * the scripts that need them, but a title of nothing else is empty.
+ */
+const threadJoiners = /[\u200C\u200D]/gu;
+export type ProposedThreadTextIssue =
+  "invalid_characters" | "too_long" | "line_break" | "empty";
+export interface ProposedThreadTextRule {
+  /** UTF-16 code units of the normalized value. */
+  readonly maximum: number;
+  readonly singleLine: boolean;
+  /** At least one character besides joiners after normalization. */
+  readonly required: boolean;
+}
+export const proposedThreadTitleRule: ProposedThreadTextRule = {
+  maximum: THREAD_TITLE_MAXIMUM,
+  singleLine: true,
+  required: true,
+};
+export const proposedThreadDescriptionRule: ProposedThreadTextRule = {
+  maximum: THREAD_DESCRIPTION_MAXIMUM,
+  singleLine: false,
+  required: false,
+};
+export interface ProposedThreadTextCheck {
+  /** CRLF and lone CR become LF, outer whitespace is trimmed: the stored form. */
+  readonly value: string;
+  /** UTF-16 code units of `value`. */
+  readonly length: number;
+  readonly issue: ProposedThreadTextIssue | null;
+}
+/**
+ * The Thread proposal text rule, free of Zod so the Web composer can apply the
+ * same check before it sends. NUL and lone surrogates are refused anywhere in
+ * the raw input; C0/C1 controls (LF aside) and the format characters above are
+ * refused in the normalized value. Length counts UTF-16 code units on purpose,
+ * unlike the code-point rule of work publishing: `threadSummarySchema` and the
+ * operator Thread schemas bound the text with `.max()`, so a code-point bound
+ * could store a title that every later read fails to parse.
+ */
+export const checkProposedThreadText = (
+  raw: string,
+  rule: ProposedThreadTextRule,
+): ProposedThreadTextCheck => {
+  const value = normalizePublishingLineBreaks(raw).trim();
+  const issue: ProposedThreadTextIssue | null =
+    hasInvalidPublishingCharacters(raw) ||
+    threadControlCharacter.test(value) ||
+    threadFormatCharacter.test(value)
+      ? "invalid_characters"
+      : value.length > rule.maximum ||
+          raw.length > rule.maximum * THREAD_TEXT_RAW_FACTOR
+        ? "too_long"
+        : rule.singleLine && value.includes("\n")
+          ? "line_break"
+          : rule.required && value.replace(threadJoiners, "").length === 0
+            ? "empty"
+            : null;
+  return { value, length: value.length, issue };
+};
+const threadTextInvalid =
+  threadProposalFailureCodeSchema.enum.thread_text_invalid;
+const proposedThreadText = (rule: ProposedThreadTextRule) =>
+  z
+    .string(threadTextInvalid)
+    .max(rule.maximum * THREAD_TEXT_RAW_FACTOR, threadTextInvalid)
+    .refine(
+      (raw) => checkProposedThreadText(raw, rule).issue === null,
+      threadTextInvalid,
+    );
+/**
+ * A member's Thread proposal (`POST /v1/community/threads`). The Backend
+ * stores the normalized text (CRLF→LF, trimmed), so whitespace variants of one
+ * request replay instead of conflicting. Operator fields (tags, position,
+ * status, hidden) are refused; a proposed Thread opens with no tags at
+ * position 0. Every title or description failure carries the message
+ * `thread_text_invalid`; other failures (requestId, unknown keys) do not.
+ */
+export const proposeThreadCommandSchema = z.strictObject({
+  requestId: requestIdentitySchema.shape.requestId,
+  title: proposedThreadText(proposedThreadTitleRule),
+  /** Absent means an empty description. */
+  description: proposedThreadText(proposedThreadDescriptionRule).optional(),
+});
+export type ProposeThreadCommand = z.infer<typeof proposeThreadCommandSchema>;
+
+// ---------------------------------------------------------------------------
 // content-community-completion-v1: one-to-one plain-text direct messages.
 // Sender identity always comes from the Session; DTOs never carry credentials,
 // contact details or read receipts of the other participant.
 // ---------------------------------------------------------------------------
 export const DIRECT_MESSAGE_TEXT_MAXIMUM = 2000;
+const directMessageTextSchema = z
+  .string()
+  .max(DIRECT_MESSAGE_TEXT_MAXIMUM * 2)
+  .refine(
+    (value) => codePointLength(value) <= DIRECT_MESSAGE_TEXT_MAXIMUM,
+    `At most ${DIRECT_MESSAGE_TEXT_MAXIMUM} code points`,
+  )
+  // JSON Schema counts code points; Zod's cheap guard measures UTF-16.
+  .meta({ maxLength: DIRECT_MESSAGE_TEXT_MAXIMUM })
+  .nullable();
 export const dmConversationIdSchema = z
   .string()
   .regex(/^dm-[0-9a-f]{32}$/u)
@@ -1903,7 +2602,7 @@ export const directMessageSchema = z.strictObject({
   sequence: z.number().int().min(1),
   senderId: userId,
   /** Null once removed by the authorized moderation path. */
-  text: z.string().max(DIRECT_MESSAGE_TEXT_MAXIMUM).nullable(),
+  text: directMessageTextSchema,
   removed: z.boolean(),
   createdAt: z.iso.datetime({ offset: true }),
 });
@@ -1926,7 +2625,7 @@ export const directConversationSchema = z.strictObject({
     .strictObject({
       sequence: z.number().int().min(1),
       senderId: userId,
-      text: z.string().max(DIRECT_MESSAGE_TEXT_MAXIMUM).nullable(),
+      text: directMessageTextSchema,
       removed: z.boolean(),
       createdAt: z.iso.datetime({ offset: true }),
     })
@@ -2118,3 +2817,8 @@ export const feedbackReceiptSchema = z.strictObject({
   createdAt: z.iso.datetime(),
 });
 export type FeedbackReceipt = z.infer<typeof feedbackReceiptSchema>;
+
+export {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+} from "./publishing-direct-upload-protocol.ts";

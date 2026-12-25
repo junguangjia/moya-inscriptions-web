@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- The paper texture tiles are generated once at mdpi (1 px = 1 dp, the Web's 384 x 512
+         user units) and scaled by density on purpose so the texture keeps its Web scale on
+         every screen; scripts/android-assets.mjs owns them. -->
+    <issue id="IconMissingDensityFolder" severity="ignore" />
+</lint>

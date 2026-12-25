@@ -45,6 +45,8 @@ const syntheticToken = () => randomBytes(32).toString("base64url");
 const ownerToken = syntheticToken();
 const baseToken = syntheticToken();
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+/** A run id as the run engine sets it: the only run header the Backend reads as one. */
+const SYNTHETIC_RUN_ID = "00000000-0000-4000-8000-0000000000a1";
 
 const source = {
   mediaId: "synthetic-thumb",
@@ -172,7 +174,7 @@ const otherCommunityRoutes: readonly (readonly [string, string])[] = [
   ["HEAD", `comments/${id}/images/${id}/thumb`],
   ["GET", `comments/${id}/analysis`],
   ["GET", "analytics/status"],
-  // The agent boundary, delegations and principals.
+  // The retired agent boundary (2026-11-29): default deny still refuses it.
   ["GET", "agent/users"],
   ["GET", "agent/content"],
   ["GET", "agent/comments"],
@@ -253,7 +255,8 @@ describe("OPERATOR_AI_BASE_TOKEN route table", () => {
         method,
         `/internal/${route}`,
         klass,
-        ["base"],
+        // Settlement of a job's own subject is the one row the two credentials share.
+        route === "community/ai/settlement" ? ["base", "community"] : ["base"],
         query,
       ]),
     );
@@ -368,9 +371,16 @@ describe("the base token on the Backend", () => {
   it("passes the table's rows, and an irreversible row only with the run header", async () => {
     const backend = await startBackend();
     const master = "ai/catalog-master";
+    // Past the table with no reader to ask: refused for that, and not by the table.
+    expect(
+      await backend.send(
+        "GET",
+        "ai/settlement?type=item&id=x&intent=withdraw",
+        bearer(baseToken),
+      ),
+    ).toEqual({ status: 503, code: "OPERATOR_UNAVAILABLE" });
     // No handler yet behind these: past the table they are ordinary unknown routes.
     for (const [method, route] of [
-      ["GET", "ai/settlement?type=item"],
       ["GET", `${master}/status`],
       ["POST", `${master}/attach`],
       ["POST", `${master}/detach`],
@@ -382,10 +392,17 @@ describe("the base token on the Backend", () => {
     expect(
       await backend.send("POST", `${master}/erase`, bearer(baseToken)),
     ).toEqual({ status: 403, code: "AI_RUN_REQUIRED" });
+    // Only a run id passes: a word in the header is no run at all.
     expect(
       await backend.send("POST", `${master}/erase`, {
         ...bearer(baseToken),
         "x-admin-mcp-run": "synthetic",
+      }),
+    ).toEqual({ status: 403, code: "AI_RUN_REQUIRED" });
+    expect(
+      await backend.send("POST", `${master}/erase`, {
+        ...bearer(baseToken),
+        "x-admin-mcp-run": SYNTHETIC_RUN_ID,
       }),
     ).toEqual({ status: 404, code: "NOT_FOUND" });
   });
@@ -410,9 +427,18 @@ describe("the base token on the Backend", () => {
     expect(refusal(asking("POST", `${insights}/prune`))).toBe(
       "AI_RUN_REQUIRED",
     );
+    for (const header of ["synthetic", "", SYNTHETIC_RUN_ID.toUpperCase()])
+      expect(
+        refusal(
+          asking("POST", `${insights}/prune`, { "x-admin-mcp-run": header }),
+        ),
+        header,
+      ).toBe("AI_RUN_REQUIRED");
     expect(
       refusal(
-        asking("POST", `${insights}/prune`, { "x-admin-mcp-run": "synthetic" }),
+        asking("POST", `${insights}/prune`, {
+          "x-admin-mcp-run": SYNTHETIC_RUN_ID,
+        }),
       ),
     ).toBeNull();
     expect(refusal(asking("GET", "/internal/community/analytics/ips"))).toBe(

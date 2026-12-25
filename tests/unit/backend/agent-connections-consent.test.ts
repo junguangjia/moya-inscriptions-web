@@ -1,8 +1,10 @@
-import { RegisteredClientError } from "@moya/community-postgres";
+import {
+  RESUME_SECRET_PARAMETER,
+  RegisteredClientError,
+} from "@moya/community-postgres";
 import {
   CONSENT_LANDING_PREFIX,
   ConsentError,
-  admitReadOnlyCapabilities,
   consentDecisionSchema,
   consentReviewPath,
   consentTicketsEqual,
@@ -25,58 +27,61 @@ import { describe, expect, it } from "vitest";
  * lane that pays for a database driver to check a URL rule stops being fast.
  */
 describe("consent rules", () => {
+  const listed = (family: string, label: string) =>
+    [
+      ...parseRegisteredClients(
+        JSON.stringify([
+          {
+            clientId: "https://tool.invalid/client.json",
+            family,
+            label,
+            callbackPolicy: "hosted-https",
+            redirectUris: ["https://callback.tool.invalid/oauth/return"],
+          },
+        ]),
+        { allowHosted: true },
+      ).values(),
+    ][0];
   const live = {
     interactionUid: "abc123_-XYZ",
     oauthClientId: "artvenn-claude-01",
     resource: "https://resource.invalid/api/mcp",
-    capabilityScopes: ["artvenn:read"],
+    capabilityScopes: ["artvenn:admin"],
     protocolScopes: ["offline_access"],
-    preset: "read-only" as const,
+    preset: "operator",
+    registered: listed("claude", "Claude"),
     expiresAt: new Date("2026-09-20T12:05:00Z").toISOString(),
     environment: "development",
     now: new Date("2026-09-20T12:00:00Z"),
   };
 
-  describe("the milestone is read-only, and says so rather than narrowing", () => {
-    it("refuses management instead of quietly dropping it", () => {
-      // The direction matters. Narrowing would hand back a working token
-      // having ignored what was asked for: the caller would believe it had
-      // management and find out by being denied later, and the Owner would
-      // have approved a screen that never mentioned it.
-      expect(() =>
-        admitReadOnlyCapabilities(["artvenn:read", "artvenn:manage"]),
-      ).toThrow(ConsentError);
-      expect(() => admitReadOnlyCapabilities(["artvenn:manage"])).toThrow(
-        ConsentError,
-      );
-    });
-
-    it("refuses an unknown capability and an empty request", () => {
-      expect(() => admitReadOnlyCapabilities(["artvenn:everything"])).toThrow(
-        ConsentError,
-      );
-      expect(() => admitReadOnlyCapabilities([])).toThrow(ConsentError);
-      // `offline_access` grants no business authority, so a request carrying
-      // only it has asked for nothing.
-      expect(() => admitReadOnlyCapabilities(["offline_access"])).toThrow(
-        ConsentError,
-      );
+  // `operator` is the one preset (amendment 2026-11-29); the database still
+  // accepts the retired ones in rows written before it.
+  describe("operator is the one preset, and a request says so rather than narrowing", () => {
+    it("refuses a retired preset's row, whatever its scopes", () => {
+      for (const [preset, capabilityScopes] of [
+        ["read-only", ["artvenn:read"]],
+        ["management", ["artvenn:read", "artvenn:manage"]],
+        ["read-only", ["artvenn:admin"]],
+      ] as const)
+        expect(() =>
+          describeConsent({
+            ...live,
+            preset,
+            capabilityScopes: [...capabilityScopes],
+          }),
+        ).toThrow(
+          expect.objectContaining({ code: "PRESET_NOT_AVAILABLE" }) as Error,
+        );
     });
 
     it("keeps one canonical spelling of what was consented to", () => {
       expect(
-        admitReadOnlyCapabilities([
-          "offline_access",
-          "artvenn:read",
-          "artvenn:read",
-        ]),
-      ).toEqual(["artvenn:read"]);
-    });
-
-    it("refuses a management preset even when the scopes look read-only", () => {
-      expect(() =>
-        describeConsent({ ...live, preset: "management" as never }),
-      ).toThrow(ConsentError);
+        describeConsent({
+          ...live,
+          capabilityScopes: ["artvenn:admin", "artvenn:admin"],
+        }).capabilities,
+      ).toEqual(["artvenn:admin"]);
     });
   });
 
@@ -87,10 +92,133 @@ describe("consent rules", () => {
         client: "artvenn-claude-01",
         resource: "https://resource.invalid/api/mcp",
         environment: "development",
-        capabilities: ["artvenn:read"],
+        capabilities: ["artvenn:admin"],
         protocol: ["offline_access"],
-        preset: "read-only",
+        preset: "operator",
         expiresAt: "2026-09-20T12:05:00.000Z",
+        tool: {
+          label: "Claude",
+          vendor: "Anthropic",
+          callbackHosts: ["callback.tool.invalid"],
+          local: false,
+        },
+      });
+    });
+
+    describe("in the person's words and from the closed list", () => {
+      const operator = {
+        ...live,
+        oauthClientId: "https://tool.invalid/client.json",
+      };
+
+      it("names the tool, its vendor and the callback host", () => {
+        expect(describeConsent(operator)).toEqual({
+          interaction: "abc123_-XYZ",
+          client: "https://tool.invalid/client.json",
+          resource: "https://resource.invalid/api/mcp",
+          environment: "development",
+          capabilities: ["artvenn:admin"],
+          protocol: ["offline_access"],
+          preset: "operator",
+          expiresAt: "2026-09-20T12:05:00.000Z",
+          tool: {
+            label: "Claude",
+            vendor: "Anthropic",
+            callbackHosts: ["callback.tool.invalid"],
+            local: false,
+          },
+        });
+      });
+
+      it("names each loopback host of a local tool once, and says it is local", () => {
+        const local = [
+          ...parseRegisteredClients(
+            JSON.stringify([
+              {
+                clientId: "https://tool.invalid/client.json",
+                family: "codex",
+                label: "Codex",
+                callbackPolicy: "loopback-host",
+                redirectUris: [
+                  "http://127.0.0.1:49152/callback",
+                  "http://localhost:49152/callback",
+                  "http://127.0.0.1:49153/other",
+                ],
+              },
+            ]),
+          ).values(),
+        ][0];
+        expect(
+          describeConsent({ ...operator, registered: local }).tool,
+        ).toEqual({
+          label: "Codex",
+          vendor: "OpenAI",
+          callbackHosts: ["127.0.0.1", "localhost"],
+          local: true,
+        });
+      });
+
+      it.each(["claude", "claude-code", "codex", "chatgpt", "cursor"])(
+        "knows who is behind the %s family",
+        (family) => {
+          expect(
+            describeConsent({
+              ...operator,
+              registered: listed(family, "Tool"),
+            }).tool?.vendor,
+          ).toMatch(/^(?:Anthropic|OpenAI|Anysphere，.+)$/u);
+        },
+      );
+
+      it("names Cursor's vendor and the model the person picks in it", () => {
+        // The policy names Anysphere, Inc., and says Cursor hands content on to that
+        // model's provider, so the consent page says both.
+        expect(
+          describeConsent({
+            ...operator,
+            registered: listed("cursor", "Cursor"),
+          }).tool?.vendor,
+        ).toBe("Anysphere，以及你在 Cursor 里选用的模型的提供方");
+      });
+
+      it("stops a tool whose vendor it could not name, or one off the list", () => {
+        expect(() =>
+          describeConsent({
+            ...operator,
+            registered: listed("acme-agent", "ACME"),
+          }),
+        ).toThrow(
+          expect.objectContaining({ code: "CLIENT_VENDOR_NOT_NAMED" }) as Error,
+        );
+        // An inherited property name is not a vendor.
+        expect(() =>
+          describeConsent({
+            ...operator,
+            registered: listed("constructor", "ACME"),
+          }),
+        ).toThrow(
+          expect.objectContaining({ code: "CLIENT_VENDOR_NOT_NAMED" }) as Error,
+        );
+        expect(() =>
+          describeConsent({ ...operator, registered: undefined }),
+        ).toThrow(
+          expect.objectContaining({ code: "CLIENT_NOT_REGISTERED" }) as Error,
+        );
+      });
+
+      it("refuses any scope but its own, rather than narrowing", () => {
+        for (const [capabilityScopes, code] of [
+          [["artvenn:read"], "SCOPE_NOT_AVAILABLE"],
+          [["artvenn:admin", "artvenn:manage"], "SCOPE_NOT_AVAILABLE"],
+          [["offline_access"], "SCOPE_REQUIRED"],
+          [[], "SCOPE_REQUIRED"],
+        ] as const)
+          expect(() =>
+            describeConsent({
+              ...operator,
+              capabilityScopes: [...capabilityScopes],
+            }),
+          ).toThrow(expect.objectContaining({ code }) as Error);
       });
     });
 
@@ -180,6 +308,22 @@ describe("consent rules", () => {
       expect(() =>
         providerResumeUrl("https://auth.localhost:34620", "../../elsewhere"),
       ).toThrow(ConsentError);
+    });
+
+    it("carries the one-time secret in the query the issuer reads, and only when there is one", () => {
+      const secret = "A-_".repeat(14) + "A";
+      const resume = new URL(
+        providerResumeUrl("https://auth.localhost:34620", "abc123", secret),
+      );
+      expect(resume.pathname).toBe(`${CONSENT_LANDING_PREFIX}/abc123/resume`);
+      expect([...resume.searchParams.keys()]).toEqual([
+        RESUME_SECRET_PARAMETER,
+      ]);
+      expect(resume.searchParams.get(RESUME_SECRET_PARAMETER)).toBe(secret);
+      expect(
+        new URL(providerResumeUrl("https://auth.localhost:34620", "abc123"))
+          .search,
+      ).toBe("");
     });
   });
 
@@ -370,6 +514,217 @@ describe("consent rules", () => {
           ]),
         ).get("artvenn-cursor-01")?.redirectUris,
       ).toEqual(["http://127.0.0.1:8787/callback"]);
+    });
+
+    describe("the hosted-https policy", () => {
+      const hosted = {
+        clientId: "https://tool.invalid/oauth/client.json",
+        family: "some-tool",
+        label: "Some tool",
+        callbackPolicy: "hosted-https",
+        redirectUris: ["https://tool.invalid/api/mcp/auth_callback"],
+      };
+      const parseHosted = (redirectUris: unknown) =>
+        parseRegisteredClients(JSON.stringify([{ ...hosted, redirectUris }]), {
+          allowHosted: true,
+        });
+      const codeOf = (run: () => unknown): string | undefined => {
+        try {
+          run();
+        } catch (error) {
+          expect(error).toBeInstanceOf(RegisteredClientError);
+          return (error as RegisteredClientError).code;
+        }
+        return undefined;
+      };
+
+      it("is refused unless the caller allows it, so Article stays loopback only", () => {
+        // The default is the point: a caller that says nothing never accepts a
+        // remote callback, however well formed the entry is.
+        for (const options of [undefined, {}, { allowHosted: false }])
+          expect(
+            codeOf(() =>
+              parseRegisteredClients(JSON.stringify([hosted]), options),
+            ),
+          ).toBe("CLIENTS_HOSTED_NOT_ALLOWED");
+      });
+
+      it("reads the first list exactly as the record states it", () => {
+        const list = [
+          {
+            clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+            family: "claude",
+            label: "Claude",
+            callbackPolicy: "hosted-https",
+            redirectUris: ["https://claude.ai/api/mcp/auth_callback"],
+          },
+          {
+            clientId: "https://claude.ai/oauth/claude-code-client-metadata",
+            family: "claude-code",
+            label: "Claude Code",
+            callbackPolicy: "loopback-host",
+            redirectUris: [
+              "http://localhost:49152/callback",
+              "http://127.0.0.1:49152/callback",
+            ],
+          },
+          {
+            clientId: "https://chatgpt.com/oauth/codex/client.json",
+            family: "codex",
+            label: "Codex",
+            callbackPolicy: "loopback-host",
+            redirectUris: [
+              "http://127.0.0.1:49152/callback",
+              "http://localhost:49152/callback",
+            ],
+          },
+          {
+            clientId: "https://chatgpt.com/oauth/client.json",
+            family: "chatgpt",
+            label: "ChatGPT",
+            callbackPolicy: "hosted-https",
+            redirectUris: [
+              "https://chatgpt.com/connector_platform_oauth_redirect",
+            ],
+          },
+          {
+            clientId: "https://cursor.com/oauth/mcp-client.json",
+            family: "cursor",
+            label: "Cursor",
+            callbackPolicy: "loopback-host",
+            redirectUris: [
+              "http://localhost:8787/callback",
+              "http://127.0.0.1:8787/callback",
+            ],
+          },
+        ];
+        expect([
+          ...parseRegisteredClients(JSON.stringify(list), {
+            allowHosted: true,
+          }).values(),
+        ]).toEqual(list);
+      });
+
+      it("takes Cursor's own client id on both 8787 callbacks, and never its custom scheme or its hosted callback", () => {
+        // Desktop only. Cursor's web and cloud agents return to its own site under the
+        // same client id, which one loopback entry cannot also hold.
+        const cursor = {
+          clientId: "https://cursor.com/oauth/mcp-client.json",
+          family: "cursor",
+          label: "Cursor",
+          callbackPolicy: "loopback-host",
+          redirectUris: [
+            "http://localhost:8787/callback",
+            "http://127.0.0.1:8787/callback",
+          ],
+        };
+        const parse = (entry: Record<string, unknown>) =>
+          parseRegisteredClients(JSON.stringify([entry]), {
+            allowHosted: true,
+          });
+        expect(parse(cursor).get(cursor.clientId)).toEqual(cursor);
+
+        const OLD_FLOW = "cursor://anysphere.cursor-mcp/oauth/callback";
+        const HOSTED = "https://www.cursor.com/agents/mcp/oauth/callback";
+        for (const redirectUris of [
+          [OLD_FLOW],
+          [HOSTED],
+          [...cursor.redirectUris, OLD_FLOW],
+          [...cursor.redirectUris, HOSTED],
+        ])
+          expect([
+            redirectUris,
+            codeOf(() => parse({ ...cursor, redirectUris })),
+          ]).toEqual([redirectUris, "CLIENTS_REDIRECT_NOT_LOOPBACK"]);
+        // Nor its hosted callback beside the loopback ones under the hosted policy:
+        // an entry holds one hosted callback at most.
+        expect(
+          codeOf(() =>
+            parse({
+              ...cursor,
+              callbackPolicy: "hosted-https",
+              redirectUris: [HOSTED, ...cursor.redirectUris],
+            }),
+          ),
+        ).toBe("CLIENTS_REDIRECT_NOT_HOSTED");
+      });
+
+      it("takes one exact https URL on a named host, and refuses every other spelling", () => {
+        expect(codeOf(() => parseHosted(hosted.redirectUris))).toBeUndefined();
+        for (const redirect of [
+          // Scheme.
+          "http://tool.invalid/callback",
+          // No port, not even the default one the parser would drop.
+          "https://tool.invalid:8443/callback",
+          "https://tool.invalid:443/callback",
+          // No query, no fragment, no userinfo: none of them can be matched
+          // exactly against what the provider appends or the URL parser strips.
+          "https://tool.invalid/callback?x=1",
+          "https://tool.invalid/callback?",
+          "https://tool.invalid/callback#fragment",
+          "https://tool.invalid/callback#",
+          "https://user@tool.invalid/callback",
+          `https://${["user", "other"].join(":")}@tool.invalid/callback`,
+          // A real path.
+          "https://tool.invalid/",
+          "https://tool.invalid",
+          // Written exactly as it round-trips.
+          "https://TOOL.invalid/callback",
+          "https://tool.invalid/a/../callback",
+          // A named public host: never loopback, an address or a bare name.
+          "https://localhost/callback",
+          "https://127.0.0.1/callback",
+          "https://[::1]/callback",
+          "https://203.0.113.9/callback",
+          "https://intranet/callback",
+        ])
+          expect([redirect, codeOf(() => parseHosted([redirect]))]).toEqual([
+            redirect,
+            "CLIENTS_REDIRECT_NOT_HOSTED",
+          ]);
+        expect(codeOf(() => parseHosted(["not a url"]))).toBe(
+          "CLIENTS_MALFORMED",
+        );
+        expect(codeOf(() => parseHosted([]))).toBe("CLIENTS_MALFORMED");
+      });
+
+      it("refuses a second callback, on another host or on the same one", () => {
+        for (const second of [
+          "https://other-vendor.invalid/callback",
+          "https://tool.invalid/other-callback",
+        ])
+          expect(
+            codeOf(() => parseHosted([...hosted.redirectUris, second])),
+          ).toBe("CLIENTS_REDIRECT_NOT_HOSTED");
+      });
+
+      it("leaves the loopback policies as they were when the caller allows hosted", () => {
+        // Allowing a hosted entry widens nothing for an entry that did not ask.
+        expect(
+          codeOf(() =>
+            parseRegisteredClients(
+              JSON.stringify([
+                { ...entry, redirectUris: ["https://tool.invalid/callback"] },
+              ]),
+              { allowHosted: true },
+            ),
+          ),
+        ).toBe("CLIENTS_REDIRECT_NOT_LOOPBACK");
+        expect(
+          codeOf(() =>
+            parseRegisteredClients(
+              JSON.stringify([
+                {
+                  ...entry,
+                  callbackPolicy: "loopback-host",
+                  redirectUris: ["https://tool.invalid/callback"],
+                },
+              ]),
+              { allowHosted: true },
+            ),
+          ),
+        ).toBe("CLIENTS_REDIRECT_NOT_LOOPBACK");
+      });
     });
 
     it("refuses an unknown callback policy rather than falling back to one", () => {

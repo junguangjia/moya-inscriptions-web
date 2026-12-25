@@ -6,8 +6,9 @@ Decision date: 2026-09-03
 
 Implementation status:
 
-T09-B1A persistence/read path and T09-B1B catalog-import/v2 are implemented.
-T09-F1 frontend presentation remains pending.
+T09-B1A persistence/read path is implemented. T09-B1B catalog-import/v2 was
+implemented and then retired on 2026-11-29 with the whole catalog-import
+protocol (Issue #426). T09-F1 frontend presentation remains pending.
 
 ## Context and relationship to existing decisions
 

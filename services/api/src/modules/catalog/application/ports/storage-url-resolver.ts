@@ -23,6 +23,11 @@ export interface StorageUrlResolver {
     locators: readonly StorageMediaLocator[],
   ): Promise<ReadonlyMap<MediaId, ResolvedMediaUrl>>;
   /**
+   * How long a URL from `resolveMany` answers, in seconds; absent where it
+   * never ends. A reader that keeps an answer may not keep it longer.
+   */
+  readonly urlTtlSeconds?: number;
+  /**
    * Delivery URLs of Catalog renditions by their opaque delivery keys
    * (unified media pipeline, CW12). A key the resolver does not deliver is
    * left out; an empty answer (or no method) means rendition delivery is off,

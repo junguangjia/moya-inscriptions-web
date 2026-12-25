@@ -49,6 +49,12 @@ export const VALIDATION_PROFILES = Object.freeze({
   // internal preparation cap and pooled reserve of these totals.
   appleFull: Object.freeze({ name: "apple-full", totalMs: 600_000 }),
   appleFeedback: Object.freeze({ name: "apple-feedback", totalMs: 120_000 }),
+  // Android preparation runs outside these validation profiles.
+  androidFull: Object.freeze({ name: "android-full", totalMs: 600_000 }),
+  androidFeedback: Object.freeze({
+    name: "android-feedback",
+    totalMs: 120_000,
+  }),
   // LOCAL FULL COMBINED PLAN: serial combination of selected checks.
   localCombined: Object.freeze({ name: "local-combined", totalMs: 900_000 }),
   // CREDENTIAL DELIVERY CHECK: one genuine publication cycle.

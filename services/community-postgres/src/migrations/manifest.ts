@@ -403,4 +403,64 @@ export const requiredCommunityMigrations: readonly RequiredCommunityMigration[] 
       checksum:
         "f7a6ef6f04d2e26979b0729894fd66ff2295df749d4e0129d6eaa2853b74f769",
     }),
+    Object.freeze({
+      migrationId: "20261105010000",
+      filename: "20261105010000_article_consent_resume_secret.sql",
+      checksum:
+        "c0cb86283d3be046ea996d3cb39b4458821b7736e3478bd498a6906bf541e074",
+    }),
+    Object.freeze({
+      migrationId: "20261105020000",
+      filename: "20261105020000_agent_connection_operator_preset.sql",
+      checksum:
+        "28ec63580b7f47b9abb5acff878bbf1cf7d574e0c7d6caca59dc7d473381b970",
+    }),
+    Object.freeze({
+      migrationId: "20261105030000",
+      filename: "20261105030000_agent_connection_resume_secret.sql",
+      checksum:
+        "79feb364bad349cabb158ee8d6de365d902b4df0605c56b62ce457206b20e233",
+    }),
+    Object.freeze({
+      migrationId: "20261105235900",
+      filename: "20261105235900_timeline_entries.sql",
+      checksum:
+        "88707774c7ab2920de79a1a15dffbd2d2ad3512d4b873f3c0cb4b0b663c8a258",
+    }),
+    Object.freeze({
+      migrationId: "20261107010000",
+      filename: "20261107010000_timeline_entry_posts.sql",
+      checksum:
+        "bc5130d75e357fabc76d3271f3528ec17bb813d9bf838674d3412338d13a5a0f",
+    }),
+    Object.freeze({
+      migrationId: "20261129010000",
+      filename: "20261129010000_user_proposed_threads.sql",
+      checksum:
+        "be3332d3f3b8b9b51b3931b8274aae3df7607d16e31314f272a22bf764e091fd",
+    }),
+    Object.freeze({
+      migrationId: "20261201010000",
+      filename: "20261201010000_discover_queues.sql",
+      checksum:
+        "58c647ea83a26403df071141af2f364a5db4c61b332b0978d27d5a45d3e0e954",
+    }),
+    Object.freeze({
+      migrationId: "20261205010000",
+      filename: "20261205010000_author_cascade_comment_deletion.sql",
+      checksum:
+        "676dcff12234e963fe247783b839e7fd9139edccabbefcff9208f5404017d9e6",
+    }),
+    Object.freeze({
+      migrationId: "20261206010000",
+      filename: "20261206010000_publishing_direct_upload_tasks.sql",
+      checksum:
+        "bf66f1b88ac4ab4e274d2138f420697f21c9f6c4541427b5e5c2ae1e9416c269",
+    }),
+    Object.freeze({
+      migrationId: "20261211010000",
+      filename: "20261211010000_publishing_direct_part_bytes.sql",
+      checksum:
+        "0fa962a13534e5e05563fcfe30ddb895cbe2b1c02213660b930db61904865634",
+    }),
   ]);

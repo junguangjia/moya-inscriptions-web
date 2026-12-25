@@ -1,7 +1,12 @@
 import { workspacePageLabel } from "../workspace/routes";
 import type { CollectionConfig } from "payload";
 
-import { canEditCatalog, isAutomation, actsAsOwner } from "./access";
+import {
+  canEditCatalog,
+  isAutomation,
+  actsAsOwner,
+  isHumanReviewer,
+} from "./access";
 import { contentFingerprint, publishedContent } from "./content";
 import { EditorialError } from "./errors";
 import { isLedgerRequest } from "./state";
@@ -45,6 +50,7 @@ export const EditorialApprovals: CollectionConfig = {
     delete: () => false,
     read: ({ req }) =>
       actsAsOwner(req) ||
+      isHumanReviewer(req) ||
       (isAutomation(req)
         ? { automationUser: { equals: req.user?.id } }
         : false),
@@ -233,6 +239,7 @@ export const EditorialReceipts: CollectionConfig = {
     delete: () => false,
     read: ({ req }) =>
       actsAsOwner(req) ||
+      isHumanReviewer(req) ||
       (isAutomation(req) ? { actor: { equals: req.user?.id } } : false),
     update: () => false,
   },

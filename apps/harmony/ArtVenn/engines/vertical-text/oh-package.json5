@@ -1,0 +1,11 @@
+{
+  "name": "@artvenn/vertical-text",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS classical right-to-left vertical typography engine with kinsoku, tate-chu-yoko, and 乌丝栏 column rules.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system"
+  }
+}

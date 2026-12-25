@@ -1,14 +1,33 @@
 import { asCommunityOperationError } from "./availability.js";
 import { effectiveFeatured } from "./featured-content.js";
+import { readLabels, optionsFrom } from "./discover-labels.js";
+import { serveQueue, sweepQueues } from "./discover-queue.js";
 import { randomUUID } from "node:crypto";
-import { CommunityNotFoundError, CommunityConflictError } from "@moya/api";
-import type { CommunityDiscoveryPort, DiscoveryCardRecord } from "@moya/api";
+import {
+  CommunityNotFoundError,
+  CommunityConflictError,
+  deriveCatalogCardExcerpt,
+  deriveCatalogPeriodLabel,
+} from "@moya/api";
+import type {
+  CatalogCardExcerptSource,
+  CatalogStatefulTextProjection,
+  CommunityDiscoveryPort,
+  DiscoveryCardRecord,
+  TimelineRecord,
+} from "@moya/api";
 import type {
   AuthorListQuery,
+  CatalogContributor,
+  CatalogId,
+  CatalogKind,
   ContentIdentity,
   DiscoveryQuery,
+  DiscoverQueueRequest,
+  DiscoverInterestOptions,
   InscriptionFilterOptions,
   MediaId,
+  TimelineEntry,
 } from "@moya/contracts";
 import { CARD_GALLERY_MAXIMUM } from "@moya/contracts/schemas";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
@@ -40,6 +59,9 @@ import type { RevisionCoverColumns } from "./publishing/media-read.js";
  * work's author, who sees the author revision (P07: the latest own
  * submission, never a pending label).
  */
+const eligibleCatalog = `
+ SELECT 'catalog'::text AS content_type,c.catalog_id AS content_id,c.kind,c.title,c.aliases,c.first_published_at,NULL::text AS author_id,c.filter_metadata
+ FROM catalog_discovery c`;
 /**
  * The two eligible branches. `item` narrows each branch to one materialized
  * sequence item (`s.content_type`, `s.content_id`) so a page read can be driven
@@ -47,9 +69,10 @@ import type { RevisionCoverColumns } from "./publishing/media-read.js";
  * predicates are otherwise identical, so membership and live eligibility have
  * one definition.
  */
-const eligibleBranches = (authorBranch: boolean, item = false) => `
- SELECT 'catalog'::text AS content_type,c.catalog_id AS content_id,c.kind,c.title,c.aliases,c.first_published_at,NULL::text AS author_id,c.filter_metadata
- FROM catalog_discovery c${item ? " WHERE s.content_type='catalog' AND c.catalog_id=s.content_id" : ""}
+const eligibleBranches = (
+  authorBranch: boolean,
+  item = false,
+) => `${eligibleCatalog}${item ? " WHERE s.content_type='catalog' AND c.catalog_id=s.content_id" : ""}
  UNION ALL
  SELECT 'work',w.id,NULL,COALESCE(ar.title,w.title),ARRAY[]::varchar[],w.first_published_at,w.author_id,'{}'::jsonb FROM community.works w
  JOIN community.public_users u ON u.id=w.author_id
@@ -72,12 +95,12 @@ const eligibleItem = `LATERAL (${eligibleBranches(false, true)}\n) e`;
  */
 export const DISCOVERY_CLEANUP_ITEM_BUDGET = 20_000;
 const filter = `($2='all' OR e.kind=$2) AND ($3='' OR position(lower($3) IN lower(e.title||' '||array_to_string(e.aliases,' ')))>0)
- AND NOT EXISTS(SELECT 1 FROM jsonb_each($4::jsonb) f WHERE jsonb_array_length(f.value)>0 AND NOT (
+ AND NOT EXISTS(SELECT 1 FROM jsonb_each($4::jsonb) f WHERE jsonb_array_length(f.value)>0 AND (
  (e.filter_metadata->f.key->'values') ?| ARRAY(SELECT jsonb_array_elements_text(f.value))
  OR (f.value ? '@unknown' AND e.filter_metadata->f.key->>'state'='UNKNOWN')
  OR (f.value ? '@unsupplied' AND e.filter_metadata->f.key->>'state'='UNSUPPLIED')
- ))`;
-interface CardRow extends QueryResultRow {
+ ) IS NOT TRUE)`;
+export interface CardRow extends QueryResultRow {
   content_type: "catalog" | "work";
   content_id: string;
   kind: "inscription" | "calligraphy" | null;
@@ -92,18 +115,189 @@ interface WorkCardRow extends RevisionCoverColumns {
   revision_id: string;
   body: string;
 }
-interface CatalogCardMediaRow extends QueryResultRow {
+interface CatalogCardMetaRow extends QueryResultRow {
   catalog_id: string;
+  province: string | null;
+  summary: string | null;
+  period_label: string | null;
+  dynasty: string | null;
+  dynasty_state: string | null;
+  date_text: string | null;
+  date_text_state: string | null;
+  script_style: string | null;
+  script_style_state: string | null;
+  description: string | null;
+  transcription: string | null;
+  transcription_state: string | null;
+  has_contributors?: boolean | null;
+}
+interface CatalogCardContributorRow extends QueryResultRow {
+  catalog_id: string;
+  position: string | null;
+  name: string | null;
+  role: string | null;
+  attribution: string | null;
+}
+interface CatalogCardMetadata {
+  readonly province?: string;
+  readonly periodLabel?: string;
+  readonly scriptStyle?: string;
+  readonly contributors?: CatalogContributor[];
+  readonly excerpt?: string;
+  readonly excerptSource?: CatalogCardExcerptSource;
+}
+
+const cleanCardText = (
+  value: string | null | undefined,
+  maxLength: number,
+): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= maxLength
+    ? trimmed
+    : undefined;
+};
+
+const statefulCardText = (
+  value: string | null | undefined,
+  state: string | null | undefined,
+  maxLength: number,
+): CatalogStatefulTextProjection | undefined => {
+  if (state !== "VALUE") return undefined;
+  const cleaned = cleanCardText(value, maxLength);
+  return cleaned === undefined ? undefined : { state: "VALUE", value: cleaned };
+};
+
+const mapCatalogCardMeta = (
+  row: CatalogCardMetaRow,
+  contributors?: CatalogContributor[],
+): CatalogCardMetadata => {
+  const province = cleanCardText(row.province, 500);
+  const dynasty = statefulCardText(row.dynasty, row.dynasty_state, 500);
+  const dateText = statefulCardText(row.date_text, row.date_text_state, 500);
+  const storedPeriodLabel = cleanCardText(row.period_label, 200);
+  const derivedPeriod = deriveCatalogPeriodLabel({
+    ...(dynasty === undefined ? {} : { dynasty }),
+    ...(dateText === undefined ? {} : { dateText }),
+    ...(storedPeriodLabel === undefined ? {} : { storedPeriodLabel }),
+  });
+  const periodLabel =
+    cleanCardText(derivedPeriod, 200) ?? cleanCardText(dynasty?.value, 200);
+  const scriptStyle = statefulCardText(
+    row.script_style,
+    row.script_style_state,
+    2_000,
+  )?.value;
+  const transcription =
+    row.transcription_state === "VALUE"
+      ? (row.transcription ?? undefined)
+      : undefined;
+  const derivedExcerpt = deriveCatalogCardExcerpt({
+    summary: row.summary ?? undefined,
+    description: row.description ?? undefined,
+    transcription,
+  });
+  return {
+    ...(province === undefined ? {} : { province }),
+    ...(periodLabel === undefined ? {} : { periodLabel }),
+    ...(scriptStyle === undefined ? {} : { scriptStyle }),
+    ...(contributors === undefined || contributors.length === 0
+      ? {}
+      : { contributors }),
+    ...(derivedExcerpt === undefined ? {} : derivedExcerpt),
+  };
+};
+
+const groupCatalogCardContributors = (
+  rows: readonly CatalogCardContributorRow[],
+): ReadonlyMap<string, CatalogContributor[]> => {
+  const byCatalog = new Map<string, CatalogCardContributorRow[]>();
+  for (const row of rows) {
+    const list = byCatalog.get(row.catalog_id);
+    if (list === undefined) byCatalog.set(row.catalog_id, [row]);
+    else list.push(row);
+  }
+  const result = new Map<string, CatalogContributor[]>();
+  for (const [catalogId, list] of byCatalog) {
+    list.sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0));
+    const contributors: CatalogContributor[] = [];
+    const seen = new Set<string>();
+    for (const row of list) {
+      if (contributors.length >= 50) break;
+      const name = cleanCardText(row.name, 500);
+      if (
+        name === undefined ||
+        (row.role !== "textAuthor" && row.role !== "calligrapher")
+      ) {
+        continue;
+      }
+      const key = JSON.stringify([name, row.role]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      contributors.push(
+        row.attribution === "traditional"
+          ? { name, role: row.role, attribution: "traditional" }
+          : { name, role: row.role },
+      );
+    }
+    if (contributors.length > 0) result.set(catalogId, contributors);
+  }
+  return result;
+};
+
+interface CatalogImageRow {
   media_id: MediaId;
   object_key: string;
   width: number;
   height: number;
-  is_representative: boolean;
-  rn: string;
-  total: string;
   renditions: unknown;
   placeholder_color: unknown;
 }
+interface CatalogCardMediaRow extends QueryResultRow, CatalogImageRow {
+  catalog_id: string;
+  is_representative: boolean;
+  rn: string;
+  total: string;
+}
+/** A linked record's card row beside its representative image, if it has one. */
+type TimelineCardRow = CardRow & (CatalogImageRow | { media_id: null });
+interface TimelineRow extends QueryResultRow {
+  entry_id: string;
+  title: string;
+  full_title: string;
+  start_year: number;
+  end_year: number;
+  precision: TimelineEntry["precision"];
+  date_label: string | null;
+  on_axis: boolean;
+  chapter: TimelineEntry["chapter"];
+  polity: string | null;
+  disputed: boolean;
+  group_id: string | null;
+  group_title: string | null;
+  province: string | null;
+  holder: string | null;
+  catalog_id: string | null;
+}
+const cardIdentity = (row: CardRow) => ({
+  target: {
+    type: row.content_type,
+    id: row.content_id,
+  } as DiscoveryCardRecord["target"],
+  title: row.title,
+  aliases: row.aliases,
+  kind: row.kind,
+  authorId: row.author_id,
+  firstPublishedAt: row.first_published_at?.toISOString() ?? null,
+});
+const catalogImage = (row: CatalogImageRow) => ({
+  type: "catalog" as const,
+  id: row.media_id,
+  objectKey: row.object_key,
+  width: row.width,
+  height: row.height,
+  ...mapCatalogMediaDelivery(row.renditions, row.placeholder_color),
+});
 const emptyFilters = {
   dynasty: [],
   textAuthor: [],
@@ -118,14 +312,41 @@ const queryIdentity = (q: DiscoveryQuery) => ({
   pageSize: q.pageSize,
 });
 export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort {
+  /**
+   * The rendition delivery facts of the media rows aliased `cm`: joined here,
+   * or left to the service when Catalog is read over its own connection.
+   */
+  private readonly delivery: {
+    readonly columns: string;
+    readonly join: string;
+  };
   constructor(
     private readonly pool: Pool,
-    private readonly options: { catalogPool?: Pool } = {},
-  ) {}
+    private readonly options: {
+      catalogPool?: Pool;
+      now?: () => Date;
+      queueId?: () => string;
+    } = {},
+  ) {
+    this.delivery = options.catalogPool
+      ? {
+          columns: "NULL::jsonb AS renditions,NULL::text AS placeholder_color",
+          join: "",
+        }
+      : {
+          columns: "delivery.renditions,delivery.placeholder_color",
+          join: catalogMediaDeliveryJoinSql("cm"),
+        };
+  }
   private async run<T>(
     write: boolean,
-    fn: (db: PoolClient) => Promise<T>,
-    scope: "catalog" | "app" = "catalog",
+    fn: (
+      db: PoolClient,
+      loadCatalog: (ids?: string[]) => Promise<void>,
+    ) => Promise<T>,
+    // "linked" sends targeted reads and aggregates straight to the Catalog
+    // reader without copying the discovery source across connections.
+    scope: "catalog" | "linked" | "app" | "queue" = "catalog",
   ): Promise<T> {
     const db = await this.pool.connect().catch((error) => {
       throw asCommunityOperationError(error, "connect");
@@ -133,9 +354,11 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
     let catalog: PoolClient | undefined;
     let source: readonly Record<string, unknown>[] = [];
     try {
-      if (scope === "catalog" && this.options.catalogPool) {
+      if (scope !== "app" && this.options.catalogPool) {
         catalog = await this.options.catalogPool.connect();
         await catalog.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      }
+      if (scope === "catalog" && catalog) {
         source = (
           await catalog.query(
             "SELECT catalog_id,kind,title,aliases,first_published_at,filter_metadata FROM public.catalog_discovery ORDER BY catalog_id LIMIT 10001",
@@ -146,10 +369,31 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
             "Catalog discovery source exceeds its complete bound",
           );
       }
-      const sourceJson = JSON.stringify(source);
+      let sourceJson = JSON.stringify(source);
       if (Buffer.byteLength(sourceJson) > 8 * 1024 * 1024)
         throw new Error("Catalog discovery source byte bound exceeded");
       const reader = catalog;
+      let complete = false;
+      const loadCatalog = async (ids?: string[]) => {
+        if (!reader || complete) return;
+        const fields =
+          "SELECT catalog_id,kind,title,aliases,first_published_at,filter_metadata FROM public.catalog_discovery";
+        const result =
+          ids === undefined
+            ? await reader.query(fields + " ORDER BY catalog_id LIMIT 10001")
+            : await reader.query(fields + " WHERE catalog_id=ANY($1::text[])", [
+                ids,
+              ]);
+        sourceJson = JSON.stringify(result.rows);
+        if (
+          result.rows.length > 10000 ||
+          Buffer.byteLength(sourceJson) > 8 * 1024 * 1024
+        )
+          throw new Error(
+            "Catalog discovery source exceeds its complete bound",
+          );
+        complete = ids === undefined;
+      };
       const scoped = reader
         ? new Proxy(db, {
             get(target, key) {
@@ -162,7 +406,8 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
                   throw new TypeError("Discovery SQL must be static text");
                 if (
                   (text.includes("FROM catalog_media") ||
-                    text.includes("FROM catalog_entries")) &&
+                    text.includes("FROM catalog_entries") ||
+                    text.includes("FROM catalog_contributors")) &&
                   !text.includes("community.")
                 )
                   return reader.query(text, values);
@@ -181,11 +426,13 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
           })
         : db;
       await db.query(
-        write
-          ? "BEGIN ISOLATION LEVEL REPEATABLE READ"
-          : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+        scope === "queue"
+          ? "BEGIN ISOLATION LEVEL READ COMMITTED"
+          : write
+            ? "BEGIN ISOLATION LEVEL REPEATABLE READ"
+            : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
       );
-      const result = await fn(scoped);
+      const result = await fn(scoped, loadCatalog);
       await db.query("COMMIT");
       return result;
     } catch (error) {
@@ -218,13 +465,13 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
     for (const row of (
       await db.query<CatalogCardMediaRow>(
         `SELECT cm.catalog_id,cm.media_id,cm.object_key,cm.width,cm.height,cm.is_representative,cm.rn,cm.total,
-          ${this.options.catalogPool ? "NULL::jsonb AS renditions,NULL::text AS placeholder_color" : "delivery.renditions,delivery.placeholder_color"}
+          ${this.delivery.columns}
         FROM (
           SELECT m.*,
             row_number() OVER (PARTITION BY m.catalog_id ORDER BY m.position) AS rn,
             count(*) OVER (PARTITION BY m.catalog_id) AS total
           FROM catalog_media m WHERE m.catalog_id=ANY($1::text[])
-        ) cm${this.options.catalogPool ? "" : catalogMediaDeliveryJoinSql("cm")}
+        ) cm${this.delivery.join}
         WHERE cm.is_representative OR cm.rn<=$2
         ORDER BY cm.catalog_id,cm.position`,
         [catalogs, CARD_GALLERY_MAXIMUM],
@@ -234,22 +481,70 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       if (list === undefined) catalogMedia.set(row.catalog_id, [row]);
       else list.push(row);
     }
-    const catalogImage = (row: CatalogCardMediaRow) => ({
-      type: "catalog" as const,
-      id: row.media_id,
-      objectKey: row.object_key,
-      width: row.width,
-      height: row.height,
-      ...mapCatalogMediaDelivery(row.renditions, row.placeholder_color),
-    });
-    const provinces = new Map(
-      (
-        await db.query<{ catalog_id: string; province: string }>(
-          "SELECT catalog_id,province FROM catalog_entries WHERE catalog_id=ANY($1::text[]) AND province_state='VALUE'",
+    const catalogMeta = new Map<string, CatalogCardMetadata>();
+    if (catalogs.length > 0) {
+      if (this.options.catalogPool) {
+        const entryRows = await db.query<CatalogCardMetaRow>(
+          `SELECT catalog_id,
+              CASE WHEN province_state='VALUE' THEN province END AS province,
+              LEFT(to_jsonb(catalog_entries) ->> 'summary', 400) AS summary,
+              to_jsonb(catalog_entries) ->> 'period_label' AS period_label,
+              to_jsonb(catalog_entries) ->> 'dynasty' AS dynasty,
+              to_jsonb(catalog_entries) ->> 'dynasty_state' AS dynasty_state,
+              to_jsonb(catalog_entries) ->> 'date_text' AS date_text,
+              to_jsonb(catalog_entries) ->> 'date_text_state' AS date_text_state,
+              to_jsonb(catalog_entries) ->> 'script_style' AS script_style,
+              to_jsonb(catalog_entries) ->> 'script_style_state' AS script_style_state,
+              LEFT(to_jsonb(catalog_entries) ->> 'description', 400) AS description,
+              LEFT(to_jsonb(catalog_entries) ->> 'transcription', 400) AS transcription,
+              to_jsonb(catalog_entries) ->> 'transcription_state' AS transcription_state,
+              CASE
+                WHEN to_regclass('catalog_contributors') IS NOT NULL
+                  THEN has_table_privilege(to_regclass('catalog_contributors'), 'SELECT')
+                ELSE false
+              END AS has_contributors
+            FROM catalog_entries
+            WHERE catalog_id=ANY($1::text[])`,
           [catalogs],
-        )
-      ).rows.map((row) => [row.catalog_id, row.province]),
-    );
+        );
+        const canReadContributors =
+          entryRows.rows.length > 0 &&
+          entryRows.rows[0]?.has_contributors !== false;
+        const contributorRows = canReadContributors
+          ? await db.query<CatalogCardContributorRow>(
+              `SELECT catalog_id,
+              to_jsonb(catalog_contributors) ->> 'position' AS position,
+              to_jsonb(catalog_contributors) ->> 'name' AS name,
+              to_jsonb(catalog_contributors) ->> 'role' AS role,
+              to_jsonb(catalog_contributors) ->> 'attribution' AS attribution
+            FROM catalog_contributors
+            WHERE catalog_id=ANY($1::text[])`,
+              [catalogs],
+            )
+          : { rows: [] as CatalogCardContributorRow[] };
+        const contributorsByCatalog = groupCatalogCardContributors(
+          contributorRows.rows,
+        );
+        for (const row of entryRows.rows) {
+          catalogMeta.set(
+            row.catalog_id,
+            mapCatalogCardMeta(row, contributorsByCatalog.get(row.catalog_id)),
+          );
+        }
+      } else {
+        for (const row of (
+          await db.query<{ catalog_id: string; province: string }>(
+            "SELECT catalog_id,province FROM catalog_entries WHERE catalog_id=ANY($1::text[]) AND province_state='VALUE'",
+            [catalogs],
+          )
+        ).rows) {
+          const province = cleanCardText(row.province, 500);
+          if (province !== undefined) {
+            catalogMeta.set(row.catalog_id, { province });
+          }
+        }
+      }
+    }
     // Cards read the viewer's revision (the author revision for the work's
     // author, else the public revision): its excerpt and its cover (the chosen
     // cover item under its cover crop, else the first item), static even for
@@ -274,15 +569,7 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       CARD_GALLERY_MAXIMUM,
     );
     return rows.map((r): DiscoveryCardRecord => {
-      const target = { type: r.content_type, id: r.content_id } as const;
-      const card = {
-        target: target as DiscoveryCardRecord["target"],
-        title: r.title,
-        aliases: r.aliases,
-        kind: r.kind,
-        authorId: r.author_id,
-        firstPublishedAt: r.first_published_at?.toISOString() ?? null,
-      };
+      const card = cardIdentity(r);
       if (r.content_type === "catalog") {
         const list = catalogMedia.get(r.content_id) ?? [];
         const representative = list.find((row) => row.is_representative);
@@ -294,11 +581,10 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
             : list
                 .filter((row) => Number(row.rn) <= CARD_GALLERY_MAXIMUM)
                 .map(catalogImage);
+        const meta = catalogMeta.get(r.content_id);
         return {
           ...card,
-          ...(provinces.has(r.content_id)
-            ? { province: provinces.get(r.content_id)! }
-            : {}),
+          ...(meta === undefined ? {} : meta),
           media: representative ? catalogImage(representative) : null,
           ...(gallery.length === 0
             ? {}
@@ -357,6 +643,42 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
               mediaCount: Math.max(view.total, view.entries.length),
             }),
       };
+    });
+  }
+  async queuePage(viewer: string | null, request: DiscoverQueueRequest) {
+    const now = this.options.now?.() ?? new Date();
+    const { page, sweep } = await this.run(
+      true,
+      async (db, loadCatalog) => {
+        const result = await serveQueue(
+          db,
+          viewer,
+          request,
+          now,
+          this.options.queueId ?? randomUUID,
+          { eligible, eligibleItem, loadCatalog },
+        );
+        return {
+          sweep: result.sweep,
+          page: {
+            ...result.page,
+            items: await this.project(db, result.cards, viewer),
+          },
+        };
+      },
+      "queue",
+    );
+    if (sweep) await sweepQueues(this.pool, now);
+    return page;
+  }
+  async interestOptions(
+    viewer: string | null,
+  ): Promise<DiscoverInterestOptions> {
+    return this.run(false, async (db) => {
+      const cards = (
+        await db.query<CardRow>(eligible + " SELECT * FROM eligible", [viewer])
+      ).rows;
+      return optionsFrom(await readLabels(db, cards));
     });
   }
   async browse(viewer: string | null, q: DiscoveryQuery) {
@@ -551,32 +873,130 @@ export class PostgresCommunityDiscoveryAdapter implements CommunityDiscoveryPort
       "app",
     );
   }
-  async filterOptions(): Promise<InscriptionFilterOptions> {
-    return this.run(false, async (db) => {
-      const result: Record<
-        string,
-        { values: string[]; unknown: number; unsupplied: number }
-      > = {};
-      for (const dimension of Object.keys(emptyFilters)) {
-        const rows = (
-          await db.query<{ value: string }>(
-            "SELECT DISTINCT jsonb_array_elements_text(filter_metadata->$1->'values') AS value FROM catalog_discovery WHERE kind='inscription' ORDER BY value",
-            [dimension],
-          )
-        ).rows;
-        const counts = (
-          await db.query(
-            "SELECT count(*) FILTER(WHERE filter_metadata->$1->>'state'='UNKNOWN') AS unknown,count(*) FILTER(WHERE filter_metadata->$1->>'state'='UNSUPPLIED') AS unsupplied FROM catalog_discovery WHERE kind='inscription'",
-            [dimension],
-          )
-        ).rows[0];
-        result[dimension] = {
-          values: rows.map((r) => r.value),
-          unknown: Number(counts?.unknown ?? 0),
-          unsupplied: Number(counts?.unsupplied ?? 0),
+  async filterOptions(
+    kind: CatalogKind = "inscription",
+  ): Promise<InscriptionFilterOptions> {
+    return this.run(
+      false,
+      async (db) => {
+        const empty = () => ({ values: [], unknown: 0, unsupplied: 0 });
+        const result: InscriptionFilterOptions = {
+          dynasty: empty(),
+          textAuthor: empty(),
+          calligrapher: empty(),
+          originalRegion: empty(),
+          script: empty(),
         };
-      }
-      return result as InscriptionFilterOptions;
-    });
+        const dimensions = Object.keys(result).filter(
+          (key) => kind === "inscription" || key !== "originalRegion",
+        );
+        // Expand all requested dimensions in one pass over the published view.
+        // Keep a single row for each UNKNOWN or UNSUPPLIED field with no tokens.
+        const { rows } = await db.query<{
+          dimension: keyof InscriptionFilterOptions;
+          tokens: string[];
+          unknown: number;
+          unsupplied: number;
+        }>(
+          `SELECT f.dimension,
+            COALESCE(array_agg(DISTINCT t.token ORDER BY t.token)
+              FILTER (WHERE t.token IS NOT NULL), ARRAY[]::text[]) AS tokens,
+            (count(*) FILTER (WHERE f.field->>'state'='UNKNOWN'))::int AS unknown,
+            (count(*) FILTER (WHERE f.field->>'state'='UNSUPPLIED'))::int AS unsupplied
+          FROM catalog_discovery c
+          CROSS JOIN LATERAL jsonb_each(c.filter_metadata) AS f(dimension,field)
+          LEFT JOIN LATERAL jsonb_array_elements_text(f.field->'values') AS t(token)
+            ON f.field->>'state'='VALUE'
+          WHERE c.kind=$1 AND f.dimension=ANY($2::text[])
+          GROUP BY f.dimension`,
+          [kind, dimensions],
+        );
+        for (const { dimension, tokens, unknown, unsupplied } of rows)
+          result[dimension] = { values: tokens, unknown, unsupplied };
+        return result;
+      },
+      "linked",
+    );
+  }
+  /**
+   * home-timeline-v1. The rows live on the App connection; a row an operator
+   * hid is left out. Linked ids then read their cards on the Catalog
+   * connection, so a link stays only while its record is eligible and its image
+   * follows the card rules; a timeline with no linked row never opens that
+   * connection.
+   */
+  async timeline(): Promise<TimelineRecord> {
+    const rows = await this.run(
+      false,
+      async (db) =>
+        (
+          await db.query<TimelineRow>(
+            `SELECT entry_id,title,full_title,start_year,end_year,precision,date_label,on_axis,chapter,polity,disputed,group_id,group_title,province,holder,catalog_id
+            FROM community.timeline_entries WHERE hidden_at IS NULL ORDER BY start_year,position,entry_id`,
+          )
+        ).rows,
+      "app",
+    );
+    const linked = rows.flatMap(({ catalog_id }) =>
+      catalog_id === null ? [] : [catalog_id],
+    );
+    const cards =
+      linked.length === 0
+        ? []
+        : await this.run(
+            false,
+            async (db) => this.timelineCards(db, linked),
+            "linked",
+          );
+    const eligible = new Set(cards.map(({ target }) => target.id));
+    return {
+      entries: rows.map((row) => ({
+        id: row.entry_id,
+        title: row.title,
+        fullTitle: row.full_title,
+        startYear: row.start_year,
+        endYear: row.end_year,
+        precision: row.precision,
+        dateLabel: row.date_label,
+        onAxis: row.on_axis,
+        chapter: row.chapter,
+        polity: row.polity,
+        disputed: row.disputed,
+        groupId: row.group_id,
+        groupTitle: row.group_title,
+        province: row.province,
+        holder: row.holder,
+        catalogId:
+          row.catalog_id !== null && eligible.has(row.catalog_id)
+            ? (row.catalog_id as CatalogId)
+            : null,
+      })),
+      cards,
+    };
+  }
+  /**
+   * The eligible records among `linked` as the cards `project` gives, without
+   * the gallery, texts and contributors no timeline row shows: one statement,
+   * one image a record.
+   */
+  private async timelineCards(
+    db: PoolClient,
+    linked: readonly string[],
+  ): Promise<DiscoveryCardRecord[]> {
+    const { rows } = await db.query<TimelineCardRow>(
+      `SELECT e.content_type,e.content_id,e.kind,e.title,e.aliases,e.author_id,e.first_published_at,
+        cm.media_id,cm.object_key,cm.width,cm.height,${this.delivery.columns}
+      FROM (${eligibleCatalog} WHERE c.catalog_id=ANY($1::text[])) e
+      LEFT JOIN (
+        SELECT DISTINCT ON (m.catalog_id) m.catalog_id,m.media_id,m.object_key,m.width,m.height
+        FROM catalog_media m WHERE m.catalog_id=ANY($1::text[]) AND m.is_representative
+        ORDER BY m.catalog_id,m.position
+      ) cm ON cm.catalog_id=e.content_id${this.delivery.join}`,
+      [linked],
+    );
+    return rows.map((row) => ({
+      ...cardIdentity(row),
+      media: row.media_id === null ? null : catalogImage(row),
+    }));
   }
 }

@@ -11,6 +11,33 @@ export {
   editorialArticlePublishApprovedSchema,
   editorialArticleSaveDraftSchema,
 } from "./schemas.js";
+export {
+  CATALOG_EVIDENCE_MAX,
+  CATALOG_EVIDENCE_TEXT_MAX_LENGTH,
+  CATALOG_PART_OF_DEPTH_MAX,
+  CATALOG_PART_OF_RELATION,
+  CATALOG_PHOTO_PARTS_MAX,
+  CATALOG_PHOTO_PART_MAX_LENGTH,
+  CATALOG_PHOTO_SCOPES,
+  CATALOG_PHOTO_SCOPE_LABELS,
+  CATALOG_RELATION_NOTE_MAX_LENGTH,
+  CATALOG_RELATION_TYPES,
+  CATALOG_RELATION_TYPE_NAMES,
+  PRIVATE_OBJECT_KIND,
+  SYMMETRIC_CATALOG_RELATION_TYPES,
+  canonicalRelationEndpoints,
+  catalogEvidenceSchema,
+  catalogPhotoPartsSchema,
+  catalogPhotoScopeSchema,
+  catalogRelationTypeSchema,
+  editorialCatalogKindSchema,
+  relationLabelFrom,
+} from "./catalog-model.js";
+export type {
+  CatalogPhotoScope,
+  CatalogRelationType,
+  EditorialCatalogKind,
+} from "./catalog-model.js";
 export type {
   EditorialDraft,
   EditorialMedia,
@@ -112,6 +139,7 @@ export {
   CATALOG_ORIGINAL_MAX_LOSSLESS_WEBP_BYTES,
   CATALOG_ORIGINAL_MAX_PIXELS,
   CATALOG_ORIGINAL_MAX_ROW_BYTES,
+  CATALOG_INGEST_DEADLINE_MS,
   editorialRegisteredMediaSchema,
   editorialMediaIngestStartSchema,
   editorialMediaIngestStartResultSchema,
@@ -131,6 +159,21 @@ export type {
   EditorialMediaIngestVerifyRequest,
   EditorialMediaIngestVerifyResult,
 } from "./ingest.js";
+
+export {
+  CATALOG_CITATION_SCOPE_ORDER,
+  aliasTypeSchema,
+  editorialAliasSchema,
+  editorialDescriptionFieldSchema,
+  editorialFactualFieldSchema,
+  editorialFieldStateSchema,
+  editorialHistoricalContextFieldSchema,
+  editorialProvenanceSchema,
+  editorialScholarlyResearchFieldSchema,
+  editorialScriptStyleFieldSchema,
+  editorialTranscriptionFieldSchema,
+  sourceIdSchema,
+} from "./fields.js";
 
 export { catalogThumbnailRequestSchema } from "./catalog-delivery.js";
 export type { CatalogThumbnailRequest } from "./catalog-delivery.js";

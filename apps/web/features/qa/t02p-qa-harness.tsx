@@ -16,6 +16,7 @@ import {
   QaDetailColophon,
   createQaCommentReportRenderer,
 } from "./qa-detail-colophon";
+import { QaDetailActions } from "./qa-detail-actions";
 import { homeScenarioNames } from "./home-scenario-contract";
 import { loadCatalogDetailPresentation } from "../detail/load-catalog-detail";
 import {
@@ -64,8 +65,8 @@ const catalogScenarioOptions = [
 const homeScenarioLabels = {
   "discover-empty": "Discover empty",
   "discover-visual": "Discover visual",
-  "nearby-demo": "Nearby demo",
-  "nearby-unavailable": "Nearby unavailable",
+  "timeline-demo": "Timeline demo",
+  "timeline-unavailable": "Timeline unavailable",
   "topic-long-blocks": "Topic long blocks",
   "topics-catalog-collection": "Topics catalog collection",
   "topics-editorial": "Topics editorial",
@@ -398,6 +399,24 @@ export const T02pQaHarness = ({
                     scenario={commentScenario}
                   />
                 )}
+                renderDetailActions={(detail) => {
+                  const items = commentStore.getItems(detail.id);
+                  const visibleCommentTotal = items.reduce(
+                    (total, item) => total + 1 + item.replies.length,
+                    0,
+                  );
+                  return (
+                    <QaDetailActions
+                      commentCount={
+                        commentScenario === "comment-loading"
+                          ? null
+                          : visibleCommentTotal
+                      }
+                      detail={detail}
+                      quickActions={quickActions}
+                    />
+                  );
+                }}
                 showDevelopmentPagerControls={qaChrome !== "hidden"}
                 states={states}
               />

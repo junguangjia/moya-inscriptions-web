@@ -355,25 +355,30 @@ const extraAttributesOf = (headers: Record<string, string | undefined>) => {
   );
 };
 
-export type CosIngestSettings = {
+type CosCredentials = Readonly<{
+  accessKeyId: string;
+  secretAccessKey: string;
+}>;
+
+export type CosIngestSettings = CosCredentials & {
   /** The Admin's COS API origin (CMS_COS_ENDPOINT): verification and copy. */
   endpoint: URL;
   /** The public COS API origin the uploader reaches; signatures bind its host. */
   uploadEndpoint: URL;
   region: string;
   bucket: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  /** An independent principal limited to PUTs in the staging prefix. */
+  signingCredentials: CosCredentials;
   stagingTag: boolean;
 };
 
-const clientOptions = (settings: Omit<CosIngestSettings, "stagingTag">) =>
+const clientOptions = (
+  region: string,
+  { accessKeyId, secretAccessKey }: CosCredentials,
+) =>
   ({
-    region: settings.region,
-    credentials: {
-      accessKeyId: settings.accessKeyId,
-      secretAccessKey: settings.secretAccessKey,
-    },
+    region,
+    credentials: { accessKeyId, secretAccessKey },
     // Virtual-hosted addressing, as the media adapter (storage.ts).
     forcePathStyle: false,
     requestChecksumCalculation: "WHEN_REQUIRED",
@@ -382,10 +387,13 @@ const clientOptions = (settings: Omit<CosIngestSettings, "stagingTag">) =>
 
 /** The signing target of the upload endpoint; its client never sends a request. */
 export const stagingSigner = (
-  settings: Omit<CosIngestSettings, "stagingTag">,
+  settings: Pick<
+    CosIngestSettings,
+    "bucket" | "region" | "uploadEndpoint" | "signingCredentials"
+  >,
 ) => ({
   client: new S3Client({
-    ...clientOptions(settings),
+    ...clientOptions(settings.region, settings.signingCredentials),
     endpoint: settings.uploadEndpoint.origin,
     maxAttempts: 1,
   }),
@@ -430,7 +438,7 @@ class CosIngestStorage implements IngestStorage {
     this.stagingTag = settings.stagingTag;
     this.#bucket = settings.bucket;
     this.#client = new S3Client({
-      ...clientOptions(settings),
+      ...clientOptions(settings.region, settings),
       endpoint: settings.endpoint.origin,
       maxAttempts: 3,
     });
@@ -623,7 +631,7 @@ export const createCosIngestProbeStorage = (
   const storage = new CosIngestStorage({ ...settings, stagingTag: false });
   const signer = stagingSigner(settings);
   const client = new S3Client({
-    ...clientOptions(settings),
+    ...clientOptions(settings.region, settings),
     endpoint: settings.endpoint.origin,
     // One request per probe: a retry would hide the status it records.
     maxAttempts: 1,

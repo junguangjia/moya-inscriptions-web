@@ -9,12 +9,14 @@ import {
 } from "@moya/contracts/internal/editorial";
 import type { PayloadRequest } from "payload";
 
-import { actsAsOwner } from "./access";
+import { actsAsOwner, isHumanReviewer } from "./access";
 import { draftContent } from "./content";
 import { EditorialError, validationError } from "./errors";
 
+// Both pages only read; a reviewer sees them too (Issue #441).
 const requireOwner = (req: PayloadRequest) => {
-  if (!actsAsOwner(req)) throw new EditorialError("OWNER_WORKFLOW_ONLY", 403);
+  if (!actsAsOwner(req) && !isHumanReviewer(req))
+    throw new EditorialError("OWNER_WORKFLOW_ONLY", 403);
 };
 
 /** Owner summaries never contain complete original text, object keys or notes. */
@@ -36,17 +38,21 @@ export const ownerDraftPage = async (
     user: req.user,
     overrideAccess: false,
   });
-  const accounts = await req.payload.find({
-    collection: "users",
-    where: { role: { equals: "automation" } },
-    select: { role: true },
-    depth: 0,
-    limit: 100,
-    req,
-    user: req.user,
-    // After the gate; account rows are reserved to the Owner's browser.
-    overrideAccess: true,
-  });
+  // Accounts are for approving, which a reviewer cannot do, and their rows are
+  // reserved to the Owner: a reviewer gets the drafts and no account list.
+  const accounts = actsAsOwner(req)
+    ? await req.payload.find({
+        collection: "users",
+        where: { role: { equals: "automation" } },
+        select: { role: true },
+        depth: 0,
+        limit: 100,
+        req,
+        user: req.user,
+        // After the gate; account rows are reserved to the Owner's browser.
+        overrideAccess: true,
+      })
+    : { docs: [] as { id: number }[] };
   const docs = await Promise.all(
     page.docs.map(async (document) => {
       const content = draftContent(document);

@@ -63,6 +63,10 @@ current-status authority.
 - **STATUS-AND-LINEAGE-RESET:** Reconciled the React Formal root, Content V1
   state, current documentation, governance authority, PR/Issue disposition, and
   anti-drift tests after PR #86.
+- **CATALOG-IMPORT-RETIREMENT (2026-11-29):** Removed the CSV/XLSX
+  `catalog-import` protocol, `services/catalog-importer`, the Pilot CLI and
+  ExcelJS at the Owner's instruction (Issue #426); the applied import migrations
+  and tables remain.
 
 Exact implementation, validation, acceptance, and merge evidence remains in the
 corresponding PRs, ADRs, audits, and closure records.

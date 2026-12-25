@@ -1,10 +1,14 @@
+import { fixtureQueuePage } from "./discover-queue.ts";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 
 import sharp from "sharp";
 
 import type {
   ArticlePage,
   ContentCard,
+  InscriptionFilters,
   CatalogDetail,
   CatalogId,
   CatalogPage,
@@ -13,8 +17,11 @@ import type {
   MediaRendition,
   PublicMedia,
   ThreadPage,
+  TimelineEntry,
+  TimelineManifest,
+  TimelinePart,
 } from "@moya/contracts";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 const host = "127.0.0.1";
 const port = Number(process.env.MOYA_E2E_PUBLIC_API_PORT ?? "3101");
@@ -267,6 +274,109 @@ const baseSummaries: readonly CatalogSummary[] = [
   },
 ];
 
+/** A small fictional timeline in read order: rows, a linked row, a group, a shelf. */
+const timelineEntry = (
+  id: string,
+  title: string,
+  chapter: TimelineEntry["chapter"],
+  startYear: number,
+  overrides: Partial<TimelineEntry> = {},
+): TimelineEntry => ({
+  id,
+  title,
+  fullTitle: `${chapter}${title}`,
+  startYear,
+  endYear: startYear,
+  precision: "year",
+  dateLabel: null,
+  onAxis: true,
+  chapter,
+  polity: null,
+  disputed: false,
+  groupId: null,
+  groupTitle: null,
+  province: "运行时省",
+  holder: null,
+  catalogId: null,
+  media: null,
+  ...overrides,
+});
+const timelineGroup = { groupId: "runtime-group", groupTitle: "运行时石经" };
+const timelineEntries: readonly TimelineEntry[] = [
+  timelineEntry("runtime-warring-shelf", "运行时战国石", "战国", -300, {
+    precision: "dynasty",
+    onAxis: false,
+  }),
+  timelineEntry("runtime-tang-shelf", "运行时唐代石", "唐", 618, {
+    precision: "dynasty",
+    onAxis: false,
+    endYear: 907,
+  }),
+  timelineEntry("runtime-tang-disputed", "运行时异说碑", "唐", 650, {
+    disputed: true,
+    dateLabel: "运行时纪年",
+    polity: "唐",
+  }),
+  timelineEntry("runtime-tang-linked", "运行时多图碑刻", "唐", 650, {
+    catalogId: catalogId("runtime-inscription-multi-media"),
+    media: inscriptionFront,
+  }),
+  timelineEntry(
+    "runtime-tang-group-1",
+    "运行时石经一",
+    "唐",
+    700,
+    timelineGroup,
+  ),
+  timelineEntry(
+    "runtime-tang-group-2",
+    "运行时石经二",
+    "唐",
+    700,
+    timelineGroup,
+  ),
+  timelineEntry(
+    "runtime-tang-group-3",
+    "运行时石经三",
+    "唐",
+    700,
+    timelineGroup,
+  ),
+  timelineEntry("runtime-tang-reign", "运行时年号碑", "唐", 742, {
+    endYear: 756,
+    precision: "reign",
+    dateLabel: "运行时年号",
+  }),
+  timelineEntry("runtime-song-multi", "运行时多期题刻", "宋辽金夏", 1100, {
+    precision: "multi",
+    endYear: 1200,
+  }),
+];
+
+/**
+ * timeline-fast-load-v1: the same rows as a longer list travels, a manifest
+ * and parts named by their content. Cut once, at year 0, so that the home page
+ * brings the first part's rows and the browser asks for the parts itself.
+ */
+const contentId = (text: string) =>
+  createHash("sha256").update(text).digest("hex").slice(0, 32);
+const timelineParts = [
+  { fromYear: -4096, toYear: 0 },
+  { fromYear: 0, toYear: 4096 },
+].map(({ fromYear, toYear }) => {
+  const part: TimelinePart = {
+    entries: timelineEntries.filter(
+      ({ startYear }) => startYear >= fromYear && startYear < toYear,
+    ),
+  };
+  const json = JSON.stringify(part);
+  return { id: contentId(json), fromYear, json };
+});
+const timelineManifest: TimelineManifest = {
+  version: contentId(timelineParts.map(({ id }) => id).join("")),
+  parts: timelineParts.map(({ id, fromYear }) => ({ id, fromYear })),
+};
+
 const pagingSummary = (
   kind: "calligraphy" | "inscription",
   number: number,
@@ -481,6 +591,31 @@ const sendJson = (response: ServerResponse, status: number, body: unknown) => {
   response.end(JSON.stringify(body));
 };
 
+/** An answer the browser keeps under its tag, compressed when accepted. */
+const sendTagged = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  answer: { json: string; lifetime: string; tag: string },
+) => {
+  const headers = {
+    "Cache-Control": `private, ${answer.lifetime}`,
+    ETag: `"${answer.tag}"`,
+    Vary: "Accept-Encoding",
+  };
+  if (request.headers["if-none-match"] === headers.ETag) {
+    response.writeHead(304, headers);
+    response.end();
+    return;
+  }
+  const gzip = /\bgzip\b/u.test(String(request.headers["accept-encoding"]));
+  response.writeHead(200, {
+    ...headers,
+    "Content-Type": "application/json",
+    ...(gzip ? { "Content-Encoding": "gzip" } : {}),
+  });
+  response.end(gzip ? gzipSync(answer.json) : answer.json);
+};
+
 const sendSvg = (response: ServerResponse, color: string) => {
   response.writeHead(200, { "Content-Type": "image/svg+xml" });
   response.end(
@@ -488,10 +623,13 @@ const sendSvg = (response: ServerResponse, color: string) => {
   );
 };
 
-const server = createServer((request, response) => {
+const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", baseUrl);
 
-  if (request.method !== "GET") {
+  const queueRead =
+    request.method === "POST" &&
+    url.pathname.replace(/^\/paging\//, "/") === "/v1/community/discover/queue";
+  if (request.method !== "GET" && !queueRead) {
     response.writeHead(405, { Allow: "GET" });
     response.end();
     return;
@@ -603,10 +741,35 @@ const server = createServer((request, response) => {
         }
       : {}),
   });
+  if (queueRead) {
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(Buffer.from(part));
+    sendJson(
+      response,
+      200,
+      fixtureQueuePage(
+        summaries.map(card),
+        JSON.parse(Buffer.concat(parts).toString("utf8")),
+      ),
+    );
+    return;
+  }
+  if (communityPath === "/v1/community/discover/interests") {
+    sendJson(response, 200, { options: [] });
+    return;
+  }
   if (communityPath === "/v1/community/discover") {
     const kind = url.searchParams.get("kind") ?? "all";
+    const search = url.searchParams.get("search") ?? "";
+    const filters = JSON.parse(
+      url.searchParams.get("filters") ?? "{}",
+    ) as Partial<InscriptionFilters>;
     const items = summaries.filter(
-      (item) => kind === "all" || item.kind === kind,
+      (item) =>
+        (kind === "all" || item.kind === kind) &&
+        [item.title, ...item.aliases].some((value) => value.includes(search)) &&
+        (!filters.dynasty?.length ||
+          filters.dynasty.includes(item.periodLabel ?? "@unsupplied")),
     );
     const after = Number(url.searchParams.get("after") ?? "0");
     const size = Math.min(50, Number(url.searchParams.get("pageSize") ?? "12"));
@@ -618,7 +781,35 @@ const server = createServer((request, response) => {
     });
     return;
   }
+  if (communityPath === "/v1/community/timeline") {
+    sendJson(response, 200, { entries: timelineEntries });
+    return;
+  }
+  if (communityPath === "/v1/community/timeline/manifest") {
+    sendTagged(request, response, {
+      json: JSON.stringify(timelineManifest),
+      lifetime: "no-cache",
+      tag: timelineManifest.version,
+    });
+    return;
+  }
+  const timelinePart = timelineParts.find(
+    ({ id }) => communityPath === `/v1/community/timeline/parts/${id}`,
+  );
+  if (timelinePart) {
+    sendTagged(request, response, {
+      json: timelinePart.json,
+      lifetime: "max-age=2592000, immutable",
+      tag: timelinePart.id,
+    });
+    return;
+  }
   if (communityPath === "/v1/community/filter-options") {
+    const kind = url.searchParams.get("kind") ?? "inscription";
+    const records = summaries.filter((item) => item.kind === kind);
+    const periods = records.flatMap((item) =>
+      item.periodLabel ? [item.periodLabel] : [],
+    );
     sendJson(
       response,
       200,
@@ -632,10 +823,14 @@ const server = createServer((request, response) => {
         ].map((key) => [
           key,
           {
-            values: [],
+            values: key === "dynasty" ? [...new Set(periods)] : [],
             unknown: 0,
-            unsupplied: summaries.filter((item) => item.kind === "inscription")
-              .length,
+            unsupplied:
+              key === "dynasty"
+                ? records.length - periods.length
+                : key === "originalRegion" && kind === "calligraphy"
+                  ? 0
+                  : records.length,
           },
         ]),
       ),

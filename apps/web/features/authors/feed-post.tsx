@@ -4,6 +4,11 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { ContentCard as Card } from "@moya/contracts";
 import { requestDetailComments } from "../detail/detail-comments-request";
 import { CatalogProvinceBadge, MediaFallback } from "../home/card-media-parts";
+import {
+  formatCatalogCardMeta,
+  resolveCatalogCardExcerpt,
+} from "../home/catalog-card-meta";
+import { FeedPostCatalogBody } from "../home/feed-post-catalog-body";
 import type { MediaPriority } from "../media/responsive-media";
 import { FeedPostActions } from "../quick-actions/feed-post-actions";
 import type { FeedPostTrailingAction } from "../quick-actions/feed-post-actions";
@@ -70,7 +75,11 @@ export const FeedPost = ({
   const media = useMemo(() => feedPostMedia(item, label), [item, label]);
   const stageRef = useRef<FeedPostStageHandle>(null);
   const work = item.target.type === "work";
-  const hasBody = work && excerpt !== "";
+  const catalogMeta = !work ? formatCatalogCardMeta(item) : "";
+  const catalogExcerpt = !work ? resolveCatalogCardExcerpt(item) : null;
+  const hasWorkBody = work && excerpt !== "";
+  const hasCatalogBody = !work && catalogExcerpt !== null;
+  const hasBody = hasWorkBody || hasCatalogBody;
   const expandable = hasBody && overflow;
   const openContent = (opener: HTMLElement) =>
     shell.openContent(item.target, opener);
@@ -110,7 +119,7 @@ export const FeedPost = ({
         controls: bodyId,
         onToggle: toggle,
       }
-    : work && hasBody
+    : hasWorkBody
       ? undefined
       : { kind: "detail", onOpen: openContent };
 
@@ -168,7 +177,7 @@ export const FeedPost = ({
           <span className={styles.postTitleText}>{item.title}</span>
         </button>
       </h3>
-    ) : work || excerpt === "" ? null : (
+    ) : work || hasCatalogBody || excerpt === "" ? null : (
       // The expand action is the control; the line itself is a larger target.
       <p
         className={styles.postSummary}
@@ -200,7 +209,12 @@ export const FeedPost = ({
         ) : null}
         {stage}
         {heading}
-        {hasBody ? (
+        {!work && catalogMeta !== "" ? (
+          <p className={styles.postMeta} data-feed-post-meta="">
+            {catalogMeta}
+          </p>
+        ) : null}
+        {hasWorkBody ? (
           <FeedPostBody
             expanded={expanded}
             id={bodyId}
@@ -208,6 +222,16 @@ export const FeedPost = ({
             onOverflowChange={setOverflow}
             onOpen={openFromBody}
             workId={item.target.id}
+          />
+        ) : hasCatalogBody ? (
+          <FeedPostCatalogBody
+            expanded={expanded}
+            id={bodyId}
+            isTranscription={catalogExcerpt.isTranscription}
+            label={label}
+            onOpen={openFromBody}
+            onOverflowChange={setOverflow}
+            text={catalogExcerpt.text}
           />
         ) : null}
         <FeedPostActions

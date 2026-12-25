@@ -1,3 +1,5 @@
+import { fixtureWorkCard } from "./support/author-views";
+import { fixtureQueuePage } from "./support/discover-queue";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -23,6 +25,17 @@ const conversationDialog = async (page: Page) =>
         : participant.displayName,
     exact: true,
   });
+const avatarId = `user-media-${"d".repeat(32)}`;
+const actorAvatar = {
+  id: avatarId,
+  src: `/api/community/media/${avatarId}`,
+  width: 1,
+  height: 1,
+};
+const avatarPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64",
+);
 const workId = `work-${"3".repeat(32)}`;
 const work = {
   id: workId,
@@ -62,6 +75,7 @@ async function fixture(
     history: Promise<void>;
     reads: string[];
   },
+  avatar: typeof actorAvatar | null = null,
 ) {
   // A signed-in browser carries its session cookie: a wide screen keeps the
   // deep link and waits for /me instead of browse-only (pc-browse-only-v1).
@@ -70,22 +84,32 @@ async function fixture(
   await addSessionCookie(page.context(), baseURL);
   const sends: string[] = [];
   await page.route("**/api/community/**", async (route) => {
-    const path = new URL(route.request().url()).pathname.replace(
-      "/api/community/",
-      "",
-    );
-    if (route.request().method() !== "GET") {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace("/api/community/", "");
+    if (
+      route.request().method() !== "GET" &&
+      !(route.request().method() === "POST" && path === "discover/queue")
+    ) {
       sends.push(path);
       return route.fulfill({ status: 400, json: { error: {} } });
     }
     delay?.reads.push(path);
     if (path === "me") return route.fulfill({ json: viewer });
+    if (path === `media/${avatarId}`)
+      return route.fulfill({ contentType: "image/png", body: avatarPng });
+    if (
+      path === `authors/${participant.id}` &&
+      url.searchParams.get("view") === "badge"
+    )
+      return route.fulfill({
+        json: { ...participant, avatar, following: false },
+      });
     if (path === `authors/${participant.id}`)
       return route.fulfill({
         json: {
           ...participant,
           bio: "合成私信导航回归资料。",
-          avatar: null,
+          avatar,
           isOwner: false,
           following: false,
           privacy: {
@@ -107,28 +131,43 @@ async function fixture(
     if (path === `works/${workId}`) return route.fulfill({ json: work });
     if (path === `authors/${participant.id}/works`)
       return route.fulfill({
-        json: { items: [work], total: 1, page: 1, pageSize: 12 },
-      });
-    if (path === "discover")
-      return route.fulfill({
         json: {
           items: [
-            {
-              target: { type: "work", id: workId },
-              title: "私信导航测试作品",
-              excerpt: "从作品详情打开作者主页，再发起私信。",
-              aliases: [],
-              kind: null,
-              authorId: participant.id,
-              firstPublishedAt: "2026-10-10T00:00:00.000Z",
-              media: null,
-            },
+            url.searchParams.get("view") === "cards"
+              ? fixtureWorkCard(work)
+              : work,
           ],
+          total: 1,
+          page: 1,
+          pageSize: 12,
+        },
+      });
+    if (path === "discover" || path === "discover/queue") {
+      const items = [
+        {
+          target: { type: "work", id: workId },
+          title: "私信导航测试作品",
+          excerpt: "从作品详情打开作者主页，再发起私信。",
+          aliases: [],
+          kind: null,
+          authorId: participant.id,
+          firstPublishedAt: "2026-10-10T00:00:00.000Z",
+          media: null,
+        },
+      ];
+      if (path === "discover/queue")
+        return route.fulfill({
+          json: fixtureQueuePage(items, route.request().postDataJSON()),
+        });
+      return route.fulfill({
+        json: {
+          items,
           sequence: "11111111-1111-4111-8111-111111111111",
           nextAfter: 1,
           hasMore: false,
         },
       });
+    }
     if (path === "messages/unread")
       return route.fulfill({ json: { unreadConversations: 0 } });
     if (path === `messages/with/${participant.id}`) {
@@ -368,5 +407,90 @@ for (const existing of [false, true]) {
       resolvePair();
       resolveHistory();
     }
+  });
+}
+
+for (const entry of ["list", "conversation"] as const) {
+  test(`the private message ${entry} avatar opens a work and restores its original view`, async ({
+    page,
+  }) => {
+    const sends = await fixture(page, true, undefined, actorAvatar);
+    await page.goto("/");
+    await expect(page.locator("[data-product-boot]")).toHaveCount(0);
+    await page.getByRole("button", { name: "打开消息", exact: true }).click();
+    const list = page.getByRole("dialog", { name: "消息", exact: true });
+    const row = list.locator(`[data-dm-row="${conversation.id}"]`);
+    const desktop =
+      (await page
+        .locator("[data-product-shell]")
+        .getAttribute("data-desktop")) === "true";
+    const session = page.locator(`[data-dm-conversation="${conversation.id}"]`);
+    const draft = "退出查看作品前保留的私信草稿";
+    await expect(row).toBeVisible();
+
+    if (entry === "conversation") {
+      await row
+        .getByRole("button", {
+          name: `打开与${participant.displayName}的私信`,
+          exact: true,
+        })
+        .click();
+      await expect(session).toBeVisible();
+      await session.getByRole("textbox", { name: "私信内容" }).fill(draft);
+    }
+    const avatarHost =
+      entry === "list"
+        ? row
+        : desktop
+          ? session
+          : await conversationDialog(page);
+    const avatarButton = avatarHost.getByRole("button", {
+      name: `查看${participant.displayName}的主页`,
+      exact: true,
+    });
+    const image = avatarButton.locator("img");
+    await expect(image).toHaveAttribute("src", actorAvatar.src);
+    await expect
+      .poll(() =>
+        image.evaluate((photo: HTMLImageElement) => photo.naturalWidth),
+      )
+      .toBe(1);
+    await avatarButton.click();
+
+    const profile = page.locator(`[data-author-profile="${participant.id}"]`);
+    const workButton = profile
+      .locator(`[data-content-id="${workId}"]`)
+      .getByRole("button", { name: `打开${work.title}`, exact: true });
+    await expect(workButton).toBeVisible();
+    await workButton.click();
+    const detail = page.locator('[data-detail-state="loaded"]');
+    await expect(detail).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`workId=${workId}`));
+    await expect(page.locator("dialog[open] [data-message-live]")).toHaveCount(
+      0,
+    );
+    await detail.getByRole("button", { name: "返回", exact: true }).click();
+    await expect(workButton).toBeVisible();
+    await expect(detail).toHaveCount(0);
+    await expect(page.locator("dialog[open] [data-message-live]")).toHaveCount(
+      0,
+    );
+    await profile.getByRole("button", { name: "返回", exact: true }).click();
+    await expect(profile).toHaveCount(0);
+
+    if (entry === "conversation") {
+      await expect(session).toBeVisible();
+      await expect(
+        session.getByRole("textbox", { name: "私信内容" }),
+      ).toHaveValue(draft);
+      await (
+        await conversationDialog(page)
+      )
+        .getByRole("button", { name: "返回", exact: true })
+        .click();
+    }
+    await expect(row).toBeVisible();
+    await expect(session).toHaveCount(0);
+    expect(sends).toEqual([]);
   });
 }

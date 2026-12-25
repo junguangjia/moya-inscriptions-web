@@ -155,6 +155,8 @@ const environment = {
   AGENT_AUTHORIZATION_ISSUER: "http://127.0.0.1:34741",
   AGENT_AUTHORIZATION_RESOURCE: "http://admin.localhost:3442/api/mcp",
   AGENT_AUTHORIZATION_CLIENTS: clients,
+  // The operator preset, the only one left, names the issuer's environment.
+  AGENT_AUTHORIZATION_ENVIRONMENT: "development",
   CMS_ENVIRONMENT: "development",
 } as unknown as NodeJS.ProcessEnv;
 

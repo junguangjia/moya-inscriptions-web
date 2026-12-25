@@ -567,6 +567,88 @@ export const registerPhase4DiscoveryTests = (
       expect(options.textAuthor.unknown).toBe(1);
       expect(options.calligrapher.unsupplied).toBe(1);
     });
+    it("keeps calligraphy choices separate and filters by metadata and alias before paging", async () => {
+      const ids = Array.from({ length: 5 }, () => id("catalog"));
+      const metadata = {
+        dynasty: { state: "VALUE", values: ["合成丙"] },
+        textAuthor: { state: "UNSUPPLIED", values: [] },
+        calligrapher: { state: "UNKNOWN", values: [] },
+        originalRegion: { state: "VALUE", values: ["不应公开的地区选项"] },
+        script: { state: "VALUE", values: ["合成行书", "合成草书"] },
+      };
+      await reads.query(
+        `INSERT INTO catalog_discovery VALUES
+           ($1,'calligraphy','合成帖一',ARRAY['检索别名'],'2026-03-02',$6::jsonb),
+           ($2,'calligraphy','合成帖二',ARRAY['检索别名'],'2026-03-01',$6::jsonb),
+           ($3,'calligraphy','其他帖',ARRAY['其他别名'],'2026-03-03',$6::jsonb),
+           ($4,'calligraphy','合成帖三',ARRAY['检索别名'],'2026-03-04',$7::jsonb),
+           ($5,'calligraphy','缺字段帖',ARRAY['检索别名'],'2026-03-05','{}'::jsonb)`,
+        [
+          ...ids,
+          JSON.stringify(metadata),
+          JSON.stringify({
+            ...metadata,
+            script: { state: "UNSUPPLIED", values: [] },
+          }),
+        ],
+      );
+      try {
+        const options = await discovery.filterOptions("calligraphy");
+        expect(options.dynasty.values).toEqual(["合成丙"]);
+        expect(options.script.values.sort()).toEqual(
+          ["合成行书", "合成草书"].sort(),
+        );
+        expect(options.script.unsupplied).toBe(1);
+        expect(options.originalRegion).toEqual({
+          values: [],
+          unknown: 0,
+          unsupplied: 0,
+        });
+        expect(options.calligrapher).toEqual({
+          values: [],
+          unknown: 4,
+          unsupplied: 0,
+        });
+        expect(options.textAuthor).toEqual({
+          values: [],
+          unknown: 0,
+          unsupplied: 4,
+        });
+        const legacy = await discovery.filterOptions();
+        expect(legacy.originalRegion.values).toEqual(["合成地区"]);
+        expect(legacy.dynasty.values).not.toContain("合成丙");
+        const query = discoveryQuerySchema.parse({
+          kind: "calligraphy",
+          pageSize: 1,
+          search: "检索别名",
+          filters: {
+            dynasty: ["合成丙"],
+            script: ["不存在", "合成行书"],
+            textAuthor: ["@unsupplied"],
+            calligrapher: ["@unknown"],
+          },
+        });
+        const first = await discovery.browse(null, query);
+        expect(first.items.map((item) => item.target.id)).toEqual([ids[0]]);
+        expect(first.hasMore).toBe(true);
+        const next = {
+          ...query,
+          sequence: first.sequence,
+          after: first.nextAfter,
+        };
+        const second = await discovery.browse(null, next);
+        expect(second.items.map((item) => item.target.id)).toEqual([ids[1]]);
+        expect(second.hasMore).toBe(false);
+        await expect(
+          discovery.browse(null, { ...next, search: "" }),
+        ).rejects.toBeInstanceOf(CommunityConflictError);
+      } finally {
+        await reads.query(
+          "DELETE FROM catalog_discovery WHERE catalog_id=ANY($1::text[])",
+          [ids],
+        );
+      }
+    });
     it("applies zero, finite and unlimited featured quantities without reordering an existing sequence", async () => {
       const membership = {
         requestId: randomUUID(),

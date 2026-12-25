@@ -10,6 +10,7 @@ const { inbox, author, client, shell } = vi.hoisted(() => ({
     activeTopicId: null as string | null,
     activeDestination: "home",
     navigatePrimary: vi.fn(),
+    openProfile: vi.fn(),
   },
   inbox: {
     page: {
@@ -47,7 +48,7 @@ const { inbox, author, client, shell } = vi.hoisted(() => ({
     sessionError: false,
     cache: new Map(),
   },
-  client: { locate: vi.fn(), card: vi.fn() },
+  client: { locate: vi.fn(), card: vi.fn(), badge: vi.fn(), people: vi.fn() },
 }));
 vi.mock("./notification-context", () => ({ useNotifications: () => inbox }));
 vi.mock("../authors/author-context", () => ({ useAuthors: () => author }));
@@ -85,6 +86,7 @@ vi.mock("../product-shell/product-shell", () => ({
   useProductShell: () => shell,
 }));
 import { LiveMessageTrigger } from "./live-message-center";
+import { resetAuthorBadges } from "../authors/author-badges";
 import type { DirectMessagePanelAdapter } from "./live-message-center";
 import local from "./notifications.module.css";
 (
@@ -101,11 +103,13 @@ const button = (name: string) =>
 const click = async (element: HTMLElement) => act(async () => element.click());
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetAuthorBadges();
   shell.activeContent = null;
   shell.activeProfile = null;
   shell.activeTopicId = null;
   shell.activeDestination = "home";
   window.history.replaceState({}, "", "/");
+  inbox.page.items.splice(1);
   item.reason = "comment";
   author.checking = false;
   author.sessionError = false;
@@ -115,6 +119,13 @@ beforeEach(async () => {
   inbox.read.mockResolvedValue(undefined);
   client.locate.mockResolvedValue({});
   client.card.mockResolvedValue({});
+  client.badge.mockResolvedValue({ avatar: null });
+  client.people.mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 20,
+  });
   node = document.createElement("div");
   document.body.append(node);
   root = createRoot(node);
@@ -126,6 +137,122 @@ afterEach(async () => {
   node.remove();
 });
 describe("Owner notification reading interactions", () => {
+  it.each([
+    { category: "赞和收藏", reason: "like" },
+    { category: "评论", reason: "comment" },
+    { category: "评论", reason: "reply" },
+    { category: "评论", reason: "mention" },
+  ])(
+    "uses the public profile thumbnail for $reason actors and deduplicates reads",
+    async ({ category, reason }) => {
+      const actor = item.actors[0]!;
+      const original = "/api/community/media/user-media-example";
+      const thumbnail = `${original}/avatar-128`;
+      item.reason = reason;
+      inbox.page.items.push({ ...item, id: "notification-same-actor" });
+      inbox.page.items.push({
+        ...item,
+        id: "notification-unavailable",
+        available: false,
+        actors: [{ id: "unavailable-actor", displayName: "不可用" }],
+      });
+      client.badge.mockResolvedValue({
+        avatar: { src: original, renditions: [{ src: thumbnail, width: 128 }] },
+      });
+
+      expect(client.badge).not.toHaveBeenCalled();
+      await click(button(category));
+      if (reason === "mention") await click(button("提到我"));
+
+      expect(client.badge).toHaveBeenCalledExactlyOnceWith(actor.id);
+      expect(node.querySelectorAll(`img[src="${thumbnail}"]`)).toHaveLength(2);
+
+      const avatar = button(`打开${actor.displayName}的主页`);
+      const photo = avatar.querySelector("img")!;
+      await act(async () => photo.dispatchEvent(new Event("error")));
+      expect(avatar.querySelector("img")).toBeNull();
+      expect(avatar.textContent).toBe("书");
+    },
+  );
+
+  it("keeps the actor initial when the public profile has no avatar", async () => {
+    item.reason = "like";
+    await click(button("赞和收藏"));
+
+    const avatar = button(`打开${item.actors[0]!.displayName}的主页`);
+    expect(avatar.querySelector("img")).toBeNull();
+    expect(avatar.textContent).toBe("书");
+  });
+
+  it("uses the fans response for photos and returns to the same fans page from a profile's work", async () => {
+    const first = {
+      id: "fan-first",
+      displayName: "第一页粉丝",
+      handle: "fan-first",
+      avatar: null,
+    };
+    const photo = "/api/community/media/user-media-fan";
+    const second = {
+      id: "fan-second",
+      displayName: "第二页粉丝",
+      handle: "fan-second",
+      avatar: { src: photo },
+    };
+    client.people.mockImplementation(async (_id, _list, page) => ({
+      items: [page === 1 ? first : second],
+      total: 2,
+      page,
+      pageSize: 1,
+    }));
+
+    await click(button("粉丝"));
+    await click(button("下一页"));
+    const secondFan = node
+      .querySelector<HTMLButtonElement>(`img[src="${photo}"]`)!
+      .closest("button")!;
+    expect(secondFan.textContent).toContain(second.displayName);
+    expect(client.badge).not.toHaveBeenCalled();
+    await click(secondFan);
+    await click(node.querySelector<HTMLButtonElement>("[data-close]")!);
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(shell.openProfile).toHaveBeenCalledWith(
+      second.id,
+      expect.any(HTMLElement),
+    );
+
+    shell.activeProfile = { entryId: "fan-profile" };
+    await act(async () => root.render(<LiveMessageTrigger />));
+    shell.activeProfile = null;
+    shell.activeContent = { type: "work", id: "fan-work" };
+    await act(async () => root.render(<LiveMessageTrigger />));
+    expect(node.querySelector('[role="dialog"]')).toBeNull();
+    shell.activeProfile = { entryId: "fan-profile" };
+    shell.activeContent = null;
+    await act(async () => root.render(<LiveMessageTrigger />));
+    shell.activeProfile = null;
+    await act(async () => root.render(<LiveMessageTrigger />));
+
+    expect(client.people).toHaveBeenLastCalledWith(
+      author.viewer.id,
+      "followers",
+      2,
+    );
+    expect(node.querySelector(`img[src="${photo}"]`)).not.toBeNull();
+    await click(node.querySelector<HTMLButtonElement>("[data-back]")!);
+    await click(button("粉丝"));
+    expect(client.people).toHaveBeenLastCalledWith(
+      author.viewer.id,
+      "followers",
+      1,
+    );
+    expect(node.textContent).toContain(first.displayName);
+    expect(node.querySelector(`img[src="${photo}"]`)).toBeNull();
+  });
+
   it.each(["评论", "赞和收藏"])(
     "enters %s once and refreshes through its current category visit",
     async (category) => {
@@ -297,8 +424,14 @@ describe("Owner notification reading interactions", () => {
       shell.activeProfile = null;
       if (overlay === "detail")
         shell.activeContent = { type: "work", id: "work-example" };
-      else if (overlay === "topic") shell.activeTopicId = "article-example";
-      else shell.activeProfile = { entryId: "earlier-profile-entry" };
+      else if (overlay === "topic") {
+        shell.activeTopicId = "article-example";
+        window.history.replaceState(
+          { kind: "topic", topicId: shell.activeTopicId },
+          "",
+          "/",
+        );
+      } else shell.activeProfile = { entryId: "earlier-profile-entry" };
       await act(async () => root.render(tree()));
       expect(back).toHaveBeenCalledOnce();
       expect(node.querySelector('[role="dialog"]')).toBeNull();
@@ -526,6 +659,20 @@ describe("Owner notification reading interactions", () => {
       expect(mounts).toBe(1);
     },
   );
+  it("shows only followers, reactions, and comments in the message categories bar without a reporting shortcut", async () => {
+    await click(button("打开消息"));
+    const nav = node.querySelector('nav[aria-label="消息分类"]');
+    expect(nav).not.toBeNull();
+    const kinds = [...nav!.querySelectorAll("[data-kind]")].map((element) =>
+      element.getAttribute("data-kind"),
+    );
+    expect(kinds).toEqual(["followers", "reactions", "comments"]);
+    const labels = [...nav!.querySelectorAll("button")].map((element) =>
+      element.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual(["粉丝", "赞和收藏", "评论，1 条未读动态"]);
+    expect(button("举报与系统通知")).toBeUndefined();
+  });
   it("still shows the account states while no account is confirmed", async () => {
     const viewer = author.viewer;
     author.viewer = null as unknown as typeof viewer;

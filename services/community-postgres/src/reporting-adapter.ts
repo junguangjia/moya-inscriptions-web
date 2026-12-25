@@ -40,7 +40,8 @@ import type {
 } from "@moya/contracts/internal/community-operator";
 import type { Pool, PoolClient } from "pg";
 import { asCommunityOperationError } from "./availability.js";
-import { reportIsSelfOnlySql } from "./self-only.js";
+import { OPERATOR_SOURCES, slotAfter } from "./operator-filters.js";
+import { reportAsksOfOwnProfileSql, reportIsSelfOnlySql } from "./self-only.js";
 import {
   beginWorkPublicationSync,
   syncWorkHolds,
@@ -52,36 +53,11 @@ import type { PublicationSyncOptions } from "./publishing/publication-sync.js";
 const opaque = (prefix: string) =>
   `${prefix}-${randomUUID().replaceAll("-", "")}`;
 
-/** The queue's filters, on `community.report_cases c`, and their values from `$1`. */
-export const operatorReportFilter = {
-  sql: `($1::text IS NULL OR c.status=$1)
-    AND ($2::boolean IS NULL OR c.urgent=$2)
-    AND ($3::boolean IS NULL OR c.status<>'resolved')
-    AND ($4::text IS NULL OR c.target_type=$4)
-    AND ($5::text IS NULL OR c.target_id=$5)
-    AND ($6::text IS NULL OR c.affected_user_id=$6)
-    AND ($7::text IS NULL OR c.reporter_id=$7)`,
-  values: (q: Omit<OperatorReportQuery, "page" | "pageSize">): unknown[] => [
-    q.status ?? null,
-    q.urgent === undefined ? null : q.urgent === "true",
-    q.unresolved === undefined ? null : true,
-    q.targetType ?? null,
-    q.targetId ?? null,
-    q.affectedUserId ?? null,
-    q.reporterId ?? null,
-  ],
-  /**
-   * An owner-only row shows its id, kind and status and no more, so it stays only
-   * under a filter on what it shows. Anything else would read its target, its people
-   * or its urgency back by counting.
-   */
-  namesWithheld: (q: Omit<OperatorReportQuery, "page" | "pageSize">): boolean =>
-    q.urgent !== undefined ||
-    q.targetType !== undefined ||
-    q.targetId !== undefined ||
-    q.affectedUserId !== undefined ||
-    q.reporterId !== undefined,
-};
+/** The queue's filter, which the Owner's list, the AI's and the count all read. */
+const reports = OPERATOR_SOURCES.reports;
+/** The AI's list of the queue, which leaves out what only the Owner reviews. */
+const AI_READ = { withholdSelfOnly: true } as const;
+
 const publicEvidence = (
   e: ReportingEvidenceRecord,
 ): CommunityReportEvidence => ({
@@ -523,17 +499,26 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
         : null;
     }
     if (target.type === "thread") {
+      // contextual-publish-entry-v1: a member's Thread names its proposer as
+      // the affected user while the account is active, so warn, restrict and
+      // suspend apply as for Works. The snapshot never carries the proposer,
+      // and no block check runs: no public surface names a proposer, so a
+      // refusal must not reveal one.
       const t = (
-        await db.query<{ title: string; description: string }>(
-          "SELECT title,description FROM community.threads WHERE id=$1 AND hidden_at IS NULL FOR SHARE",
+        await db.query<{
+          title: string;
+          description: string;
+          proposer_id: string | null;
+        }>(
+          "SELECT t.title,t.description,CASE WHEN pu.status='active' THEN t.proposer_id END AS proposer_id FROM community.threads t LEFT JOIN community.public_users pu ON pu.id=t.proposer_id WHERE t.id=$1 AND t.hidden_at IS NULL FOR SHARE OF t",
           [id],
         )
       ).rows[0];
       return t
         ? {
             canonicalPath: `/?topic=${encodeURIComponent(id)}`,
-            affectedUserId: null,
-            snapshot: t,
+            affectedUserId: t.proposer_id,
+            snapshot: { title: t.title, description: t.description },
           }
         : null;
     }
@@ -1098,17 +1083,18 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
     });
   }
   async operatorList(q: OperatorReportQuery) {
+    const queue = `${reports.from} ${reports.where(q)}`;
     return this.tx(async (db) => {
-      const args = operatorReportFilter.values(q);
+      const args = reports.values(q);
       const rows = (
         await db.query<CaseRow>(
-          `SELECT c.* FROM community.report_cases c WHERE ${operatorReportFilter.sql} ORDER BY c.urgent DESC,c.created_at,c.id LIMIT $8 OFFSET $9`,
+          `SELECT c.* ${queue} ORDER BY c.urgent DESC,c.created_at,c.id LIMIT ${slotAfter(args, 1)} OFFSET ${slotAfter(args, 2)}`,
           [...args, q.pageSize, (q.page - 1) * q.pageSize],
         )
       ).rows;
       const total = (
         await db.query<{ n: number }>(
-          `SELECT count(*)::integer n FROM community.report_cases c WHERE ${operatorReportFilter.sql}`,
+          `SELECT count(*)::integer n ${queue}`,
           args,
         )
       ).rows[0]!.n;
@@ -1126,36 +1112,41 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
   /** Reads no text for an owner-only case, so none of it can reach a model. */
   private async aiAnswer(
     db: PoolClient,
-    row: CaseRow & { readonly owner_only: boolean },
+    row: CaseRow & {
+      readonly owner_only: boolean;
+      readonly owner_decides: boolean;
+    },
   ): Promise<OperatorReportAiAnswer> {
-    return row.owner_only
-      ? {
-          id: row.id,
-          kind: row.kind,
-          status: row.status,
-          ownerOnly: true,
-          code: SELF_ONLY_OWNER_REVIEW,
-        }
-      : projectReportForAi(await this.operatorDto(db, row));
+    if (row.owner_only)
+      return {
+        id: row.id,
+        kind: row.kind,
+        status: row.status,
+        ownerOnly: true,
+        code: SELF_ONLY_OWNER_REVIEW,
+      };
+    const report = projectReportForAi(await this.operatorDto(db, row));
+    // A person's own request: AI reads it, and no action on it is AI's to take.
+    return row.owner_decides ? { ...report, allowedActions: [] } : report;
   }
   async operatorListForAi(
     q: OperatorReportQuery,
   ): Promise<OperatorReportAiPage> {
-    const leavesOut = operatorReportFilter.namesWithheld(q);
-    const where =
-      operatorReportFilter.sql +
-      (leavesOut ? ` AND NOT ${reportIsSelfOnlySql("c")}` : "");
+    const leavesOut = reports.withholds(q);
+    const queue = `${reports.from} ${reports.where(q, AI_READ)}`;
     return this.tx(async (db) => {
-      const args = operatorReportFilter.values(q);
+      const args = reports.values(q);
       const rows = (
-        await db.query<CaseRow & { owner_only: boolean }>(
-          `SELECT c.*,${reportIsSelfOnlySql("c")} AS owner_only FROM community.report_cases c WHERE ${where} ORDER BY c.urgent DESC,c.created_at,c.id LIMIT $8 OFFSET $9`,
+        await db.query<
+          CaseRow & { owner_only: boolean; owner_decides: boolean }
+        >(
+          `SELECT c.*,${reportIsSelfOnlySql("c")} AS owner_only,${reportAsksOfOwnProfileSql("c")} AS owner_decides ${queue} ORDER BY c.urgent DESC,c.created_at,c.id LIMIT ${slotAfter(args, 1)} OFFSET ${slotAfter(args, 2)}`,
           [...args, q.pageSize, (q.page - 1) * q.pageSize],
         )
       ).rows;
       const total = (
         await db.query<{ n: number }>(
-          `SELECT count(*)::integer n FROM community.report_cases c WHERE ${where}`,
+          `SELECT count(*)::integer n ${queue}`,
           args,
         )
       ).rows[0]!.n;
@@ -1171,8 +1162,10 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
   async operatorReadForAi(id: string): Promise<OperatorReportAiAnswer> {
     return this.tx(async (db) => {
       const row = (
-        await db.query<CaseRow & { owner_only: boolean }>(
-          `SELECT c.*,${reportIsSelfOnlySql("c")} AS owner_only FROM community.report_cases c WHERE c.id=$1`,
+        await db.query<
+          CaseRow & { owner_only: boolean; owner_decides: boolean }
+        >(
+          `SELECT c.*,${reportIsSelfOnlySql("c")} AS owner_only,${reportAsksOfOwnProfileSql("c")} AS owner_decides FROM community.report_cases c WHERE c.id=$1`,
           [id],
         )
       ).rows[0];
@@ -1239,7 +1232,9 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
       if (!allowed.includes(c.action))
         throw new CommunityInputError("Action is unavailable for this target");
       const dId = opaque("report-decision");
-      const key = officialHide ? null : await this.restrict(db, row, c.action);
+      const key = officialHide
+        ? null
+        : await this.restrict(db, row, c.action, operator);
       await db.query(
         "INSERT INTO community.report_decisions(id,case_id,action,reason,operator_label,restriction_key) VALUES($1,$2,$3,$4,$5,$6)",
         [dId, id, c.action, reason, operator, key],
@@ -1312,7 +1307,8 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
           "UPDATE community.report_decisions SET reversed_at=CURRENT_TIMESTAMP,review_reason=$2,appeal_status=CASE WHEN appeal_text IS NULL THEN NULL ELSE 'overturned' END WHERE id=$1",
           [d.id, reason],
         );
-        if (d.restriction_key) await this.release(db, d.restriction_key);
+        if (d.restriction_key)
+          await this.release(db, d.restriction_key, operator);
       } else
         await db.query(
           "UPDATE community.report_decisions SET review_reason=$2,appeal_status=CASE WHEN appeal_text IS NULL THEN NULL ELSE 'upheld' END WHERE id=$1",
@@ -1707,7 +1703,12 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
         ? "reporting_thread_revision"
         : "reporting_revision";
   }
-  private async writeSubject(db: PoolClient, s: Subject, state: unknown) {
+  private async writeSubject(
+    db: PoolClient,
+    s: Subject,
+    state: unknown,
+    operator: string,
+  ) {
     const now = new Date();
     const sync =
       s.kind === "work"
@@ -1719,9 +1720,10 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
               this.options.publication,
             )
           : null;
+    const moderated = s.kind === "comment" || s.kind === "reply";
     await db.query(
-      `UPDATE ${s.table} SET ${s.column}=$2${s.kind === "work" || s.kind === "article" ? ",version=version+1,updated_at=CURRENT_TIMESTAMP" : ""}${s.kind === "comment" || s.kind === "reply" ? ",moderated_at=CURRENT_TIMESTAMP,moderated_by='owner'" : ""} WHERE id=$1`,
-      [s.id, state],
+      `UPDATE ${s.table} SET ${s.column}=$2${s.kind === "work" || s.kind === "article" ? ",version=version+1,updated_at=CURRENT_TIMESTAMP" : ""}${moderated ? ",moderated_at=CURRENT_TIMESTAMP,moderated_by=$3" : ""} WHERE id=$1`,
+      moderated ? [s.id, state, operator] : [s.id, state],
     );
     if (s.kind === "user_status") {
       if (state === "suspended")
@@ -1747,6 +1749,7 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
     db: PoolClient,
     row: CaseRow,
     action: CommunityReportAction,
+    operator: string,
   ): Promise<string | null> {
     const s = this.subject(row, action);
     if (!s) return null;
@@ -1775,7 +1778,7 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
     if (s.kind === "user_status" && state.state === "deleted")
       throw new CommunityConflictError("A deleted account cannot be suspended");
     if (s.kind === "thread" ? state.state === null : state.state !== s.hidden)
-      await this.writeSubject(db, s, s.hidden);
+      await this.writeSubject(db, s, s.hidden, operator);
     const after = (
       await db.query<{ revision: string }>(
         `SELECT ${this.revisionColumn(s)}::text AS revision FROM ${s.table} WHERE id=$1`,
@@ -1794,7 +1797,7 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
     );
     return key;
   }
-  private async release(db: PoolClient, key: string) {
+  private async release(db: PoolClient, key: string, operator: string) {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
       key,
     ]);
@@ -1828,7 +1831,7 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
     ).rows[0];
     // A later independent moderation or author deletion invalidates restoration.
     if (current?.revision === String(h.applied_revision))
-      await this.writeSubject(db, s, h.prior_state.value);
+      await this.writeSubject(db, s, h.prior_state.value, operator);
     await db.query(
       "DELETE FROM community.report_restriction_heads WHERE restriction_key=$1",
       [key],

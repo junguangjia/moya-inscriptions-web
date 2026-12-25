@@ -668,6 +668,10 @@ describe("the probe storage", () => {
       bucket: BUCKET,
       accessKeyId: "synthetic-access-key",
       secretAccessKey: "synthetic-secret-key",
+      signingCredentials: {
+        accessKeyId: "synthetic-upload-access-key",
+        secretAccessKey: "synthetic-upload-secret-key",
+      },
     });
   const key = (label: string) =>
     stagingKeyFor(createHash("sha256").update(label).digest("hex"));
@@ -831,6 +835,8 @@ describe("the Owner-run probe CLI", () => {
     CMS_COS_BUCKET: BUCKET,
     CMS_COS_ACCESS_KEY_ID: "SYNTHETICPROBEKEY",
     CMS_COS_SECRET_ACCESS_KEY: "synthetic-probe-secret-key",
+    CMS_CATALOG_INGEST_SIGNER_ACCESS_KEY_ID: "SYNTHETICUPLOADKEY",
+    CMS_CATALOG_INGEST_SIGNER_SECRET_ACCESS_KEY: "synthetic-upload-secret-key",
     CMS_CATALOG_INGEST_UPLOAD_ENDPOINT: "https://cos.upload.example.invalid",
   };
   const directories: string[] = [];

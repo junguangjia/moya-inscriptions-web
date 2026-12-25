@@ -162,8 +162,11 @@ be unified (Owner decision J-1).
 
 1. Single App-role model for a future Production promotion of Phase 4 and
    publishing surfaces (A5).
-2. A bound on discovery materialization for anonymous first-page requests
-   (per-viewer reuse window, rate limit or keyset snapshot) (C-4).
+2. A bound on discovery materialization for anonymous first-page requests (C-4).
+   For the personal Discover POST, Issue #445 resolves this with a 240-row
+   undelivered window and serving, refill and cleanup write budgets. The
+   original GET still materializes its sequence. A real-client-address rate
+   limit remains a release consideration.
 3. Order inside the automatic recommendation tier: publication recency or the
    present opaque-id order (C-5/H-4).
 4. Whether a self→public toggle under direct publication may re-approve a
@@ -205,7 +208,7 @@ invariants only, not every possible one.
 ### 6.2 What this hardening checkpoint changes on an active database
 
 Separate from any later agent-administration schema (Phase B, recorded in
-`agent-admin-v1.md` when it exists; not part of these plans):
+`agent-admin-v1.md`, retired on 2026-11-29; not part of these plans):
 
 - Forward community migrations `20260916010000_community_access_indexes.sql`
   (three indexes on `follows`, `publishing_jobs`, `discovery_sequences`) and

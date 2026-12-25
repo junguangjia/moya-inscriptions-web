@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -117,6 +118,8 @@ const restoreFailure = (error: unknown) =>
     : errorMessage("RESTORE_OUTCOME_UNKNOWN");
 
 export const OwnerWorkflowClient = () => {
+  // A reviewer reads both tabs; approve-batch and restore-draft stay unoffered.
+  const readOnly = useReadOnly();
   const [data, setData] = useState<OwnerDraftPage | null>(null);
   const [selected, setSelected] = useState<OwnerDraftSummary[]>([]);
   const [automationId, setAutomationId] = useState("");
@@ -232,7 +235,9 @@ export const OwnerWorkflowClient = () => {
               {workspacePageLabel("/admin/editorial-workflow")}
             </h1>
             <p className={styles.lead}>
-              核对记录变更，批准指定账号执行当前版本。
+              {readOnly
+                ? "查看记录变更与版本历史。"
+                : "核对记录变更，批准指定账号执行当前版本。"}
             </p>
           </div>
           <Button
@@ -257,7 +262,7 @@ export const OwnerWorkflowClient = () => {
           {(
             [
               ["approval", "批量审核"],
-              ["history", "版本恢复"],
+              ["history", readOnly ? "版本历史" : "版本恢复"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -304,7 +309,13 @@ export const OwnerWorkflowClient = () => {
         <section
           id="owner-workflow-content"
           role="tabpanel"
-          aria-label={mode === "approval" ? "批量审核" : "版本恢复"}
+          aria-label={
+            mode === "approval"
+              ? "批量审核"
+              : readOnly
+                ? "版本历史"
+                : "版本恢复"
+          }
         >
           <div className={styles.summaryLine}>
             <p>
@@ -313,14 +324,18 @@ export const OwnerWorkflowClient = () => {
                 : "正在读取记录…"}
             </p>
             {mode === "history" && (
-              <span>选择记录，查看可恢复的历史版本。</span>
+              <span>
+                {readOnly
+                  ? "选择记录，查看历史版本。"
+                  : "选择记录，查看可恢复的历史版本。"}
+              </span>
             )}
           </div>
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  {mode === "approval" && (
+                  {mode === "approval" && !readOnly && (
                     <th scope="col">
                       <input
                         type="checkbox"
@@ -342,7 +357,7 @@ export const OwnerWorkflowClient = () => {
               <tbody>
                 {data?.docs.map((row) => (
                   <tr key={row.id}>
-                    {mode === "approval" && (
+                    {mode === "approval" && !readOnly && (
                       <td>
                         <input
                           type="checkbox"
@@ -440,7 +455,7 @@ export const OwnerWorkflowClient = () => {
             </Button>
           </div>
         </section>
-        {mode === "approval" && (
+        {mode === "approval" && !readOnly && (
           <fieldset className={styles.fieldset} disabled={busy}>
             <legend>批准所选版本</legend>
             <label className={styles.reportField}>
@@ -503,7 +518,7 @@ export const OwnerWorkflowClient = () => {
         )}
         {mode === "history" && history && (
           <fieldset className={styles.fieldset} disabled={busy}>
-            <legend>恢复为新草稿</legend>
+            <legend>{readOnly ? "版本历史" : "恢复为新草稿"}</legend>
             <p>
               <Link href={`/admin/collections/catalogs/${history.id}`}>
                 {data?.docs.find(({ id }) => id === history.id)?.title ??
@@ -511,25 +526,48 @@ export const OwnerWorkflowClient = () => {
               </Link>{" "}
               · 当前版本 {history.currentRevision}
             </p>
-            <p className={styles.secondary}>
-              恢复后生成新草稿，审核后可另行发布。
-            </p>
-            <label className={styles.reportField}>
-              历史版本
-              <select
-                value={versionId}
-                onChange={(event) => setVersionId(event.target.value)}
-              >
-                <option value="">请选择版本</option>
-                {history.docs.map((version) => (
-                  <option key={version.id} value={version.id}>
-                    版本 {version.revision} · {version.title ?? "未填写标题"} ·{" "}
-                    {version.status === "published" ? "已发布" : "草稿"} ·{" "}
-                    {version.createdAt}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!readOnly && (
+              <p className={styles.secondary}>
+                恢复后生成新草稿，审核后可另行发布。
+              </p>
+            )}
+            {readOnly ? (
+              // Nothing follows a pick for a reviewer, so the versions are a list.
+              <div className={styles.reportField}>
+                <span>历史版本</span>
+                {history.docs.length > 0 ? (
+                  <ol>
+                    {history.docs.map((version) => (
+                      <li key={version.id}>
+                        版本 {version.revision} ·{" "}
+                        {version.title ?? "未填写标题"} ·{" "}
+                        {version.status === "published" ? "已发布" : "草稿"} ·{" "}
+                        {version.createdAt}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className={styles.secondary}>暂无历史版本。</p>
+                )}
+              </div>
+            ) : (
+              <label className={styles.reportField}>
+                历史版本
+                <select
+                  value={versionId}
+                  onChange={(event) => setVersionId(event.target.value)}
+                >
+                  <option value="">请选择版本</option>
+                  {history.docs.map((version) => (
+                    <option key={version.id} value={version.id}>
+                      版本 {version.revision} · {version.title ?? "未填写标题"}{" "}
+                      · {version.status === "published" ? "已发布" : "草稿"} ·{" "}
+                      {version.createdAt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className={styles.pager}>
               <span>
                 第 {history.page} / {Math.max(1, history.totalPages)} 页
@@ -550,12 +588,14 @@ export const OwnerWorkflowClient = () => {
               </Button>
             </div>
             <div className={styles.actions}>
-              <Button
-                disabled={busy || !versionId}
-                onClick={() => void restore()}
-              >
-                恢复为新草稿
-              </Button>
+              {!readOnly && (
+                <Button
+                  disabled={busy || !versionId}
+                  onClick={() => void restore()}
+                >
+                  恢复为新草稿
+                </Button>
+              )}
               <Button
                 buttonStyle="secondary"
                 onClick={() => {

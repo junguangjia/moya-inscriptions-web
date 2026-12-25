@@ -6,6 +6,7 @@ import {
   type PayloadRequest,
 } from "payload";
 import {
+  CATALOG_INGEST_DEADLINE_MS,
   CATALOG_ORIGINAL_MAX_BYTES,
   editorialMediaIngestAbandonResultSchema,
   editorialMediaIngestCompleteResultSchema,
@@ -15,8 +16,11 @@ import {
   editorialMediaIngestVerifyRequestSchema,
   editorialMediaIngestVerifyResultSchema,
   editorialRegisteredMediaSchema,
+  type EditorialMediaIngestAbandonResult,
   type EditorialMediaIngestCompleteResult,
   type EditorialMediaIngestStart,
+  type EditorialMediaIngestStartResult,
+  type EditorialMediaIngestVerifyResult,
   type EditorialRegisteredMedia,
 } from "@moya/contracts/internal/editorial";
 import {
@@ -71,10 +75,14 @@ import {
  * routes exist only with CMS_CATALOG_INGEST=on, and nothing is built until
  * the first request. Ingest is stateless: ids are HMAC-derived and the
  * budgets and mutexes live in this single Admin process.
+ *
+ * catalog-intake-upload-v1 (#454): the four operations are one CatalogIngest,
+ * which the REST routes and the Admin MCP media.ingest_* ops both call, so the
+ * two share one set of budgets, mutexes and outstanding ingests.
  */
 
 /** Inside nginx's 60 s proxy_read_timeout; the client retries an uncertain reply. */
-const DEADLINE_MS = 45_000;
+const DEADLINE_MS = CATALOG_INGEST_DEADLINE_MS;
 const MAX_RUNNING = 2;
 const MAX_IN_FLIGHT = MAX_RUNNING + 8;
 const MAX_OUTSTANDING = 32;
@@ -613,6 +621,40 @@ type Context = Readonly<{
 }>;
 
 /**
+ * The four ingest operations of one composed route set, on an authenticated
+ * request and a parsed body. Each answers what its REST route answers in
+ * `result`, and throws what that route turns into its refusal. Authorization
+ * is each operation's own (canEditCatalog, the verify scope), as on REST; a
+ * caller that narrows it further, as Admin MCP does, refuses first.
+ */
+export interface CatalogIngest {
+  start(
+    req: PayloadRequest,
+    intent: EditorialMediaIngestStart,
+  ): Promise<EditorialMediaIngestStartResult>;
+  complete(
+    req: PayloadRequest,
+    intent: EditorialMediaIngestStart,
+  ): Promise<EditorialMediaIngestCompleteResult>;
+  abandon(
+    req: PayloadRequest,
+    intent: EditorialMediaIngestStart,
+  ): Promise<EditorialMediaIngestAbandonResult>;
+  verify(
+    req: PayloadRequest,
+    mediaId: string,
+  ): Promise<EditorialMediaIngestVerifyResult>;
+}
+
+/**
+ * Where each composed REST route carries its CatalogIngest, in Payload's
+ * `custom`: Admin MCP reads it from the configuration's own start route
+ * (admin-mcp/ops/ingest.ts), so it exists exactly when CMS_CATALOG_INGEST=on
+ * composed the routes, and REST and MCP share one process's budgets.
+ */
+export const CATALOG_INGEST_CARRIER = "catalogIngest";
+
+/**
  * The Catalog ingest routes. payload.config.ts composes them only with
  * CMS_CATALOG_INGEST=on; the dev-only PUT route is added only for the
  * Development store. Settings and clients are read on the first request.
@@ -916,48 +958,11 @@ export function createCatalogIngestEndpoints(options: {
     return outcome;
   }
 
-  const endpoint = (
-    route: string,
-    operation: (req: PayloadRequest, context: Context) => Promise<unknown>,
-  ): Endpoint => ({
-    path: `/editorial/media-ingest/${route}`,
-    method: "post",
-    handler: async (req) => {
-      try {
-        // Authenticate before reading a body or building a client.
-        requireActor(req);
-        return Response.json(
-          { ok: true, result: await operation(req, ready(req)) },
-          { headers: PRIVATE_HEADERS },
-        );
-      } catch (error) {
-        const safeError =
-          error instanceof Forbidden
-            ? // A scoped read the actor's Catalog scope does not allow.
-              new EditorialError("INGEST_FORBIDDEN", 403)
-            : error instanceof APIError &&
-                !(error instanceof EditorialError) &&
-                nativeMediaCodes.has(error.message)
-              ? new EditorialError(error.message, error.status)
-              : error;
-        if (!(safeError instanceof EditorialError))
-          req.payload.logger.error({
-            category: "EDITORIAL_MEDIA_INGEST_FAILED",
-          });
-        return Response.json(safeEditorialFailure(safeError), {
-          status: safeError instanceof EditorialError ? safeError.status : 500,
-          headers: PRIVATE_HEADERS,
-        });
-      }
-    },
-  });
-
-  const routes: Endpoint[] = [
-    endpoint("start", async (req, context) => {
-      const intent = parse(
-        editorialMediaIngestStartSchema,
-        await readJson(req),
-      );
+  // The four operations, shared by the REST routes below and Admin MCP. Each
+  // reads its settings on first use, exactly as a route did.
+  const ingest: CatalogIngest = {
+    async start(req, intent) {
+      const context = ready(req);
       const actorId = String(requireActor(req).id);
       if (!canEditCatalog(req, intent.catalogId)) fail("INGEST_FORBIDDEN", 403);
       const media = await registered(req, intent);
@@ -986,12 +991,9 @@ export function createCatalogIngestEndpoints(options: {
           expiresAt: upload.expiresAt.toISOString(),
         },
       });
-    }),
-    endpoint("complete", async (req, context) => {
-      const { intent } = parse(
-        editorialMediaIngestRequestSchema,
-        await readJson(req),
-      );
+    },
+    async complete(req, intent) {
+      const context = ready(req);
       const actorId = String(requireActor(req).id);
       if (!canEditCatalog(req, intent.catalogId)) fail("INGEST_FORBIDDEN", 403);
       const ingestId = ingestIdFor(context.ingestKey, actorId, intent);
@@ -1016,12 +1018,9 @@ export function createCatalogIngestEndpoints(options: {
       } finally {
         deadline.dispose();
       }
-    }),
-    endpoint("abandon", async (req, context) => {
-      const { intent } = parse(
-        editorialMediaIngestRequestSchema,
-        await readJson(req),
-      );
+    },
+    async abandon(req, intent) {
+      const context = ready(req);
       const actorId = String(requireActor(req).id);
       if (!canEditCatalog(req, intent.catalogId)) fail("INGEST_FORBIDDEN", 403);
       // Only the caller's own derived key; never during another holder's
@@ -1060,12 +1059,9 @@ export function createCatalogIngestEndpoints(options: {
         ingestId,
         state: staged ? "abandoned" : "absent",
       });
-    }),
-    endpoint("verify", async (req, context) => {
-      const { mediaId } = parse(
-        editorialMediaIngestVerifyRequestSchema,
-        await readJson(req),
-      );
+    },
+    async verify(req, mediaId) {
+      const context = ready(req);
       const actorId = String(requireActor(req).id);
       // An automation actor without a Catalog scope reads no media at all.
       if (!actsAsOwner(req) && catalogScope(req).length === 0)
@@ -1142,7 +1138,73 @@ export function createCatalogIngestEndpoints(options: {
       } finally {
         deadline.dispose();
       }
-    }),
+    },
+  };
+
+  const endpoint = (
+    route: string,
+    operation: (req: PayloadRequest) => Promise<unknown>,
+  ): Endpoint => ({
+    path: `/editorial/media-ingest/${route}`,
+    method: "post",
+    custom: { [CATALOG_INGEST_CARRIER]: ingest },
+    handler: async (req) => {
+      try {
+        // Authenticate before reading a body or building a client.
+        requireActor(req);
+        ready(req);
+        return Response.json(
+          { ok: true, result: await operation(req) },
+          { headers: PRIVATE_HEADERS },
+        );
+      } catch (error) {
+        const safeError =
+          error instanceof Forbidden
+            ? // A scoped read the actor's Catalog scope does not allow.
+              new EditorialError("INGEST_FORBIDDEN", 403)
+            : error instanceof APIError &&
+                !(error instanceof EditorialError) &&
+                nativeMediaCodes.has(error.message)
+              ? new EditorialError(error.message, error.status)
+              : error;
+        if (!(safeError instanceof EditorialError))
+          req.payload.logger.error({
+            category: "EDITORIAL_MEDIA_INGEST_FAILED",
+          });
+        return Response.json(safeEditorialFailure(safeError), {
+          status: safeError instanceof EditorialError ? safeError.status : 500,
+          headers: PRIVATE_HEADERS,
+        });
+      }
+    },
+  });
+
+  const routes: Endpoint[] = [
+    endpoint("start", async (req) =>
+      ingest.start(
+        req,
+        parse(editorialMediaIngestStartSchema, await readJson(req)),
+      ),
+    ),
+    endpoint("complete", async (req) =>
+      ingest.complete(
+        req,
+        parse(editorialMediaIngestRequestSchema, await readJson(req)).intent,
+      ),
+    ),
+    endpoint("abandon", async (req) =>
+      ingest.abandon(
+        req,
+        parse(editorialMediaIngestRequestSchema, await readJson(req)).intent,
+      ),
+    ),
+    endpoint("verify", async (req) =>
+      ingest.verify(
+        req,
+        parse(editorialMediaIngestVerifyRequestSchema, await readJson(req))
+          .mediaId,
+      ),
+    ),
   ];
   if (catalogIngestDevelopmentStore(environment))
     routes.push(

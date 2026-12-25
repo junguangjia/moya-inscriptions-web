@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+
+# The public directory is generated only inside the private release export.
+ArtVenn/app/src/release/assets/timeline-v1.json

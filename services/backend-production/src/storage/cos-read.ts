@@ -51,7 +51,8 @@ const httpsOrigin = (value: string): URL => {
  */
 export class CosReadUrlSigner {
   private readonly origin: URL;
-  private readonly ttl: number;
+  /** Seconds a signed URL answers; temporary credentials may end it sooner. */
+  readonly ttl: number;
   private readonly timeout: number;
   private readonly now: () => number;
 

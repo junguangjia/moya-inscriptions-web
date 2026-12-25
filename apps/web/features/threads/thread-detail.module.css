@@ -1,0 +1,10 @@
+/*
+ * The Thread page's own additions to the shared discussion styles
+ * (discussion-preview.module.css). Design tokens only.
+ */
+
+/* A member's 说明 keeps the line breaks they typed (#390 r2 D1); runs of
+   spaces still collapse. The shared 3-line clamp counts these lines. */
+.description {
+  white-space: pre-line;
+}

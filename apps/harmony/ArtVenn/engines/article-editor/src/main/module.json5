@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "article_editor",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

@@ -5,12 +5,13 @@ import type { Root } from "react-dom/client";
 import type { DiscussionComment, DiscussionReply } from "@moya/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { profile, discussion, replies, send, context, openProfile } = vi.hoisted(
-  () => ({
+const { profile, discussion, replies, send, command, context, openProfile } =
+  vi.hoisted(() => ({
     profile: vi.fn(),
     discussion: vi.fn(),
     replies: vi.fn(),
     send: vi.fn(),
+    command: vi.fn(),
     openProfile: vi.fn(),
     context: {
       viewer: { id: "owner", displayName: "自己" } as {
@@ -21,18 +22,19 @@ const { profile, discussion, replies, send, context, openProfile } = vi.hoisted(
       checking: false,
       sessionError: false,
       revision: 0,
+      listRevision: 0,
       cache: new Map<string, unknown>(),
       signInHref: "/dev/community",
     },
-  }),
-);
+  }));
 vi.mock("./author-data", () => ({
   // The client's confirmed account follows the view's (account-switching-v1).
   authorClient: {
-    profile,
+    badge: profile,
     discussion,
     replies,
     send,
+    command,
     account: () => context.viewer?.id ?? null,
     accountEpoch: () => 0,
   },
@@ -47,6 +49,7 @@ vi.mock("../product-shell/product-shell", () => ({
   useProductShell: () => ({ openProfile }),
 }));
 import { DiscussionSection } from "./discussion-section";
+import { resetAuthorBadges } from "./author-badges";
 import { resetOwnWorkAudiences, setOwnWorkAudience } from "./own-work-audience";
 
 (
@@ -121,8 +124,10 @@ beforeEach(() => {
     checking: false,
     sessionError: false,
     revision: 0,
+    listRevision: 0,
     cache: new Map(),
   });
+  resetAuthorBadges();
   profile.mockImplementation(async (id: string) => avatar(id));
   discussion.mockResolvedValue(
     listing(
@@ -212,23 +217,29 @@ describe("Phase 4 comment avatar synchronization", () => {
     expect(node.querySelector('[data-comment-id="page2"]')).not.toBeNull();
   });
 
-  it("revalidates other profiles on revision, discards unavailable avatars and recovers on a later refresh", async () => {
+  it("revalidates other profiles on a list revision only, discards unavailable avatars and recovers on a later refresh", async () => {
     await render();
-    profile.mockResolvedValueOnce(avatar("other-new"));
+    // A passive session check (revision only) reads nothing again.
     context.revision++;
+    await render();
+    expect(profile).toHaveBeenCalledOnce();
+    profile.mockResolvedValueOnce(avatar("other-new"));
+    context.listRevision++;
     await render();
     expect(src('[data-comment-id="latest"]')).toBe(
       "/api/community/media/other-new",
     );
-    profile.mockRejectedValueOnce(Error("unavailable"));
-    context.revision++;
+    profile.mockRejectedValueOnce(
+      Object.assign(Error("unavailable"), { status: 404 }),
+    );
+    context.listRevision++;
     await render();
     expect(src('[data-comment-id="latest"]')).toBeUndefined();
     expect(
       node.querySelector('[data-comment-id="latest"] [data-comment-avatar]')
         ?.textContent,
     ).toBe("o");
-    context.revision++;
+    context.listRevision++;
     await render();
     expect(src('[data-comment-id="latest"]')).toBe(
       "/api/community/media/other",
@@ -236,26 +247,23 @@ describe("Phase 4 comment avatar synchronization", () => {
     expect(discussion).toHaveBeenCalledOnce();
   });
 
-  it("cancels obsolete profile reads during a failed session check and ignores late responses", async () => {
+  it("keeps one read through a session check and hides avatars on a session error", async () => {
     const old = deferred();
     profile.mockReturnValueOnce(old.promise);
     await render();
-    const signal = profile.mock.calls[0]![1] as AbortSignal;
     context.checking = true;
     await render();
-    expect(signal.aborted).toBe(true);
     context.checking = false;
     context.sessionError = true;
     await render();
-    await act(async () => old.resolve(avatar("obsolete")));
+    await act(async () => old.resolve(avatar("answered")));
     expect(node.querySelectorAll("[data-comment-avatar] img")).toHaveLength(0);
-    expect(profile).toHaveBeenCalledOnce();
     context.sessionError = false;
-    context.revision++;
     await render();
     expect(src('[data-comment-id="latest"]')).toBe(
-      "/api/community/media/other",
+      "/api/community/media/answered",
     );
+    expect(profile).toHaveBeenCalledOnce();
   });
 
   it("isolates account switches and permits only fresh public profile reads after logout", async () => {
@@ -280,27 +288,6 @@ describe("Phase 4 comment avatar synchronization", () => {
         .map(([id]) => id)
         .sort(),
     ).toEqual(["other", "owner"]);
-  });
-
-  it("bounds simultaneous profile reads while loading many distinct authors", async () => {
-    discussion.mockResolvedValue(
-      listing(
-        Array.from({ length: 7 }, (_, n) =>
-          comment(`root-${n}`, `author-${n}`),
-        ),
-      ),
-    );
-    const pending = Array.from({ length: 7 }, deferred);
-    profile.mockImplementation(
-      (id: string) => pending[Number(id.split("-")[1])]!.promise,
-    );
-    await render();
-    expect(profile).toHaveBeenCalledTimes(4);
-    await act(async () => pending[0]!.resolve(avatar("first")));
-    expect(profile).toHaveBeenCalledTimes(5);
-    expect(src('[data-comment-id="root-0"]')).toBe(
-      "/api/community/media/first",
-    );
   });
 
   // profile-media-renditions-v1: comment avatars (32-40 px) load `avatar-128`.
@@ -497,5 +484,60 @@ describe("Discussion total after posting", () => {
     );
     expect(node.querySelector("h2")!.textContent).toBe("评论 1");
     expect(discussion).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Own comment deletion confirmation", () => {
+  it("confirms deletion through an in-app modal without calling window.confirm", async () => {
+    command.mockResolvedValue({ deleted: true });
+    const nativeConfirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      await render();
+      const deleteButton = node.querySelector<HTMLButtonElement>(
+        '[data-comment-id="hot"] [aria-label="删除评论"]',
+      )!;
+      expect(deleteButton).not.toBeNull();
+      await act(async () => deleteButton.click());
+      expect(nativeConfirm).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
+
+      const dialog = document.body.querySelector(
+        "[data-comment-delete-dialog]",
+      );
+      expect(dialog).not.toBeNull();
+      expect(dialog?.textContent).toContain("删除这条评论？");
+      expect(dialog?.textContent).toContain(
+        "其下的所有回复也会一并删除，且无法恢复。",
+      );
+
+      await act(async () =>
+        dialog
+          ?.querySelector<HTMLButtonElement>("[data-comment-delete-cancel]")
+          ?.click(),
+      );
+      expect(
+        document.body.querySelector("[data-comment-delete-dialog]"),
+      ).toBeNull();
+      expect(command).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(deleteButton);
+
+      await act(async () => deleteButton.click());
+      await act(async () =>
+        document.body
+          .querySelector<HTMLButtonElement>("[data-comment-delete-confirm]")
+          ?.click(),
+      );
+      expect(nativeConfirm).not.toHaveBeenCalled();
+      expect(
+        document.body.querySelector("[data-comment-delete-dialog]"),
+      ).toBeNull();
+      expect(command).toHaveBeenCalledWith(
+        "discussion/items/hot/branch",
+        { requestId: expect.any(String) },
+        "DELETE",
+      );
+    } finally {
+      nativeConfirm.mockRestore();
+    }
   });
 });

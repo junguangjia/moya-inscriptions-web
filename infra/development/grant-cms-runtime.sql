@@ -40,6 +40,13 @@ GRANT SELECT, INSERT ON TABLE
   public.mcp_audit_events
 TO :"cms_role";
 
+-- The MCP run ledger moves its rows through states and never deletes one; its triggers
+-- are a second net. Keys are uuids and composite, so no sequence is granted.
+GRANT SELECT, INSERT, UPDATE ON TABLE
+  public.mcp_run_targets,
+  public.mcp_runs
+TO :"cms_role";
+
 -- Payload updates replace array/relationship rows; maxPerDoc prunes retained versions;
 -- native sessions, document locks/preferences and existing API-key management delete rows.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
@@ -49,8 +56,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public._articles_v_version_citations,
   public._articles_v_version_sections,
   public._catalogs_v,
+  public._catalogs_v_texts,
   public._catalogs_v_version_aliases,
   public._catalogs_v_version_contributors,
+  public._catalogs_v_version_evidence,
   public._catalogs_v_version_media,
   public._catalogs_v_version_provenance,
   public._catalogs_v_version_source_citations,
@@ -58,12 +67,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public.article_collections_members,
   public.articles_citations,
   public.articles_sections,
+  public.catalog_relations,
   public.catalogs_aliases,
   public.catalogs_contributors,
+  public.catalogs_evidence,
   public.catalogs_media,
   public.catalogs_provenance,
   public.catalogs_source_citations,
   public.catalogs_source_citations_applies_to,
+  public.catalogs_texts,
   public.editorial_approvals_items,
   public.editorial_article_approvals_items,
   public.payload_kv,
@@ -120,16 +132,20 @@ GRANT USAGE ON SEQUENCE
   public._articles_v_version_citations_id_seq,
   public._articles_v_version_sections_id_seq,
   public._catalogs_v_id_seq,
+  public._catalogs_v_texts_id_seq,
   public._catalogs_v_version_aliases_id_seq,
   public._catalogs_v_version_contributors_id_seq,
+  public._catalogs_v_version_evidence_id_seq,
   public._catalogs_v_version_media_id_seq,
   public._catalogs_v_version_provenance_id_seq,
   public._catalogs_v_version_source_citations_applies_to_id_seq,
   public._catalogs_v_version_source_citations_id_seq,
   public.article_collections_id_seq,
   public.articles_id_seq,
+  public.catalog_relations_id_seq,
   public.catalogs_id_seq,
   public.catalogs_source_citations_applies_to_id_seq,
+  public.catalogs_texts_id_seq,
   public.editorial_approvals_id_seq,
   public.editorial_article_approvals_id_seq,
   public.editorial_identities_id_seq,

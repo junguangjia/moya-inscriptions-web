@@ -19,12 +19,15 @@ import type {
   PublishingSession,
   PublishingSnapshotPage,
   RegisterMediaItemCommand,
+  ResetMediaComponentCommand,
   ResolvePublishingConflictCommand,
   RestorePublishingSnapshotCommand,
   SavePublishingDraftCommand,
   WorkSubmissionCommand,
   WorkSubmissionReceipt,
   WorkSubmissionResult,
+  WorkTimelineEntryCommand,
+  WorkTimelineEntryResult,
   WorkVisibilityCommand,
   WorkVisibilityResult,
 } from "@moya/contracts";
@@ -271,7 +274,7 @@ export class PostgresWorkPublishingAdapter
     actorId: string,
     itemId: string,
     role: MediaComponentRole,
-    command: PublishingCommandIdentity,
+    command: ResetMediaComponentCommand,
     now: Date,
   ): Promise<PublishingItemChange> {
     return media.resetComponent(this.pool, actorId, itemId, role, command, now);
@@ -447,6 +450,14 @@ export class PostgresWorkPublishingAdapter
       now,
       this.options.publication,
     );
+  }
+  setTimelineEntry(
+    actorId: string,
+    workId: string,
+    command: WorkTimelineEntryCommand,
+    now: Date,
+  ): Promise<WorkTimelineEntryResult> {
+    return works.setTimelineEntry(this.pool, actorId, workId, command, now);
   }
   deleteWork(
     actorId: string,

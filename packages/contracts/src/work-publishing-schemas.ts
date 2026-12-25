@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { COMMENT_IMAGE_LIMITS } from "./comment-images.ts";
+import {
+  PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+  PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+  PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+} from "./publishing-direct-upload-protocol.ts";
 export const FEEDBACK_IMAGE_LIMITS = Object.freeze({
   maxImages: 3,
   maxBytes: 10 * 1024 * 1024,
@@ -56,6 +61,12 @@ export const workSnapshotIdSchema = platformId("work-snapshot");
 export const publishingSessionIdSchema = platformId("publishing-session");
 const workIdSchema = platformId("work");
 const requestIdSchema = z.uuid();
+/**
+ * timeline-posts-v1: the id of a Home timeline row (home-timeline-v1). Defined
+ * here, not beside the timeline schemas, because schemas.ts imports this
+ * module; schemas.ts re-exports it and builds the row on it.
+ */
+export const timelineEntryIdSchema = z.string().regex(/^[a-z0-9-]{1,64}$/u);
 const timestampSchema = z.iso.datetime();
 const versionSchema = z.number().int().nonnegative().max(2147483647);
 const revisionSchema = z.number().int().min(1).max(2147483647);
@@ -98,6 +109,13 @@ export const workPublishingFailureCodeSchema = z.enum([
   "thread_unavailable",
   "thread_conflict",
   "thread_items_limit",
+  // timeline-posts-v1: timeline entry association refusals. Unavailable: the
+  // entry does not exist or is hidden. Conflict: an existing work names an
+  // entry on a submission (it attaches through works/:workId/timeline-entry).
+  // Withheld: an operator took this post off that entry.
+  "timeline_entry_unavailable",
+  "timeline_entry_conflict",
+  "timeline_entry_withheld",
 ]);
 
 export const mediaItemKindSchema = z.enum(["static", "live"]);
@@ -511,7 +529,15 @@ export const isEmptyWorkContent = (content: WorkContentEmptiness): boolean =>
  * with CR) opens unchanged.
  */
 export const workDraftContentSchema = z
-  .strictObject(workContentShape("draft"))
+  .strictObject({
+    ...workContentShape("draft"),
+    /**
+     * timeline-posts-v1: the timeline entry a new work's draft will attach to
+     * on submission. Draft-only: submitted content never carries it (the
+     * submission command does), so it never reaches a revision.
+     */
+    timelineEntryId: timelineEntryIdSchema.optional(),
+  })
   .superRefine(checkContentReferences);
 
 /**
@@ -1156,6 +1182,109 @@ export const publishingUploadResultSchema = z.strictObject({
   item: publishingMediaItemSchema,
 });
 
+const publishingDirectUploadPartNumberSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(PUBLISHING_DIRECT_UPLOAD_MAX_PARTS);
+const publishingDirectUploadTaskIdSchema = z
+  .string()
+  .regex(
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u,
+  )
+  .meta({ format: "uuid" });
+
+export const publishingDirectUploadCapabilitiesSchema = z.strictObject({
+  available: z.boolean(),
+  preferredPartBytes: z
+    .literal(PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES)
+    .optional(),
+});
+
+export const startPublishingDirectUploadCommandSchema = z.strictObject({
+  requestId: publishingDirectUploadTaskIdSchema,
+  preferredPartBytes: z
+    .literal(PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES)
+    .optional(),
+  byteSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(
+      PUBLISHING_DIRECT_UPLOAD_PART_BYTES * PUBLISHING_DIRECT_UPLOAD_MAX_PARTS,
+    ),
+  sha256: sha256Schema,
+});
+
+export const signPublishingDirectUploadPartCommandSchema = z.strictObject({
+  taskId: publishingDirectUploadTaskIdSchema,
+  partNumber: publishingDirectUploadPartNumberSchema,
+});
+
+export const completePublishingDirectUploadCommandSchema = z.strictObject({
+  taskId: publishingDirectUploadTaskIdSchema,
+});
+
+const publishingDirectUploadGrantUrlSchema = z
+  .string()
+  .max(8192)
+  .regex(
+    /^(?:https:\/\/[^/?#]+|http:\/\/127\.0\.0\.1(?::[0-9]{1,5})?)(?:[/?][^#]*)?$/u,
+  )
+  .refine((value) => {
+    if (/[\\\s]/u.test(value)) return false;
+    const authority = /^https?:\/\/([^/?#]+)/u.exec(value)?.[1];
+    if (authority === undefined || authority.includes("@")) return false;
+    try {
+      const url = new URL(value);
+      return (
+        url.hostname !== "" &&
+        (url.protocol === "https:" ||
+          (url.protocol === "http:" && url.hostname === "127.0.0.1"))
+      );
+    } catch {
+      return false;
+    }
+  }, "Invalid direct upload grant URL");
+
+export const publishingDirectUploadPartGrantSchema = z.strictObject({
+  url: publishingDirectUploadGrantUrlSchema,
+  expiresAt: timestampSchema,
+});
+
+export const publishingDirectUploadStateSchema = z.discriminatedUnion(
+  "status",
+  [
+    z
+      .strictObject({
+        status: z.literal("open"),
+        taskId: publishingDirectUploadTaskIdSchema,
+        partBytes: z.literal([
+          PUBLISHING_DIRECT_UPLOAD_PART_BYTES,
+          PUBLISHING_DIRECT_UPLOAD_SMALL_PART_BYTES,
+        ]),
+        partCount: publishingDirectUploadPartNumberSchema,
+        receivedParts: z
+          .array(publishingDirectUploadPartNumberSchema)
+          .max(PUBLISHING_DIRECT_UPLOAD_MAX_PARTS),
+      })
+      .refine(
+        ({ partCount, receivedParts }) =>
+          new Set(receivedParts).size === receivedParts.length &&
+          receivedParts.every((part) => part <= partCount),
+        { path: ["receivedParts"], message: "Invalid received parts" },
+      ),
+    z.strictObject({
+      status: z.literal("finalizing"),
+      taskId: publishingDirectUploadTaskIdSchema,
+    }),
+    z.strictObject({
+      status: z.literal("committed"),
+      result: publishingUploadResultSchema,
+    }),
+  ],
+);
+
 const pageShape = <Item extends z.ZodType>(item: Item) => ({
   items: z.array(item).max(50),
   total: countSchema,
@@ -1378,6 +1507,24 @@ export const createPublishingSessionCommandSchema = z.strictObject({
 
 export const publishingSessionHeartbeatCommandSchema = z.strictObject({});
 
+/** Optional compare-and-reset command for recovery after an interrupted upload. */
+export const resetMediaComponentCommandSchema = z.strictObject({
+  requestId: requestIdSchema,
+  expectedAttempt: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/u,
+    )
+    .meta({
+      description:
+        "The persisted x-upload-attempt value for the interrupted transfer. Use the same value and requestId for an exact retry.",
+    })
+    .optional(),
+});
+
+/** A guarded reset would touch a later attempt or media that already arrived. */
+export const PUBLISHING_UPLOAD_ATTEMPT_CHANGED = "upload_attempt_changed";
+
 export const publishingSessionSchema = z.strictObject({
   id: publishingSessionIdSchema,
   state: publishingSessionStateSchema,
@@ -1406,6 +1553,13 @@ export const workSubmissionCommandSchema = z.strictObject({
     .string()
     .regex(/^thread-[0-9a-f]{32}$/u)
     .optional(),
+  /**
+   * timeline-posts-v1: attach this new Work to a visible timeline entry, in
+   * the same transaction as the submission. An existing Work answers
+   * `timeline_entry_conflict`; it attaches through
+   * `works/:workId/timeline-entry`.
+   */
+  timelineEntryId: timelineEntryIdSchema.optional(),
 });
 
 /** Author-neutral confirmation; the same receipt answers a lost-response query. */
@@ -1494,6 +1648,26 @@ export const workVisibilityResultSchema = z.strictObject({
   visibility: workVisibilitySchema,
 });
 
+/**
+ * timeline-posts-v1: attach an own work to a timeline entry, move it to
+ * another, or take it off (`entryId: null`). Takes effect at once; no new
+ * revision. Idempotent by requestId.
+ */
+export const workTimelineEntryCommandSchema = z.strictObject({
+  requestId: requestIdSchema,
+  entryId: timelineEntryIdSchema.nullable(),
+});
+
+/**
+ * `entryId` is the entry the work is attached to after the command, or null;
+ * `version` is its association's version, 0 while the work has none.
+ */
+export const workTimelineEntryResultSchema = z.strictObject({
+  workId: workIdSchema,
+  entryId: timelineEntryIdSchema.nullable(),
+  version: versionSchema,
+});
+
 /** What the client needs for honest counters and early feedback; the Backend still enforces. */
 export const publishingLimitsSchema = z.strictObject({
   maxItems: z.number().int().min(1).max(WORK_ITEMS_CONFIGURABLE_MAXIMUM),
@@ -1535,6 +1709,12 @@ export type WorkDraftItem = z.infer<typeof workDraftItemSchema>;
 export type WorkDraftItemOrigin = z.infer<typeof workDraftItemOriginSchema>;
 export type WorkDraftContent = z.infer<typeof workDraftContentSchema>;
 export type WorkSubmissionContent = z.infer<typeof workSubmissionContentSchema>;
+export type WorkTimelineEntryCommand = z.infer<
+  typeof workTimelineEntryCommandSchema
+>;
+export type WorkTimelineEntryResult = z.infer<
+  typeof workTimelineEntryResultSchema
+>;
 export type PublishingMediaComponent = z.infer<
   typeof publishingMediaComponentSchema
 >;
@@ -1561,8 +1741,29 @@ export type PublishingHolder = z.infer<typeof publishingHolderSchema>;
 export type RegisterMediaItemCommand = z.infer<
   typeof registerMediaItemCommandSchema
 >;
+export type ResetMediaComponentCommand = z.infer<
+  typeof resetMediaComponentCommandSchema
+>;
 export type PublishingUploadResult = z.infer<
   typeof publishingUploadResultSchema
+>;
+export type PublishingDirectUploadCapabilities = z.infer<
+  typeof publishingDirectUploadCapabilitiesSchema
+>;
+export type StartPublishingDirectUploadCommand = z.infer<
+  typeof startPublishingDirectUploadCommandSchema
+>;
+export type SignPublishingDirectUploadPartCommand = z.infer<
+  typeof signPublishingDirectUploadPartCommandSchema
+>;
+export type CompletePublishingDirectUploadCommand = z.infer<
+  typeof completePublishingDirectUploadCommandSchema
+>;
+export type PublishingDirectUploadPartGrant = z.infer<
+  typeof publishingDirectUploadPartGrantSchema
+>;
+export type PublishingDirectUploadState = z.infer<
+  typeof publishingDirectUploadStateSchema
 >;
 export type PublishingPageQuery = z.infer<typeof publishingPageQuerySchema>;
 export type CreatePublishingDraftCommand = z.infer<

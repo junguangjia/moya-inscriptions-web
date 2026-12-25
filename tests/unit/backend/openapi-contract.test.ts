@@ -43,6 +43,10 @@ import {
 import {
   mediaVariantSchema,
   profileMediaRenditionRoleSchema,
+  publishingDirectUploadPartGrantSchema,
+  publishingDirectUploadStateSchema,
+  signPublishingDirectUploadPartCommandSchema,
+  startPublishingDirectUploadCommandSchema,
 } from "@moya/contracts/schemas";
 import { openApiDocument, serializeOpenApiDocument } from "@moya/public-api";
 import { format, resolveConfig } from "prettier";
@@ -71,6 +75,10 @@ const requiredProperties = (schema: unknown): string[] =>
 /** Work publishing author routes (design §10); the retired Phase 4 draft routes are gone. */
 const publishingMethods: Record<string, string[]> = {
   "/v1/community/publishing/limits": ["get"],
+  "/v1/community/publishing/direct-upload-capabilities": ["get"],
+  "/v1/community/publishing/direct-uploads/{componentId}": ["post"],
+  "/v1/community/publishing/direct-uploads/{componentId}/parts": ["post"],
+  "/v1/community/publishing/direct-uploads/{componentId}/complete": ["post"],
   "/v1/community/publishing/drafts": ["post", "get"],
   "/v1/community/publishing/drafts/{draftId}": ["get", "delete"],
   "/v1/community/publishing/drafts/{draftId}/save": ["post"],
@@ -82,6 +90,7 @@ const publishingMethods: Record<string, string[]> = {
   "/v1/community/publishing/works/{workId}/draft": ["post"],
   "/v1/community/publishing/works/{workId}/editable": ["get"],
   "/v1/community/publishing/works/{workId}/visibility": ["post"],
+  "/v1/community/publishing/works/{workId}/timeline-entry": ["post"],
   "/v1/community/publishing/sessions": ["post"],
   "/v1/community/publishing/sessions/{sessionId}/heartbeat": ["post"],
   "/v1/community/publishing/sessions/{sessionId}/discard": ["post"],
@@ -137,6 +146,20 @@ const appealAuthMethods: Record<string, string[]> = {
   "/v1/community/auth/appeals/session": ["get"],
   "/v1/community/auth/appeals/sign-out": ["post"],
 };
+const nativeAuthOperations = [
+  ["challenges", "createSignInChallenge", "200", "AuthChallengeAccepted"],
+  ["challenges/verify", "verifySignInChallenge", "200", "AuthVerifyResult"],
+  ["registrations", "registerPublicAccount", "201", "AuthRegisteredResult"],
+  ["sign-out", "signOutPublicSession", "204", null],
+  ["factors/complete", "completeAuthFactor", "200", "AuthFactorUpdatedResult"],
+  ["factors/unlink", "unlinkAuthFactor", "200", "AuthFactorUpdatedResult"],
+] as const;
+const nativeAuthMethods = Object.fromEntries(
+  nativeAuthOperations.map(([path]) => [
+    `/v1/community/auth/${path}`,
+    ["post"],
+  ]),
+);
 
 describe("inscription-first OpenAPI 3.1.1 contract", () => {
   it("contains exactly the approved Catalog, community, publishing, reporting and appeal routes", () => {
@@ -155,13 +178,22 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "/v1/catalog/{catalogId}/comments/{commentId}/replies",
         "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
         "/v1/catalog-search",
+        "/v1/development/catalog-renditions/{renditionId}",
         "/v1/me",
         "/v1/community/access",
         "/v1/community/feedback",
         "/v1/community/discover",
+        "/v1/community/discover/queue",
+        "/v1/community/discover/interests",
         "/v1/community/filter-options",
+        "/v1/community/timeline",
+        "/v1/community/timeline/manifest",
+        "/v1/community/timeline/parts/{partId}",
+        "/v1/community/timeline/post-counts",
+        "/v1/community/timeline/{entryId}/posts",
         "/v1/community/content/{type}/{id}/card",
         "/v1/community/content/{type}/{id}/state",
+        "/v1/community/content/{type}/{id}/timeline-entry",
         "/v1/community/authors/{authorId}/favorites",
         "/v1/community/authors/{authorId}/likes",
         "/v1/community/discussion/images/{commentId}/{itemId}/{variant}",
@@ -170,6 +202,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "/v1/community/discussion/{type}/{id}/locate/{commentId}",
         "/v1/community/discussion/items/{commentId}/like",
         "/v1/community/discussion/items/{commentId}/body",
+        "/v1/community/discussion/items/{commentId}/branch",
         "/v1/community/me/comments",
         "/v1/community/notifications",
         "/v1/community/notifications/read",
@@ -218,6 +251,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         ...Object.keys(publishingMethods),
         ...Object.keys(reportingMethods),
         ...Object.keys(appealAuthMethods),
+        ...Object.keys(nativeAuthMethods),
         "/v1/community/article-authoring",
         "/v1/community/article-authoring/media",
         "/v1/community/article-authoring/{articleId}",
@@ -266,8 +300,14 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/mentions": ["get"],
       "/v1/community/discover": ["get"],
       "/v1/community/filter-options": ["get"],
+      "/v1/community/timeline": ["get"],
+      "/v1/community/timeline/manifest": ["get"],
+      "/v1/community/timeline/parts/{partId}": ["get"],
+      "/v1/community/timeline/post-counts": ["get"],
+      "/v1/community/timeline/{entryId}/posts": ["get"],
       "/v1/community/content/{type}/{id}/card": ["get"],
       "/v1/community/content/{type}/{id}/state": ["get"],
+      "/v1/community/content/{type}/{id}/timeline-entry": ["get"],
       "/v1/community/authors/{authorId}/favorites": ["get"],
       "/v1/community/authors/{authorId}/likes": ["get"],
       "/v1/community/discussion/images/{commentId}/{itemId}/{variant}": [
@@ -279,6 +319,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/discussion/{type}/{id}/locate/{commentId}": ["get"],
       "/v1/community/discussion/items/{commentId}/like": ["post"],
       "/v1/community/discussion/items/{commentId}/body": ["delete"],
+      "/v1/community/discussion/items/{commentId}/branch": ["delete"],
       "/v1/community/me/comments": ["get"],
 
       "/v1/community/authors/{authorId}": ["get"],
@@ -308,7 +349,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/editorial/articles/{articleId}": ["get"],
       "/v1/community/editorial/collections": ["get"],
       "/v1/community/editorial/collections/{collectionId}": ["get"],
-      "/v1/community/threads": ["get"],
+      "/v1/community/threads": ["get", "post"],
       "/v1/community/threads/{threadId}": ["get"],
       "/v1/community/threads/{threadId}/posts": ["get"],
       "/v1/community/threads/{threadId}/read": ["post"],
@@ -322,9 +363,11 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/messages/{conversationId}/unmute": ["post"],
       "/v1/community/messages/{conversationId}/read": ["post"],
       ...publishingMethods,
+      "/v1/community/discover/queue": ["post"],
       ...articleAuthoringMethods,
       ...reportingMethods,
       ...appealAuthMethods,
+      ...nativeAuthMethods,
     };
     for (const [name, pathItem] of Object.entries(paths)) {
       expect(Object.keys(asObject(pathItem))).toEqual(
@@ -364,7 +407,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "503",
     ]);
     expect(access.operationId).toBe("getProductAccess");
-    expect(access).not.toHaveProperty("security");
+    expect(access.security).toEqual([{}, { session: [] }]);
     expect(String(access.description)).toContain("ACCESS_RESTRICTED");
     expect(schemas.ProductAccess).toMatchObject({
       additionalProperties: false,
@@ -390,6 +433,60 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/catalog/{catalogId}/comments/{commentId}/replies",
     ])
       expect(getOperation(operation)).not.toHaveProperty("security");
+  });
+
+  it("publishes Development rendition bytes and the closed-beta read errors", () => {
+    const rendition = getOperation(
+      "/v1/development/catalog-renditions/{renditionId}",
+    );
+    expect(rendition.operationId).toBe("readDevelopmentCatalogRendition");
+    expect(rendition.parameters).toMatchObject([
+      {
+        name: "renditionId",
+        required: true,
+        in: "path",
+        schema: { pattern: "^media-rendition-[0-9a-f]{32}$" },
+      },
+    ]);
+    const renditionResponses = asObject(rendition.responses);
+    expect(asObject(renditionResponses["200"]).content).toEqual({
+      "image/webp": { schema: { type: "string", format: "binary" } },
+      "image/jpeg": { schema: { type: "string", format: "binary" } },
+    });
+    expect(Object.keys(renditionResponses)).toEqual([
+      "200",
+      "401",
+      "403",
+      "404",
+      "500",
+      "503",
+    ]);
+    for (const path of [
+      "/v1/development/catalog-renditions/{renditionId}",
+      "/v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
+      "/v1/community/timeline",
+      "/v1/community/timeline/manifest",
+      "/v1/community/timeline/parts/{partId}",
+      "/v1/community/timeline/post-counts",
+      "/v1/community/timeline/{entryId}/posts",
+      "/v1/community/content/{type}/{id}/timeline-entry",
+      "/v1/community/editorial/articles",
+      "/v1/community/editorial/articles/{articleId}",
+      "/v1/community/editorial/collections",
+      "/v1/community/editorial/collections/{collectionId}",
+    ]) {
+      const operation = getOperation(path);
+      expect(operation.security).toEqual([{}, { session: [] }]);
+      for (const status of ["401", "403"]) {
+        expect(asObject(asObject(operation.responses)[status]).content).toEqual(
+          {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/ApiError" },
+            },
+          },
+        );
+      }
+    }
   });
 
   it("documents the comment operations, their session requirement and the pending outcome", () => {
@@ -526,6 +623,32 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     ).toBe(50);
   });
 
+  it("keeps the filter operation compatible and scopes choices by catalog kind", () => {
+    const path = "/v1/community/filter-options";
+    expect(getOperation(path).operationId).toBe("readInscriptionFilterOptions");
+    expect(parametersFor(path)).toEqual([
+      {
+        name: "kind",
+        in: "query",
+        schema: {
+          type: "string",
+          enum: ["inscription", "calligraphy"],
+          default: "inscription",
+        },
+      },
+    ]);
+    expect(
+      parameterMapFor("/v1/community/discover").get("filters"),
+    ).toMatchObject({
+      in: "query",
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/InscriptionFilters" },
+        },
+      },
+    });
+  });
+
   it("exposes only the approved kind and bounded page parameters", () => {
     const listParameters = parameterMapFor("/v1/catalog");
 
@@ -621,6 +744,168 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     );
   });
 
+  it("publishes native auth grants, continuations and the existing session and source boundaries", () => {
+    for (const [path, operationId, status, schema] of [
+      ...nativeAuthOperations,
+      ["passwords/login", "passwordSignIn", "200", "AuthSignedInResult"],
+      [
+        "passwords/reset",
+        "resetPublicAccountPassword",
+        "200",
+        "AuthPasswordResetResult",
+      ],
+    ] as const) {
+      const operation = asObject(
+        asObject(paths[`/v1/community/auth/${path}`]).post,
+      );
+      const responses = asObject(operation.responses);
+      expect(operation.operationId).toBe(operationId);
+      expect(String(operation.description)).toContain("Development");
+      expect(asObject(responses["401"]).description).toContain(
+        "AUTH_SOURCE_UNTRUSTED",
+      );
+      expect(Object.hasOwn(responses, "403")).toBe(path.startsWith("factors/"));
+      const success = asObject(responses[status]);
+      if (schema === null) {
+        expect(operation).not.toHaveProperty("requestBody");
+        expect(success).not.toHaveProperty("content");
+      } else {
+        expect(operation.requestBody).toHaveProperty("required", true);
+        expect(success.content).toEqual({
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        });
+      }
+    }
+    expect(
+      asObject(asObject(paths["/v1/community/auth/challenges"]).post).security,
+    ).toEqual([{}, { session: [] }]);
+    for (const path of ["factors/complete", "factors/unlink", "sign-out"]) {
+      expect(
+        asObject(asObject(paths[`/v1/community/auth/${path}`]).post).security,
+      ).toEqual([{ session: [] }]);
+    }
+    expect(
+      asObject(asObject(paths["/v1/community/auth/sign-out"]).post).parameters,
+    ).toEqual([
+      expect.objectContaining({ name: "x-author-account", required: false }),
+    ]);
+    expect(schemas.AuthVerifyResult).toHaveProperty("oneOf", expect.any(Array));
+    const verifyBranches = asObject(schemas.AuthVerifyResult)
+      .oneOf as unknown[];
+    expect(
+      verifyBranches.map((branch) => schemaProperty(branch, "outcome").const),
+    ).toEqual([
+      "signed_in",
+      "registration_required",
+      "password_reset_required",
+      "already_registered",
+      "reauthenticated",
+    ]);
+  });
+
+  it("documents A2b closed-beta refusals without moving the evidence upload boundary", () => {
+    for (const [path, method] of [
+      ["/v1/community/auth/account", "get"],
+      ["/v1/community/favorites/merge", "post"],
+      ["/v1/community/me/blocks", "get"],
+      ["/v1/community/reports", "post"],
+      ["/v1/community/media/{mediaId}", "get"],
+    ]) {
+      const operation = asObject(asObject(paths[path!])[method!]);
+      expect(asObject(operation.responses)["403"]).toMatchObject({
+        description: expect.stringContaining("ACCESS_RESTRICTED"),
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/ApiError" },
+          },
+        },
+      });
+    }
+    const evidence = asObject(
+      asObject(paths["/v1/community/reports/{caseId}/evidence"]).post,
+    );
+    expect(evidence.responses).not.toHaveProperty("403");
+    expect(evidence.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "x-author-account", required: false }),
+      ]),
+    );
+  });
+
+  it("documents restricted grants separately from token-free Web and identity responses", () => {
+    const reference = (name: string) => ({
+      "application/json": { schema: { $ref: `#/components/schemas/${name}` } },
+    });
+    for (const suffix of ["login", "verify"]) {
+      const operation = asObject(
+        asObject(paths[`/v1/community/auth/appeals/${suffix}`]).post,
+      );
+      const responses = asObject(operation.responses);
+      expect(asObject(responses["200"]).content).toEqual(
+        reference("AuthAppealSignedInResult"),
+      );
+      expect(asObject(responses["401"]).description).toContain(
+        "AUTH_SOURCE_UNTRUSTED",
+      );
+    }
+    const grant = schemas.AuthAppealSignedInResult;
+    expect(schemaProperty(grant, "outcome").const).toBe("appeal_signed_in");
+    expect(
+      schemaProperty(schemaProperty(grant, "session"), "token"),
+    ).toMatchObject({
+      pattern: "^[A-Za-z0-9_-]{43}$",
+      type: "string",
+    });
+    expect(
+      schemaProperty(schemas.CommunityAppealLoginResult, "session").properties,
+    ).not.toHaveProperty("token");
+    expect(
+      asObject(schemas.CommunityAppealSession).properties,
+    ).not.toHaveProperty("token");
+  });
+
+  it("keeps case-authorized operations separate from product admission", () => {
+    for (const path of [
+      "/v1/community/reports",
+      "/v1/community/reporting-inbox",
+      "/v1/community/reporting-inbox/{messageId}/read",
+      "/v1/community/reports/{caseId}/materials",
+      "/v1/community/feedback",
+    ]) {
+      for (const operation of Object.values(asObject(paths[path]))) {
+        const responses = asObject(asObject(operation).responses);
+        expect(asObject(responses["403"]).description).toContain(
+          "ACCESS_RESTRICTED",
+        );
+        expect(asObject(responses["500"]).description).toContain(
+          "INTERNAL_ERROR",
+        );
+      }
+    }
+    for (const path of [
+      "/v1/community/decisions",
+      "/v1/community/decisions/{decisionId}/appeals",
+      "/v1/community/reports/{caseId}",
+      "/v1/community/reports/{caseId}/statements",
+      "/v1/community/reports/{caseId}/evidence",
+      "/v1/community/reports/{caseId}/evidence/{evidenceId}",
+    ]) {
+      for (const operation of Object.values(asObject(paths[path]))) {
+        expect(asObject(operation).parameters).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: "x-author-account",
+              required: false,
+            }),
+          ]),
+        );
+        expect(asObject(operation).responses).not.toHaveProperty("403");
+      }
+    }
+  });
+
   it("documents self-service account deletion as a session command bound to the confirmed account", () => {
     // account-deletion-v1: no account identifier in the body; the Session,
     // the required x-author-account and a single-use proof bind it.
@@ -674,6 +959,216 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(JSON.stringify(schemas.AuthAccountDeletionResult)).not.toMatch(
       /token|session/iu,
     );
+  });
+
+  it("documents native discussion targets, negotiated images and range delivery", () => {
+    const discussion = "/v1/community/discussion/{type}/{id}";
+    for (const [path, method] of [
+      [discussion, "get"],
+      [discussion, "post"],
+      [`${discussion}/replies/{rootId}`, "get"],
+      [`${discussion}/replies/{rootId}`, "post"],
+    ] as const) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(operation.parameters).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "type",
+            schema: { type: "string", enum: ["catalog", "work", "article"] },
+          }),
+          expect.objectContaining({
+            name: "x-yoyi-comment-images",
+            required: false,
+            schema: { type: "string", enum: ["1"] },
+          }),
+        ]),
+      );
+      expect(
+        asObject(asObject(operation.responses)["403"]).description,
+      ).toContain("ACCESS_RESTRICTED");
+    }
+    expect(
+      parameterMapFor("/v1/community/content/{type}/{id}/state").get("type"),
+    ).toHaveProperty("schema.enum", ["catalog", "work"]);
+    expect(
+      parameterMapFor(`${discussion}/locate/{commentId}`).get("type"),
+    ).toHaveProperty("schema.enum", ["catalog", "work", "article"]);
+    expect(
+      parameterMapFor("/v1/community/me/comments").has("x-yoyi-comment-images"),
+    ).toBe(true);
+
+    const images = asObject(
+      paths["/v1/community/discussion/images/{commentId}/{itemId}/{variant}"],
+    );
+    const get = asObject(asObject(images.get).responses);
+    const head = asObject(asObject(images.head).responses);
+    expect(get["206"]).toMatchObject({
+      headers: { "Content-Range": expect.any(Object) },
+      content: {
+        "image/webp": { schema: { type: "string", format: "binary" } },
+      },
+    });
+    expect(get["422"]).toBeDefined();
+    expect(head["206"]).toHaveProperty("headers.Content-Range");
+    for (const response of Object.values(head))
+      expect(response).not.toHaveProperty("content");
+  });
+
+  it("documents the legacy deletion refusal and authenticated branch deletion", () => {
+    const items = "/v1/community/discussion/items/{commentId}";
+    const body = asObject(asObject(paths[`${items}/body`]).delete);
+    const branch = asObject(asObject(paths[`${items}/branch`]).delete);
+    expect(body).toMatchObject({
+      operationId: "deleteOwnCommentBody",
+      deprecated: true,
+      security: [{ session: [] }],
+    });
+    expect(
+      Object.keys(asObject(body.responses)).filter((status) =>
+        status.startsWith("2"),
+      ),
+    ).toEqual([]);
+    expect(asObject(body.responses)["409"]).toMatchObject({
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/ApiError" },
+        },
+      },
+    });
+    expect(branch).toMatchObject({
+      operationId: "deleteOwnCommentBranch",
+      security: [{ session: [] }],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/RequestIdentity" },
+          },
+        },
+      },
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/DeletedResult" },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("documents complete native messaging results and account-scoped requests", () => {
+    const operations = [
+      [
+        "/v1/community/messages/with/{authorId}",
+        "get",
+        "DirectConversationLookup",
+      ],
+      ["/v1/community/notifications/read", "post", "NotificationReadResult"],
+    ] as const;
+    for (const [path, method, schema] of operations) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(asObject(operation.responses)["200"]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        },
+      });
+      expect(requiredProperties(schemas[schema])).toEqual([
+        method === "get" ? "conversation" : "read",
+      ]);
+    }
+    expect(schemaProperty(schemas.NotificationReadResult, "read").const).toBe(
+      true,
+    );
+    const notificationRead = asObject(
+      asObject(paths["/v1/community/notifications/read"]).post,
+    );
+    expect(asObject(notificationRead.responses)["404"]).toEqual({
+      description: "A query string was supplied. No response body.",
+    });
+    const conversations = getOperation("/v1/community/messages");
+    expect(asObject(conversations.responses)["400"]).toBeDefined();
+    for (const path of [
+      "/v1/community/messages",
+      "/v1/community/notifications/stream",
+      "/v1/community/mentions",
+    ]) {
+      const operation = getOperation(path);
+      expect(parameterMapFor(path).get("x-author-account")).toHaveProperty(
+        "required",
+        false,
+      );
+      expect(asObject(operation.responses)["403"]).toBeDefined();
+    }
+    expect(getOperation("/v1/community/threads").responses).toHaveProperty(
+      "401",
+    );
+    const markThread = asObject(
+      asObject(paths["/v1/community/threads/{threadId}/read"]).post,
+    );
+    expect(markThread).not.toHaveProperty("requestBody");
+    expect(markThread.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "x-author-account", required: false }),
+      ]),
+    );
+  });
+
+  it("documents Thread proposal as a session command with its refusals", () => {
+    // contextual-publish-entry-v1 (Issue #390 r2): the proposer is the
+    // Session account; only title or description failures name
+    // thread_text_invalid, every other unusable body is the generic refusal.
+    const proposal = asObject(asObject(paths["/v1/community/threads"]).post);
+    expect(proposal.operationId).toBe("proposeThread");
+    expect(proposal.security).toEqual([{ session: [] }]);
+    expect(
+      ((proposal.parameters ?? []) as unknown[]).map(asObject),
+    ).toMatchObject([
+      { name: "x-author-account", in: "header", required: false },
+    ]);
+    expect(
+      asObject(
+        asObject(asObject(proposal.requestBody).content)["application/json"],
+      ).schema,
+    ).toEqual({ $ref: "#/components/schemas/ProposeThreadCommand" });
+    const responses = asObject(proposal.responses);
+    expect(Object.keys(responses).sort()).toEqual([
+      "201",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503",
+    ]);
+    expect(
+      asObject(asObject(asObject(responses["201"]).content)["application/json"])
+        .schema,
+    ).toEqual({ $ref: "#/components/schemas/ThreadSummary" });
+    const refusals = String(asObject(responses["422"]).description);
+    expect(refusals).toContain("thread_text_invalid");
+    expect(refusals).toContain("thread_proposal_restricted");
+    expect(refusals).toContain("generic INVALID_INPUT message");
+    // r2 sets no frequency limit.
+    expect(refusals).not.toMatch(/limit/u);
+    expect(String(proposal.description)).toContain(
+      "There is no frequency limit",
+    );
+    expect(schemas.ProposeThreadCommand).toMatchObject({
+      additionalProperties: false,
+      required: ["requestId", "title"],
+    });
+    expect(
+      Object.keys(asObject(asObject(schemas.ProposeThreadCommand).properties)),
+    ).toEqual(["requestId", "title", "description"]);
+    // The Thread reads no longer claim to be Development only.
+    expect(
+      String(getOperation("/v1/community/threads").description),
+    ).not.toMatch(/Development only/u);
   });
 
   it("uses only contract-derived public components", () => {
@@ -750,7 +1245,11 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     });
     expect(
       Object.keys(asObject(asObject(schemas.CatalogContributor).properties)),
-    ).toEqual(["name", "role"]);
+    ).toEqual(["name", "role", "attribution"]);
+    // 传 (catalog-relations-storage-v1, #438): optional, one value.
+    expect(
+      asObject(asObject(schemas.CatalogContributor).properties).attribution,
+    ).toEqual({ enum: ["traditional"], type: "string" });
     expect(schemas.CatalogCitationScope).toEqual({
       $schema: "https://json-schema.org/draft/2020-12/schema",
       enum: [
@@ -895,20 +1394,23 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     }
   });
 
-  it("exposes the bounded content fields only on CatalogDetail", () => {
+  it("exposes bounded card metadata on CatalogSummary and ContentCard while keeping long content fields on CatalogDetail", () => {
     const detailProperties = asObject(
       asObject(schemas.CatalogDetail).properties,
     );
     const summaryProperties = asObject(
       asObject(schemas.CatalogSummary).properties,
     );
-    const contentFields = [
-      "contributors",
-      "scriptStyle",
+    const contentCardProperties = asObject(
+      asObject(schemas.ContentCard).properties,
+    );
+    const cardSharedContentFields = ["contributors", "scriptStyle"];
+    const detailOnlyContentFields = [
       "transcription",
       "historicalContext",
       "scholarlyResearch",
     ];
+    const summaryOnlyFields = ["excerpt", "excerptSource"];
 
     expect(Object.keys(summaryProperties).sort()).toEqual(
       [
@@ -919,12 +1421,16 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "summary",
         "periodLabel",
         "province",
+        ...cardSharedContentFields,
+        ...summaryOnlyFields,
         "representativeMedia",
       ].sort(),
     );
     expect(Object.keys(detailProperties).sort()).toEqual(
       [
-        ...Object.keys(summaryProperties),
+        ...Object.keys(summaryProperties).filter(
+          (name) => !summaryOnlyFields.includes(name),
+        ),
         "dynasty",
         "dateText",
         "prefecture",
@@ -934,15 +1440,27 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "description",
         "sourceCitations",
         "media",
-        ...contentFields,
+        ...detailOnlyContentFields,
       ].sort(),
     );
 
-    for (const field of contentFields) {
+    for (const field of detailOnlyContentFields) {
       expect(detailProperties).toHaveProperty(field);
       expect(summaryProperties).not.toHaveProperty(field);
       expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
     }
+    for (const field of cardSharedContentFields) {
+      expect(detailProperties).toHaveProperty(field);
+      expect(summaryProperties).toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+      expect(requiredProperties(schemas.CatalogDetail)).not.toContain(field);
+    }
+    for (const field of summaryOnlyFields) {
+      expect(summaryProperties).toHaveProperty(field);
+      expect(detailProperties).not.toHaveProperty(field);
+      expect(contentCardProperties).toHaveProperty(field);
+    }
+    expect(contentCardProperties).toHaveProperty("periodLabel");
 
     expect(requiredProperties(schemas.CatalogSummary)).toEqual([
       "id",
@@ -1033,6 +1551,226 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(citation.additionalProperties).toBe(false);
     expect(citation).not.toHaveProperty("default");
     expect(appliesTo).not.toHaveProperty("default");
+  });
+
+  it("documents the separate native Original multipart capability and lifecycle", () => {
+    const publishing = "/v1/community/publishing";
+    const upload = `${publishing}/direct-uploads/{componentId}`;
+    const cases = [
+      [
+        `${publishing}/direct-upload-capabilities`,
+        "get",
+        "getPublishingDirectUploadCapabilities",
+        null,
+        "PublishingDirectUploadCapabilities",
+      ],
+      [
+        upload,
+        "post",
+        "startPublishingDirectUpload",
+        "StartPublishingDirectUploadCommand",
+        "PublishingDirectUploadState",
+      ],
+      [
+        `${upload}/parts`,
+        "post",
+        "signPublishingDirectUploadPart",
+        "SignPublishingDirectUploadPartCommand",
+        "PublishingDirectUploadPartGrant",
+      ],
+      [
+        `${upload}/complete`,
+        "post",
+        "completePublishingDirectUpload",
+        "CompletePublishingDirectUploadCommand",
+        "PublishingDirectUploadState",
+      ],
+    ] as const;
+    for (const [path, method, operationId, command, output] of cases) {
+      const operation = asObject(asObject(paths[path])[method]);
+      expect(operation.operationId).toBe(operationId);
+      expect(operation.security).toEqual([{ session: [] }]);
+      const parameters = (operation.parameters as unknown[]).map(asObject);
+      if (command === null) {
+        expect(parameters).toEqual([]);
+        expect(operation).not.toHaveProperty("requestBody");
+      } else {
+        expect(parameters).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: "componentId",
+              in: "path",
+              required: true,
+            }),
+            expect.objectContaining({
+              name: "x-author-account",
+              in: "header",
+              required: true,
+            }),
+          ]),
+        );
+        expect(operation.requestBody).toMatchObject({
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: `#/components/schemas/${command}` },
+            },
+          },
+        });
+      }
+      const status = asObject(operation.responses);
+      expect(status).not.toHaveProperty("201");
+      expect(status["200"]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${output}` },
+          },
+        },
+      });
+    }
+
+    expect(schemas.PublishingDirectUploadCapabilities).toMatchObject({
+      additionalProperties: false,
+      required: ["available"],
+      properties: {
+        available: { type: "boolean" },
+        preferredPartBytes: { const: 1048576 },
+      },
+    });
+    expect(schemas.StartPublishingDirectUploadCommand).toMatchObject({
+      additionalProperties: false,
+      required: expect.arrayContaining(["requestId", "byteSize", "sha256"]),
+      properties: {
+        requestId: { format: "uuid" },
+        byteSize: { minimum: 1, maximum: 4294967296 },
+        preferredPartBytes: { const: 1048576 },
+      },
+    });
+    expect(
+      schemaProperty(
+        schemas.SignPublishingDirectUploadPartCommand,
+        "partNumber",
+      ),
+    ).toMatchObject({ minimum: 1, maximum: 512 });
+
+    const state = asObject(schemas.PublishingDirectUploadState);
+    const variants = ((state.oneOf ?? state.anyOf) as unknown[]).map(asObject);
+    const byStatus = new Map(
+      variants.map((variant) => [
+        schemaProperty(variant, "status").const,
+        variant,
+      ]),
+    );
+    expect([...byStatus.keys()]).toEqual(["open", "finalizing", "committed"]);
+    expect(byStatus.get("open")).toMatchObject({
+      properties: {
+        partBytes: { enum: [8388608, 1048576] },
+        partCount: { minimum: 1, maximum: 512 },
+        receivedParts: { maxItems: 512 },
+      },
+    });
+    expect(byStatus.get("committed")).toMatchObject({
+      required: expect.arrayContaining(["status", "result"]),
+      properties: {
+        result: {
+          required: expect.arrayContaining([
+            "componentId",
+            "sha256",
+            "receivedBytes",
+            "item",
+          ]),
+        },
+      },
+    });
+    expect(schemas.PublishingDirectUploadPartGrant).toMatchObject({
+      additionalProperties: false,
+      required: expect.arrayContaining(["url", "expiresAt"]),
+      properties: { expiresAt: { format: "date-time" } },
+    });
+    expect(asObject(schemas.PublishingLimits).properties).not.toHaveProperty(
+      "available",
+    );
+  });
+
+  it("rejects invalid native Original multipart grants and task payloads", () => {
+    const expiresAt = "2030-01-01T00:00:00Z";
+    const grant = (url: string) =>
+      publishingDirectUploadPartGrantSchema.safeParse({ url, expiresAt })
+        .success;
+    expect(grant("https://upload.example.invalid/staging?part=1")).toBe(true);
+    expect(grant("http://127.0.0.1:3001/development/part")).toBe(true);
+    for (const url of [
+      "http://upload.example.invalid/staging",
+      "http://localhost:3001/development/part",
+      "http://127.1:3001/development/part",
+      "https://user@upload.example.invalid/staging",
+      "https://upload.example.invalid/staging#fragment",
+      "https://upload.example.invalid:99999/staging",
+      "file:///staging",
+    ])
+      expect(grant(url)).toBe(false);
+
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const start = {
+      requestId: taskId,
+      byteSize: 8388609,
+      sha256: "a".repeat(64),
+    };
+    expect(
+      startPublishingDirectUploadCommandSchema.safeParse(start).success,
+    ).toBe(true);
+    expect(
+      startPublishingDirectUploadCommandSchema.safeParse({
+        ...start,
+        preferredPartBytes: 1048576,
+      }).success,
+    ).toBe(true);
+    for (const preferredPartBytes of [0, 524288, 2097152, 8388608, null])
+      expect(
+        startPublishingDirectUploadCommandSchema.safeParse({
+          ...start,
+          preferredPartBytes,
+        }).success,
+      ).toBe(false);
+    expect(
+      startPublishingDirectUploadCommandSchema.safeParse({
+        ...start,
+        byteSize: 4294967297,
+      }).success,
+    ).toBe(false);
+    expect(
+      signPublishingDirectUploadPartCommandSchema.safeParse({
+        taskId,
+        partNumber: 512,
+      }).success,
+    ).toBe(true);
+    expect(
+      signPublishingDirectUploadPartCommandSchema.safeParse({
+        taskId,
+        partNumber: 513,
+      }).success,
+    ).toBe(false);
+    const open = {
+      status: "open",
+      taskId,
+      partBytes: 8388608,
+      partCount: 2,
+      receivedParts: [2],
+    };
+    expect(publishingDirectUploadStateSchema.safeParse(open).success).toBe(
+      true,
+    );
+    expect(
+      publishingDirectUploadStateSchema.safeParse({
+        ...open,
+        partBytes: 1048576,
+      }).success,
+    ).toBe(true);
+    for (const receivedParts of [[1, 1], [3], [0]])
+      expect(
+        publishingDirectUploadStateSchema.safeParse({ ...open, receivedParts })
+          .success,
+      ).toBe(false);
   });
 
   it("documents the work publishing operations with their session, transfer and range rules", () => {
@@ -1217,6 +1955,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(Object.keys(asObject(upload.responses)).sort()).toEqual([
       "200",
       "401",
+      "403",
       "404",
       "409",
       "413",
@@ -1232,6 +1971,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "200",
       "206",
       "401",
+      "403",
       "404",
       "416",
       "422",
@@ -1282,7 +2022,9 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(Object.keys(asObject(original.responses)).sort()).toEqual([
       "200",
       "401",
+      "403",
       "404",
+      "422",
       "503",
     ]);
 
@@ -1295,6 +2037,7 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "206",
       "304",
       "401",
+      "403",
       "404",
       "416",
       "422",
@@ -1335,6 +2078,72 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(description).toContain("Only a current image");
     expect(description).toContain("strong ETag");
     expect(description).toContain("Private, no-store with Vary: Authorization");
+  });
+
+  it("documents the timeline reads by entity tag, with no maximum of rows", () => {
+    for (const [path, operationId, schema, cacheControl] of [
+      [
+        "/v1/community/timeline",
+        "readTimeline",
+        "Timeline",
+        "private, no-cache",
+      ],
+      [
+        "/v1/community/timeline/manifest",
+        "readTimelineManifest",
+        "TimelineManifest",
+        "private, no-cache",
+      ],
+      [
+        "/v1/community/timeline/parts/{partId}",
+        "readTimelinePart",
+        "TimelinePart",
+        "private, max-age=2592000, immutable",
+      ],
+    ] as const) {
+      const read = getOperation(path);
+      expect(read.operationId).toBe(operationId);
+      const responses = asObject(read.responses);
+      expect(Object.keys(responses)).toEqual([
+        "200",
+        "304",
+        "401",
+        "403",
+        "404",
+        // As before, for the installed apps that check for it.
+        ...(operationId === "readTimeline" ? ["409"] : []),
+        "422",
+        "503",
+      ]);
+      expect(responses["200"]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        },
+      });
+      expect(responses["304"]).not.toHaveProperty("content");
+      for (const status of ["200", "304"])
+        expect(asObject(responses[status]).headers).toMatchObject({
+          ETag: { schema: { type: "string" } },
+          "Cache-Control": { schema: { const: cacheControl } },
+          Vary: { schema: { const: "Accept-Encoding" } },
+        });
+      expect(parameterMapFor(path).get("if-none-match")).toMatchObject({
+        in: "header",
+        required: false,
+      });
+    }
+    expect(
+      parameterMapFor("/v1/community/timeline/parts/{partId}").get("partId"),
+    ).toMatchObject({
+      in: "path",
+      required: true,
+      schema: { type: "string", pattern: "^[0-9a-f]{32}$" },
+    });
+    expect(schemaProperty(schemas.Timeline, "entries")).not.toHaveProperty(
+      "maxItems",
+    );
   });
 
   it("uses stable public error codes", () => {
@@ -1402,6 +2211,32 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     );
   });
 
+  it("documents guarded upload recovery and keeps the existing reset body valid", () => {
+    const path =
+      "/v1/community/publishing/items/{itemId}/components/{role}/reset";
+    const reset = asObject(asObject(paths[path]).post);
+    expect(reset.requestBody).toMatchObject({
+      required: true,
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/ResetMediaComponentCommand" },
+        },
+      },
+    });
+    expect(requiredProperties(schemas.ResetMediaComponentCommand)).toEqual([
+      "requestId",
+    ]);
+    expect(
+      schemaProperty(schemas.ResetMediaComponentCommand, "expectedAttempt"),
+    ).toMatchObject({ type: "string", pattern: expect.any(String) });
+    expect(asObject(asObject(reset.responses)["409"]).description).toContain(
+      "upload_attempt_changed",
+    );
+    expect(asObject(asObject(reset.responses)["403"]).description).toContain(
+      "ACCESS_RESTRICTED",
+    );
+  });
+
   it("documents feed framing on work edits, user work media and work cards only, never on Article media", () => {
     const framing = asObject(asObject(schemas.MediaEdit).properties).feed;
     const branches = (asObject(framing).oneOf as unknown[]).map(asObject);
@@ -1436,9 +2271,11 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         .filter((name) => carriesFeed(schemas[name]))
         .sort(),
     ).toEqual([
+      "AuthorWorkCardPage",
       "ContentCard",
       "ContentCollectionPage",
       "CreatePublishingDraftCommand",
+      "DiscoverQueuePage",
       "DiscoveryPage",
       "EditableWork",
       "MediaEdit",

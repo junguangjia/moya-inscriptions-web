@@ -284,6 +284,16 @@ describe("account deletion under the real App role", () => {
       "INSERT INTO community.user_password_credentials(user_id,verifier,version,updated_at) VALUES($1,$2,1,CURRENT_TIMESTAMP)",
       [owner, `scrypt-v1$32768$8$3$${"A".repeat(22)}$${"B".repeat(43)}`],
     );
+    const boundQueue = randomUUID(),
+      guestQueue = randomUUID();
+    await db.setup.query(
+      "INSERT INTO community.discover_queues(id,viewer_id,token_digest,created_at,last_used_at) VALUES($1::uuid,$2,sha256(convert_to(($1::uuid)::text,'UTF8')),now(),now()),($3::uuid,NULL,sha256(convert_to(($3::uuid)::text,'UTF8')),now(),now())",
+      [boundQueue, owner, guestQueue],
+    );
+    await db.setup.query(
+      "INSERT INTO community.discover_queue_rows(queue_id,content_type,content_id,noise,labels,hot) VALUES($1,'catalog','fixture-queue-record',0,'{}',0)",
+      [boundQueue],
+    );
     // Relations in both directions, plus the bystanders' own rows.
     for (const [follower, followed] of [
       [owner, peer],
@@ -413,6 +423,22 @@ describe("account deletion under the real App role", () => {
     if (!deleted.ok) return;
 
     // The anonymized tombstone keeps only its reserved handle.
+    expect(
+      (
+        await db.setup.query(
+          "SELECT id FROM community.discover_queues WHERE id=ANY($1::uuid[])",
+          [[boundQueue, guestQueue]],
+        )
+      ).rows,
+    ).toEqual([{ id: guestQueue }]);
+    expect(
+      (
+        await db.setup.query(
+          "SELECT FROM community.discover_queue_rows WHERE queue_id=$1",
+          [boundQueue],
+        )
+      ).rowCount,
+    ).toBe(0);
     expect(await userRow(owner)).toEqual({
       handle: registered.profile.handle,
       status: "deleted",

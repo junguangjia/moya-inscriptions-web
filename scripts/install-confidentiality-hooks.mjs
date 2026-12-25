@@ -83,6 +83,7 @@ function verifyExisting(directory, manifestSha) {
     if (digest(fileBytes(installedFile)) !== manifest.files[file])
       throw new Stop("INSTALLED_FILE_CHANGED");
     if (
+      process.platform !== "win32" &&
       file !== "confidentiality-scan.mjs" &&
       !(lstatSync(installedFile).mode & 0o111)
     )

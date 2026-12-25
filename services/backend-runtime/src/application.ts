@@ -9,6 +9,7 @@ import {
   NotificationSignals,
   NotificationStreams,
 } from "./community/notification-stream.js";
+import { TimelineSnapshots } from "./community/timeline-snapshots.js";
 import {
   createDevelopmentCatalogFixtureQueryPort,
   createDevelopmentCatalogFixtureSearchPort,
@@ -22,7 +23,6 @@ import {
 import { createRouter } from "./http/router.js";
 
 import {
-  AgentAdministrationService,
   AnalyticsService,
   ArticleAuthoringService,
   ArticlePublicationOperatorService,
@@ -36,6 +36,7 @@ import {
   EditorialContentReadService,
   PublishingOperatorService,
   ThreadService,
+  TimelineOperatorService,
   FeedbackService,
   PublishingTransferRegistry,
   WorkPublishingService,
@@ -43,7 +44,6 @@ import {
 import { MappedStorageUrlResolver } from "@moya/image";
 
 import type {
-  AgentAdministrationPort,
   AnalyticsPort,
   AnalyticsPolicy,
   ArticleAuthoringPort,
@@ -61,7 +61,10 @@ import type {
   DirectMessagePort,
   EditorialContentReadPort,
   ThreadPort,
+  TimelineOperatorPort,
+  TimelinePostsPort,
   FeedbackPort,
+  PublishingDirectUploadService,
   PublishingMediaProcessorPort,
   PublishingMediaStorePort,
   PublishingOperatorPort,
@@ -79,6 +82,7 @@ import type {
 import type { NodeEnvironment } from "./config.js";
 import type { ArticleDelegationRuntime } from "./community/article-delegation-handler.js";
 import type { DevelopmentCatalogRenditions } from "./community/development-catalog-rendition-handler.js";
+import type { DevelopmentPublishingDirectUploads } from "./community/development-publishing-direct.js";
 import type { createArticleMcpHandler } from "./community/article-mcp.js";
 import type { HealthReadinessCheck } from "./health/health-handler.js";
 import type { AuthRequestSource } from "./community/auth-request-source.js";
@@ -157,10 +161,10 @@ export interface BackendApplicationOptions {
   readonly articlePublicationOperatorPort?: ArticlePublicationOperatorPort;
   /** Owner work publishing operations behind the private operator boundary. */
   readonly publishingOperatorPort?: PublishingOperatorPort;
-  /** Agent administration persistence; composed only under NODE_ENV=development. */
-  readonly agentAdministrationPort?: AgentAdministrationPort;
   /** Private media bytes; without it uploads and media reads answer 503. */
   readonly publishingMediaStore?: PublishingMediaStorePort;
+  readonly developmentPublishingDirectUploads?: DevelopmentPublishingDirectUploads;
+  readonly productionPublishingDirectUploads?: PublishingDirectUploadService;
   /** Derivative processing; without it no media item is accepted (503). */
   readonly publishingMediaProcessor?: PublishingMediaProcessorPort;
   /**
@@ -173,6 +177,24 @@ export interface BackendApplicationOptions {
   readonly editorialContentPort?: EditorialContentReadPort;
   /** Threads over Works. */
   readonly threadPort?: ThreadPort;
+  /**
+   * The operator side of the Home timeline (home-timeline-v1); the public read
+   * stays on the discovery port. Absent leaves the timeline operator routes
+   * unrouted.
+   */
+  readonly timelineOperatorPort?: TimelineOperatorPort;
+  /**
+   * Public reads of posts attached to timeline rows (timeline-posts-v1).
+   * Absent leaves those routes not found; the author's attach command lives
+   * on the work publishing port.
+   */
+  readonly timelinePostsPort?: TimelinePostsPort;
+  /**
+   * The finished Home timeline in memory (timeline-fast-load-v1). A
+   * composition root that builds it before it listens creates exactly one,
+   * passes it here and awaits its `warmUp()`; a private one otherwise.
+   */
+  readonly timelineSnapshots?: TimelineSnapshots;
   /** Private settings feedback. */
   readonly feedbackPort?: FeedbackPort;
   /** Direct messages. */
@@ -239,6 +261,10 @@ const resolvePublishing = (
           options.workPublishingPort,
           {
             store: options.publishingMediaStore,
+            directUploads:
+              options.nodeEnv === "development"
+                ? options.developmentPublishingDirectUploads?.service
+                : options.productionPublishingDirectUploads,
             clock: options.publishingClock,
             processor: options.publishingMediaProcessor,
             transfers: options.publishingTransfers,
@@ -371,6 +397,31 @@ const resolveCommunity = (
     )
       throw new Error("Production Article delegation requires HTTPS");
   }
+  const authorService =
+    options.authorCommunityPort === undefined
+      ? undefined
+      : new AuthorCommunityService(
+          options.authorCommunityPort,
+          catalogPublicationPort,
+          options.discussionPort,
+          options.discoveryPort,
+          storageUrlResolver,
+          options.editorialContentPort === undefined
+            ? undefined
+            : new EditorialContentReadService(
+                options.editorialContentPort,
+                storageUrlResolver,
+              ),
+          threadService,
+          directMessageService,
+          options.timelinePostsPort,
+        );
+  const timelineSnapshots =
+    authorService?.discovery === undefined
+      ? undefined
+      : (options.timelineSnapshots ?? new TimelineSnapshots()).buildWith(
+          (kept) => authorService.timeline(kept),
+        );
   const operatorServices = (label: string) =>
     createOperatorServices(
       label,
@@ -442,26 +493,17 @@ const resolveCommunity = (
           ),
         }
       : {}),
-    ...(options.authorCommunityPort !== undefined
-      ? {
-          authorService: new AuthorCommunityService(
-            options.authorCommunityPort,
-            catalogPublicationPort,
-            options.discussionPort,
-            options.discoveryPort,
-            storageUrlResolver,
-            options.editorialContentPort === undefined
-              ? undefined
-              : new EditorialContentReadService(
-                  options.editorialContentPort,
-                  storageUrlResolver,
-                ),
-            threadService,
-            directMessageService,
-          ),
-        }
-      : {}),
+    ...(authorService === undefined ? {} : { authorService }),
+    ...(timelineSnapshots === undefined ? {} : { timelineSnapshots }),
     ...(threadService === undefined ? {} : { threadService }),
+    ...(options.timelineOperatorPort === undefined
+      ? {}
+      : {
+          timelineService: new TimelineOperatorService(
+            options.timelineOperatorPort,
+            () => timelineSnapshots?.changed(),
+          ),
+        }),
     ...(feedbackService === undefined ? {} : { feedbackService }),
     ...(directMessageService === undefined ? {} : { directMessageService }),
     // Publishing reuses the existing services and their access checks.
@@ -485,24 +527,6 @@ const resolveCommunity = (
               : {},
           ),
         }),
-    // Agent administration shares the moderation and content operator ports;
-    // it remains Development-only, separately from human operator services.
-    ...(nodeEnv === "development" &&
-    communityCommentPort !== undefined &&
-    options.agentAdministrationPort !== undefined
-      ? {
-          agentAdministrationService: new AgentAdministrationService(
-            options.agentAdministrationPort,
-            {
-              commentPort: communityCommentPort,
-              identityPort: communityIdentityPort,
-              catalogPort: catalogPublicationPort,
-              contentOperatorPort: options.contentOperatorPort,
-              discussionPort: options.discussionPort,
-            },
-          ),
-        }
-      : {}),
     catalogRecipePolicy: options.catalogRecipePolicy,
     catalogDeliveryReadiness: options.catalogDeliveryReadiness,
     catalogPublishedRenditions: options.catalogPublishedRenditions,
@@ -552,7 +576,7 @@ export const createBackendApplication = (
     delegatedPaths.add(resource);
     delegatedPaths.add(`/.well-known/oauth-protected-resource${resource}`);
   }
-  return createProductAccessGate(
+  const handleProduct = createProductAccessGate(
     {
       policy: productAccess,
       sessions: community?.sessionService,
@@ -585,4 +609,17 @@ export const createBackendApplication = (
       ...(community === undefined ? {} : { community }),
     }),
   );
+  const direct =
+    options.nodeEnv === "development" &&
+    community?.publishingService?.directUploads !== undefined
+      ? options.developmentPublishingDirectUploads
+      : undefined;
+  return (request, response) => {
+    if (direct?.handles(request)) {
+      // The narrowly scoped part capability is validated and fenced by the receiver.
+      void direct.receive(request, response).catch(() => response.destroy());
+      return;
+    }
+    handleProduct(request, response);
+  };
 };

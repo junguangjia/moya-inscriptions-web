@@ -5,38 +5,62 @@ import path from "node:path";
 
 import {
   ADMIN_ACTIONS_MAX_OPS,
+  ADMIN_ANALYTICS_REPORTS,
+  ADMIN_CMS_RECORD_TYPES,
+  ADMIN_COMMUNITY_RECORD_TYPES,
   ADMIN_MCP_NATIVE_TOOLS,
   ADMIN_MCP_RESULT_SCHEMA,
   ADMIN_MCP_TEXT_CAP_BYTES,
   ADMIN_MCP_TOKEN_BUDGET,
   ADMIN_MCP_TOOL_PROFILES,
+  ADMIN_OP_ALIASES,
   ADMIN_OP_NAMES,
   ADMIN_OP_TOOLS,
+  AI_FIND_SOURCES,
+  AI_LOOKUP_TYPES,
+  AI_SETTLEMENT_TYPES,
+  ANALYTICS_CANONICAL_DIMENSIONS,
+  ANALYTICS_UMAMI_DIMENSIONS,
   adminActionDetailSchema,
+  adminCommunityWriteEchoSchema,
   adminMcpEnvelopeSchema,
+  adminToolDetailSchema,
+  type AdminMcpNativeTool,
   type AdminOpName,
+  type AdminToolExample,
 } from "@moya/contracts/internal/admin-mcp";
 import type { PayloadRequest } from "payload";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ACTIONS_TOOL_NAME,
+  ADMIN_ACTIONS_INDEX_ALARM_SHARE,
+  ADMIN_MCP_TOOL_RESERVE_BYTES,
   ADMIN_MCP_TOOLS,
   ADMIN_SURFACES,
+  ADMIN_TOOL_EXAMPLES,
   actionDetail,
+  adminMcpBudgets,
   actionsContinuation,
   actionsEnvelope,
   actionsIndex,
   adminOpMeta,
+  bindingIdentities,
+  built,
   classToolViolations,
+  isAdminOpName,
+  listingTable,
+  lookupOp,
   okEnvelope,
   nearestOps,
   opUnavailable,
   opsOnTool,
   renderAdminMcpCapabilities,
+  toolDetail,
   toolFor,
   toolListingFor,
   toolResult,
+  type AdminOpContext,
   type AdminOpEntry,
 } from "admin/admin-mcp";
 import { agentConnectionEndpoints } from "admin/agent-connections";
@@ -55,7 +79,7 @@ import { repositoryRoot } from "../architecture/workspace-scanner.js";
 // The registry's drift gate (admin-mcp-completion-v1 section 5). The Record type
 // catches an op with no row; this walks what the type cannot see, the real routes,
 // collections, views, pages and operator commands, and every one must map to an op,
-// a tool, a companion tool, or an exclusion with a reason.
+// a tool, or an exclusion with a reason.
 
 const read = (file: string) =>
   readFile(path.join(repositoryRoot, file), "utf8");
@@ -109,6 +133,13 @@ const COMMUNITY_ROUTES = [
   "read-publishing-jobs",
   "retry-publishing-job",
   "abandon-publishing-job",
+  "read-timeline",
+  "read-timeline-summary",
+  "create-timeline-entry",
+  "update-timeline-entry",
+  "reorder-timeline",
+  "read-timeline-posts",
+  "set-timeline-post",
 ];
 const EDITORIAL_ROUTES = [
   "owner-drafts",
@@ -177,6 +208,20 @@ describe("op names", () => {
           route as keyof typeof communityOperationDefinitions
         ];
       const entry = entryOf(`community.${route}` as AdminOpName);
+      // A built write answers its own small echo, and takes its key from requestId.
+      if (entry.tool === "admin_execute" && entry.run !== undefined) {
+        const shapeOf = (schema: unknown) =>
+          (schema as { shape: Record<string, unknown> }).shape;
+        expect(Object.keys(shapeOf(entry.input)).sort(), route).toEqual(
+          Object.keys(shapeOf(definition.input))
+            .filter((field) => field !== "requestId")
+            .sort(),
+        );
+        expect(entry.output, route).toEqual({
+          ai: adminCommunityWriteEchoSchema,
+        });
+        continue;
+      }
       expect(entry.input, route).toBe(definition.input);
       expect(entry.output, route).toBe(definition.output);
     }
@@ -204,6 +249,52 @@ describe("op names", () => {
         route === "save-draft" || route === "save-article-draft",
       );
     }
+  });
+});
+
+describe("earlier op names", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  it("point each at a current op, never shadow one, and stay at least 30 days", () => {
+    for (const [name, { use, since, until }] of Object.entries(
+      ADMIN_OP_ALIASES,
+    )) {
+      expect(isAdminOpName(name), name).toBe(false);
+      expect(isAdminOpName(use), name).toBe(true);
+      for (const day of [since, until])
+        expect(day, name).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+      expect(
+        Date.parse(until) - Date.parse(since),
+        name,
+      ).toBeGreaterThanOrEqual(30 * DAY_MS);
+    }
+  });
+
+  it("run the op that replaced them through their last day, then answer as retired", () => {
+    const aliases = {
+      "list.catalog_rows": {
+        use: "list.catalogs",
+        since: "2026-11-06",
+        until: "2026-12-31",
+      },
+    } as const;
+    const on = (day: string, name = "list.catalog_rows") =>
+      lookupOp(name, new Date(`${day}T23:59:59Z`), aliases);
+    expect(on("2026-12-31")).toEqual({
+      op: "list.catalogs",
+      deprecated: {
+        op: "list.catalog_rows",
+        use: "list.catalogs",
+        until: "2026-12-31",
+      },
+    });
+    expect(on("2027-01-01")).toEqual({
+      retired: { op: "list.catalog_rows", use: "list.catalogs" },
+    });
+    // The registry's own name, and a typo, are as they always were.
+    expect(on("2027-01-01", "list.catalogs")).toEqual({ op: "list.catalogs" });
+    expect(on("2027-01-01", "list.catalog")).toEqual({ unknown: true });
+    expect(lookupOp("list.catalog_rows")).toEqual({ unknown: true });
   });
 });
 
@@ -371,16 +462,9 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
         (JSON.parse(await read(file)) as { scripts: Record<string, string> })
           .scripts,
       );
-    const importer = (await scriptsOf("services/catalog-importer/package.json"))
-      .filter((name) => /^(?:catalog-import|p5):/u.test(name))
-      .map((name) => `cli catalog-importer ${name}`);
     const admin = (await scriptsOf("apps/admin/package.json"))
       .filter((name) => name.startsWith("cms:"))
       .map((name) => `cli admin ${name}`);
-    const pilot = /\[("prepare", "apply", "media")\]/u.exec(
-      await read("services/backend-production/src/pilot-cli.ts"),
-    );
-    if (pilot === null) throw new Error("no pilot command list");
     surfaces = [
       ...config.endpoints.map(endpointOf),
       ...agentConnectionEndpoints({
@@ -399,11 +483,7 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       ...invitations,
       ...analyticsScripts,
       "script scripts/provision-password-account.mjs",
-      ...importer,
       ...admin,
-      ...[...pilot[1]!.matchAll(/"([a-z]+)"/gu)].map(
-        ([, step]) => `cli pilot ${step}`,
-      ),
     ];
   }, 60_000);
   afterAll(() => {
@@ -426,8 +506,6 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       "command catalog-master attach-batch",
       "command invitations revoke-access",
       "script scripts/analytics/prune-umami.mjs",
-      "cli catalog-importer p5:validate",
-      "cli pilot apply",
       "cli admin cms:legacy",
     ])
       expect(surfaces, surface).toContain(surface);
@@ -507,14 +585,65 @@ describe("every surface maps to an op, a tool or a stated exclusion", () => {
       "page /admin/collections/payload-mcp-api-keys",
       "page /admin/collections/mcp-audit-events",
       "endpoint POST /mcp-control/keys/:id/renew",
+      // S8: past the threshold only the Owner confirms a run, and may cancel any.
+      "endpoint POST /mcp-control/runs/:id/confirm",
+      "endpoint POST /mcp-control/runs/:id/cancel",
     ])
       expect(ADMIN_SURFACES[surface], surface).toMatchObject({
         excluded: "reserved",
       });
     for (const name of ADMIN_OP_NAMES)
       expect(name).not.toMatch(
-        /payload-mcp-api-keys|mcp-control|mcp_control|mcp-audit|audit|\.keys?\b|\.control\b|\.pause\b|\.threshold\b/u,
+        /payload-mcp-api-keys|mcp-control|mcp_control|mcp-audit|audit|\.keys?\b|\.control\b|\.pause\b|\.threshold\b|confirm/u,
       );
+  });
+
+  it("keeps the AI connection surfaces reserved", () => {
+    for (const surface of [
+      "endpoint POST /agent-connections/consent",
+      "endpoint GET /agent-connections",
+      "endpoint POST /agent-connections/disconnect",
+      "view agentConnections",
+      "view agentConnectionsConsent",
+      "page /admin/agent-connections",
+    ])
+      expect(ADMIN_SURFACES[surface], surface).toMatchObject({
+        excluded: "reserved",
+      });
+    // `/start` belonged to the Development read-only page, retired on 2026-11-29.
+    expect(ADMIN_SURFACES).not.toHaveProperty(
+      "endpoint POST /agent-connections/start",
+    );
+    for (const name of ADMIN_OP_NAMES)
+      expect(name).not.toMatch(/connection|consent/u);
+  });
+
+  it("composes the same reserved routes in either environment", () => {
+    const paths = (settings: Record<string, string>) =>
+      agentConnectionEndpoints(settings as NodeJS.ProcessEnv)
+        .map(
+          ({ method, path: route }) =>
+            `endpoint ${method.toUpperCase()} ${route}`,
+        )
+        .sort();
+    const production = [
+      "endpoint GET /agent-connections",
+      "endpoint POST /agent-connections/consent",
+      "endpoint POST /agent-connections/disconnect",
+    ];
+    expect(
+      paths({ NODE_ENV: "production", ADMIN_MCP_OAUTH_ENABLED: "true" }),
+    ).toEqual(production);
+    expect(
+      paths({ NODE_ENV: "development", AGENT_CONNECTIONS_ENABLED: "true" }),
+    ).toEqual(production);
+    expect(paths({ NODE_ENV: "production" })).toEqual([]);
+    expect(
+      paths({ NODE_ENV: "production", AGENT_CONNECTIONS_ENABLED: "true" }),
+    ).toEqual([]);
+    expect(
+      paths({ NODE_ENV: "development", ADMIN_MCP_OAUTH_ENABLED: "true" }),
+    ).toEqual([]);
   });
 
   it("has no tool for plaintext contact or for hard deletion", () => {
@@ -591,14 +720,16 @@ describe("class decides the tool", () => {
         "ops.master.erase",
         "ops.invitation.revoke",
         "ops.upload_gc.run",
-        "ops.account.provision",
         "analytics.prune.run",
         "analytics.definition.delete",
-        "media.register_upload",
         // A duplicate always binds a new identity.
         "catalog.duplicate",
         "article.duplicate",
         "collection.duplicate",
+        // A relation keeps no versions, so its note is lost (#454).
+        "relation.delete",
+        // A new media id is one target, bound for good (2026-11-03 section 5, #454).
+        "media.ingest_complete",
       ]),
     );
   });
@@ -618,6 +749,50 @@ describe("class decides the tool", () => {
     for (const op of ADMIN_OP_NAMES)
       if (entryOf(op).risesWhen !== undefined)
         expect(entryOf(op).klass, op).toBe("reversible");
+  });
+
+  // S8-13: a save's class rises with the identities it binds, and what its preview
+  // lists is that same list, so the two never disagree.
+  it("lists the identities of each save whose class they raise, on a CMS record's own revision", () => {
+    const listing = ADMIN_OP_NAMES.filter(
+      (op) => entryOf(op).previewHooks?.newIdentities !== undefined,
+    );
+    expect(names(listing)).toEqual(
+      names([
+        "editorial.save-draft",
+        "editorial.save-article-draft",
+        "collection.save",
+        "media.register_existing",
+      ]),
+    );
+    for (const op of listing) {
+      expect(entryOf(op).risesWhen, op).toBeDefined();
+      expect(entryOf(op).classify, op).toBeDefined();
+      expect(entryOf(op).previewHooks!.stampSource, op).toBe("none");
+    }
+  });
+
+  it("classes an op by the identities it binds, read once for one call", async () => {
+    let reads = 0;
+    let bound: { field: string; value: string }[] = [];
+    const { classify, previewHooks } = bindingIdentities(async () => {
+      reads += 1;
+      return bound;
+    });
+    const input = { content: {} };
+    const first = { req: {}, key: {} } as unknown as AdminOpContext;
+    expect(await classify(input, first)).toBe("reversible");
+    expect(await previewHooks.newIdentities!(input, first)).toEqual([]);
+    expect(reads).toBe(1);
+    bound = [{ field: "mediaId", value: "synthetic-media" }];
+    // Another call reads again, and what it binds makes it irreversible.
+    const second = { req: {}, key: {} } as unknown as AdminOpContext;
+    expect(await previewHooks.newIdentities!(input, second)).toEqual(bound);
+    expect(await classify(input, second)).toBe("irreversible");
+    expect(reads).toBe(2);
+    // Another input on the same call is read for itself.
+    expect(await classify({ content: {} }, second)).toBe("irreversible");
+    expect(reads).toBe(3);
   });
 
   it("pins the sensitive set by hand", () => {
@@ -652,18 +827,65 @@ describe("class decides the tool", () => {
         "editorial.prepare-catalog-delivery",
         "editorial.request-catalog-release",
         "catalog.withdraw",
-        "ops.master.attach",
         "ops.master.attach_existing",
         "ops.master.set_limit",
         "ops.master.requeue",
         "analytics.prune.run",
-        "media.register_upload",
       ]),
     );
     expect(entryOf("editorial.release-catalog-delivery").completion.kind).toBe(
       "sync",
     );
     expect(entryOf("catalog.publish").completion.kind).toBe("sync");
+  });
+
+  it("pins which async ops read a real settlement, so accepted never reads as done", () => {
+    const settles = (op: AdminOpName) => {
+      const { completion } = entryOf(op);
+      return completion.kind === "async" && completion.settle !== undefined;
+    };
+    const built = ADMIN_OP_NAMES.filter(
+      (op) => entryOf(op).completion.kind === "async" && entryOf(op).run,
+    );
+    expect(names(built.filter(settles))).toEqual(
+      names([
+        "community.moderate-work",
+        "community.moderate-user",
+        "community.moderate-work-submission",
+        "community.moderate-article-submission",
+        "community.decide-report",
+        "community.review-report",
+        "community.retry-publishing-job",
+        "editorial.prepare-catalog-delivery",
+        "editorial.request-catalog-release",
+        "catalog.withdraw",
+      ]),
+    );
+    // Nothing built answers from `accepted`: a new async op has to say how it settles.
+    expect(built.filter((op) => !settles(op))).toEqual([]);
+  });
+
+  it("never reads a command it cannot place as having moved nothing", async () => {
+    const settleOf = (op: AdminOpName) => {
+      const { completion } = entryOf(op);
+      if (completion.kind !== "async" || completion.settle === undefined)
+        throw new Error(`${op} has no settlement`);
+      return completion.settle;
+    };
+    const context = {} as Parameters<ReturnType<typeof settleOf>>[2];
+    for (const [op, input, answer] of [
+      ["community.moderate-work-submission", { action: "approve" }, undefined],
+      ["community.moderate-work-submission", { action: "approve" }, {}],
+      ["community.decide-report", { action: "hide" }, undefined],
+      ["community.decide-report", { action: "hide" }, { target: null }],
+      ["community.decide-report", { action: "suspend" }, {}],
+      ["community.review-report", { outcome: "uphold" }, undefined],
+      ["community.review-report", { outcome: "uphold" }, { decision: null }],
+    ] as const)
+      await expect(
+        settleOf(op)(input, answer, context),
+        JSON.stringify([op, input, answer]),
+      ).rejects.toThrow("SETTLEMENT_SUBJECT_UNKNOWN");
   });
 
   it("pins the credential map of section 2", () => {
@@ -746,6 +968,66 @@ describe("op rows", () => {
       }
   });
 
+  // S8 plan 2.5: a preview freezes the state of each record a stamp source reads, so a
+  // write on one that forgot to say so would run on state it never froze.
+  it("stamps every built community write on a record a stamp source reads", () => {
+    const STAMPED_BY: Readonly<Record<string, string>> = {
+      comment: "comments",
+      work: "works",
+      user: "users",
+      publishing_job: "jobs",
+      report: "reports",
+    };
+    const stamped: string[] = [];
+    for (const [name, entry] of rows()) {
+      if (entry.credential !== "community" || entry.run === undefined) continue;
+      if (entry.klass === "read") continue;
+      // Never previewed, so nothing of it is frozen: pinned below.
+      if (entry.previewable === false) continue;
+      const type = entry.target?.(entry.example ?? {})?.type;
+      const source = type === undefined ? undefined : STAMPED_BY[type];
+      if (source === undefined) continue;
+      expect(entry.previewHooks?.stampSource, name).toBe(source);
+      stamped.push(name);
+    }
+    expect(stamped).toEqual(
+      expect.arrayContaining([
+        "community.moderate-comment",
+        "community.moderate-work",
+        "community.moderate-user",
+        "community.retry-publishing-job",
+        "community.decide-report",
+      ]),
+    );
+  });
+
+  // A timeline write's receipt key is requestKeyFor(requestId, index, connection id),
+  // which its signed amendment row has the Admin audit row recompute; inside a run the
+  // key would be the run's. So it runs only as a plain admin_execute call.
+  it("pins the ops kept out of previews and runs by hand, each reversible for every input", () => {
+    expect(
+      names(ADMIN_OP_NAMES.filter((op) => entryOf(op).previewable === false)),
+    ).toEqual(
+      names([
+        "community.create-timeline-entry",
+        "community.update-timeline-entry",
+        "community.reorder-timeline",
+        "community.set-timeline-post",
+      ]),
+    );
+    for (const op of ADMIN_OP_NAMES) {
+      const entry = entryOf(op);
+      if (entry.previewable !== false) continue;
+      // It can never reach a preview, so no input may raise it to need one.
+      expect(entry.tool, op).toBe("admin_execute");
+      expect(entry.klass, op).toBe("reversible");
+      expect(entry.classify, op).toBeUndefined();
+      expect(entry.risesWhen, op).toBeUndefined();
+      // Nothing would ever read what a preview of it freezes.
+      expect(entry.previewHooks, op).toBeUndefined();
+    }
+  });
+
   it("says why an op cannot run now, in the order a call meets it", () => {
     const entry = entryOf("analytics.ips");
     const run = async () => okEnvelope(null);
@@ -757,6 +1039,34 @@ describe("op rows", () => {
     );
     vi.stubEnv("OPERATOR_AI_BASE_TOKEN", "synthetic");
     expect(opUnavailable({ ...entry, run }, { rawIp: true })).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
+  // catalog-intake-upload-v1 (#454): the upload ops need CMS_CATALOG_INGEST, read on
+  // each call, and a call while it is off names why.
+  it("gates exactly the upload ops on CMS_CATALOG_INGEST, read on each call", () => {
+    expect(
+      names(ADMIN_OP_NAMES.filter((op) => entryOf(op).gate !== undefined)),
+    ).toEqual(
+      names([
+        "media.ingest_start",
+        "media.ingest_complete",
+        "media.ingest_abandon",
+        "media.ingest_verify",
+      ]),
+    );
+    const entry = entryOf("media.ingest_start");
+    for (const value of [undefined, "", "off", "sideways"]) {
+      vi.stubEnv("CMS_CATALOG_INGEST", value);
+      expect(opUnavailable(entry, {}), String(value)).toBe("ingest_off");
+    }
+    vi.stubEnv("CMS_CATALOG_INGEST", "on");
+    expect(opUnavailable(entry, {})).toBeUndefined();
+    // Not built comes first, and a stated gate wins over the process's own.
+    expect(
+      opUnavailable({ credential: "none", gate: "catalog_ingest" }, {}),
+    ).toBe("not_available");
+    expect(opUnavailable(entry, {}, undefined, () => false)).toBe("ingest_off");
     vi.unstubAllEnvs();
   });
 });
@@ -893,14 +1203,141 @@ describe("size gates", () => {
     },
   );
 
-  it("would still fit every tool the design lists, at the size each has now", () => {
-    // Each later tool brings a description of about this size; the one result schema
-    // per tool must not be what breaks the budget.
-    const [listed] = toolListingFor("full", false);
-    const perTool = estimatedTokens({ ...listed, description: "" });
-    expect(perTool * ADMIN_MCP_NATIVE_TOOLS.length).toBeLessThan(
-      ADMIN_MCP_TOKEN_BUDGET / 2,
+  // What grows with the registry: op and tool names, record types, reports and
+  // dimensions, and what find, lookup and settlement read.
+  const GROWING: ReadonlySet<unknown> = new Set([
+    ...ADMIN_OP_NAMES,
+    ...ADMIN_OP_TOOLS,
+    ...ADMIN_MCP_NATIVE_TOOLS,
+    ...ADMIN_CMS_RECORD_TYPES,
+    ...ADMIN_COMMUNITY_RECORD_TYPES,
+    ...ADMIN_ANALYTICS_REPORTS,
+    ...ANALYTICS_CANONICAL_DIMENSIONS,
+    ...ANALYTICS_UMAMI_DIMENSIONS,
+    ...AI_FIND_SOURCES,
+    ...AI_LOOKUP_TYPES,
+    ...AI_SETTLEMENT_TYPES,
+  ]);
+  const ENUM_MAX_VALUES = 8;
+
+  /**
+   * Every closed choice in a listed input, wherever it sits, by where: an enum, or a
+   * union of constants, which is one by another name.
+   */
+  const enumsOf = (
+    schema: unknown,
+    at: string,
+  ): { at: string; values: readonly unknown[] }[] => {
+    if (schema === null || typeof schema !== "object") return [];
+    const { anyOf, oneOf } = schema as { anyOf?: unknown; oneOf?: unknown };
+    // Every const option of a union is a listed choice, even beside options
+    // that are not: number | "a" | "b" still lists "a" and "b".
+    const constants = [anyOf, oneOf].flatMap((options) => {
+      const values = Array.isArray(options)
+        ? options
+            .filter(
+              (option) =>
+                option !== null &&
+                typeof option === "object" &&
+                "const" in option,
+            )
+            .map((option: { const: unknown }) => option.const)
+        : [];
+      return values.length > 0 ? [{ at, values }] : [];
+    });
+    return [
+      ...constants,
+      ...Object.entries(schema).flatMap(([key, value]) =>
+        key === "enum" && Array.isArray(value)
+          ? [{ at, values: value as readonly unknown[] }]
+          : enumsOf(value, `${at}/${key}`),
+      ),
+    ];
+  };
+
+  // Extending guide rule 3: the runtime check holds such a choice, not tools/list.
+  it.each(ADMIN_MCP_TOOL_PROFILES)(
+    "lists no enum that grows with the registry, nor one past eight values, for the %s profile",
+    (profile) => {
+      const found = toolListingFor(profile, false).flatMap((listing) =>
+        enumsOf(listing.inputSchema, listing.name),
+      );
+      expect(found.length).toBeGreaterThan(0);
+      for (const { at, values } of found) {
+        expect(values.length, at).toBeLessThanOrEqual(ENUM_MAX_VALUES);
+        expect(
+          values.filter((value) => GROWING.has(value)),
+          at,
+        ).toEqual([]);
+      }
+    },
+  );
+
+  // Section 5: the slice that adds a tool finds its room, and cuts no one else's.
+  it("keeps room on the full profile for each native tool still to come", () => {
+    const listing = toolListingFor("full", false);
+    const toCome = ADMIN_MCP_NATIVE_TOOLS.filter(
+      (name) => !listing.some((tool) => tool.name === name),
     );
+    const { toolsList } = adminMcpBudgets();
+    const wire = Buffer.byteLength(JSON.stringify(listing)) + toolsList.frame;
+    expect(toolsList.reserved).toEqual({
+      toCome,
+      bytes: wire + ADMIN_MCP_TOOL_RESERVE_BYTES * toCome.length,
+    });
+    expect(toolsList.reserved.bytes).toBeLessThanOrEqual(
+      ADMIN_MCP_TOKEN_BUDGET * 3,
+    );
+    expect(ADMIN_MCP_TOOL_RESERVE_BYTES).toBe(1_000);
+  });
+
+  // The tools E1 listed were past this before it came, so the snapshot pins each
+  // one's size; a tool added later answers to it.
+  const SIZED_BY_SNAPSHOT: ReadonlySet<string> = new Set([
+    "admin_whoami",
+    "admin_find",
+    "admin_get",
+    "admin_read",
+    "admin_analytics",
+    "admin_actions",
+    "admin_view_media",
+    "admin_job",
+    "admin_execute",
+  ]);
+  const DESCRIPTION_MAX_BYTES = 400;
+  const LATER_TOOL_MAX_BYTES = 1_100;
+  const listedBytes = (value: unknown) =>
+    Buffer.byteLength(JSON.stringify(value));
+  const sizeFaults = (
+    listing: readonly { readonly name: string; readonly description: string }[],
+  ) =>
+    listing.flatMap((tool) => [
+      ...(listedBytes(tool.description) - 2 > DESCRIPTION_MAX_BYTES
+        ? [`${tool.name}: description`]
+        : []),
+      ...(!SIZED_BY_SNAPSHOT.has(tool.name) &&
+      listedBytes(tool) > LATER_TOOL_MAX_BYTES
+        ? [`${tool.name}: listed`]
+        : []),
+    ]);
+
+  it("holds each description to 400 bytes, and each tool added after E1 to 1,100 listed", () => {
+    const every = listingTable(ADMIN_MCP_TOOLS).map(({ listing }) => listing);
+    expect(sizeFaults(every)).toEqual([]);
+    // Every tool to come answers to the cap; none slips into the pinned set.
+    for (const name of SIZED_BY_SNAPSHOT)
+      expect(every.map((tool) => tool.name)).toContain(name);
+    const [whoami] = every;
+    const padded = {
+      ...whoami!,
+      name: "admin_preview",
+      inputSchema: { type: "object", description: "x".repeat(800) },
+    };
+    expect(listedBytes(padded)).toBeGreaterThan(LATER_TOOL_MAX_BYTES);
+    expect(sizeFaults([padded])).toEqual(["admin_preview: listed"]);
+    expect(sizeFaults([{ ...whoami!, description: "x".repeat(401) }])).toEqual([
+      "admin_whoami: description",
+    ]);
   });
 
   it("advertises a result schema true of the whole envelope", () => {
@@ -947,6 +1384,31 @@ describe("admin_actions", () => {
     expect(estimatedTokens(envelope)).toBeLessThanOrEqual(
       ADMIN_MCP_TOKEN_BUDGET,
     );
+  });
+
+  it("raises its alarm at 80% of the text cap, measured in its largest form", () => {
+    const { index } = adminMcpBudgets();
+    expect(index.alarm).toBe(
+      Math.floor(ADMIN_MCP_TEXT_CAP_BYTES * ADMIN_ACTIONS_INDEX_ALARM_SHARE),
+    );
+    expect(ADMIN_ACTIONS_INDEX_ALARM_SHARE).toBe(0.8);
+    // Before it reaches the cap: past this, page the index by family first.
+    expect(index.bytes).toBeLessThanOrEqual(index.alarm);
+    // The figure is what a client receives with no AI token placed, and the most it gets.
+    const answered = () =>
+      Buffer.byteLength(
+        toolResult(scope, actionsEnvelope({}, allTools, open)).content[0]!.text,
+      );
+    vi.stubEnv("COMMUNITY_OPERATOR_AI_TOKEN", "");
+    vi.stubEnv("OPERATOR_AI_BASE_TOKEN", "");
+    try {
+      expect(answered()).toBe(index.bytes);
+      vi.stubEnv("COMMUNITY_OPERATOR_AI_TOKEN", "synthetic-placed");
+      vi.stubEnv("OPERATOR_AI_BASE_TOKEN", "synthetic-placed");
+      expect(answered()).toBeLessThanOrEqual(index.bytes);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("lists every op once, with the fields it requires", () => {
@@ -1036,8 +1498,11 @@ describe("admin_actions", () => {
     );
     expect(text).not.toContain("9007199254740991");
     expect(text).not.toContain('"$schema"');
-    expect(text).toContain('"format":"uuid"');
-    expect(text).not.toContain("0000-0000-0000-000000000000");
+    const keyed = JSON.stringify(
+      actionDetail("community.delete-body", allTools, open),
+    );
+    expect(keyed).toContain('"format":"uuid"');
+    expect(keyed).not.toContain("0000-0000-0000-000000000000");
   });
 
   it("says when an op is not on this key", () => {
@@ -1095,6 +1560,210 @@ describe("admin_actions", () => {
         ops.map((op) => ({ op })),
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("worked examples, by tool", () => {
+  const listed = ADMIN_MCP_TOOLS.map(({ name }) => name);
+  const open = { dm: true, evidence: true, rawIp: true, selfOnly: true };
+  const scope = { keyId: 2_000_002, tool: ACTIONS_TOOL_NAME };
+  const examplesOf = (name: string) =>
+    built(ADMIN_TOOL_EXAMPLES[name as AdminMcpNativeTool]) ?? [];
+
+  it("gives every tool built its examples, and every tool to come its slice", () => {
+    for (const name of ADMIN_MCP_NATIVE_TOOLS) {
+      const row = ADMIN_TOOL_EXAMPLES[name];
+      if (listed.includes(name))
+        expect(built(row)?.length, name).toBeGreaterThan(0);
+      else expect(row, name).toHaveProperty("notBuilt");
+    }
+  });
+
+  it("parses every example on its tool, and on the op it names", () => {
+    for (const tool of ADMIN_MCP_TOOLS)
+      for (const { args } of examplesOf(tool.name)) {
+        const at = `${tool.name} ${JSON.stringify(args)}`;
+        const parsed = tool.input.safeParse(args);
+        expect(parsed.success ? [] : parsed.error.issues, at).toEqual([]);
+        const { op, input, targets } = args as {
+          op?: string;
+          input?: object;
+          targets?: object[];
+        };
+        // A name that is no op is the next test's to refuse.
+        if (tool.name === ACTIONS_TOOL_NAME || !isAdminOpName(op ?? ""))
+          continue;
+        // As each tool reads it: admin_read the input, admin_execute each target over it.
+        const entry = entryOf(op as AdminOpName);
+        for (const command of (targets ?? [{}]).map((target) => ({
+          ...input,
+          ...target,
+        }))) {
+          const own = entry.input?.safeParse(command);
+          expect(own?.success === false ? own.error.issues : [], at).toEqual(
+            [],
+          );
+        }
+      }
+  });
+
+  // A tool's own ops, but the catalog's, which tells of any, and a preview's, which
+  // freezes a write of either execute tool.
+  const PREVIEWED: ReadonlySet<string> = new Set([
+    "admin_execute",
+    "admin_execute_irreversible",
+  ]);
+  const takesOp = (tool: string, op: string) =>
+    isAdminOpName(op) &&
+    (tool === ACTIONS_TOOL_NAME ||
+      entryOf(op).tool === tool ||
+      (tool === "admin_preview" && PREVIEWED.has(entryOf(op).tool)));
+  /** Every op and tool a tool's text and examples name, that a call there would miss. */
+  const namingFaults = (
+    tool: string,
+    description: string,
+    examples: readonly AdminToolExample[],
+  ) => {
+    const texts = [description, ...examples.map(({ says }) => says)];
+    const ops = [
+      ...texts.flatMap((text) =>
+        [...text.matchAll(/\bop:"([^"]*)"/gu)].map(([, op]) => op!),
+      ),
+      ...examples.flatMap(({ args }) => {
+        const { op, ops } = args as { op?: unknown; ops?: unknown[] };
+        return [op, ...(ops ?? [])].filter(
+          (name): name is string => typeof name === "string",
+        );
+      }),
+    ];
+    const tools = [
+      ...texts.flatMap((text) =>
+        [...text.matchAll(/\badmin_[a-z_]+/gu)].map(([name]) => name),
+      ),
+      ...(tool === ACTIONS_TOOL_NAME
+        ? examples.flatMap(({ args }) =>
+            typeof args.tool === "string" ? [args.tool] : [],
+          )
+        : []),
+    ];
+    return [
+      ...ops.filter((op) => !takesOp(tool, op)).map((op) => `op ${op}`),
+      ...tools
+        .filter((name) => examplesOf(name).length === 0)
+        .map((name) => `tool ${name}`),
+    ];
+  };
+
+  it("names only ops its tool runs and tools that are listed, in descriptions and examples", () => {
+    for (const tool of ADMIN_MCP_TOOLS)
+      expect(
+        namingFaults(tool.name, tool.description, examplesOf(tool.name)),
+        tool.name,
+      ).toEqual([]);
+    // What the check is for: a slip in either place, and a tool not built yet.
+    expect(
+      namingFaults(
+        "admin_read",
+        'Read {op:"bogus"} or {op:"catalog.publish"}.',
+        [{ args: { op: "list.catalog" }, says: "admin_sensitive_read first." }],
+      ),
+    ).toEqual([
+      "op bogus",
+      "op catalog.publish",
+      "op list.catalog",
+      "tool admin_sensitive_read",
+    ]);
+    expect(
+      namingFaults(ACTIONS_TOOL_NAME, "", [
+        {
+          args: { ops: ["catalog.publish"], tool: "admin_sensitive_read" },
+          says: "x",
+        },
+      ]),
+    ).toEqual(["tool admin_sensitive_read"]);
+    // A preview freezes writes of either execute tool, and never a read.
+    expect(
+      namingFaults("admin_preview", "", [
+        { args: { op: "list.catalogs" }, says: "x" },
+        { args: { op: "community.delete-body" }, says: "x" },
+        { args: { op: "editorial.save-draft" }, says: "x" },
+      ]),
+    ).toEqual(["op list.catalogs"]);
+  });
+
+  it("gives admin_analytics a call for each report it answers", () => {
+    const reports = examplesOf("admin_analytics").map(
+      ({ args }) => args.report,
+    );
+    // traffic answers NOT_AVAILABLE until its hourly snapshot is built.
+    expect(new Set(reports)).toEqual(
+      new Set(ADMIN_ANALYTICS_REPORTS.filter((name) => name !== "traffic")),
+    );
+  });
+
+  it("answers {tool} with that tool's examples, each within the text cap", () => {
+    for (const tool of ADMIN_MCP_TOOLS) {
+      const envelope = actionsEnvelope({ tool: tool.name }, listed, open);
+      const { content, structuredContent } = toolResult(scope, envelope);
+      expect(structuredContent.meta, tool.name).toEqual({});
+      expect(
+        Buffer.byteLength(content[0]!.text),
+        tool.name,
+      ).toBeLessThanOrEqual(ADMIN_MCP_TEXT_CAP_BYTES);
+      expect(adminToolDetailSchema.parse(envelope.data), tool.name).toEqual({
+        tool: tool.name,
+        available: true,
+        examples: examplesOf(tool.name),
+      });
+    }
+  });
+
+  it("says when a tool is not on this credential, and shows no example of it", () => {
+    expect(toolDetail("admin_execute", ["admin_whoami", "admin_read"])).toEqual(
+      {
+        tool: "admin_execute",
+        available: false,
+        unavailable: "tool_not_listed",
+      },
+    );
+    // A tool not built yet is on no credential.
+    expect(toolDetail("admin_sensitive_read", listed)).toEqual({
+      tool: "admin_sensitive_read",
+      available: false,
+      unavailable: "tool_not_listed",
+    });
+  });
+
+  it("takes {tool} alone, and checks the name at run time while tools/list shows a string", () => {
+    expect(
+      actionsEnvelope(
+        { tool: "admin_read", ops: ["list.media"] },
+        listed,
+        open,
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: "INPUT_INVALID",
+      issues: [{ path: ["tool"], code: "not_with_ops" }],
+    });
+    const actions = toolFor("read", ACTIONS_TOOL_NAME)!;
+    expect(actions.input.safeParse({ tool: "admin_nothing" }).success).toBe(
+      false,
+    );
+    const [listing] = toolListingFor("read", false).filter(
+      ({ name }) => name === ACTIONS_TOOL_NAME,
+    );
+    expect(
+      (listing!.inputSchema.properties as Record<string, unknown>).tool,
+    ).toEqual({ type: "string" });
+  });
+
+  it("returns a copy, so an answer never reaches the table", () => {
+    const detail = toolDetail("admin_find", listed);
+    (detail.examples![0]!.args as { query: string }).query = "changed";
+    expect(toolDetail("admin_find", listed).examples![0]!.args).not.toEqual({
+      query: "changed",
+    });
   });
 });
 

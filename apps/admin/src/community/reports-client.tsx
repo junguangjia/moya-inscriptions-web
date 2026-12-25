@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadOnly } from "../workspace/read-only";
 import { workspacePageLabel } from "../workspace/routes";
 
 import { SetStepNav } from "@payloadcms/ui";
@@ -201,6 +202,8 @@ export const ReportDetail = ({
   readonly draft?: ReportDraft | undefined;
   readonly onDraftChange?: (draft: ReportDraft) => void;
 }) => {
+  // A reviewer reads the case; every write control below is left out (Issue #441).
+  const readOnly = useReadOnly();
   const externalEditorial = externalEditorialReport(report);
   const platformResponse = externalEditorial && report.kind === "rights_notice";
   const hasStatement = report.materials.some(
@@ -322,52 +325,54 @@ export const ReportDetail = ({
       {report.description === "" ? null : (
         <p className={styles.reportText}>{report.description}</p>
       )}
-      <div className={styles.actions}>
-        <button
-          className={styles.actionButton}
-          disabled={busy}
-          onClick={() =>
-            void submit("set-report-metadata", {
-              expectedVersion,
-              urgent: !report.urgent,
-            })
-          }
-          type="button"
-        >
-          {report.urgent ? "取消紧急标记" : "标记紧急"}
-        </button>
-        <button
-          className={styles.actionButton}
-          disabled={busy}
-          onClick={() =>
-            void submit("set-report-metadata", {
-              expectedVersion,
-              legalHold: !report.legalHold,
-            })
-          }
-          type="button"
-        >
-          {report.legalHold ? "解除保全" : "保全并暂停清理"}
-        </button>
-        {report.status === "open" ? (
+      {readOnly ? null : (
+        <div className={styles.actions}>
           <button
             className={styles.actionButton}
             disabled={busy}
             onClick={() =>
               void submit("set-report-metadata", {
                 expectedVersion,
-                status: "reviewing",
+                urgent: !report.urgent,
               })
             }
             type="button"
           >
-            开始审查
+            {report.urgent ? "取消紧急标记" : "标记紧急"}
           </button>
-        ) : null}
-      </div>
+          <button
+            className={styles.actionButton}
+            disabled={busy}
+            onClick={() =>
+              void submit("set-report-metadata", {
+                expectedVersion,
+                legalHold: !report.legalHold,
+              })
+            }
+            type="button"
+          >
+            {report.legalHold ? "解除保全" : "保全并暂停清理"}
+          </button>
+          {report.status === "open" ? (
+            <button
+              className={styles.actionButton}
+              disabled={busy}
+              onClick={() =>
+                void submit("set-report-metadata", {
+                  expectedVersion,
+                  status: "reviewing",
+                })
+              }
+              type="button"
+            >
+              开始审查
+            </button>
+          ) : null}
+        </div>
+      )}
       <ReportContext report={report} />
       <section className={styles.reportSection} aria-label="私有材料">
-        <h3>私有材料 · 仅限 Owner</h3>
+        <h3>{readOnly ? "私有材料" : "私有材料 · 仅限 Owner"}</h3>
         <p className={styles.secondary}>
           举报人：{report.reporterId ?? "无（人工审核处置）"}；相关用户：
           {report.affectedUserId ?? "无账号关联"}
@@ -448,7 +453,7 @@ export const ReportDetail = ({
           <p className={styles.reportText}>{report.appeal.text}</p>
         </section>
       )}
-      {undecided || activeDecision ? (
+      {!readOnly && (undecided || activeDecision) ? (
         <section className={styles.reportSection} aria-label="人工决定">
           <h3>
             {undecided
@@ -602,7 +607,7 @@ export const ReportDetail = ({
           )}
         </section>
       ) : null}
-      {report.kind !== "rights_notice" ? null : (
+      {readOnly || report.kind !== "rights_notice" ? null : (
         <section className={styles.reportSection} aria-label="权利通知转送">
           <h3>必要披露与转送</h3>
           <form
@@ -771,6 +776,7 @@ export const CommunityReportsClient = ({
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const readOnly = useReadOnly();
   const query = useMemo(() => {
     const status = params.get("status");
     const page = Number(params.get("page") ?? "1");
@@ -887,6 +893,7 @@ export const CommunityReportsClient = ({
     name: string,
     command: Parameters<Parameters<typeof ReportDetail>[0]["onMutation"]>[1],
   ) => {
+    if (readOnly) return;
     if (detail === null || mutationLock.current || requiresReload) return;
     mutationLock.current = true;
     const current = detailSequence.current;

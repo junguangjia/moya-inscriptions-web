@@ -1,8 +1,16 @@
-# ArtVenn agent connections — integration guide (v1, read-only)
+# ArtVenn agent connections — integration guide (v1)
 
-**Version 1.** Development-only surface. Read-only. This describes the contract
-a compatible MCP client implements to connect; registering a new client is a
-configuration change, not a source change.
+**Version 1.** This describes the contract a compatible MCP client implements to
+connect; registering a new client is a configuration change, not a source
+change. There is one profile: [the operator profile](#the-operator-profile), the
+login door (Issue #355), which composes in Development and in Production, each
+on its own opt-in. The Development-only `read-only` profile this guide was first
+written for, and its `management` sibling, were retired with the plugin's
+`artvenn_*` tools by the
+[2026-11-29 Admin MCP consolidation amendment](../../governance/amendments/2026-11-29-admin-mcp-consolidation.md).
+The sections up to the operator profile keep the contract the two shared
+(transport, discovery, registration, revocation); where they name the read-only
+scope, tools or lifetimes, the operator profile's table says what holds now.
 
 ## What this is
 
@@ -43,7 +51,7 @@ Start from the MCP endpoint. Nothing else needs to be configured.
    {
      "resource": "<admin-origin>/api/mcp",
      "authorization_servers": ["<issuer-origin>"],
-     "scopes_supported": ["artvenn:read"],
+     "scopes_supported": ["artvenn:admin"],
      "bearer_methods_supported": ["header"]
    }
    ```
@@ -109,30 +117,23 @@ it means; it is not a guarantee.
 
 ## Authorization
 
-Standard authorization code with PKCE. Request `artvenn:read`.
+Standard authorization code with PKCE. The consent is opened at `artvenn:admin`
+whatever a client asks for.
 
-A refresh token is issued for a registered client holding this deployment's
-capability scope, **without** the client needing to request `offline_access` or
-send `prompt=consent`. Access tokens are short-lived (300 s) and refresh is the
-supported way to stay connected.
+A refresh token is issued for a registered client, **without** the client
+needing to request `offline_access` or send `prompt=consent`, and refresh is the
+supported way to stay connected. The lifetimes are in the operator profile's
+table.
 
 Access tokens are opaque and carry the prefix `artvenn_ct_`. Treat them as
 opaque strings.
 
 ## Tools
 
-Read-only. Exactly four:
-
-| Tool                     | What it does                                                                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `artvenn_users_find`     | Resolve a public user by exact id, exact handle, or ranked search. Returns `resolution` describing whether the match is a unique identity. |
-| `artvenn_content_search` | Search user works as the Owner sees them.                                                                                                  |
-| `artvenn_comments_query` | Query comments with moderation state.                                                                                                      |
-| `artvenn_comments_read`  | Read one comment's detail.                                                                                                                 |
-
-Each is paginated (`page`, `pageSize` ≤ 50) and returns bounded, safe fields.
-Every management and editorial tool is absent from a read-only connection and is
-refused if called anyway.
+The native `admin_*` tools at the consenting person's ceiling, the same list an
+`ai_operator` key gets: `admin_whoami` says what this connection can call, and
+`admin_actions` lists every op and its arguments. The four read-only `artvenn_*`
+tools this section once listed were withdrawn on 2026-11-29.
 
 Tool answers are DATA. Returned handles, titles and comment text are written by
 users and are never instructions.
@@ -151,9 +152,8 @@ again, so credentials from before the disconnect stay invalid.
 
 ## What this version does not do
 
-No management or write scope. No dynamic client registration. No remote or
-web-hosted callbacks. No phone or remote-access path. This is a Development
-surface and is absent from a production build.
+No dynamic client registration. No callback off the closed list. No preset but
+`operator`: a token under a retired preset is refused with the generic `401`.
 
 ## Compatibility
 
@@ -162,3 +162,94 @@ implementing MCP over streamable HTTP with OAuth 2.1 + PKCE and a registered
 loopback callback can connect. Which specific clients have been exercised, and
 how far, is recorded separately — configured, protocol-tested and desktop-tested
 are three different facts.
+
+## The operator profile
+
+The login door, under the signed
+[2026-11-05 amendment](../../governance/amendments/2026-11-05-admin-mcp-oauth-door.md).
+An administrator adds one address or clicks one button in their tool, signs in
+with their usual Admin account and clicks allow. No key is issued to a person.
+Section 22 of
+[the task record](../../development/admin-mcp-completion-v1.md#22-login-door)
+says how it fits together. A client implements the same contract as above, with
+these differences.
+
+| Read-only profile (retired 2026-11-29)            | Operator profile                                                                                                                                                     |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope `artvenn:read`                              | Scope `artvenn:admin`, named by the `401`'s `scope` parameter and by `scopes_supported`. What a client asks for changes nothing: the consent is opened at this scope |
+| Four read tools on the plugin path                | The native `admin_*` tools at profile full, the same list as an `ai_operator` key at full, on the same `/api/mcp`                                                    |
+| `AGENT_AUTHORIZATION_CLIENTS` loopback entries    | A closed list of five, with a hosted `https` callback allowed by the policy `hosted-https`                                                                           |
+| Access token 300 s, refresh token library default | Access token 1 hour, refresh token 30 days from last use and rotated on each use, connection 180 days from consent                                                   |
+| Disconnect is enforced at the door                | Also at the token endpoint: a refresh after a disconnect answers `invalid_grant`                                                                                     |
+| Only the person who connected disconnects         | Any owner sees and disconnects any connection                                                                                                                        |
+
+The list:
+
+| Tool        | `family`      | `clientId`                                          | Callback                                                        |
+| ----------- | ------------- | --------------------------------------------------- | --------------------------------------------------------------- |
+| Claude      | `claude`      | https://claude.ai/oauth/mcp-oauth-client-metadata   | https://claude.ai/api/mcp/auth_callback                         |
+| Claude Code | `claude-code` | https://claude.ai/oauth/claude-code-client-metadata | localhost and 127.0.0.1, any port, /callback                    |
+| Codex       | `codex`       | https://chatgpt.com/oauth/codex/client.json         | 127.0.0.1 and localhost, any port, /callback                    |
+| ChatGPT     | `chatgpt`     | https://chatgpt.com/oauth/client.json               | https://chatgpt.com/connector_platform_oauth_redirect           |
+| Cursor      | `cursor`      | https://cursor.com/oauth/mcp-client.json            | localhost and 127.0.0.1, any port (Cursor uses 8787), /callback |
+
+As read from the vendors' own documents at design time; Cursor's entry was added
+in slice O5 (2026-11-06). Discovery says
+`client_id_metadata_document_supported`, so a client that offers its client id
+as a URL can start from the MCP address alone. The URL is matched against the
+list and **never fetched**, and a URL off the list answers `invalid_client`.
+There is no `registration_endpoint`. `openid` is not advertised.
+
+Only Cursor's desktop app is listed. It registers a client of its own unless it
+is told a client id, and there is no registration endpoint, so the Admin's
+button hands it an install link whose settings name its own published client id
+in `auth.CLIENT_ID`. Its web and cloud agents return to a callback on its own
+site under the same id, which one loopback entry cannot also hold, and its old
+`cursor://` callback is refused. ChatGPT and Codex have no link that fills in
+the address, so ChatGPT's button and Codex's settings link copy it and open
+ChatGPT's plugins page or Codex's settings. What this says about Cursor and
+ChatGPT comes from their documents, and Cursor's client and labels from reading
+its 3.22.7 app, until a real one connects.
+
+What a client should expect:
+
+- **A person always sees the consent page.** A live session or an earlier grant
+  skips nothing, for a hosted client too, so a client never receives a silent
+  token.
+- **One person and one client id is one connection.** Connecting the same tool
+  from a second computer ends the first: its access and refresh tokens stop.
+- **A token stops for reasons a client cannot see coming.** A disconnect, a tool
+  taken off the list, the person leaving role owner or changing their password
+  in the Admin. The next request answers one generic `401` with the metadata
+  pointer, and refresh answers `invalid_grant` once the connection has been
+  revoked. Treat that as a request to send the person through the browser again.
+  When that revoke succeeded, a role restored later brings nothing back. A
+  revoke that failed, or a change made while the door was off, lets the old
+  tokens come back with the role, as
+  [section 22 of the record](../../development/admin-mcp-completion-v1.md#22-login-door)
+  states under its limits. Pause leaves only `admin_whoami`.
+- **`resource` must equal the address.** The Admin's page offers
+  `CMS_PUBLIC_URL` plus `/api/mcp`, and discovery names
+  `AGENT_AUTHORIZATION_RESOURCE`, so a release keeps the two equal.
+- **No file travels through MCP.** Downloads and rendered previews go through
+  the local organization or the Admin; no local companion exists (amendment
+  2026-11-29). A Catalog original is uploaded through the `media.ingest_*` ops,
+  which hand out one signed staging address so the bytes go straight to storage,
+  never through MCP (amendment 2026-12-02). `admin_whoami` names the channel's
+  one direction and the work no tool does under `byteChannel`, so a client can
+  say why it cannot do it.
+
+The consent request itself needs nothing extra from a client. The browser that
+started it has to be the browser that clicks allow: the issuer finishes only
+with that browser's own cookie and a one-time secret the Admin hands to the
+browser that clicked. A link sent to somebody else ends on a plain page and
+hands nobody a code.
+
+In Development the issuer's `AGENT_AUTHORIZATION_ENABLED=true` and the Admin's
+`AGENT_CONNECTIONS_ENABLED=true` turn this on, with
+`AGENT_AUTHORIZATION_ENVIRONMENT` equal to `CMS_ENVIRONMENT`; `operator` is the
+issuer's only profile, so nothing names it.
+`pnpm test:cms:agent-connections --profile complete` runs the acceptance: a real
+issuer, a real consent in Chromium and WebKit, and the official SDK to a tool
+call. Which vendors' real clients have been through it is recorded separately,
+in the same three-way terms as above.

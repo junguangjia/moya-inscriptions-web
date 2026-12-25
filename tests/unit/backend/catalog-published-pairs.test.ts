@@ -408,4 +408,51 @@ describe("lookupPublishedCatalog with an authority", () => {
     expect(query).toHaveBeenCalledTimes(1);
     expect(connect).not.toHaveBeenCalled();
   });
+
+  // timeline-fast-load-v1: on the joined asset the list became an index
+  // condition that PostgreSQL searched again for every rendition, so 1,000
+  // images took about 0.9 s where they now take 0.03 s.
+  it("holds the live asset list against the renditions, not the joined asset", async () => {
+    const assetId = assetOf("media-a", editorial("a").objectKey);
+    const rendition = `media-rendition-${"1".repeat(32)}`;
+    const statements: string[] = [];
+    const run = async (sql: string, values?: readonly unknown[]) => {
+      statements.push(sql);
+      return sql.includes("community.media_publications")
+        ? { rows: [{ rendition_id: rendition, object_key: "v1/synthetic" }] }
+        : { rows: [{ catalog_asset_id: assetId }], values };
+    };
+    const adapter = new PostgresMediaPublicationAdapter(
+      {
+        query: run,
+        connect: async () => ({ query: run, release: () => undefined }),
+      } as unknown as ConstructorParameters<
+        typeof PostgresMediaPublicationAdapter
+      >[0],
+      {
+        isPublic: () => true,
+        allowPublish: () => true,
+        catalogAuthority: {
+          publishedAssetIds: async (ids) => [...ids],
+          planScope: async () => {
+            throw new Error("UNEXPECTED_PLAN");
+          },
+          acquire: async () => {
+            throw new Error("UNEXPECTED_ACQUIRE");
+          },
+        },
+      },
+    );
+    expect(
+      await adapter.lookupPublishedCatalog(
+        [rendition],
+        new Date("2126-10-22T00:00:00.000Z"),
+      ),
+    ).toEqual(new Map([[rendition, "v1/synthetic"]]));
+    const lookup = statements.find((sql) =>
+      sql.includes("community.media_publications"),
+    )!;
+    expect(lookup).toContain("r.catalog_asset_id=ANY($2::text[])");
+    expect(lookup).not.toContain("a.id=ANY(");
+  });
 });

@@ -161,7 +161,6 @@ describe("workspace dependency boundaries", () => {
     expect(moyaDependencies("@moya/backend-production")).toEqual([
       "@moya/agent-authorization",
       "@moya/backend-runtime",
-      "@moya/catalog-importer",
       "@moya/catalog-postgres",
       "@moya/community-postgres",
       "@moya/image",
@@ -181,10 +180,6 @@ describe("workspace dependency boundaries", () => {
       "@moya/api",
       "@moya/contracts",
       "@moya/search",
-    ]);
-    expect(moyaDependencies("@moya/catalog-importer")).toEqual([
-      "@moya/catalog-postgres",
-      "@moya/contracts",
     ]);
     expect(moyaDependencies("@moya/image")).toEqual([
       "@moya/api",
@@ -381,7 +376,7 @@ describe("frontend and browser boundaries", () => {
     const forbidden = `
       "use client";
       import { catalogSummarySchema } from "@moya/contracts/schemas";
-      import { canonicalCatalogImportEnvelopeSchema } from "@moya/contracts/internal/catalog-import";
+      import { editorialDraftSchema } from "@moya/contracts/internal/editorial";
       import type { CatalogListQuery, CatalogQueryPort } from "@moya/api";
       import { startProductionBackend } from "@moya/backend-production";
       import { createPostgresPool } from "@moya/catalog-postgres";
@@ -394,7 +389,7 @@ describe("frontend and browser boundaries", () => {
     expect(clientBoundaryViolations(file, forbidden)).toEqual(
       expect.arrayContaining([
         "@moya/contracts/schemas is server/runtime-only",
-        "@moya/contracts/internal/catalog-import is server/runtime-only",
+        "@moya/contracts/internal/editorial is server/runtime-only",
         "@moya/api is server/runtime-only",
         "@moya/backend-production is server/runtime-only",
         "@moya/catalog-postgres is server/runtime-only",
@@ -547,6 +542,47 @@ describe("frontend and browser boundaries", () => {
       ).toBeGreaterThan(0);
   });
 
+  // contextual-publish-entry-v1 (#390 r2): the 提出话题 hook reaches the
+  // client and the shared text rule through the plain thread-data boundary.
+  it("admits the Thread proposal DTOs while keeping the operator command and private imports out", () => {
+    const file = path.join(
+      repositoryRoot,
+      "apps/web/features/threads/use-thread-proposal.ts",
+    );
+    const source = `
+      "use client";
+      import { authorClient, checkProposedThreadText } from "./thread-data";
+      import type {
+        ProposeThreadCommand,
+        ThreadProposalFailureCode,
+        ThreadSummary,
+      } from "@moya/contracts";
+    `;
+    expect(clientBoundaryViolations(file, source)).toEqual([]);
+    expect(
+      clientBoundaryViolations(
+        file,
+        '"use client";\nimport type { CreateThreadCommand } from "@moya/contracts";',
+      ),
+    ).toContain("CreateThreadCommand is not an approved public DTO type");
+    expect(
+      clientBoundaryViolations(
+        file,
+        '"use client";\nimport { authorClient } from "../../lib/public-api/author-community-client";',
+      ),
+    ).toContain(
+      "../../lib/public-api/author-community-client is server/runtime-only",
+    );
+    for (const bad of [
+      'import { checkProposedThreadText } from "@moya/contracts/schemas";',
+      'import { createThreadCommandSchema } from "@moya/contracts/internal/community-operator";',
+      'import { ProposeThreadCommand } from "@moya/contracts";',
+    ])
+      expect(
+        clientBoundaryViolations(file, '"use client";\n' + bad).length,
+      ).toBeGreaterThan(0);
+  });
+
   it("rejects internal contract types in Client Components", () => {
     const file = path.join(repositoryRoot, "apps", "web", "example.tsx");
     const source = `"use client";\nimport type { CatalogRecord } from "@moya/contracts";`;
@@ -589,7 +625,7 @@ describe("frontend and browser boundaries", () => {
       import { startProductionBackend } from "@moya/backend-production";
       import { createPostgresPool } from "@moya/catalog-postgres";
       import { MappedStorageUrlResolver } from "@moya/image";
-      import { canonicalCatalogImportEnvelopeSchema } from "@moya/contracts/internal/catalog-import";
+      import { editorialDraftSchema } from "@moya/contracts/internal/editorial";
       import records from "../../../../data/catalog.csv";
     `;
 
@@ -599,10 +635,38 @@ describe("frontend and browser boundaries", () => {
         "@moya/backend-production crosses the frontend boundary",
         "@moya/catalog-postgres crosses the frontend boundary",
         "@moya/image crosses the frontend boundary",
-        "@moya/contracts/internal/catalog-import crosses the frontend boundary",
+        "@moya/contracts/internal/editorial crosses the frontend boundary",
         "../../../../data/catalog.csv is a direct data-file reference",
       ]),
     );
+  });
+
+  it("allows only the current user lookup from the embedded Article server page", () => {
+    const directory = path.join(
+      repositoryRoot,
+      "apps/web/app/article-authoring/embedded",
+    );
+    const page = path.join(directory, "page.tsx");
+    const source =
+      'import { fetchServerCurrentUser } from "../../../lib/public-api/server";';
+    expect(frontendBoundaryViolations(page, source)).toEqual([]);
+    const boundary =
+      "../../../lib/public-api/server crosses the frontend boundary";
+    expect(
+      frontendBoundaryViolations(page, '"use client";\n' + source),
+    ).toContain(boundary);
+    expect(
+      frontendBoundaryViolations(path.join(directory, "other.tsx"), source),
+    ).toContain(boundary);
+    expect(
+      frontendBoundaryViolations(
+        page,
+        source.replace(
+          "fetchServerCurrentUser",
+          "fetchServerCurrentUser, fetchServerProductAccess",
+        ),
+      ),
+    ).toContain(boundary);
   });
 
   it("keeps the Web Public API boundary out of Client Components", () => {
@@ -1009,16 +1073,6 @@ describe("Development Catalog QA composition boundary", () => {
       "Public API",
       path.join(repositoryRoot, "services", "public-api", "src", "handler.ts"),
     ],
-    [
-      "database importer",
-      path.join(
-        repositoryRoot,
-        "services",
-        "catalog-importer",
-        "src",
-        "import.ts",
-      ),
-    ],
   ])("rejects %s imports from the Web QA source", (_boundary, file) => {
     expect(qaImportViolations(file, qaImport)).toHaveLength(1);
   });
@@ -1192,22 +1246,7 @@ describe("formal runtime dataset boundary", () => {
     expect(runtimeDatasetReferences(file, allowed)).toEqual([]);
   });
 
-  it("allows fixed interchange filenames only in the internal import specification", () => {
-    const specification = path.join(
-      repositoryRoot,
-      "packages",
-      "contracts",
-      "src",
-      "internal",
-      "catalog-import",
-      "specification.ts",
-    );
-    expect(
-      runtimeDatasetReferences(
-        specification,
-        'export const files = ["00_manifest.csv", "catalog.csv", "aliases.csv", "provenance.csv"];',
-      ),
-    ).toEqual([]);
+  it("flags interchange dataset filenames in runtime source", () => {
     expect(
       runtimeDatasetReferences(
         path.join(repositoryRoot, "services", "api", "src", "example.ts"),
@@ -1217,15 +1256,15 @@ describe("formal runtime dataset boundary", () => {
   });
 
   it("requires architecture allowlist and manifest capability together", () => {
-    const approved = new Set(["@moya/catalog-importer"]);
-    const importer = workspace("@moya/catalog-importer", {
+    const approved = new Set(["@moya/example-importer"]);
+    const importer = workspace("@moya/example-importer", {
       capability: "controlled-importer",
     });
 
     expect(isRawSourceAccessAuthorized(importer, approved)).toBe(true);
     expect(
       isRawSourceAccessAuthorized(
-        workspace("@moya/catalog-importer"),
+        workspace("@moya/example-importer"),
         approved,
       ),
     ).toBe(false);
@@ -1267,15 +1306,13 @@ describe("formal runtime dataset boundary", () => {
     }
   });
 
-  it("authorizes exactly the controlled Catalog importer", async () => {
-    expect([...authorizedRawSourceImporterPackageNames]).toEqual([
-      "@moya/catalog-importer",
-    ]);
+  it("authorizes no raw-source importer since the Catalog importer was retired", async () => {
+    expect([...authorizedRawSourceImporterPackageNames]).toEqual([]);
     const workspaces = await discoverWorkspaces();
     const authorized = workspaces
       .filter((candidate) => isRawSourceAccessAuthorized(candidate))
       .map(({ manifest }) => manifest.name);
-    expect(authorized).toEqual(["@moya/catalog-importer"]);
+    expect(authorized).toEqual([]);
   });
 
   it("keeps unapproved runtime workspaces independent of repository datasets", async () => {
@@ -1331,4 +1368,75 @@ it("confines auth source crypto and protected forwarding configuration to its ex
   ).toContain(
     "COMMUNITY_OPERATOR_TOKEN is not authorized for the Web Public API boundary",
   );
+});
+
+it("confines the timeline relay's raw HTTP client to its exact server-only module", () => {
+  const file = path.join(
+    repositoryRoot,
+    "apps/web/lib/public-api/timeline-relay.ts",
+  );
+  const source =
+    'import "server-only";\nimport { request } from "node:http";\nimport { request as secure } from "node:https";\nimport { Readable } from "node:stream";\nimport { parsePublicApiBaseUrl } from "./server";';
+  expect(frontendBoundaryViolations(file, source)).toEqual([]);
+  for (const [other, text] of [
+    [file.replace("timeline-relay", "arbitrary-helper"), source],
+    [file, '"use client";\n' + source],
+    [file, source.replace('import "server-only";', "")],
+    [file, source + '\nimport { readFile } from "node:fs/promises";'],
+    [
+      file,
+      source.replace(
+        "{ parsePublicApiBaseUrl }",
+        "{ parsePublicApiBaseUrl, fetchServerCurrentUser }",
+      ),
+    ],
+  ] as const)
+    expect(frontendBoundaryViolations(other, text)).not.toEqual([]);
+});
+
+it("lets the timeline's part route hand its one other path to the community relay, and nothing else", () => {
+  const route = path.join(
+    repositoryRoot,
+    "apps/web/app/api/community/timeline/parts/[partId]/route.ts",
+  );
+  const specifier = "../../../../../../lib/public-api/server";
+  const source = `import { relayServerAuthorCommunity } from "${specifier}";`;
+  const boundary = `${specifier} crosses the frontend boundary`;
+  expect(frontendBoundaryViolations(route, source)).toEqual([]);
+  expect(
+    frontendBoundaryViolations(
+      route,
+      source.replace("relayServerAuthorCommunity", "fetchServerCurrentUser"),
+    ),
+  ).toContain(boundary);
+  expect(
+    frontendBoundaryViolations(
+      route.replace("parts/[partId]", "parts/[other]"),
+      source,
+    ),
+  ).toContain(boundary);
+});
+
+it("lets only the timeline's page loader read its manifest and first part", () => {
+  const loader = path.join(
+    repositoryRoot,
+    "apps/web/features/home/timeline/load-timeline-start.ts",
+  );
+  const source =
+    'import {\n  fetchServerTimelineManifest,\n  fetchServerTimelinePart,\n} from "../../../lib/public-api/server";';
+  const boundary =
+    "../../../lib/public-api/server crosses the frontend boundary";
+  expect(frontendBoundaryViolations(loader, source)).toEqual([]);
+  expect(
+    frontendBoundaryViolations(
+      loader.replace("load-timeline-start", "timeline-session"),
+      source,
+    ),
+  ).toContain(boundary);
+  expect(
+    frontendBoundaryViolations(
+      loader,
+      source.replace("fetchServerTimelinePart", "fetchServerCurrentUser"),
+    ),
+  ).toContain(boundary);
 });

@@ -1,3 +1,5 @@
+import { fixtureBadge } from "./support/author-views";
+import { fixtureQueuePage } from "./support/discover-queue";
 import { createHash } from "node:crypto";
 
 import { devices, expect, test } from "@playwright/test";
@@ -300,9 +302,21 @@ async function fixture(page: Page, options: Options) {
     if (path === "/api/community/me") return route.fulfill({ json: viewer });
     const authorPath = /^\/api\/community\/authors\/([^/]+)$/u.exec(path);
     const shown = authorPath && everyone.get(authorPath[1]!);
-    if (shown) return route.fulfill({ json: profile(shown) });
+    if (shown) {
+      const full = profile(shown);
+      return route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get("view") === "badge"
+            ? fixtureBadge(full)
+            : full,
+      });
+    }
     if (/^\/api\/community\/authors\/[^/]+\/followers$/u.test(path))
       return route.fulfill({ json: people });
+    if (path === "/api/community/discover/queue")
+      return route.fulfill({
+        json: fixtureQueuePage(discover.items, route.request().postDataJSON()),
+      });
     if (path === "/api/community/discover")
       return route.fulfill({ json: discover });
     for (const work of Object.values(works))
@@ -356,6 +370,12 @@ async function open(page: Page, path: string) {
 }
 
 async function openOwnProfile(page: Page) {
+  // These cases audit the original cover/header, not the #356 reading shell.
+  // Seed both physical-device scopes before navigation, including PC windows.
+  await page.addInitScript(() => {
+    localStorage.setItem("yoyi.home-feed-layout.v2", "double");
+    localStorage.setItem("yoyi.desktop-feed-layout.v1", "double");
+  });
   // A signed-in browser carries its session cookie: a wide screen shows the
   // dock once /me answers instead of browse-only (pc-browse-only-v1).
   const baseURL = test.info().project.use.baseURL;

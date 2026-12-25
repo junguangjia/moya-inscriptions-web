@@ -17,6 +17,8 @@ import {
   catalogCommentIdSchema,
   legacyMediaSrcSchema,
   profileMediaRenditionRoleSchema,
+  timelineManifestSchema,
+  timelinePartSchema,
   userMediaIdSchema,
 } from "@moya/contracts/schemas";
 import { localCatalogFileUrl } from "../../features/detail/local-catalog-media";
@@ -75,6 +77,8 @@ import type {
   CatalogCommentListingTransportQuery,
   CatalogCommentTransportQuery,
   CatalogListTransportQuery,
+  TimelineManifest,
+  TimelinePart,
 } from "@moya/contracts";
 import type { CatalogDetailTransportResult } from "./catalog-detail";
 import type { CatalogPageTransportResult } from "./catalog-list";
@@ -231,6 +235,67 @@ export const fetchServerCatalogSearchPage = async (
     return { state: "unexpected-error" };
   }
 };
+
+/**
+ * timeline-fast-load-v1: a timeline read for the home page itself (the browser
+ * has its own, see timeline-relay.ts). Null for any answer but a well-formed
+ * 200. A session the Backend refuses must not keep the visitor from a public
+ * read, so it is left out once, as in the relays.
+ */
+const fetchServerTimeline = async <T>(
+  path: string,
+  schema: {
+    safeParse(value: unknown): { success: true; data: T } | { success: false };
+  },
+  token: string | undefined,
+  signal: AbortSignal,
+): Promise<T | null> => {
+  try {
+    const target = new URL(
+      `v1/community/timeline/${path}`,
+      parsePublicApiBaseUrl(process.env.MOYA_PUBLIC_API_BASE_URL),
+    );
+    const read = (session: string | undefined) =>
+      fetch(target, {
+        method: "GET",
+        headers: {
+          accept: "application/json",
+          ...(session === undefined
+            ? {}
+            : { Authorization: `Bearer ${session}` }),
+        },
+        cache: "no-store",
+        redirect: "error",
+        signal,
+      });
+    let response = await read(token);
+    if (response.status === 401 && token !== undefined) {
+      await response.body?.cancel().catch(() => undefined);
+      response = await read(undefined);
+    }
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const parsed = schema.safeParse(await response.json());
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
+
+export const fetchServerTimelineManifest = (
+  token: string | undefined,
+  signal: AbortSignal,
+): Promise<TimelineManifest | null> =>
+  fetchServerTimeline("manifest", timelineManifestSchema, token, signal);
+
+export const fetchServerTimelinePart = (
+  id: string,
+  token: string | undefined,
+  signal: AbortSignal,
+): Promise<TimelinePart | null> =>
+  fetchServerTimeline(`parts/${id}`, timelinePartSchema, token, signal);
 
 export const fetchServerCatalogCommentPage = async (
   catalogId: string,
@@ -489,17 +554,27 @@ export const relayServerAuthorCommunity = async (
     suffix === "messages" || suffix.startsWith("messages/");
   if (request.method === "PUT" && !articleAuthoring) return fail(405);
   try {
+    const segments: string[] = [];
+    for (const part of suffix.split("/")) {
+      const decoded = decodeURIComponent(part);
+      if (
+        !decoded ||
+        decoded === "." ||
+        decoded === ".." ||
+        decoded.includes("\u0000") ||
+        /[\\/]/u.test(decoded)
+      )
+        return fail(404);
+      segments.push(decoded);
+    }
+    // Original multipart control belongs to the native ingress, where these
+    // operations have their own rollout gate. Compare the decoded path.
+    const decodedPath = segments.join("/");
     if (
-      suffix.split("/").some((p) => {
-        const d = decodeURIComponent(p);
-        return (
-          !d ||
-          d === "." ||
-          d === ".." ||
-          d.includes("\u0000") ||
-          /[\\/]/u.test(d)
-        );
-      })
+      decodedPath === "publishing/direct-upload-capabilities" ||
+      /^publishing\/direct-uploads\/[^/]+(?:\/(?:parts|complete))?$/u.test(
+        decodedPath,
+      )
     )
       return fail(404);
     const base = parsePublicApiBaseUrl(process.env.MOYA_PUBLIC_API_BASE_URL);
@@ -624,13 +699,20 @@ export const relayServerAuthorCommunity = async (
       return fail(upstream.ok ? 502 : upstream.status);
     const reader = upstream.body?.getReader();
     if (!reader) return fail(502);
+    // The Home timeline has no ceiling (timeline-fast-load-v1), so the answers
+    // that grow with it have none here: the whole list and its post counts.
+    const answerLimit = /^timeline(?:\/post-counts)?$/u.test(suffix)
+      ? Number.POSITIVE_INFINITY
+      : reportEvidence
+        ? 8_388_608
+        : 4500000;
     const chunks: Uint8Array[] = [];
     let size = 0;
     for (;;) {
       const part = await reader.read();
       if (part.done) break;
       size += part.value.byteLength;
-      if (size > (reportEvidence ? 8_388_608 : 4500000)) {
+      if (size > answerLimit) {
         await reader.cancel();
         return fail(502);
       }

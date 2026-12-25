@@ -40,8 +40,6 @@ export const ANALYTICS_NOT_COLLECTED = {
   heatmap: "Heatmap collection is not enabled.",
   revenue: "Revenue collection is not enabled.",
   performance: "Performance collection is not enabled.",
-  rankingVersion:
-    "The field is reserved, but the feed gives no version to record.",
 } as const;
 export type AnalyticsNotCollected = keyof typeof ANALYTICS_NOT_COLLECTED;
 

@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 
-import { prepareProductionBackend as prepareProductionBackendImplementation } from "@moya/backend-production";
+import {
+  prepareProductionBackend as prepareProductionBackendImplementation,
+  startProductionBackend,
+} from "@moya/backend-production";
 import { currentCatalogRecipePolicy } from "@moya/backend-production/internal/catalog-delivery";
 import { ProductionCosStorageUrlResolver } from "@moya/backend-production/internal/production-cos";
 import {
@@ -30,6 +34,7 @@ import {
 } from "@moya/catalog-postgres";
 import {
   PostgresAuthorCommunityAdapter,
+  PostgresCommunityDiscoveryAdapter,
   PostgresWorkPublishingAdapter,
   PostgresNotificationAdapter,
   PostgresCommunityReportingAdapter,
@@ -42,6 +47,7 @@ import {
   catalogDetailSchema,
   catalogPageSchema,
   discoveryPageSchema,
+  discoverQueuePageSchema,
 } from "@moya/contracts/schemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -305,6 +311,61 @@ afterEach(async () => {
 });
 
 describe("non-Pilot production public media composition", () => {
+  it("projects queue and legacy cards with the same media through Production wiring", async () => {
+    const card: DiscoveryCardRecord = {
+      target: { type: "catalog", id: "catalog-unit-published" },
+      title: "Synthetic published projection",
+      aliases: [],
+      kind: "inscription",
+      authorId: null,
+      firstPublishedAt: null,
+      media: {
+        type: "catalog",
+        id: "media-unit-published" as MediaId,
+        objectKey: database.mediaKey,
+        width: 1200,
+        height: 800,
+      },
+    };
+    vi.spyOn(
+      PostgresCommunityDiscoveryAdapter.prototype,
+      "browse",
+    ).mockResolvedValue({
+      items: [card],
+      sequence: randomUUID(),
+      nextAfter: 1,
+      hasMore: false,
+    });
+    vi.spyOn(
+      PostgresCommunityDiscoveryAdapter.prototype,
+      "queuePage",
+    ).mockResolvedValue({
+      items: [card],
+      queue: randomUUID(),
+      ordinals: [1],
+      hasMore: false,
+      rankingVersion: "d1:open",
+    });
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    try {
+      const base = (await start()) + "/v1/community/discover";
+      const ordinary = await fetch(base),
+        queue = await fetch(base + "/queue", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ after: 0, passed: [] }),
+        });
+      expect([ordinary.status, queue.status]).toEqual([200, 200]);
+      const old = discoveryPageSchema.parse(await ordinary.json()),
+        next = discoverQueuePageSchema.parse(await queue.json());
+      expect(!!old.items[0]?.media).toBe(true);
+      expect(JSON.stringify(old.items) === JSON.stringify(next.items)).toBe(
+        true,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it.each([
     "COS_BUCKET",
     "COS_REGION",
@@ -543,6 +604,36 @@ describe("non-Pilot production public media composition", () => {
       ),
     ).toBe(404);
   });
+
+  // timeline-fast-load-v1: the kept timeline has to know when they end.
+  it.each([
+    ["without edge delivery", {}],
+    [
+      "with edge delivery",
+      {
+        MEDIA_PUBLIC_DELIVERY: "edge",
+        MEDIA_PUBLISHED_ORIGIN: "https://published.synthetic.test",
+        MEDIA_PUBLISHED_COS_BUCKET: "synthetic-published-12345",
+        MEDIA_PUBLISHED_COS_REGION: "ap-guangzhou",
+        MEDIA_PUBLISHER_ROLE_ARN:
+          "qcs::cam::uin/12345:roleName/synthetic-publisher",
+        MEDIA_EDGE_ZONE_ID: "zone-synthetic",
+      },
+    ],
+  ])(
+    "tells the application how long signed image URLs answer, %s",
+    async (_name, delivery) => {
+      await prepareProductionBackend({
+        ...environment,
+        ...delivery,
+        COS_SIGNED_URL_TTL_SECONDS: "120",
+      });
+      const [application] = vi
+        .mocked(createBackendApplication)
+        .mock.calls.at(-1)!;
+      expect(application.storageUrlResolver!.urlTtlSeconds).toBe(120);
+    },
+  );
 
   it("omits new editorial originals without a published rendition family", async () => {
     database.mediaKey = `editorial/${"a".repeat(64)}/${"b".repeat(64)}-${"c".repeat(64)}.webp`;
@@ -1314,6 +1405,63 @@ describe("non-Pilot production public media composition", () => {
   });
 });
 
+// timeline-fast-load-v1: after a restart the finished list is ready before the
+// first visitor can ask for it.
+describe("the Home timeline at the start of the Production Backend", () => {
+  const unusedPort = async () => {
+    const probe = createServer();
+    await new Promise<void>((resolve) => {
+      probe.listen(0, "127.0.0.1", resolve);
+    });
+    const { port } = probe.address() as { port: number };
+    await new Promise((resolve) => probe.close(resolve));
+    return port;
+  };
+  const assembled = () =>
+    vi.spyOn(PostgresCommunityDiscoveryAdapter.prototype, "timeline");
+
+  it("is finished before the listener opens, and answers from memory after it", async () => {
+    const port = await unusedPort();
+    const url = `http://127.0.0.1:${port}/v1/community/timeline/manifest`;
+    const answeredMeanwhile: boolean[] = [];
+    const timeline = assembled().mockImplementation(async () => {
+      answeredMeanwhile.push(
+        await fetch(url).then(
+          () => true,
+          () => false,
+        ),
+      );
+      return { entries: [], cards: [] };
+    });
+    handles.add(
+      await startProductionBackend({ ...environment, PORT: String(port) }),
+    );
+    expect(answeredMeanwhile).toEqual([false]);
+    expect((await fetch(url)).status).toBe(200);
+    expect(timeline).toHaveBeenCalledOnce();
+  });
+
+  it("does not hold up a start it fails, and is built for the first visitor instead", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const port = await unusedPort();
+    const timeline = assembled()
+      .mockRejectedValueOnce(new Error("synthetic private database text"))
+      .mockResolvedValue({ entries: [], cards: [] });
+    handles.add(
+      await startProductionBackend({ ...environment, PORT: String(port) }),
+    );
+    expect(warn.mock.calls).toEqual([
+      ["[timeline] build_failed"],
+      ["[timeline] not_ready_at_start"],
+    ]);
+    const read = await fetch(
+      `http://127.0.0.1:${port}/v1/community/timeline/manifest`,
+    );
+    expect(read.status).toBe(200);
+    expect(timeline).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("local development database boundary", () => {
   const local = {
     NODE_ENV: "development",
@@ -1406,13 +1554,27 @@ describe("local development database boundary", () => {
         "postgresql://synthetic-payload@127.0.0.1:54330/yoyi_dev?options=-csearch_path%3Dother",
     },
     { MOYA_CONTENT_SOURCE: "legacy" },
-    { MOYA_PILOT_SCOPE_FILE: "unused-synthetic-path" },
   ])(
     "rejects mixed or nonlocal development configuration before opening a pool",
     async (invalid) => {
       await expect(
         prepareProductionBackend({ ...local, ...invalid }),
       ).rejects.toThrow(/^Local /);
+      expect(createPostgresPool).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { MOYA_PILOT_SCOPE_FILE: "unused-synthetic-path" },
+    { MOYA_PILOT_MEDIA_FILE: "unused-synthetic-path" },
+  ])(
+    "refuses the retired Pilot variables before opening a pool",
+    async (retired) => {
+      await expect(
+        prepareProductionBackend({ ...local, ...retired }),
+      ).rejects.toThrow(
+        "MOYA_PILOT_SCOPE_FILE and MOYA_PILOT_MEDIA_FILE are retired",
+      );
       expect(createPostgresPool).not.toHaveBeenCalled();
     },
   );
@@ -2354,7 +2516,25 @@ describe("Work publishing composition", () => {
     expect(application.authorCommunityPort).toBeDefined();
     expect(application.articleAuthoringPort).toBeDefined();
     expect(application.authService).toBeUndefined();
-    expect(application.agentAdministrationPort).toBeUndefined();
+    expect(application).not.toHaveProperty("agentAdministrationPort");
     expect(application.articleDelegation).toBeUndefined();
+  });
+
+  it("prepares Production startup with Original uploads enabled", async () => {
+    quietQueue();
+    const transport = { request: vi.fn() };
+    const prepared = await prepareProductionBackend(
+      { ...environment, WORK_MEDIA_COS_DIRECT_UPLOAD: "on" },
+      { publishingCosTransport: transport },
+    );
+    try {
+      const [application] = vi
+        .mocked(createBackendApplication)
+        .mock.calls.at(-1)!;
+      expect(application.productionPublishingDirectUploads).toBeDefined();
+      expect(transport.request).not.toHaveBeenCalled();
+    } finally {
+      await prepared.closeResources();
+    }
   });
 });

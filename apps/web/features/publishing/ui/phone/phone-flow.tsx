@@ -23,7 +23,7 @@ import {
 } from "./cover-rule";
 import { CoverScreen } from "./cover-screen";
 import { EditScreen } from "./edit-screen";
-import { MediaNotice } from "./media-notice";
+import { MediaNotice, UploadsPausedNotice } from "./media-notice";
 import { failureSource, needsAttention, tileChip } from "./photo-tile";
 import { hasReferences } from "./publish-options";
 import { PublishScreen, publishChipGlyph } from "./publish-screen";
@@ -410,11 +410,13 @@ export interface PhoneFlowProps {
   readonly checkResume?: boolean | undefined;
   readonly onResumeChecked?: (() => void) | undefined;
   /**
-   * 专题 and 草稿箱 on the start screen (r4 §3.1), for an untouched new
-   * work with 专题文章 on; null otherwise. While 专题 creates, the start
-   * screen's ‹ and Escape are held.
+   * 专题 or 时间轴, and 草稿箱, on the start screen (r4 §3.1, #390 r2 D2),
+   * for an untouched new work; null otherwise. While 专题 creates, the
+   * start screen's ‹ and Escape are held; 时间轴 holds neither.
    */
   readonly start?: StartOptions | null | undefined;
+  /** 时间轴's 关联词条 sheet opened or went (`SelectScreen`). */
+  readonly onEntrySheetChange?: ((open: boolean) => void) | undefined;
 }
 
 export const PhoneFlow = (props: PhoneFlowProps) => {
@@ -446,6 +448,7 @@ const PhoneFlowBody = ({
   checkResume = false,
   onResumeChecked,
   start = null,
+  onEntrySheetChange,
 }: PhoneFlowProps & { readonly editor: EditorSessionHandle }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const { state, actions } = editor;
@@ -622,7 +625,7 @@ const PhoneFlowBody = ({
    * 专题 creating its draft keeps the start screen (r4 D3): its ‹ is held
    * and Escape does nothing (the leave guard blocks the browser's Back).
    */
-  const holdStart = shown === "select" && start?.topic.busy === true;
+  const holdStart = shown === "select" && start?.topic?.busy === true;
   /**
    * One screen back, as the shown screen's ‹: 发布 → 编辑 (or the start
    * screen without photos), 编辑 → its back sheet for a work started here,
@@ -703,6 +706,24 @@ const PhoneFlowBody = ({
   const coverItem =
     dialog?.type === "cover" && dialogItem !== null ? dialogItem : null;
   const held = phone.heldRemoval;
+  // A paused manager is shown on every screen with its 继续上传 (#461); the
+  // editor's own notices follow it unchanged.
+  const pauseReason =
+    media.uploads?.status === "paused"
+      ? (media.uploads.pauseReason ?? "offline")
+      : null;
+  const screenNotices =
+    pauseReason === null ? (
+      notices
+    ) : (
+      <>
+        <UploadsPausedNotice
+          onContinue={() => void media.session.continueUploads()}
+          reason={pauseReason}
+        />
+        {notices}
+      </>
+    );
 
   return (
     <div
@@ -717,7 +738,7 @@ const PhoneFlowBody = ({
           editor={editor}
           heldRemoval={held}
           media={media}
-          notices={notices}
+          notices={screenNotices}
           // A finished pick goes straight on to 编辑 (r4 D5).
           onAddFiles={(files, origin) =>
             void addFiles(files, origin).then(openAdded)
@@ -737,6 +758,7 @@ const PhoneFlowBody = ({
             writeNext.current = true;
             actions.setStep("text");
           }}
+          onEntrySheetChange={onEntrySheetChange}
           saveStatus={alert}
           start={start}
           title={title}
@@ -749,7 +771,7 @@ const PhoneFlowBody = ({
           editor={editor}
           heldKeys={held?.keys ?? NO_KEYS}
           media={editMedia}
-          notices={notices}
+          notices={screenNotices}
           // Mockup B: photos added from the strip or the add sheet join the
           // end and the stage stays on the photo being edited (the screen's
           // toast says where they went).
@@ -778,7 +800,7 @@ const PhoneFlowBody = ({
           menu={menu}
           notices={
             <>
-              {notices}
+              {screenNotices}
               <MediaNotice
                 notice={media.notice}
                 onDismiss={() => ui.setNotice(null)}

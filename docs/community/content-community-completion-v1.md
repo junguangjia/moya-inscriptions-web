@@ -89,7 +89,9 @@ accepted AuthorProfile, the accepted Discussion/message-center presentation.
    these operations to MCP is a later Owner decision.
 4. Thread = `community.threads` (operator-managed); Thread post = UserWork
    associated through `community.thread_works` (`work_id` UNIQUE → one Thread
-   per Work, real FKs). No duplicated text/media/author/likes.
+   per Work, real FKs). No duplicated text/media/author/likes. Since Issue #390
+   r2 a signed-in user may also propose a Thread; management stays with the
+   operators (§12).
 5. Quick composer: plain text + at most three static images through the existing
    publishing session/submission path; the association commits in the submission
    transaction and rechecks Thread eligibility at commit.
@@ -508,3 +510,29 @@ and must reach `main` with the integration commits after A, N and C.
    unsaved-crop prompt for the avatar editor only; the other editors keep
    theirs. The avatar editor is main's Phase 4 code, so this change is also
    integration-owned.
+
+## 12. Later change: Threads proposed by users (Issue #390 r2)
+
+On 2026-11-29 the Owner decided that a signed-in user can create a real Thread,
+visible at once and withdrawn by operators (Issue #390 r2,
+`contextual-publish-entry-v1`, under the
+[2026-11-29 amendment](../governance/amendments/2026-11-29-user-proposed-threads.md)).
+It changes this record as follows; everything else stands.
+
+- Decision 4: a `community.threads` row is operator-created or user-proposed. A
+  user Thread carries `created_by` `user` and `proposer_id` naming the account
+  (community migration `20261129010000`). It is proposed through
+  `POST /v1/community/threads` with a title and a description only, by an active
+  account whose comments are not restricted, with no frequency limit in r2.
+- Decision 10: Thread creation is no longer Owner-only. Editing, closing, hiding
+  and ordering stay with the operators through the existing routes.
+  `hidden: true` withdraws a user Thread and `hidden: false` restores an
+  operator hide; a report-decision hide is reversed only through its case.
+- The Thread post path (decision 5), heat (decision 6), read state (decision 7)
+  and every public Thread read are unchanged: no public response gains a field
+  and no proposer is shown. Operators see the proposer and filter by origin and
+  by proposer.
+
+The design, the interface and the release are recorded in
+[Contextual publish entry V1](./contextual-publish-entry-v1.md); the Behavior
+Matrix is in Issue #390 r2.

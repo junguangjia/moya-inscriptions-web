@@ -114,10 +114,26 @@
   padding-inline: var(--yoyi-space-5);
 }
 
-.calligraphyNavigation {
+.calligraphyReading {
+  min-width: 0;
+}
+
+.calligraphyReading [data-detail-reading-strip] {
+  transition: height 240ms var(--yoyi-easing-standard);
+}
+
+.calligraphyReading[data-detail-rail-freed] [data-detail-reading-strip] {
+  height: clamp(365px, calc(55svh + 45px), 605px);
+}
+
+.calligraphyStickyNav {
   position: sticky;
   z-index: 5;
   top: var(--detail-header-height);
+  background: var(--yoyi-color-background-page);
+}
+
+.calligraphyNavigation {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   background: var(--yoyi-color-background-page);
@@ -159,6 +175,89 @@
 .calligraphyNavigation button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.calligraphySectionRailWrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 240ms var(--yoyi-easing-standard),
+    opacity 180ms var(--yoyi-easing-standard);
+}
+
+.calligraphySectionRailWrap[data-detail-rail-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.calligraphySectionRailInner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.calligraphySectionRail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px var(--yoyi-space-4);
+  background: var(--yoyi-color-background-surface);
+  border-bottom: 1px solid var(--yoyi-color-border-subtle);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  transform: translateY(-6px);
+  transition: transform 240ms var(--yoyi-easing-standard);
+}
+
+.calligraphySectionRailWrap[data-detail-rail-open] .calligraphySectionRail {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calligraphyReading [data-detail-reading-strip],
+  .calligraphySectionRailWrap,
+  .calligraphySectionRail {
+    transition: none;
+  }
+}
+
+.calligraphySectionRail::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.calligraphySectionRail button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--yoyi-radius-full);
+  background: transparent;
+  color: var(--yoyi-color-text-tertiary);
+  font-family: var(--yoyi-font-editorial);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  direction: ltr;
+  cursor: pointer;
+}
+
+.calligraphySectionRail button[data-detail-section-active] {
+  color: var(--yoyi-color-seal-red);
+  background: var(--yoyi-color-seal-red-muted);
+  font-weight: 600;
+}
+
+.calligraphySectionRail button:focus-visible {
+  outline: 2px solid var(--yoyi-color-focus-ring);
+  outline-offset: 1px;
 }
 
 .detail[data-detail-mode="calligraphy"] .detailContent {
@@ -417,11 +516,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--yoyi-space-3);
   margin: 4px 0 0;
   color: var(--yoyi-color-text-secondary);
   font-size: var(--yoyi-type-metadata-size);
   line-height: 1.5;
+}
+
+.publication [data-detail-edited] {
+  margin-inline-end: var(--yoyi-space-2);
 }
 
 .summary {

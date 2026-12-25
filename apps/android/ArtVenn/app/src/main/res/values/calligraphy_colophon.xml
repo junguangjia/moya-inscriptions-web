@@ -1,0 +1,28 @@
+<resources>
+    <string name="colophon_title">题跋</string>
+    <string name="colophon_header_count">%1$d 则题跋</string>
+    <string name="colophon_short_count">%1$d则</string>
+    <string name="colophon_empty">尚无题跋</string>
+    <string name="colophon_end">题跋至此</string>
+    <string name="colophon_retry_read">暂时无法读取题跋</string>
+    <string name="colophon_write">写题跋</string>
+    <string name="colophon_guest">登录后题跋</string>
+    <string name="colophon_actions">题跋操作</string>
+    <string name="colophon_more_replies">余 %1$d 则回复</string>
+    <string name="colophon_reply_to">回复 %1$s：</string>
+    <string name="colophon_expand">全文</string>
+    <string name="colophon_fold">收起</string>
+    <string name="colophon_delete">删除评论</string>
+    <string name="colophon_like">喜欢</string>
+    <string name="colophon_unlike">取消喜欢</string>
+    <string name="colophon_just_now">刚刚</string>
+    <string name="colophon_minutes_ago">%1$d分钟前</string>
+    <string name="colophon_hours_ago">%1$d小时前</string>
+    <string name="colophon_days_ago">%1$d天前</string>
+    <string name="colophon_month_day">%1$d月%2$d日</string>
+    <string name="colophon_year_month_day">%1$d年%2$d月%3$d日</string>
+    <string name="colophon_close_writer">关闭题跋输入</string>
+    <string name="colophon_cancel_reply">取消回复对象</string>
+    <string name="colophon_write_hint">写题跋…</string>
+    <string name="colophon_sending">发送中</string>
+</resources>

@@ -59,8 +59,8 @@ const DetailMessage = ({
 const publicationDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long" });
 
 /**
- * A work's first publication time with 已编辑 after a real content update. A
- * work never publicly exposed shows no time and no pending wording.
+ * A work's first publication time, or 编辑于 <date> after a real content
+ * update. A work never publicly exposed shows no time and no pending wording.
  */
 const WorkPublication = ({
   editedAt,
@@ -72,14 +72,28 @@ const WorkPublication = ({
   if (firstPublishedAt === null || firstPublishedAt === undefined) return null;
   const published = new Date(firstPublishedAt);
   if (Number.isNaN(published.getTime())) return null;
+  const edited =
+    editedAt !== null && editedAt !== undefined ? new Date(editedAt) : null;
+  if (
+    editedAt !== null &&
+    editedAt !== undefined &&
+    edited !== null &&
+    !Number.isNaN(edited.getTime())
+  ) {
+    return (
+      <p className={styles.publication} data-detail-publication="">
+        <span data-detail-edited="">编辑于</span>
+        <time dateTime={editedAt} suppressHydrationWarning>
+          {publicationDate.format(edited)}
+        </time>
+      </p>
+    );
+  }
   return (
     <p className={styles.publication} data-detail-publication="">
-      <time dateTime={firstPublishedAt}>
+      <time dateTime={firstPublishedAt} suppressHydrationWarning>
         {publicationDate.format(published)}
       </time>
-      {editedAt === null || editedAt === undefined ? null : (
-        <span data-detail-edited="">已编辑</span>
-      )}
     </p>
   );
 };
@@ -97,6 +111,20 @@ const DetailIdentity = ({
 }) => {
   const text = (value: string) =>
     vertical ? <VerticalText text={value} /> : value;
+  const workBodySections =
+    !headingOnly && detail.contentType === "work"
+      ? (detail.sections ?? []).filter(
+          (section) => section.key === "description",
+        )
+      : [];
+  const hasBody =
+    workBodySections.length > 0 ||
+    (!headingOnly &&
+      (detail.summary !== undefined ||
+        detail.aliases.length > 0 ||
+        detail.facts.length > 0));
+  if (omitHeading && !hasBody) return null;
+
   const identity = [
     detail.contentType === "work"
       ? detail.authorName
@@ -109,7 +137,13 @@ const DetailIdentity = ({
     .join(" · ");
 
   return (
-    <section className={styles.identityPanel} data-detail-info-panel="">
+    <section
+      className={styles.identityPanel}
+      data-detail-info-panel=""
+      data-detail-jump-target={
+        vertical && !omitHeading ? "overview" : undefined
+      }
+    >
       {/* An untitled work keeps its title empty; only assistive technology gets a name. */}
       {omitHeading ? null : detail.contentType === "work" &&
         detail.title === "" ? (
@@ -126,25 +160,30 @@ const DetailIdentity = ({
       )}
       {!omitHeading && (detail.contentType !== "work" || headingOnly) ? (
         <p className={styles.kindPeriod} data-detail-kind-period="">
-          {text(identity)}
+          {vertical && detail.contentType !== "work" ? (
+            <>
+              <span data-detail-kind-stamp="">
+                {detail.kind === "calligraphy" ? "书帖" : "碑刻"}
+              </span>
+              {detail.periodLabel === undefined ? null : (
+                <span data-detail-period="">{text(detail.periodLabel)}</span>
+              )}
+            </>
+          ) : (
+            text(identity)
+          )}
         </p>
       ) : null}
-      {!headingOnly && detail.contentType === "work"
-        ? (detail.sections ?? [])
-            .filter((section) => section.key === "description")
-            .map((section) => (
-              <p
-                key={section.key}
-                className={styles.workBody}
-                data-detail-section="description"
-                data-detail-reading-anchor={
-                  vertical ? "description" : undefined
-                }
-              >
-                {text(section.text)}
-              </p>
-            ))
-        : null}
+      {workBodySections.map((section) => (
+        <p
+          key={section.key}
+          className={styles.workBody}
+          data-detail-section="description"
+          data-detail-reading-anchor={vertical ? "description" : undefined}
+        >
+          {text(section.text)}
+        </p>
+      ))}
       {!omitHeading && detail.contentType === "work" ? (
         <WorkPublication
           editedAt={detail.editedAt}
@@ -154,13 +193,14 @@ const DetailIdentity = ({
       {headingOnly || detail.summary === undefined ? null : (
         <p
           className={styles.summary}
+          data-detail-summary=""
           data-detail-reading-anchor={vertical ? "summary" : undefined}
         >
           {text(detail.summary)}
         </p>
       )}
       {headingOnly || detail.aliases.length === 0 ? null : (
-        <div className={styles.aliases}>
+        <div className={styles.aliases} data-detail-aliases="">
           <span>又名</span>
           <p data-detail-reading-anchor={vertical ? "aliases" : undefined}>
             {text(detail.aliases.join(" · "))}
@@ -168,7 +208,11 @@ const DetailIdentity = ({
         </div>
       )}
       {headingOnly || detail.facts.length === 0 ? null : (
-        <section className={styles.factsSection} data-detail-facts="">
+        <section
+          className={styles.factsSection}
+          data-detail-facts=""
+          data-detail-jump-target={vertical ? "facts" : undefined}
+        >
           <h2>基本资料</h2>
           <dl className={styles.facts}>
             {detail.facts.map((fact, index) => (
@@ -211,6 +255,7 @@ const DetailAuthorship = ({
   <section
     className={styles.readingSection}
     data-detail-authorship={authorship.kind}
+    data-detail-jump-target={vertical ? "authorship" : undefined}
     data-detail-section="authorship"
   >
     <h2>作品性质</h2>
@@ -264,6 +309,7 @@ const DetailReadingFlow = ({
         <section
           key={section.key}
           className={styles.readingSection}
+          data-detail-jump-target={vertical ? section.key : undefined}
           data-detail-section={section.key}
         >
           <h2>{section.title}</h2>
@@ -279,6 +325,7 @@ const DetailReadingFlow = ({
       (only !== undefined && only !== "sources") ? null : (
         <section
           className={styles.readingSection}
+          data-detail-jump-target={vertical ? "sources" : undefined}
           data-detail-section="sources"
         >
           <h2>资料来源</h2>
@@ -298,7 +345,7 @@ const DetailReadingFlow = ({
                   )}
                 </strong>
                 {citation.citation === undefined ? null : (
-                  <span>
+                  <span data-detail-citation-text="">
                     {vertical ? (
                       <VerticalText text={citation.citation} />
                     ) : (
@@ -311,7 +358,10 @@ const DetailReadingFlow = ({
                     查看来源
                   </a>
                 )}
-                <span className={styles.citationScope}>
+                <span
+                  className={styles.citationScope}
+                  data-detail-citation-scope=""
+                >
                   适用于：{citation.scopeLabel}
                 </span>
               </li>

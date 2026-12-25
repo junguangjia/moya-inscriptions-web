@@ -1,0 +1,11 @@
+<resources>
+    <!-- Web Detail directory, detail-reading-structure.ts and calligraphy-detail-layout.tsx. -->
+    <string name="detail_directory">详情目录</string>
+    <string name="detail_directory_overview">题要</string>
+    <string name="detail_directory_facts">档案</string>
+    <string name="detail_directory_body">正文</string>
+    <string name="detail_directory_authorship">性质</string>
+    <string name="detail_directory_background">背景</string>
+    <string name="detail_directory_research">研究</string>
+    <string name="detail_directory_sources">来源</string>
+</resources>

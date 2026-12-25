@@ -15,6 +15,7 @@ import { INGEST_OWNER_CHECKS, ingestProbeIds } from "admin/media-ingest-probes";
 import {
   createCosIngestStorage,
   stagingKeyFor,
+  stagingUploadHeaders,
 } from "admin/media-ingest-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +81,18 @@ vi.mock(sdk.path, async (importOriginal) => {
   return { ...actual, S3Client };
 });
 const SDK_BUCKET = "synthetic-plan-1250000000";
+const sdkSettings = {
+  endpoint: new URL("https://cos.admin.example.test"),
+  uploadEndpoint: new URL("https://cos.upload.example.test"),
+  region: "synthetic-region",
+  bucket: SDK_BUCKET,
+  accessKeyId: "synthetic-data-access-key",
+  secretAccessKey: "synthetic-data-secret-key",
+  signingCredentials: {
+    accessKeyId: "synthetic-upload-access-key",
+    secretAccessKey: "synthetic-upload-secret-key",
+  },
+};
 
 /*
  * catalog-scale-v1 increment 2, slice S5: the no-network bucket plan the
@@ -546,14 +559,50 @@ describe("Catalog ingest dry-run probes", () => {
       expect(l2).not.toContain(id);
   });
 
+  it("signs an L2 upload with the staging signer and reads it with the data identity", async () => {
+    sdk.sent.length = 0;
+    const storage = createCosIngestStorage({
+      ...sdkSettings,
+      stagingTag: false,
+    });
+    const bytes = Buffer.from("synthetic-image");
+    const staging = stagingKeyFor(
+      createHash("sha256").update(bytes).digest("hex"),
+    );
+    const { url } = await storage.signUpload(
+      staging,
+      stagingUploadHeaders(
+        {
+          bytes: bytes.length,
+          mimeType: "image/jpeg",
+          md5Base64: createHash("md5").update(bytes).digest("base64"),
+        },
+        false,
+      ),
+      new Date(),
+    );
+    expect(
+      new URL(url).searchParams.get("X-Amz-Credential")?.split("/")[0],
+    ).toBe(sdkSettings.signingCredentials.accessKeyId);
+    expect(sdk.sent).toEqual([]);
+
+    await expect(
+      storage.head(staging, new AbortController().signal),
+    ).resolves.toMatchObject({ tagCount: 0 });
+    expect(sdk.sent).toHaveLength(1);
+    expect(sdk.sent[0]).toMatchObject({
+      method: "HEAD",
+      headers: {
+        authorization: expect.stringContaining(
+          `Credential=${sdkSettings.accessKeyId}/`,
+        ),
+      },
+    });
+  });
+
   it("probe the URL, copy and HEAD exactly as the Admin's ingest storage sends and reads them", async () => {
     const storage = createCosIngestStorage({
-      endpoint: new URL("https://cos.admin.example.test"),
-      uploadEndpoint: new URL("https://cos.upload.example.test"),
-      region: "synthetic-region",
-      bucket: SDK_BUCKET,
-      accessKeyId: "synthetic-access-key",
-      secretAccessKey: "synthetic-secret-key",
+      ...sdkSettings,
       stagingTag: true,
     });
     const hex = (value: string) =>
