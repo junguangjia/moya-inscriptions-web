@@ -67,15 +67,18 @@ export class DiscoverFeedStore {
   private readonly api: PublicApiClient;
   private readonly prefs: DevicePreferencesStore;
   private readonly cache: ReadingCacheStore;
+  private readonly onSessionUnauthorized: (() => boolean) | undefined;
 
   constructor(
     api: PublicApiClient,
     prefs: DevicePreferencesStore,
-    cache: ReadingCacheStore
+    cache: ReadingCacheStore,
+    onSessionUnauthorized?: () => boolean
   ) {
     this.api = api;
     this.prefs = prefs;
     this.cache = cache;
+    this.onSessionUnauthorized = onSessionUnauthorized;
     this.selectedInterests = prefs.getDiscoverInterests();
   }
 
@@ -139,6 +142,15 @@ export class DiscoverFeedStore {
     this.cache.clearDiscoverSnapshot();
   }
 
+  /** Clears displayed items and queue state when switching accounts, signing out, or recovering from 401. */
+  clearItemsAndResetForAccountChange(): void {
+    this.items = [];
+    this.ordinals = [];
+    this.loadState = 'idle';
+    this.errorMessage = '';
+    this.resetQueueStateForFreshStart();
+  }
+
   /** Records that the user has passed the card at `index` (never called on fetch arrival). */
   markCardPassed(index: number): void {
     if (index < 0 || index >= this.ordinals.length) {
@@ -181,6 +193,18 @@ export class DiscoverFeedStore {
     });
 
     this.refreshing = false;
+    if (res.statusCode === 401 && this.onSessionUnauthorized !== undefined) {
+      // behavior-discover-account-queue: if an active session expired, mark it
+      // `reauth_required` and recover as guest (returning true). If already in
+      // guest mode (e.g. closed_beta 401), callback returns false -> fall through
+      // to `applyQueueResponse` so UI transitions cleanly to `'error'`.
+      this.clearItemsAndResetForAccountChange();
+      if (this.onSessionUnauthorized()) {
+        return;
+      }
+      this.applyQueueResponse(false, undefined, res.errorMessage, false);
+      return;
+    }
     if (res.statusCode === 409) {
       // Silent 409 stale-queue rebuild once at load: MUST reset queue, token, after=0, passed=[] (no 422).
       this.resetQueueStateForFreshStart();
@@ -253,6 +277,14 @@ export class DiscoverFeedStore {
     });
     this.loadingMore = false;
 
+    if (res.statusCode === 401 && this.onSessionUnauthorized !== undefined) {
+      this.clearItemsAndResetForAccountChange();
+      if (this.onSessionUnauthorized()) {
+        return;
+      }
+      this.applyQueueResponse(false, undefined, res.errorMessage, false);
+      return;
+    }
     if (res.statusCode === 409) {
       // behavior-discover-queue-recovery: offer restart affordance on an in-session queue refusal.
       this.queueRefusedInSession = true;
@@ -281,6 +313,14 @@ export class DiscoverFeedStore {
     });
     this.loadingMore = false;
 
+    if (res.statusCode === 401 && this.onSessionUnauthorized !== undefined) {
+      this.clearItemsAndResetForAccountChange();
+      if (this.onSessionUnauthorized()) {
+        return;
+      }
+      this.applyQueueResponse(false, undefined, res.errorMessage, false);
+      return;
+    }
     if (res.statusCode === 409) {
       this.queueRefusedInSession = true;
       this.errorMessage = '当前发现顺序已过期，可点击「再看一轮」重新开始。';

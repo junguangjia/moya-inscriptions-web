@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { CatalogMediaItem } from '@artvenn/core-model';
+import { CatalogMediaItem, SessionCredential } from '@artvenn/core-model';
 import {
+  CommunityAuthProfileClient,
   DEFAULT_DEV_NETWORK_CONFIG,
   InMemoryMockTransport,
   PublicApiClient
@@ -66,6 +67,61 @@ export default function workPageUnitTest() {
       expect(store.chromeVisible).assertFalse();
       store.jumpToMedia(99);
       expect(store.currentMediaIndex).assertEqual(1);
+    });
+
+    it('reads_published_work_and_applies_optimistic_like_and_favorite_with_rollback', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/works/work-1',
+        statusCode: 200,
+        bodyText: '{"id":"work-1","authorId":"user-a","authorName":"书生","authorStudioName":"半山堂","title":"临圣教序","text":"秋夜试笔","available":true,"canEdit":false,"version":1,"firstPublishedAt":"2026-12-22T00:00:00Z","authorship":{"kind":"copy_practice","originalAuthor":"王羲之","referenceTitle":"怀仁集圣教序"},"media":[{"id":"wm1","kind":"image","src":"https://cdn.example.invalid/w1.jpg","width":1200,"height":1600}]}'
+      });
+      mock.registerRoute({
+        method: 'GET',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/content/work/work-1/state',
+        statusCode: 200,
+        bodyText: '{"liked":false,"favorite":false,"likeCount":3,"favoriteCount":1,"commentCount":2}'
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/content/like',
+        statusCode: 200,
+        bodyText: '{"saved":true}'
+      });
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/content/favorite',
+        statusCode: 503,
+        bodyText: '{"error":{"code":"UNAVAILABLE","message":"busy"}}'
+      });
+
+      const sess = new SessionCredential('user-viewer', 'sess-w1');
+      const driver = new MemoryKeyValueDriver();
+      const api = new PublicApiClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+      const community = new CommunityAuthProfileClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+      const store = new WorkPageStateStore(
+        api,
+        new DevicePreferencesStore(driver),
+        new ReadingCacheStore(driver),
+        community,
+        () => true
+      );
+
+      await store.openWork('work-1', '临圣教序');
+      expect(store.publishedWork?.authorName).assertEqual('书生');
+      expect(store.publishedWork?.authorship?.kind).assertEqual('copy_practice');
+      expect(store.likeCount).assertEqual(3);
+      expect(store.commentCount).assertEqual(2);
+
+      expect(await store.toggleLike()).assertTrue();
+      expect(store.liked).assertTrue();
+      expect(store.likeCount).assertEqual(4);
+
+      // Failed favorite mutation rolls back cleanly.
+      expect(await store.toggleFavorite()).assertFalse();
+      expect(store.favorited).assertFalse();
+      expect(store.favoriteCount).assertEqual(1);
     });
   });
 }

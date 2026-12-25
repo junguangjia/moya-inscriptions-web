@@ -13,6 +13,7 @@ import {
   DiscoverQueueResponse,
   DiscoverScopedResponse,
   DiscoverTargetType,
+  SessionCredential,
   decodeCatalogDetail,
   decodeCatalogListResponse,
   decodeCatalogSearchResponse,
@@ -119,17 +120,41 @@ function serializeFiltersParam(
   return JSON.stringify(payload);
 }
 
+export type SessionProvider = () => SessionCredential | undefined;
+
 export class PublicApiClient {
   private readonly config: NetworkConfig;
   private readonly transport: HttpTransport;
+  private sessionProvider: SessionProvider | undefined = undefined;
 
-  constructor(config: NetworkConfig, transport: HttpTransport) {
+  constructor(
+    config: NetworkConfig,
+    transport: HttpTransport,
+    sessionProvider?: SessionProvider
+  ) {
     this.config = config;
     this.transport = transport;
+    this.sessionProvider = sessionProvider;
+  }
+
+  attachSessionProvider(provider: SessionProvider | undefined): void {
+    this.sessionProvider = provider;
   }
 
   getConfig(): NetworkConfig {
     return this.config;
+  }
+
+  private buildHeaders(includeJsonBody: boolean = false): Record<string, string> {
+    const headers: Record<string, string> = { 'Accept': 'application/json' };
+    if (includeJsonBody) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const session = this.sessionProvider !== undefined ? this.sessionProvider() : undefined;
+    if (session !== undefined) {
+      headers['Authorization'] = session.authorizationHeaderValue();
+    }
+    return headers;
   }
 
   /** HD6 (D25) single point for resolving any backend-returned media URL. */
@@ -308,10 +333,7 @@ export class PublicApiClient {
     const spec: HttpRequestSpec = {
       method: 'POST',
       url: this.apiUrl(API_PATHS.discoverQueue),
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json'
-      },
+      headers: this.buildHeaders(true),
       body: JSON.stringify(payload),
       timeoutMs: this.config.timeoutMs
     };
@@ -360,7 +382,7 @@ export class PublicApiClient {
     const spec: HttpRequestSpec = {
       method: 'GET',
       url: this.apiUrl('/v1/community/discover', params),
-      headers: { 'Accept': 'application/json' },
+      headers: this.buildHeaders(false),
       body: undefined,
       timeoutMs: this.config.timeoutMs
     };
@@ -375,7 +397,7 @@ export class PublicApiClient {
     const spec: HttpRequestSpec = {
       method: 'GET',
       url: this.apiUrl(`/v1/community/content/${type}/${encodeURIComponent(id)}/card`),
-      headers: { 'Accept': 'application/json' },
+      headers: this.buildHeaders(false),
       body: undefined,
       timeoutMs: this.config.timeoutMs
     };

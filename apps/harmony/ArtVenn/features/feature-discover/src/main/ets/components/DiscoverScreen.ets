@@ -37,6 +37,9 @@ export struct DiscoverScreen {
   @Param isDark: boolean = false;
   @Param stageWidthVp: number = 358;
   @Param onOpenItem: (item: DiscoverItem, openColophon: boolean) => void = () => {};
+  @Param onOpenAuthor: (authorId: string) => void = () => {};
+  @Param onQuickFavorite: (item: DiscoverItem) => void = () => {};
+  @Param onQuickShare: (item: DiscoverItem) => void = () => {};
   @Param onToggleLayout: () => void = () => {};
   @Param onOpenSettings: () => void = () => {};
   @Param onOpenPrivacy: () => void = () => {};
@@ -194,8 +197,72 @@ export struct DiscoverScreen {
   }
 
   @Builder
+  CardQuickMenu(item: DiscoverItem) {
+    Menu() {
+      MenuItem({ content: '展阅作品' })
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onOpenItem(item, false);
+        })
+      MenuItem({ content: '收藏 / 取消收藏' })
+        .onClick(() => {
+          ArtVennHaptics.trigger('toggle_on');
+          this.onQuickFavorite(item);
+        })
+      MenuItem({ content: '分享链接' })
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onQuickShare(item);
+        })
+      if (item.target.type === 'work' && item.authorId !== undefined && item.authorId.length > 0) {
+        MenuItem({ content: '查看作者主页' })
+          .onClick(() => {
+            if (item.authorId !== undefined) {
+              this.onOpenAuthor(item.authorId);
+            }
+          })
+      }
+    }
+  }
+
+  @Builder
   CalligraphyPost(item: DiscoverItem) {
     Column({ space: 12 }) {
+      // HD2: Author header ONLY on user work posts — NEVER fake author headers on Catalog records!
+      if (item.target.type === 'work' && item.authorId !== undefined && item.authorId.length > 0) {
+        Row({ space: 8 }) {
+          Column() {
+            Text((item.contributors.length > 0 ? item.contributors[0].name : '书').slice(0, 1))
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(12)
+              .fontColor(this.palette.ink)
+          }
+          .width(24)
+          .height(24)
+          .borderRadius(12)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.palette.slot)
+
+          Text(item.contributors.length > 0 ? item.contributors[0].name : '社区作者')
+            .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
+            .fontSize(13)
+            .fontColor(this.palette.inkSecond)
+            .layoutWeight(1)
+
+          Text('主页 →')
+            .fontSize(11)
+            .fontColor(this.palette.inkThird)
+        }
+        .width('100%')
+        .padding({ bottom: 2 })
+        .onClick(() => {
+          if (item.authorId !== undefined) {
+            ArtVennHaptics.trigger('selection_tick');
+            this.onOpenAuthor(item.authorId);
+          }
+        })
+      }
+
       if (this.gallerySlides(item).length > 0) {
         Swiper() {
           ForEach(this.gallerySlides(item), (media: CatalogMediaItem, idx: number) => {
@@ -295,6 +362,7 @@ export struct DiscoverScreen {
       })
     }
     .width('100%')
+    .bindContextMenu(this.CardQuickMenu(item), ResponseType.LongPress)
   }
 
   @Builder
@@ -371,8 +439,46 @@ export struct DiscoverScreen {
   }
 
   @Builder
+  NormalFooter() {
+    Column({ space: 10 }) {
+      if (this.store.loadingMore) {
+        LoadingProgress().width(24).height(24).color(this.palette.seal)
+      } else if (this.store.queueRefusedInSession) {
+        Text(this.store.errorMessage.length > 0 ? this.store.errorMessage : '当前发现顺序已更新')
+          .fontSize(13)
+          .fontColor(this.palette.inkSecond)
+          .textAlign(TextAlign.Center)
+        Button('再看一轮')
+          .type(ButtonType.Capsule)
+          .backgroundColor(this.palette.seal)
+          .fontColor(this.palette.onSeal)
+          .height(38)
+          .onClick(() => {
+            this.store.restartRound();
+          })
+      } else if (!this.store.hasMore && this.store.exhaustionConfirmed) {
+        Text('已览尽此卷')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(14)
+          .fontColor(this.palette.inkThird)
+        Button('再看一轮')
+          .type(ButtonType.Capsule)
+          .backgroundColor(this.palette.slot)
+          .fontColor(this.palette.ink)
+          .height(38)
+          .onClick(() => {
+            this.store.restartRound();
+          })
+      }
+    }
+    .width('100%')
+    .padding({ top: 14, bottom: 40 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
   NormalModeGrid() {
-    WaterFlow() {
+    WaterFlow({ footer: this.NormalFooter() }) {
       ForEach(this.store.items, (item: DiscoverItem) => {
         FlowItem() {
           Column({ space: 8 }) {
@@ -416,6 +522,7 @@ export struct DiscoverScreen {
           .onClick(() => {
             this.onOpenItem(item, false);
           })
+          .bindContextMenu(this.CardQuickMenu(item), ResponseType.LongPress)
         }
       }, (item: DiscoverItem, idx: number) => `${item.target.type}:${item.target.id}_${idx}`)
     }
@@ -430,8 +537,8 @@ export struct DiscoverScreen {
     .width('100%')
     .layoutWeight(1)
     .onScrollIndex((first: number) => {
-      if (first > 0) {
-        this.store.markCardPassed(first - 1);
+      for (let i = 0; i < first; i++) {
+        this.store.markCardPassed(i);
       }
     })
     .onReachEnd(() => {
@@ -554,8 +661,8 @@ export struct DiscoverScreen {
             .height('100%')
             .scrollBar(BarState.Off)
             .onScrollIndex((first: number) => {
-              if (first > 0) {
-                this.store.markCardPassed(first - 1);
+              for (let i = 0; i < first; i++) {
+                this.store.markCardPassed(i);
               }
             })
             .onReachEnd(() => {

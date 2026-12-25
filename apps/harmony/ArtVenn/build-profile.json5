@@ -76,6 +76,14 @@
     {
       "name": "feature_workpage",
       "srcPath": "./features/feature-workpage"
+    },
+    {
+      "name": "feature_auth",
+      "srcPath": "./features/feature-auth"
+    },
+    {
+      "name": "feature_profile",
+      "srcPath": "./features/feature-profile"
     }
   ]
 }

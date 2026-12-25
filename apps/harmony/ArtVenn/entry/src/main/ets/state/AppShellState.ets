@@ -1,10 +1,15 @@
 import { AppStorageV2 } from '@kit.ArkUI';
 import {
+  AccountSessionSlot,
   AppDeepLinkRoute,
+  AuthSessionPayload,
+  ContentTargetRef,
   DiscoverItem,
+  generateRequestUuid,
   parseAppDeepLink
 } from '@artvenn/core-model';
 import {
+  CommunityAuthProfileClient,
   DEFAULT_DEV_NETWORK_CONFIG,
   HttpTransport,
   NetworkConfig,
@@ -15,8 +20,11 @@ import {
   DevicePreferencesStore,
   FeedLayoutPreference,
   KeyValueDriver,
+  MemoryCredentialVault,
   MemoryKeyValueDriver,
+  MultiAccountSessionStore,
   ReadingCacheStore,
+  SecureCredentialVault,
   ThemePreference
 } from '@artvenn/core-storage';
 import {
@@ -26,6 +34,12 @@ import {
 import { DiscoverFeedStore } from '@artvenn/feature-discover';
 import { CatalogBrowseStore } from '@artvenn/feature-catalog';
 import { WorkPageSheetMode, WorkPageStateStore } from '@artvenn/feature-workpage';
+import { AccountSecurityStore, AuthFlowStore } from '@artvenn/feature-auth';
+import {
+  AvatarEditorStore,
+  CoverEditorStore,
+  ProfileStore
+} from '@artvenn/feature-profile';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
@@ -34,9 +48,9 @@ export type DiscussionSubTab = 'news' | 'threads' | 'articles';
 export const APP_SHELL_STORAGE_KEY: string = 'artvenn_harmony_shell_state_v1';
 
 /**
- * Root AppStorageV2 shell controller (HM01–HM06, HM15, HP5):
- * - Preserves active tab, WorkPage state, preferences, and window geometry
- *   continuously across rotation, split-screen, and foldable transitions.
+ * Root AppStorageV2 shell controller (H1 + H2, HM01–HM10, HM15, HP5):
+ * - Preserves active tab, WorkPage, Profile, Auth, 3-account vault, preferences,
+ *   and window geometry continuously across rotation, split-screen, and foldable changes.
  * - First frame runs strictly synchronous cache/preference hydration with
  *   ZERO network requests and ZERO QA fixture creation (HP5).
  */
@@ -56,36 +70,95 @@ export class AppShellState {
   @Trace guestFavoriteKeys: string[] = [];
   @Trace qaScenario: QaScenarioId = 'live_backend';
 
+  // Active account & overlay states (H2)
+  @Trace activeAccount: AccountSessionSlot | undefined = undefined;
+  @Trace heldAccountCount: number = 0;
   @Trace workPageOpen: boolean = false;
+  @Trace viewingAuthorProfileId: string = '';
   @Trace settingsSheetOpen: boolean = false;
+  @Trace authSheetOpen: boolean = false;
+  @Trace accountSecuritySheetOpen: boolean = false;
+  @Trace avatarEditorOpen: boolean = false;
+  @Trace coverEditorOpen: boolean = false;
   @Trace statusBanner: string = '';
 
   readonly config: NetworkConfig;
   readonly api: PublicApiClient;
+  readonly communityClient: CommunityAuthProfileClient;
   readonly prefs: DevicePreferencesStore;
   readonly cache: ReadingCacheStore;
+  readonly sessionStore: MultiAccountSessionStore;
   readonly discoverStore: DiscoverFeedStore;
   readonly catalogStore: CatalogBrowseStore;
   readonly workPageStore: WorkPageStateStore;
+  readonly authFlowStore: AuthFlowStore;
+  readonly accountSecurityStore: AccountSecurityStore;
+  readonly ownProfileStore: ProfileStore;
+  readonly viewedAuthorProfileStore: ProfileStore;
+  readonly avatarEditorStore: AvatarEditorStore;
+  readonly coverEditorStore: CoverEditorStore;
 
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
+  private ownProfileLoadedForAccount: string = '';
 
   constructor(
     config: NetworkConfig = DEFAULT_DEV_NETWORK_CONFIG,
     driver: KeyValueDriver = new MemoryKeyValueDriver(),
-    transport: HttpTransport = new RcpHttpTransport()
+    transport: HttpTransport = new RcpHttpTransport(),
+    vault: SecureCredentialVault = new MemoryCredentialVault()
   ) {
     this.config = config;
-    this.api = new PublicApiClient(config, transport);
     this.prefs = new DevicePreferencesStore(driver);
     this.cache = new ReadingCacheStore(driver);
-    this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache);
-    this.catalogStore = new CatalogBrowseStore(this.api);
-    this.workPageStore = new WorkPageStateStore(this.api, this.prefs, this.cache);
+    this.sessionStore = new MultiAccountSessionStore(driver, vault);
 
-    // HP5 synchronous cold-start hydration (zero network, zero HUKS, zero QA).
+    const sessionProvider = () => this.sessionStore.activeSessionCredential();
+    this.api = new PublicApiClient(config, transport, sessionProvider);
+    this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
+
+    this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
+      const activeId = this.sessionStore.activeAccountId();
+      if (activeId !== undefined) {
+        this.sessionStore.markReauthRequired(activeId);
+        this.onAccountTopologyChanged('reauth');
+        return true;
+      }
+      return false;
+    });
+    this.catalogStore = new CatalogBrowseStore(this.api);
+    this.workPageStore = new WorkPageStateStore(
+      this.api,
+      this.prefs,
+      this.cache,
+      this.communityClient,
+      () => this.isSignedIn()
+    );
+    this.authFlowStore = new AuthFlowStore(
+      this.communityClient,
+      this.sessionStore,
+      async (payload: AuthSessionPayload) => {
+        await this.onAccountSignedIn(payload);
+      }
+    );
+    this.accountSecurityStore = new AccountSecurityStore(
+      this.communityClient,
+      this.sessionStore,
+      (reason: 'switch' | 'sign_out' | 'reauth') => {
+        this.onAccountTopologyChanged(reason);
+      }
+    );
+    this.ownProfileStore = new ProfileStore(this.communityClient);
+    this.viewedAuthorProfileStore = new ProfileStore(this.communityClient);
+    this.avatarEditorStore = new AvatarEditorStore(this.communityClient);
+    this.coverEditorStore = new CoverEditorStore(this.communityClient);
+
+    // HP5 synchronous cold-start hydration (zero network, zero QA).
     this.hydrateFirstFrame();
+  }
+
+  isSignedIn(): boolean {
+    return this.sessionStore.activeSessionCredential() !== undefined;
   }
 
   hydrateFirstFrame(): void {
@@ -93,7 +166,14 @@ export class AppShellState {
     this.feedLayout = this.prefs.getFeedLayout();
     this.personalizationOff = this.prefs.isPersonalizationOff();
     this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+    this.syncAccountHeaderState();
     this.discoverStore.hydrateFromCache();
+  }
+
+  private syncAccountHeaderState(): void {
+    this.activeAccount = this.sessionStore.activeAccountSlot();
+    this.heldAccountCount = this.sessionStore.listAccounts().length;
+    this.accountSecurityStore.syncFromVault();
   }
 
   /** Called strictly AFTER the first frame appears (HP5). */
@@ -104,6 +184,107 @@ export class AppShellState {
     this.postFirstFrameStarted = true;
     this.discoverStore.loadInitial(false);
     this.discoverStore.ensureInterestOptionsLoaded();
+  }
+
+  /** Resumes any pending background avatar save and pending sign-out revocations on foreground (HM09 / HD4). */
+  onForegroundResume(): void {
+    if (this.avatarEditorStore.hasPendingResumableSave()) {
+      this.avatarEditorStore.resumePendingSave().then((ok: boolean) => {
+        if (ok) {
+          this.refreshOwnProfile();
+        }
+      });
+    }
+    if (this.sessionStore.listPendingSignOutAccountIds().length > 0) {
+      this.accountSecurityStore.retryPendingSignOuts();
+    }
+  }
+
+  private async onAccountSignedIn(payload: AuthSessionPayload): Promise<void> {
+    const prevAccount = this.activeAccount?.accountId;
+    this.syncAccountHeaderState();
+    this.authSheetOpen = false;
+
+    // HM07 / behavior-favorites-including-guest-merge: merge local guest favorites into signed-in account.
+    await this.mergeLocalGuestFavoritesIntoAccount(payload.profile.id);
+
+    // HM07 / behavior-discover-account-queue:
+    // Continue eligible guest queue on guest -> signed-in; start fresh on account owner change.
+    if (prevAccount !== undefined && prevAccount !== payload.profile.id) {
+      this.cache.clearAllAccountScopedCaches();
+      this.discoverStore.loadInitial(true);
+    } else {
+      this.discoverStore.loadInitial(false);
+    }
+    this.ownProfileLoadedForAccount = payload.profile.id;
+    this.ownProfileStore.openAuthor(payload.profile.id);
+    this.statusBanner = `已登录：${payload.profile.displayName}`;
+  }
+
+  async mergeLocalGuestFavoritesIntoAccount(accountId: string): Promise<number> {
+    const rawKeys = this.prefs.getGuestFavorites();
+    if (rawKeys.length === 0) {
+      return 0;
+    }
+    const refs: ContentTargetRef[] = [];
+    for (let i = 0; i < rawKeys.length; i++) {
+      const key = rawKeys[i];
+      if (key.startsWith('catalog:')) {
+        refs.push({ type: 'catalog', id: key.slice('catalog:'.length) });
+      } else if (key.startsWith('work:')) {
+        refs.push({ type: 'work', id: key.slice('work:'.length) });
+      }
+    }
+    if (refs.length === 0) {
+      return 0;
+    }
+    let totalMerged = 0;
+    const batchSize = 100;
+    for (let offset = 0; offset < refs.length; offset += batchSize) {
+      const batch = refs.slice(offset, Math.min(refs.length, offset + batchSize));
+      const res = await this.communityClient.mergeGuestFavorites(accountId, batch, generateRequestUuid());
+      if (!res.ok || res.data === undefined) {
+        break;
+      }
+      for (let i = 0; i < res.data.length; i++) {
+        const ackKey = `${res.data[i].type}:${res.data[i].id}`;
+        if (this.prefs.isGuestFavorite(ackKey)) {
+          this.prefs.toggleGuestFavorite(ackKey);
+        }
+      }
+      totalMerged += res.data.length;
+    }
+    this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+    return totalMerged;
+  }
+
+  private onAccountTopologyChanged(reason: 'switch' | 'sign_out' | 'reauth'): void {
+    this.syncAccountHeaderState();
+    // HM07 / behavior-account-bounded-media-cache: clear account-scoped caches on switch or sign-out.
+    this.cache.clearAllAccountScopedCaches();
+    this.workPageOpen = false;
+    this.ownProfileLoadedForAccount = '';
+    this.viewingAuthorProfileId = '';
+    if (reason === 'reauth') {
+      // Recover Discover as guest when active session expires.
+      this.sessionStore.enterGuestMode();
+      this.syncAccountHeaderState();
+    }
+    this.discoverStore.clearItemsAndResetForAccountChange();
+    this.discoverStore.loadInitial(true);
+    const nextAcct = this.sessionStore.activeAccountSlot();
+    if (nextAcct !== undefined && nextAcct.status === 'active') {
+      this.ownProfileLoadedForAccount = nextAcct.accountId;
+      this.ownProfileStore.openAuthor(nextAcct.accountId);
+    }
+  }
+
+  refreshOwnProfile(): void {
+    const acct = this.sessionStore.activeAccountSlot();
+    if (acct !== undefined && acct.status === 'active') {
+      this.ownProfileLoadedForAccount = acct.accountId;
+      this.ownProfileStore.openAuthor(acct.accountId);
+    }
   }
 
   isEffectiveDark(): boolean {
@@ -122,11 +303,18 @@ export class AppShellState {
 
   selectTab(tab: PrimaryTabId): void {
     this.activeTab = tab;
+    this.viewingAuthorProfileId = '';
     if (tab === 'catalog' && !this.catalogLoadedOnce) {
       this.catalogLoadedOnce = true;
       this.catalogStore.loadCatalog(true);
     } else if (tab === 'me') {
       this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+      this.syncAccountHeaderState();
+      const acct = this.sessionStore.activeAccountSlot();
+      if (acct !== undefined && acct.status === 'active' && this.ownProfileLoadedForAccount !== acct.accountId) {
+        this.ownProfileLoadedForAccount = acct.accountId;
+        this.ownProfileStore.openAuthor(acct.accountId);
+      }
     }
   }
 
@@ -145,8 +333,35 @@ export class AppShellState {
   }
 
   openSettings(): void {
+    this.syncAccountHeaderState();
     this.settingsSheetOpen = true;
     this.discoverStore.ensureInterestOptionsLoaded();
+  }
+
+  openAuthFlow(): void {
+    this.authFlowStore.resetFlow('choose_method');
+    this.authSheetOpen = true;
+    this.authFlowStore.loadAccessAndCapabilities();
+  }
+
+  openAccountSecurity(): void {
+    this.settingsSheetOpen = false;
+    this.accountSecuritySheetOpen = true;
+    this.accountSecurityStore.loadSecurityFactors();
+  }
+
+  openAuthorProfile(authorId: string): void {
+    if (this.activeAccount !== undefined && this.activeAccount.accountId === authorId) {
+      this.selectTab('me');
+      return;
+    }
+    this.workPageOpen = false;
+    this.viewingAuthorProfileId = authorId;
+    this.viewedAuthorProfileStore.openAuthor(authorId);
+  }
+
+  closeAuthorProfile(): void {
+    this.viewingAuthorProfileId = '';
   }
 
   setPersonalizationOff(off: boolean): void {
@@ -186,13 +401,38 @@ export class AppShellState {
   }
 
   openDiscoverItem(item: DiscoverItem, openColophon: boolean): void {
+    const sheet: WorkPageSheetMode = openColophon ? 'colophon' : 'none';
     if (item.target.type === 'catalog') {
-      const sheet: WorkPageSheetMode = openColophon ? 'colophon' : 'none';
       this.openCatalogWorkPage(item.target.id, item.title, sheet);
       return;
     }
-    // Work posts open in WorkPage detail flow once H2/H4 work endpoints land.
-    this.statusBanner = '个人作品页将在 H2 完整开放。';
+    this.openPublishedWorkPage(item.target.id, item.title, sheet);
+  }
+
+  async quickToggleFavoriteFromFeed(item: DiscoverItem): Promise<void> {
+    const key = `${item.target.type}:${item.target.id}`;
+    if (!this.isSignedIn()) {
+      const next = this.prefs.toggleGuestFavorite(key);
+      this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+      this.statusBanner = next ? `已收藏「${item.title}」到本机` : `已取消本机收藏「${item.title}」`;
+      return;
+    }
+    const targetRef: ContentTargetRef = { type: item.target.type, id: item.target.id };
+    const stateRes = await this.communityClient.readOwnContentState(item.target.type, item.target.id);
+    const nextEnabled = stateRes.ok && stateRes.data !== undefined ? !stateRes.data.favorite : true;
+    const res = await this.communityClient.setContentFavorite(targetRef, nextEnabled, generateRequestUuid());
+    if (res.ok) {
+      this.statusBanner = nextEnabled ? `已收藏「${item.title}」` : `已取消收藏「${item.title}」`;
+    } else {
+      this.statusBanner = res.errorMessage ?? '收藏操作失败';
+    }
+  }
+
+  shareContentItem(type: 'catalog' | 'work', id: string, title: string): void {
+    const shareUrl = type === 'catalog'
+      ? `${this.config.webOrigin}/catalog/${encodeURIComponent(id)}`
+      : `${this.config.webOrigin}/?workId=${encodeURIComponent(id)}#detail`;
+    this.statusBanner = `已准备分享「${title}」（${shareUrl}）`;
   }
 
   openCatalogWorkPage(
@@ -203,6 +443,15 @@ export class AppShellState {
   ): void {
     this.workPageOpen = true;
     this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
+  }
+
+  openPublishedWorkPage(
+    workId: string,
+    titleHint: string = '',
+    initialSheet: WorkPageSheetMode = 'none'
+  ): void {
+    this.workPageOpen = true;
+    this.workPageStore.openWork(workId, titleHint, initialSheet);
   }
 
   closeWorkPage(): void {
@@ -238,8 +487,9 @@ export class AppShellState {
         }
         break;
       case 'work_detail':
-        this.workPageOpen = false;
-        this.statusBanner = '个人作品页将在 H2 完整开放。';
+        if (route.targetId !== undefined) {
+          this.openPublishedWorkPage(route.targetId);
+        }
         break;
       case 'settings':
         this.workPageOpen = false;
@@ -275,7 +525,11 @@ export class AppShellState {
         break;
       case 'profile':
         this.workPageOpen = false;
-        this.selectTab('me');
+        if (route.targetId !== undefined && route.targetId.length > 0) {
+          this.openAuthorProfile(route.targetId);
+        } else {
+          this.selectTab('me');
+        }
         break;
       default:
         break;
@@ -305,18 +559,23 @@ export class AppShellState {
 }
 
 let activeDriver: KeyValueDriver = new MemoryKeyValueDriver();
+let activeVault: SecureCredentialVault = new MemoryCredentialVault();
 
 export function configureAppShellStorageDriver(driver: KeyValueDriver): void {
   activeDriver = driver;
+}
+
+export function configureAppShellCredentialVault(vault: SecureCredentialVault): void {
+  activeVault = vault;
 }
 
 export function connectAppShellState(): AppShellState {
   const connected = AppStorageV2.connect(
     AppShellState,
     APP_SHELL_STORAGE_KEY,
-    () => new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, activeDriver, new RcpHttpTransport())
+    () => new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, activeDriver, new RcpHttpTransport(), activeVault)
   );
   return connected !== undefined
     ? connected
-    : new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, activeDriver, new RcpHttpTransport());
+    : new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, activeDriver, new RcpHttpTransport(), activeVault);
 }

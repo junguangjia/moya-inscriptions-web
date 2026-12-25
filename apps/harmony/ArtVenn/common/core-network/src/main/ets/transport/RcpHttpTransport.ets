@@ -65,11 +65,18 @@ export class RcpHttpTransport implements HttpTransport {
       rcpHeaders[k] = request.headers[k];
     }
 
+    const payloadContent: rcp.RequestContent | undefined = request.bodyBytes !== undefined
+      ? request.bodyBytes.buffer.slice(
+          request.bodyBytes.byteOffset,
+          request.bodyBytes.byteOffset + request.bodyBytes.byteLength
+        )
+      : request.body;
+
     const rcpRequest = new rcp.Request(
       request.url,
       request.method,
       rcpHeaders,
-      request.body
+      payloadContent
     );
 
     if (cancelToken !== undefined) {
