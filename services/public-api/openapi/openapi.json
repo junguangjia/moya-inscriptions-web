@@ -54120,6 +54120,16 @@
             },
             "description": "This Backend serves no timeline"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Version or request identity conflict"
+          },
           "422": {
             "content": {
               "application/json": {

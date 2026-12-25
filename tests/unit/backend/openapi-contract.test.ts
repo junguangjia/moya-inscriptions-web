@@ -2110,6 +2110,8 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "401",
         "403",
         "404",
+        // As before, for the installed apps that check for it.
+        ...(operationId === "readTimeline" ? ["409"] : []),
         "422",
         "503",
       ]);

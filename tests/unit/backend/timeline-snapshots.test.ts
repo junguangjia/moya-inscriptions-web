@@ -84,10 +84,6 @@ const until = async (done: () => boolean | Promise<boolean>) => {
   while (!(await done()))
     await new Promise<void>((resolve) => setImmediate(resolve));
 };
-const turns = async (count: number) => {
-  for (let at = 0; at < count; at += 1)
-    await new Promise<void>((resolve) => setImmediate(resolve));
-};
 
 const setUp = (first: AssembledTimeline | Error) => {
   let time = 5_000;
@@ -115,6 +111,11 @@ const setUp = (first: AssembledTimeline | Error) => {
       time += ms;
       await vi.advanceTimersByTimeAsync(ms);
     },
+    /**
+     * The running build has ended, whatever it took: compressing is real work on
+     * other threads, which neither this clock nor a number of turns measures.
+     */
+    settled: () => until(() => Reflect.get(snapshots, "building") === null),
     /** The titles a reader gets now. */
     titles: async () =>
       timelineSchema
@@ -243,12 +244,12 @@ describe("the finished answers", () => {
   });
 
   it("stay the same objects when a build finds the same rows", async () => {
-    const { snapshots, build, next, advance } = setUp(listOf(rows));
+    const { snapshots, build, next, advance, settled } = setUp(listOf(rows));
     const before = await snapshots.read();
     next(listOf(rows.map((row) => ({ ...row }))));
     await advance(60_000);
     await snapshots.read();
-    await turns(50);
+    await settled();
     expect(build).toHaveBeenCalledTimes(2);
     expect(await snapshots.read()).toBe(before);
     // And the minute starts again: the build did take its place.
@@ -311,7 +312,7 @@ describe("when the kept list is built again", () => {
   });
 
   it("builds once more for a write stored after a running build began to read", async () => {
-    const { snapshots, build, next, advance, titles } = setUp(old);
+    const { snapshots, build, next, advance, titles, settled } = setUp(old);
     await snapshots.read();
     await advance(1_000);
     const running = deferred();
@@ -322,7 +323,7 @@ describe("when the kept list is built again", () => {
     snapshots.changed();
     next(fresh);
     running.resolve(old);
-    await turns(20);
+    await settled();
     expect(build).toHaveBeenCalledTimes(2);
     await advance(999);
     expect(build).toHaveBeenCalledTimes(2);
@@ -335,19 +336,19 @@ describe("when the kept list is built again", () => {
   });
 
   it("starts at most one build a second through a burst of writes", async () => {
-    const { snapshots, build, advance } = setUp(old);
+    const { snapshots, build, advance, settled } = setUp(old);
     await snapshots.read();
     for (let at = 0; at < 50; at += 1) {
       snapshots.changed();
       await advance(100);
-      await turns(5);
+      await settled();
     }
     expect(build.mock.calls.length).toBeGreaterThanOrEqual(5);
     expect(build.mock.calls.length).toBeLessThanOrEqual(6);
   });
 
   it("keeps the last good list ten minutes while builds fail, then fails as a build does", async () => {
-    const { snapshots, build, next, advance, titles } = setUp(old);
+    const { snapshots, build, next, advance, titles, settled } = setUp(old);
     await snapshots.read();
     const fault = new Error("虚构的故障");
     next(fault);
@@ -356,7 +357,7 @@ describe("when the kept list is built again", () => {
     await until(() => warnings().length > 0);
     await advance(539_999);
     expect(await titles()).toEqual(["旧"]);
-    await turns(5);
+    await settled();
     await advance(1);
     await expect(snapshots.read()).rejects.toBe(fault);
     // Said once, without the error's own words, until a build succeeds again.
@@ -367,13 +368,13 @@ describe("when the kept list is built again", () => {
   });
 
   it("tries a failed build again at the next read, with the write still waiting", async () => {
-    const { snapshots, build, next, advance, titles } = setUp(old);
+    const { snapshots, build, next, advance, titles, settled } = setUp(old);
     await snapshots.read();
     await advance(1_000);
     next(new Error("虚构的故障"));
     snapshots.changed();
     await until(() => warnings().length > 0);
-    await turns(5);
+    await settled();
     // Nobody reads: a failing build does not go round by itself.
     await advance(30_000);
     expect(build).toHaveBeenCalledTimes(2);
@@ -384,14 +385,14 @@ describe("when the kept list is built again", () => {
   });
 
   it("tries at most every ten seconds while a fault lasts, however many read", async () => {
-    const { snapshots, build, next, advance, titles } = setUp(old);
+    const { snapshots, build, next, advance, titles, settled } = setUp(old);
     await snapshots.read();
     next(new Error("虚构的故障"));
     await advance(60_000);
     for (let second = 0; second < 60; second += 1) {
       expect(await titles()).toEqual(["旧"]);
       await advance(1_000);
-      await turns(5);
+      await settled();
     }
     expect(build.mock.calls.length).toBeGreaterThanOrEqual(6);
     expect(build.mock.calls.length).toBeLessThanOrEqual(8);
@@ -514,7 +515,7 @@ describe("a list in which an image did not resolve", () => {
         },
       ],
     ]);
-    const { snapshots, build, advance } = setUp(
+    const { snapshots, build, advance, settled } = setUp(
       listOf([entry("row", 618)], { images }),
     );
     const lent = () => build.mock.calls.at(-1)![0];
@@ -524,7 +525,7 @@ describe("a list in which an image did not resolve", () => {
     await snapshots.read();
     expect(build).toHaveBeenCalledTimes(2);
     expect(lent()).toBe(images);
-    await turns(20);
+    await settled();
     await advance(600_000);
     await snapshots.read();
     expect(build).toHaveBeenCalledTimes(3);
@@ -532,14 +533,14 @@ describe("a list in which an image did not resolve", () => {
   });
 
   it("ends with the list it borrowed from, ten minutes after the image last resolved", async () => {
-    const { snapshots, build, next, advance, titles } = setUp(whole);
+    const { snapshots, build, next, advance, titles, settled } = setUp(whole);
     await snapshots.read();
     next(listOf([entry("row", 618, "借")], { fellBack: true }));
     // Built again every minute, each time from the images of the one before.
     for (let minute = 1; minute < 10; minute += 1) {
       await advance(60_000);
       await titles();
-      await turns(20);
+      await settled();
     }
     await advance(59_999);
     expect(await titles()).toEqual(["借"]);

@@ -770,6 +770,10 @@ for (const [path, output, cacheControl, notFound] of [
       "401": read.responses["401"],
       "403": closedBetaRestricted,
       "404": failure(notFound),
+      // Installed apps check that every status once published is still there.
+      ...(path === "/v1/community/timeline"
+        ? { "409": read.responses["409"] }
+        : {}),
       "422": failure("A query string was supplied"),
       "503": read.responses["503"],
     },
