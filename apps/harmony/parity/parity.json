@@ -87,8 +87,9 @@
     "kind": "api",
     "source": "GET /v1/catalog/{catalogId}/media/{mediaId}/zoom-blocks",
     "summary": "Get the deep-zoom blocks of one Catalog image",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + DeepZoomTileEngine.test.ets"
   },
   {
     "id": "readDevelopmentCatalogRendition",
@@ -473,8 +474,9 @@
     "kind": "api",
     "source": "GET /v1/community/content/{type}/{id}/timeline-entry",
     "summary": "Read Content Timeline Entry",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + WorkPageStateStore"
   },
   {
     "id": "setContentFavorite",
@@ -635,32 +637,36 @@
     "kind": "api",
     "source": "GET /v1/community/editorial/articles",
     "summary": "List Published Articles",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + NewsUnit.test.ets"
   },
   {
     "id": "readPublishedArticle",
     "kind": "api",
     "source": "GET /v1/community/editorial/articles/{articleId}",
     "summary": "Read Published Article",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + NewsUnit.test.ets"
   },
   {
     "id": "listPublishedArticleCollections",
     "kind": "api",
     "source": "GET /v1/community/editorial/collections",
     "summary": "List Published Article Collections",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + NewsUnit.test.ets"
   },
   {
     "id": "readPublishedArticleCollection",
     "kind": "api",
     "source": "GET /v1/community/editorial/collections/{collectionId}",
     "summary": "Read Published Article Collection",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + NewsUnit.test.ets"
   },
   {
     "id": "mergeGuestFavorites",
@@ -1377,40 +1383,45 @@
     "kind": "api",
     "source": "GET /v1/community/timeline",
     "summary": "Read Timeline",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + TimelineUnit.test.ets"
   },
   {
     "id": "readTimelineManifest",
     "kind": "api",
     "source": "GET /v1/community/timeline/manifest",
     "summary": "Read Timeline Manifest",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + TimelinePartCacheStore + TimelineUnit.test.ets"
   },
   {
     "id": "readTimelinePart",
     "kind": "api",
     "source": "GET /v1/community/timeline/parts/{partId}",
     "summary": "Read Timeline Part",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + TimelinePartCacheStore + TimelineUnit.test.ets"
   },
   {
     "id": "readTimelineEntryPosts",
     "kind": "api",
     "source": "GET /v1/community/timeline/{entryId}/posts",
     "summary": "Read Timeline Entry Posts",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + TimelineUnit.test.ets"
   },
   {
     "id": "readTimelinePostCounts",
     "kind": "api",
     "source": "GET /v1/community/timeline/post-counts",
     "summary": "Read Timeline Post Counts",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · TimelineEditorialClient + TimelineUnit.test.ets"
   },
   {
     "id": "deleteOwnWorkPermanently",
@@ -1454,18 +1465,20 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Deliver cardless whitespace-separated 发现 (d1 queue), Stele-Wall 碑帖 (全部/碑刻/书帖), and dedicated 22-dynasty 时间轴 top-level tabs.",
-    "status": "pending",
+    "status": "native",
     "increment": "H1",
-    "reason": "H1 (#533) delivered cardless Discover and Stele-Wall Catalog; dedicated 22-dynasty Timeline completes in H5."
+    "reason": "H1 (#533) delivered cardless Discover and Stele-Wall Catalog; dedicated 22-dynasty Timeline completes in H5.",
+    "evidence": "Issue #533 + #543 · Discover, Stele-Wall Catalog, and 22-Dynasty Timeline all live in entry shell"
   },
   {
     "id": "behavior-discussion-tabs",
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Expose 近闻, 话题, and 专题 as inline top tabs under 近闻 with a 3 vp stretch-and-release seal indicator and stroke-drawn active icon.",
-    "status": "pending",
+    "status": "native",
     "increment": "H1",
-    "reason": "H1 (#533) delivered inline 近闻/话题/专题 tabs with 3 vp seal indicator; live feeds and stroke-drawn active icons complete in H3/H5."
+    "reason": "H1 (#533) delivered inline 近闻/话题/专题 tabs with 3 vp seal indicator; live feeds and stroke-drawn active icons complete in H3/H5.",
+    "evidence": "Issue #538 + #543 · 近闻 Articles, 话题 Threads, and 专题 Collections live under 近闻 tab"
   },
   {
     "id": "behavior-shell-navigation-history",
@@ -2394,56 +2407,63 @@
     "kind": "behavior",
     "source": "docs/development/home-timeline-v1.md#behavior-matrix",
     "summary": "Show the read-only timeline axis, undated rows, folds and truthful unavailable state.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · feature_timeline TimelineScreen + TimelineUnit.test.ets"
   },
   {
     "id": "behavior-timeline-card-deck",
     "kind": "behavior",
     "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
     "summary": "Open timeline entry cards in the full-window deck with the approved image framing and pagination.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · feature_timeline TimelineCardDeck + TimelineUnit.test.ets"
   },
   {
     "id": "behavior-timeline-deck-backdrop",
     "kind": "behavior",
     "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
     "summary": "Preserve the timeline veil and blurred context while the deck is open.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · feature_timeline TimelineCardDeck veiled backdropBlur"
   },
   {
     "id": "behavior-timeline-entry-posts",
     "kind": "behavior",
     "source": "docs/development/home-timeline-v1.md#what-a-user-sees",
     "summary": "Read entry post counts and pages and preserve timeline-to-work navigation.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · feature_timeline TimelineStore + TimelineUnit.test.ets"
   },
   {
     "id": "behavior-articles-and-collections",
     "kind": "behavior",
     "source": "docs/community/content-community-completion-v1.md#8-route-and-composition-matrix-as-built",
     "summary": "Open published Articles and Collections in native reading surfaces.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · feature_news NewsCollectionsViews + NewsUnit.test.ets"
   },
   {
     "id": "behavior-article-reading-semantics",
     "kind": "behavior",
     "source": "docs/community/special-article-editor-v1.md#document-and-limits",
     "summary": "Render supported Article blocks, inline content, nested lists, links and media consistently.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · feature_news BlockNoteReaderView + NewsUnit.test.ets"
   },
   {
     "id": "behavior-catalog-deep-zoom",
     "kind": "behavior",
     "source": "docs/development/unified-media-pipeline-v1.md#catalog-deep-zoom-increment-4-slice",
     "summary": "Use the published Catalog zoom-block manifest and preserve request, decode and viewport bounds.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · core_media DeepZoomTileEngine + WorkPageScreen + DeepZoomTileEngine.test.ets"
   },
   {
     "id": "behavior-article-editor-embedding",
@@ -2550,9 +2570,10 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Unify artwork viewing, zoom/deep-zoom, bindSheet transcription/archive reading, and colophons in one 4-in-1 WorkPage with centered jump menu and 5-action bottom bar.",
-    "status": "pending",
+    "status": "native",
     "increment": "H1",
-    "reason": "H1 (#533) delivered unified viewing, zoom/pan, jump menu, 5-action bar, vertical transcription archive sheet and half-fold hover; interactive colophons complete in H3 and 1024px deep-zoom in H5."
+    "reason": "H1 (#533) delivered unified viewing, zoom/pan, jump menu, 5-action bar, vertical transcription archive sheet and half-fold hover; interactive colophons complete in H3 and 1024px deep-zoom in H5.",
+    "evidence": "Issue #533 + #538 + #540 + #543 · 4-in-1 WorkPage with 1024px Deep-Zoom, Archive/Timeline badge, Live Photo, and Colophons"
   },
   {
     "id": "behavior-harmony-stele-wall-and-word-cell-filters",
@@ -2606,8 +2627,9 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Render 22 independent dynasty headings (#526 split), 隔 N 年 gaps, pinned fading dynasty headers, throttled year trigger opening the redesigned YearSheet, and 9-degree mounted fan card deck.",
-    "status": "pending",
-    "increment": "H5"
+    "status": "native",
+    "increment": "H5",
+    "evidence": "Issue #543 · feature_timeline TimelineDynastyModel + YearSheet + TimelineCardDeck"
   },
   {
     "id": "behavior-harmony-native-blocknote-v1-editor",

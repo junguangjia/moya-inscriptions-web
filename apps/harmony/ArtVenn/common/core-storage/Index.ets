@@ -27,3 +27,10 @@ export {
   PersistedComposerRecoveryRecord,
   PublishingRecoveryStore
 } from './src/main/ets/cache/PublishingRecoveryStore';
+
+export {
+  TIMELINE_PART_CACHE_TTL_MS,
+  CachedTimelineManifestRecord,
+  CachedTimelinePartRecord,
+  TimelinePartCacheStore
+} from './src/main/ets/cache/TimelinePartCacheStore';

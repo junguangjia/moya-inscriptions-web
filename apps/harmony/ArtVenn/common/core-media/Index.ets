@@ -17,3 +17,16 @@ export {
   MediaRequestObserver,
   SingleFlightMediaManager
 } from './src/main/ets/prefetch/SingleFlightMediaManager';
+
+export {
+  DEEP_ZOOM_ACTIVATION_SCALE,
+  MAX_ACTIVE_ZOOM_TILES,
+  MAX_CONCURRENT_ZOOM_FETCHES,
+  DeepZoomTileRect,
+  DeepZoomGrid,
+  NormalizedViewportRect,
+  buildDeepZoomGrid,
+  computeZoomNormalizedViewport,
+  selectVisibleZoomTiles,
+  DeepZoomTileCoordinator
+} from './src/main/ets/zoom/DeepZoomTileEngine';

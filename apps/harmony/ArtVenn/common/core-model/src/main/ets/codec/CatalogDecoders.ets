@@ -246,7 +246,7 @@ function decodeSourceCitations(raw: Object | null | undefined): CatalogSourceCit
   return out;
 }
 
-function decodeCatalogSummaryRecord(rec: JsonRecord): CatalogSummaryItem | undefined {
+export function decodeCatalogSummaryRecord(rec: JsonRecord): CatalogSummaryItem | undefined {
   const id = readOptionalString(rec, 'id');
   const title = readOptionalString(rec, 'title');
   if (id === undefined || title === undefined) {

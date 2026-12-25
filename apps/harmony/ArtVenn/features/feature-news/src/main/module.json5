@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "feature_news",
+    "type": "har",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ]
+  }
+}

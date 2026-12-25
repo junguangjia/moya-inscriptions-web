@@ -102,12 +102,23 @@ export class RcpHttpTransport implements HttpTransport {
         };
       }
       const bodyText = response.toString() ?? '';
+      let etagHeader: string | undefined = undefined;
+      const rawHeaders = response.headers;
+      if (rawHeaders !== undefined) {
+        const rawEtag = rawHeaders['etag'] ?? rawHeaders['ETag'];
+        if (typeof rawEtag === 'string' && rawEtag.length > 0) {
+          etagHeader = rawEtag;
+        } else if (Array.isArray(rawEtag) && rawEtag.length > 0 && typeof rawEtag[0] === 'string') {
+          etagHeader = rawEtag[0] as string;
+        }
+      }
       return {
         statusCode: response.statusCode,
         bodyText,
         isNetworkError: false,
         cancelled: false,
-        errorCategory: undefined
+        errorCategory: undefined,
+        etag: etagHeader
       };
     } catch {
       if (cancelToken !== undefined && cancelToken.isCancelled()) {

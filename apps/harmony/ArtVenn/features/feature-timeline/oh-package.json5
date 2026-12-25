@@ -1,0 +1,14 @@
+{
+  "name": "@artvenn/feature-timeline",
+  "version": "1.0.0",
+  "description": "ArtVenn HarmonyOS native 22-dynasty chronological Timeline (#526 split, #537 30-day part cache), redesigned YearSheet, and 9-degree mounted fan card deck with entry posts.",
+  "main": "Index.ets",
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@artvenn/design-system": "file:../../common/design-system",
+    "@artvenn/core-model": "file:../../common/core-model",
+    "@artvenn/core-network": "file:../../common/core-network",
+    "@artvenn/core-storage": "file:../../common/core-storage"
+  }
+}

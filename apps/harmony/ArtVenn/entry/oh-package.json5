@@ -23,6 +23,8 @@
     "@artvenn/feature-threads": "file:../features/feature-threads",
     "@artvenn/feature-messages": "file:../features/feature-messages",
     "@artvenn/feature-moderation": "file:../features/feature-moderation",
-    "@artvenn/feature-publish": "file:../features/feature-publish"
+    "@artvenn/feature-publish": "file:../features/feature-publish",
+    "@artvenn/feature-timeline": "file:../features/feature-timeline",
+    "@artvenn/feature-news": "file:../features/feature-news"
   }
 }

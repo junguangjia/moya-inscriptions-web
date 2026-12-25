@@ -108,6 +108,14 @@
     {
       "name": "feature_publish",
       "srcPath": "./features/feature-publish"
+    },
+    {
+      "name": "feature_timeline",
+      "srcPath": "./features/feature-timeline"
+    },
+    {
+      "name": "feature_news",
+      "srcPath": "./features/feature-news"
     }
   ]
 }
