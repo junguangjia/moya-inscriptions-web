@@ -103,8 +103,16 @@ export function classifyIncomingLink(
           : '已在应用内打开该链接；如在外部浏览器访问，请点按页面提示「在由于艺中打开」。'
       };
     }
-  } else if (route.kind !== 'unknown' && route.kind !== 'discover') {
-    // Explicit ArtVenn deep-link route handed to the app on a non-verified host (e.g. preview / unverified share origin)
+  } else if (
+    route.kind !== 'unknown' &&
+    route.kind !== 'discover' &&
+    route.kind !== 'news' &&
+    route.kind !== 'search' &&
+    route.kind !== 'article_agent_consent' &&
+    route.kind !== 'article_agent_approval'
+  ) {
+    // Explicit ArtVenn deep-link routes handed to the app on an unverified share host route in-app;
+    // generic third-party paths (/news, /search) and sensitive Agent OAuth doors require configuredHost.
     return {
       disposition: 'in_app_unverified_origin',
       route,

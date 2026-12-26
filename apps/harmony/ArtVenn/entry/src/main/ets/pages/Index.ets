@@ -26,9 +26,8 @@ import {
 } from '@artvenn/core-model';
 import { FeedLayoutPreference, ThemePreference } from '@artvenn/core-storage';
 import {
-  QA_SCENARIO_OPTIONS,
   QaScenarioOption,
-  isQaEnabledForEnvironment
+  getQaScenarioOptions
 } from '@artvenn/feature-qa';
 import { DiscoverScreen } from '@artvenn/feature-discover';
 import { CatalogScreen } from '@artvenn/feature-catalog';
@@ -105,6 +104,19 @@ struct Index {
     const w = this.containerWidthVp > 0 ? this.containerWidthVp : this.shell.windowWidthVp;
     const h = this.containerHeightVp > 0 ? this.containerHeightVp : this.shell.windowHeightVp;
     return computeShellMetrics(w, h);
+  }
+
+  @Computed
+  get activeRailWidthVp(): number {
+    if (this.metrics.layoutMode !== 'split-pane') {
+      return 0;
+    }
+    return this.metrics.widthClass === 'wide' ? 180 : 76;
+  }
+
+  @Computed
+  get contentPaneWidthVp(): number {
+    return Math.max(280, this.metrics.widthVp - this.activeRailWidthVp);
   }
 
   @Computed
@@ -361,6 +373,8 @@ struct Index {
           Text('浏览器打开 ↗')
             .fontSize(12)
             .fontColor(this.palette.seal)
+            .padding({ left: 10, right: 10, top: 12, bottom: 12 })
+            .accessibilityText('在系统浏览器中打开该链接')
             .onClick(() => {
               const target = this.shell.pendingExternalLinkFallbackUrl;
               this.shell.dismissStatusBanner();
@@ -370,6 +384,8 @@ struct Index {
         Text('知道了')
           .fontSize(12)
           .fontColor(this.palette.seal)
+          .padding({ left: 10, right: 10, top: 12, bottom: 12 })
+          .accessibilityText('关闭提示横幅')
           .onClick(() => {
             this.shell.dismissStatusBanner();
           })
@@ -662,7 +678,7 @@ struct Index {
         isDark: this.isDark,
         stageWidthVp: Math.min(
           HARMONY_SPACING.readingContainerMaxVp,
-          Math.max(280, this.metrics.widthVp - (this.metrics.layoutMode === 'split-pane' ? 120 : 32))
+          Math.max(280, this.contentPaneWidthVp - HARMONY_SPACING.sideMarginVp * 2)
         ),
         initialScrollIndex: this.shell.readTabScrollIndex('discover'),
         onScrollIndexChanged: (idx: number) => {
@@ -699,9 +715,7 @@ struct Index {
         backendOrigin: this.shell.config.backendOrigin,
         allowLoopbackHttp: this.shell.config.allowLoopbackHttp,
         isDark: this.isDark,
-        viewportWidthVp: this.metrics.layoutMode === 'split-pane'
-          ? Math.max(360, this.metrics.widthVp - 120)
-          : this.metrics.widthVp,
+        viewportWidthVp: this.contentPaneWidthVp,
         initialScrollIndex: this.shell.readTabScrollIndex('catalog'),
         onScrollIndexChanged: (idx: number) => {
           this.shell.saveTabScrollIndex('catalog', idx);
@@ -813,7 +827,7 @@ struct Index {
         })
       }, (tab: TabNavItem) => `rail_${tab.id}`)
     }
-    .width(this.metrics.widthClass === 'wide' ? 180 : 76)
+    .width(this.activeRailWidthVp)
     .height('100%')
     .padding({ left: 10, right: 10 })
     .backgroundColor(this.palette.grouped)
@@ -1169,7 +1183,7 @@ struct Index {
         }
         .width('100%')
 
-        if (isQaEnabledForEnvironment(this.shell.config.environment)) {
+        if (this.shell.isQaAvailable()) {
           Column({ space: 10 }) {
             Text('由于艺 QA（仅开发态）')
               .fontSize(13)
@@ -1177,7 +1191,7 @@ struct Index {
               .fontColor(this.palette.seal)
               .width('100%')
             Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(QA_SCENARIO_OPTIONS.slice(), (opt: QaScenarioOption) => {
+              ForEach(getQaScenarioOptions(this.shell.config.environment, this.shell.isDebugBuild).slice(), (opt: QaScenarioOption) => {
                 Text(opt.label)
                   .fontSize(12)
                   .fontColor(this.shell.qaScenario === opt.id ? this.palette.onSeal : this.palette.inkSecond)
@@ -1442,6 +1456,20 @@ struct Index {
     return '';
   }
 
+  private activeModalSheetDetents(): [SheetSize] | [SheetSize, SheetSize] {
+    switch (this.activeModalSheetKind) {
+      case 'avatar_editor':
+      case 'cover_editor':
+      case 'messages':
+      case 'moderation':
+      case 'account_deletion':
+      case 'agent_oauth':
+        return [SheetSize.LARGE];
+      default:
+        return [SheetSize.MEDIUM, SheetSize.LARGE];
+    }
+  }
+
   private activeModalSheetTitle(): string {
     switch (this.activeModalSheetKind) {
       case 'agent_oauth': return 'AI 写作协作授权';
@@ -1561,6 +1589,7 @@ struct Index {
           isSignedIn: this.shell.isSignedIn(),
           isDark: this.isDark,
           isHalfFolded: this.shell.isHalfFolded(),
+          reduceMotion: this.shell.reduceMotion,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
             this.shell.popTopSurface();
@@ -1610,6 +1639,7 @@ struct Index {
           isSignedIn: this.shell.isSignedIn(),
           isDark: this.isDark,
           isHalfFolded: this.shell.isHalfFolded(),
+          reduceMotion: this.shell.reduceMotion,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
             this.shell.closeWorkPage();
@@ -1711,13 +1741,14 @@ struct Index {
       }
     })
     .bindSheet($$this.modalSheetPresented, this.ActiveModalSheetContent(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      detents: this.activeModalSheetDetents(),
       title: { title: this.activeModalSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.modalSheetPresented = false;
-        this.closeActiveModalSheet();
+        if (!this.modalSheetPresented) {
+          this.closeActiveModalSheet();
+        }
       }
     })
   }

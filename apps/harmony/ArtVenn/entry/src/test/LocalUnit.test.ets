@@ -9,7 +9,7 @@ import {
 import { isQaEnabledForEnvironment } from '@artvenn/feature-qa';
 import { PerfTraceMeter } from '../main/ets/runtime/PerfTraceMeter';
 import { DEFAULT_DEV_NETWORK_CONFIG, InMemoryMockTransport } from '@artvenn/core-network';
-import { MemoryCredentialVault, MemoryKeyValueDriver } from '@artvenn/core-storage';
+import { MemoryCredentialVault, MemoryKeyValueDriver, TestDraftCipherDriver } from '@artvenn/core-storage';
 import { AppShellState } from '../main/ets/state/AppShellState';
 import {
   BOOTSTRAP_PROBES,
@@ -458,12 +458,42 @@ export default function localUnitTest() {
       expect(shell.readTabScrollIndex('discover')).assertEqual(7);
       expect(shell.readTabScrollIndex('catalog')).assertEqual(3);
 
-      // 2. LIFO NavigationHistoryStack: Discover -> Author Profile -> WorkPage -> Back -> Author Profile -> Back -> Discover
+      // 2. LIFO NavigationHistoryStack across WorkPage, chained Author Profiles, Notification Article, and Composer Edit
       shell.openAuthorProfile('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
       expect(shell.viewingAuthorProfileId).assertEqual('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      shell.openAuthorProfile('user-cccccccccccccccccccccccccccccccc');
+      expect(shell.viewingAuthorProfileId).assertEqual('user-cccccccccccccccccccccccccccccccc');
+      shell.closeAuthorProfile();
+      expect(shell.viewingAuthorProfileId).assertEqual('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+
       shell.openPublishedWorkPage('work-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '兰亭临本');
       expect(shell.workPageOpen).assertTrue();
       expect(shell.navHistory.depth()).assertEqual(2);
+
+      // WorkPage -> Author Profile -> Back (closeAuthorProfile) MUST restore WorkPage!
+      shell.openAuthorProfile('user-dddddddddddddddddddddddddddddddd');
+      expect(shell.workPageOpen).assertFalse();
+      expect(shell.viewingAuthorProfileId).assertEqual('user-dddddddddddddddddddddddddddddddd');
+      shell.closeAuthorProfile();
+      expect(shell.viewingAuthorProfileId).assertEqual('');
+      expect(shell.workPageOpen).assertTrue();
+
+      // WorkPage -> Notification Article -> first Back MUST close ArticleReader and restore WorkPage!
+      shell.openNotificationTarget('article', 'article-notify-1');
+      expect(shell.newsStore.articleReaderOpen).assertTrue();
+      expect(shell.workPageOpen).assertFalse();
+      expect(shell.popTopSurface()).assertTrue();
+      expect(shell.newsStore.articleReaderOpen).assertFalse();
+      expect(shell.workPageOpen).assertTrue();
+
+      // WorkPage -> Composer Edit -> closeComposer MUST restore WorkPage!
+      shell.openComposerNew();
+      shell.navHistory.push({ kind: 'composer', targetId: 'edit:work-b', openerTab: 'discover', openerFocusKey: 'work-b' });
+      shell.workPageOpen = false;
+      shell.composerOpen = true;
+      shell.closeComposer();
+      expect(shell.composerOpen).assertFalse();
+      expect(shell.workPageOpen).assertTrue();
 
       expect(shell.popTopSurface()).assertTrue();
       expect(shell.workPageOpen).assertFalse();
@@ -502,6 +532,12 @@ export default function localUnitTest() {
       const extFallback = classifyIncomingLink('https://museum.example/exhibit/1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
       expect(extFallback.disposition).assertEqual('external_browser_fallback');
 
+      // Generic external paths and untrusted OAuth consent hosts must fall back to external browser
+      const extNews = classifyIncomingLink('https://museum.example/news/1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(extNews.disposition).assertEqual('external_browser_fallback');
+      const untrustedConsent = classifyIncomingLink('https://untrusted.example/article-authoring/consent/uid-1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(untrustedConsent.disposition).assertEqual('external_browser_fallback');
+
       const blocked = classifyIncomingLink('javascript:alert(1)', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
       expect(blocked.disposition).assertEqual('rejected');
 
@@ -509,8 +545,21 @@ export default function localUnitTest() {
       shell.handleDeepLink('https://museum.example/exhibit/1');
       expect(shell.pendingExternalLinkFallbackUrl).assertEqual('https://museum.example/exhibit/1');
 
-      // 5. Release baseline: QA disabled in production & hiTraceMeter safe in test host
-      expect(isQaEnabledForEnvironment('production')).assertFalse();
+      // 5. Release baseline: QA disabled in both Production AND Release (`isDebugBuild = false`) builds
+      expect(isQaEnabledForEnvironment('production', true)).assertFalse();
+      expect(isQaEnabledForEnvironment('development', false)).assertFalse();
+      const releaseShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        kv,
+        mock,
+        new MemoryCredentialVault(),
+        new TestDraftCipherDriver(),
+        false
+      );
+      expect(releaseShell.isQaAvailable()).assertFalse();
+      releaseShell.applyQaScenario('visual');
+      expect(releaseShell.qaScenario).assertEqual('live_backend');
+
       const tid = PerfTraceMeter.begin(PerfTraceMeter.HP1_COLD_START);
       PerfTraceMeter.end(PerfTraceMeter.HP1_COLD_START, tid);
       expect(tid >= 100).assertTrue();

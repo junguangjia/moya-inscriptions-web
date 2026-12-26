@@ -48,6 +48,7 @@ export struct WorkPageScreen {
   @Param isSignedIn: boolean = false;
   @Param isDark: boolean = false;
   @Param isHalfFolded: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onBack: () => void = () => {};
   @Param onShare: (title: string, catalogId: string) => void = () => {};
@@ -997,7 +998,7 @@ export struct WorkPageScreen {
         .height('100%')
         .backgroundColor(this.palette.paper)
       }
-      .enableAnimation(true)
+      .enableAnimation(!this.reduceMotion)
       .width('100%')
       .height('100%')
     } else {
@@ -1028,8 +1029,9 @@ export struct WorkPageScreen {
         backgroundColor: this.palette.paper,
         dragBar: true,
         onDisappear: () => {
-          this.modalSheetPresented = false;
-          this.store.closeSheet();
+          if (!this.modalSheetPresented) {
+            this.store.closeSheet();
+          }
         }
       })
     }

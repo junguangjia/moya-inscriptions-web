@@ -38,17 +38,33 @@ export struct ComposerScreen {
   @Local private modalSheetPresented: boolean = false;
 
   @Computed
-  get activeComposerSheetOpen(): boolean {
-    return this.store.conflictSheetOpen || this.store.historySheetOpen || this.store.draftPickerOpen;
+  get activeComposerSheetKind(): string {
+    if (this.store.conflictSheetOpen) {
+      return 'conflict';
+    }
+    if (this.store.historySheetOpen) {
+      return 'history';
+    }
+    if (this.store.draftPickerOpen) {
+      return 'drafts';
+    }
+    return '';
   }
 
-  @Monitor('activeComposerSheetOpen')
-  onActiveComposerSheetOpenChanged(): void {
-    this.modalSheetPresented = this.activeComposerSheetOpen;
+  @Monitor('activeComposerSheetKind')
+  onActiveComposerSheetKindChanged(): void {
+    this.modalSheetPresented = this.activeComposerSheetKind.length > 0;
   }
 
   aboutToAppear(): void {
-    this.modalSheetPresented = this.activeComposerSheetOpen;
+    this.modalSheetPresented = this.activeComposerSheetKind.length > 0;
+  }
+
+  private resolvePreviewUri(raw: string): string {
+    if (raw.startsWith('/')) {
+      return this.resolveMediaUrl(raw);
+    }
+    return raw;
   }
 
   @Computed
@@ -786,13 +802,14 @@ export struct ComposerScreen {
           dragBar: true,
           backgroundColor: this.palette.paper,
           onDisappear: () => {
-            this.modalSheetPresented = false;
-            if (this.store.conflictSheetOpen) {
-              this.store.conflictSheetOpen = false;
-            } else if (this.store.historySheetOpen) {
-              this.store.historySheetOpen = false;
-            } else if (this.store.draftPickerOpen) {
-              this.store.draftPickerOpen = false;
+            if (!this.modalSheetPresented) {
+              if (this.store.conflictSheetOpen) {
+                this.store.conflictSheetOpen = false;
+              } else if (this.store.historySheetOpen) {
+                this.store.historySheetOpen = false;
+              } else if (this.store.draftPickerOpen) {
+                this.store.draftPickerOpen = false;
+              }
             }
           }
         }
@@ -802,7 +819,7 @@ export struct ComposerScreen {
       if (this.store.photoEditOpen) {
         PhotoEditStudioSheet({
           store: this.store.photoEditStore,
-          previewUri: this.store.photos.find(p => p.key === this.store.selectedPhotoKey)?.previewUri ?? '',
+          previewUri: this.resolvePreviewUri(this.store.photos.find(p => p.key === this.store.selectedPhotoKey)?.previewUri ?? ''),
           isDark: this.isDark,
           onCancel: () => {
             this.store.photoEditOpen = false;

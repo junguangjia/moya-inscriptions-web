@@ -1,4 +1,5 @@
 import { AppStorageV2 } from '@kit.ArkUI';
+import BuildProfile from 'BuildProfile';
 import {
   AccountSessionSlot,
   AppDeepLinkRoute,
@@ -134,6 +135,7 @@ export class AppShellState {
   @Trace statusBanner: string = '';
 
   readonly config: NetworkConfig;
+  readonly isDebugBuild: boolean;
   readonly api: PublicApiClient;
   readonly communityClient: CommunityAuthProfileClient;
   readonly interactionClient: CommunityInteractionClient;
@@ -183,9 +185,11 @@ export class AppShellState {
     driver: KeyValueDriver = new MemoryKeyValueDriver(),
     transport: HttpTransport = new RcpHttpTransport(),
     vault: SecureCredentialVault = new MemoryCredentialVault(),
-    draftCipher: DraftCipherDriver = new TestDraftCipherDriver()
+    draftCipher: DraftCipherDriver = new TestDraftCipherDriver(),
+    isDebugBuild: boolean = BuildProfile.DEBUG
   ) {
     this.config = config;
+    this.isDebugBuild = isDebugBuild;
     this.prefs = new DevicePreferencesStore(driver);
     this.cache = new ReadingCacheStore(driver);
     this.timelineCache = new TimelinePartCacheStore(driver);
@@ -661,6 +665,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.composerStore.openForThread(acctId, thread.id, thread.title);
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: `thread:${thread.id}`, openerTab: this.activeTab, openerFocusKey: thread.id });
   }
 
   openComposerForTimelineEntry(entryId: string, entryTitle: string): void {
@@ -671,6 +676,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.composerStore.openForTimelineEntry(acctId, entryId, entryTitle);
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: `timeline:${entryId}`, openerTab: this.activeTab, openerFocusKey: entryId });
   }
 
   async openComposerToEditWork(workId: string): Promise<void> {
@@ -681,6 +687,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.workPageOpen = false;
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: `edit:${workId}`, openerTab: this.activeTab, openerFocusKey: workId });
     await this.composerStore.openForEditingWork(acctId, workId, true);
   }
 
@@ -699,6 +706,8 @@ export class AppShellState {
     const ok = await this.composerStore.permanentlyDeleteWork(workId);
     if (ok) {
       this.workPageOpen = false;
+      this.navHistory.removeKind('composer');
+      this.navHistory.removeKind('work_page');
       this.statusBanner = '作品已永久删除';
       this.refreshOwnProfile();
       this.discoverStore.loadInitial(true);
@@ -708,8 +717,7 @@ export class AppShellState {
   }
 
   closeComposer(): void {
-    this.composerOpen = false;
-    this.navHistory.removeKind('composer');
+    this.popTopSurface();
   }
 
   openArticleEditor(): void {
@@ -729,8 +737,7 @@ export class AppShellState {
   }
 
   closeArticleEditor(): void {
-    this.articleEditorOpen = false;
-    this.navHistory.removeKind('article_editor');
+    this.popTopSurface();
   }
 
   openArticleReaderWithHistory(articleId: string, openColophon: boolean = false): void {
@@ -745,59 +752,88 @@ export class AppShellState {
     this.newsStore.openCollection(collectionId);
   }
 
-  /** Pops the top pushed surface in strict LIFO order, restoring prior Author Profile / Collection / Tab cleanly. */
-  popTopSurface(): boolean {
-    const popped = this.navHistory.pop();
-    if (popped === undefined) {
-      if (this.articleEditorOpen) {
-        this.articleEditorOpen = false;
-        return true;
-      }
-      if (this.composerOpen) {
-        this.composerOpen = false;
-        return true;
-      }
-      if (this.newsStore.articleReaderOpen) {
-        this.newsStore.closeArticleReader();
-        return true;
-      }
-      if (this.newsStore.collectionDetailOpen) {
-        this.newsStore.closeCollectionDetail();
-        return true;
-      }
-      if (this.workPageOpen) {
-        this.workPageOpen = false;
-        this.guestFavoriteKeys = this.prefs.getGuestFavorites();
-        return true;
-      }
-      if (this.viewingAuthorProfileId.length > 0) {
-        this.viewingAuthorProfileId = '';
-        return true;
-      }
-      return false;
+  private visibleTopSurfaceKind(): string {
+    if (this.articleEditorOpen) {
+      return 'article_editor';
     }
+    if (this.composerOpen) {
+      return 'composer';
+    }
+    if (this.newsStore.articleReaderOpen) {
+      return 'article_reader';
+    }
+    if (this.newsStore.collectionDetailOpen) {
+      return 'collection_detail';
+    }
+    if (this.workPageOpen) {
+      return 'work_page';
+    }
+    if (this.viewingAuthorProfileId.length > 0) {
+      return 'author_profile';
+    }
+    return '';
+  }
 
-    if (popped.kind === 'article_editor') {
+  private dismissSurfaceKind(kind: string): void {
+    if (kind === 'article_editor') {
       this.articleEditorOpen = false;
-    } else if (popped.kind === 'composer') {
+    } else if (kind === 'composer') {
       this.composerOpen = false;
-    } else if (popped.kind === 'article_reader') {
+    } else if (kind === 'article_reader') {
       this.newsStore.closeArticleReader();
-    } else if (popped.kind === 'collection_detail') {
+    } else if (kind === 'collection_detail') {
       this.newsStore.closeCollectionDetail();
-    } else if (popped.kind === 'work_page') {
+    } else if (kind === 'work_page') {
       this.workPageOpen = false;
       this.guestFavoriteKeys = this.prefs.getGuestFavorites();
-    } else if (popped.kind === 'author_profile') {
+    } else if (kind === 'author_profile') {
       this.viewingAuthorProfileId = '';
     }
+  }
 
-    // Re-activate prior surface if one remains on the stack (e.g. Author Profile -> WorkPage -> Back -> Author Profile).
+  /** Pops the top pushed surface in strict LIFO order, restoring prior WorkPage / Author Profile / Collection / Article / Tab cleanly. */
+  popTopSurface(): boolean {
+    const visibleKind = this.visibleTopSurfaceKind();
+    const peeked = this.navHistory.peek();
+    if (peeked === undefined) {
+      if (visibleKind.length === 0) {
+        return false;
+      }
+      this.dismissSurfaceKind(visibleKind);
+      return true;
+    }
+
+    if (visibleKind.length > 0 && visibleKind !== peeked.kind) {
+      // Defensive sync: always dismiss the currently visible top surface on first Back press.
+      this.dismissSurfaceKind(visibleKind);
+    } else {
+      const popped = this.navHistory.pop();
+      if (popped !== undefined) {
+        this.dismissSurfaceKind(popped.kind);
+      }
+    }
+
+    // Re-activate prior surface if one remains on the stack (e.g. WorkPage -> Author Profile -> Back -> WorkPage).
     const nextTop = this.navHistory.peek();
     if (nextTop !== undefined) {
-      if (nextTop.kind === 'author_profile') {
+      if (nextTop.kind === 'work_page') {
+        this.workPageOpen = true;
+        if (nextTop.targetId.startsWith('catalog:')) {
+          const catId = nextTop.targetId.slice('catalog:'.length);
+          if (this.workPageStore.targetType !== 'catalog' || this.workPageStore.catalogId !== catId) {
+            this.workPageStore.openCatalog(catId, '');
+          }
+        } else if (nextTop.targetId.startsWith('work:')) {
+          const workId = nextTop.targetId.slice('work:'.length);
+          if (this.workPageStore.targetType !== 'work' || this.workPageStore.catalogId !== workId) {
+            this.workPageStore.openWork(workId, '');
+          }
+        }
+      } else if (nextTop.kind === 'author_profile') {
         this.viewingAuthorProfileId = nextTop.targetId;
-        this.viewedAuthorProfileStore.openAuthor(nextTop.targetId);
+        if (this.viewedAuthorProfileStore.targetAuthorId !== nextTop.targetId) {
+          this.viewedAuthorProfileStore.openAuthor(nextTop.targetId);
+        }
       } else if (nextTop.kind === 'collection_detail') {
         this.newsStore.collectionDetailOpen = true;
       } else if (nextTop.kind === 'article_reader') {
@@ -848,7 +884,7 @@ export class AppShellState {
     if (type === 'article') {
       this.workPageOpen = false;
       this.newsStore.closeCollectionDetail();
-      this.newsStore.openArticle(id, locating);
+      this.openArticleReaderWithHistory(id, locating);
       if (locating && commentId !== undefined) {
         await this.colophonStore.locateComment('article', id, commentId);
       }
@@ -879,8 +915,7 @@ export class AppShellState {
   }
 
   closeAuthorProfile(): void {
-    this.viewingAuthorProfileId = '';
-    this.navHistory.removeKind('author_profile');
+    this.popTopSurface();
   }
 
   setPersonalizationOff(off: boolean): void {
@@ -906,8 +941,12 @@ export class AppShellState {
     this.pendingExternalLinkFallbackUrl = '';
   }
 
+  isQaAvailable(): boolean {
+    return this.isDebugBuild && isQaEnabledForEnvironment(this.config.environment, this.isDebugBuild);
+  }
+
   applyQaScenario(scenario: QaScenarioId): void {
-    if (!isQaEnabledForEnvironment(this.config.environment)) {
+    if (!this.isQaAvailable()) {
       return;
     }
     this.qaScenario = scenario;
@@ -1076,9 +1115,9 @@ export class AppShellState {
         this.selectTab('news');
         if (route.targetId !== undefined && route.targetId.length > 0) {
           if (route.targetId.startsWith('collection-')) {
-            this.newsStore.openCollection(route.targetId);
+            this.openCollectionWithHistory(route.targetId);
           } else {
-            this.newsStore.openArticle(route.targetId, false);
+            this.openArticleReaderWithHistory(route.targetId, false);
           }
         }
         break;

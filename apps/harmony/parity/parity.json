@@ -2555,7 +2555,7 @@
     "summary": "Verify HP1-HP6 budgets via DevEco Profiler Launch/Frame/Allocation, hiTraceMeter, and release build hardening.",
     "status": "native",
     "increment": "H7",
-    "evidence": "Issue #547 · PerfTraceMeter.ets (hiTraceMeter HP1-HP6 spans) + release-mode feature-qa stripping + release HAP compilation verified alongside 23-module full Hypium suite"
+    "evidence": "Issue #547 · PerfTraceMeter.ets (hiTraceMeter HP1-HP6 spans) + BuildProfile.DEBUG compile-time release QA lockout (zero QA UI or synthetic fixtures enabled in buildMode=release across feature-qa, AppShellState, and Index) + Release HAP build verified alongside 23-module full Hypium suite"
   },
   {
     "id": "behavior-native-analytics-admission",

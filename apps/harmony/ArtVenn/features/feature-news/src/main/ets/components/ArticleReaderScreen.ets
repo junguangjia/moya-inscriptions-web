@@ -25,6 +25,7 @@ export struct ArticleReaderScreen {
   @Param isSignedIn: boolean = false;
   @Param isDark: boolean = false;
   @Param isHalfFolded: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onBack: () => void = () => {};
   @Param onOpenUrl: (url: string) => void = () => {};
@@ -204,7 +205,7 @@ export struct ArticleReaderScreen {
             .height('100%')
             .align(Alignment.Top)
           }
-          .enableAnimation(true)
+          .enableAnimation(!this.reduceMotion)
           .autoHalfFold(true)
           .width('100%')
           .layoutWeight(1)

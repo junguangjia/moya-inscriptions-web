@@ -1,3 +1,4 @@
+import BuildProfile from 'BuildProfile';
 import {
   CatalogDetail,
   CatalogFilterOptions,
@@ -37,12 +38,26 @@ export const QA_SCENARIO_OPTIONS: ReadonlyArray<QaScenarioOption> = [
 ];
 
 /**
- * Constitution §4 & HM15: QA fixtures are strictly locked out of Production.
+ * Constitution §4 & HM15: QA fixtures and UI are strictly locked out of Release
+ * builds (`BuildProfile.DEBUG === false`) AND Production environments.
  * Every synthetic record ID carries the `qa-synthetic-` prefix so a real
  * CatalogId can never be mixed with synthetic titles, copy, or media.
  */
-export function isQaEnabledForEnvironment(environment: string): boolean {
-  return environment === 'development';
+export function isQaEnabledForEnvironment(
+  environment: string,
+  isDebugBuild: boolean = BuildProfile.DEBUG
+): boolean {
+  return isDebugBuild && environment === 'development';
+}
+
+export function getQaScenarioOptions(
+  environment: string = 'development',
+  isDebugBuild: boolean = BuildProfile.DEBUG
+): ReadonlyArray<QaScenarioOption> {
+  if (!isQaEnabledForEnvironment(environment, isDebugBuild)) {
+    return [];
+  }
+  return QA_SCENARIO_OPTIONS;
 }
 
 const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
@@ -299,8 +314,11 @@ function detailToCatalogSummary(detail: CatalogDetail): CatalogSummaryItem {
   };
 }
 
-export function buildQaDiscoverItems(scenario: QaScenarioId): DiscoverItem[] {
-  if (scenario === 'empty' || scenario === 'unavailable' || scenario === 'unexpected_error') {
+export function buildQaDiscoverItems(
+  scenario: QaScenarioId,
+  isDebugBuild: boolean = BuildProfile.DEBUG
+): DiscoverItem[] {
+  if (!isDebugBuild || scenario === 'empty' || scenario === 'unavailable' || scenario === 'unexpected_error') {
     return [];
   }
   const source = scenario === 'small_populated'
@@ -313,8 +331,12 @@ export function buildQaDiscoverItems(scenario: QaScenarioId): DiscoverItem[] {
   return out;
 }
 
-export function buildQaCatalogItems(scenario: QaScenarioId, kind?: CatalogKind): CatalogSummaryItem[] {
-  if (scenario === 'empty' || scenario === 'unavailable' || scenario === 'unexpected_error') {
+export function buildQaCatalogItems(
+  scenario: QaScenarioId,
+  kind?: CatalogKind,
+  isDebugBuild: boolean = BuildProfile.DEBUG
+): CatalogSummaryItem[] {
+  if (!isDebugBuild || scenario === 'empty' || scenario === 'unavailable' || scenario === 'unexpected_error') {
     return [];
   }
   const source = scenario === 'small_populated'
@@ -330,8 +352,11 @@ export function buildQaCatalogItems(scenario: QaScenarioId, kind?: CatalogKind):
   return out;
 }
 
-export function buildQaCatalogDetail(catalogId: string): CatalogDetail | undefined {
-  if (!isQaSyntheticId(catalogId)) {
+export function buildQaCatalogDetail(
+  catalogId: string,
+  isDebugBuild: boolean = BuildProfile.DEBUG
+): CatalogDetail | undefined {
+  if (!isDebugBuild || !isQaSyntheticId(catalogId)) {
     return undefined;
   }
   for (let i = 0; i < QA_SYNTHETIC_DETAILS.length; i++) {
@@ -342,7 +367,16 @@ export function buildQaCatalogDetail(catalogId: string): CatalogDetail | undefin
   return undefined;
 }
 
-export function buildQaFilterOptions(): CatalogFilterOptions {
+export function buildQaFilterOptions(isDebugBuild: boolean = BuildProfile.DEBUG): CatalogFilterOptions {
+  if (!isDebugBuild) {
+    return {
+      dynasty: { values: [], unknownCount: 0, unsuppliedCount: 0 },
+      script: { values: [], unknownCount: 0, unsuppliedCount: 0 },
+      originalRegion: { values: [], unknownCount: 0, unsuppliedCount: 0 },
+      calligrapher: { values: [], unknownCount: 0, unsuppliedCount: 0 },
+      textAuthor: { values: [], unknownCount: 0, unsuppliedCount: 0 }
+    };
+  }
   return {
     dynasty: { values: ['东汉', '东晋', '北魏', '唐', '北宋'], unknownCount: 1, unsuppliedCount: 0 },
     script: { values: ['隶书', '行书', '楷书', '魏碑', '草书'], unknownCount: 0, unsuppliedCount: 1 },
@@ -352,7 +386,10 @@ export function buildQaFilterOptions(): CatalogFilterOptions {
   };
 }
 
-export function buildQaInterestOptions(): DiscoverInterestOption[] {
+export function buildQaInterestOptions(isDebugBuild: boolean = BuildProfile.DEBUG): DiscoverInterestOption[] {
+  if (!isDebugBuild) {
+    return [];
+  }
   return [
     { dimension: 'script', value: '隶书', label: '隶书', count: 18 },
     { dimension: 'script', value: '行书', label: '行书', count: 26 },

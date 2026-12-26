@@ -2,6 +2,7 @@ export {
   QaScenarioId,
   QaScenarioOption,
   QA_SCENARIO_OPTIONS,
+  getQaScenarioOptions,
   isQaEnabledForEnvironment,
   buildQaDiscoverItems,
   buildQaCatalogItems,

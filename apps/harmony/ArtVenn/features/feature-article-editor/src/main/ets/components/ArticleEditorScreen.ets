@@ -1590,13 +1590,14 @@ export struct ArticleEditorScreen {
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.modalSheetPresented = false;
-        if (this.activeEditorSheetKind === 'image_edit') {
-          this.store.imageEditBlockId = '';
-        } else if (this.activeEditorSheetKind === 'publish') {
-          this.store.publishSheetOpen = false;
-        } else if (this.activeEditorSheetKind === 'drafts') {
-          this.store.draftsDrawerOpen = false;
+        if (!this.modalSheetPresented) {
+          if (this.activeEditorSheetKind === 'image_edit') {
+            this.store.imageEditBlockId = '';
+          } else if (this.activeEditorSheetKind === 'publish') {
+            this.store.publishSheetOpen = false;
+          } else if (this.activeEditorSheetKind === 'drafts') {
+            this.store.draftsDrawerOpen = false;
+          }
         }
       }
     })

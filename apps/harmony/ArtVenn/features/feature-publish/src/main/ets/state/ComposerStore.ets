@@ -860,7 +860,7 @@ export class ComposerStore {
       stillMimeToSend.startsWith('image/');
 
     let latestServerItem = serverItem;
-    if (stillComp.state !== 'verified') {
+    if (stillComp.state !== 'verified' && stillComp.state !== 'received') {
       const stillOutcomeRes = await this.uploader.uploadComponentBytes(
         this.currentAccountId,
         key,

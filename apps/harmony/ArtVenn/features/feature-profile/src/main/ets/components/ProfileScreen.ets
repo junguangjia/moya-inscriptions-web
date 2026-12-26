@@ -38,17 +38,23 @@ export struct ProfileScreen {
   private readonly pageSwiper: SwiperController = new SwiperController();
 
   @Computed
-  get activeProfileSheetOpen(): boolean {
-    return this.store.editSheetOpen || this.store.relationshipMode !== 'none';
+  get activeProfileSheetKind(): string {
+    if (this.store.editSheetOpen) {
+      return 'edit';
+    }
+    if (this.store.relationshipMode !== 'none') {
+      return this.store.relationshipMode;
+    }
+    return '';
   }
 
-  @Monitor('activeProfileSheetOpen')
-  onActiveProfileSheetOpenChanged(): void {
-    this.modalSheetPresented = this.activeProfileSheetOpen;
+  @Monitor('activeProfileSheetKind')
+  onActiveProfileSheetKindChanged(): void {
+    this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
   }
 
   aboutToAppear(): void {
-    this.modalSheetPresented = this.activeProfileSheetOpen;
+    this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
   }
 
   @Computed
@@ -664,11 +670,12 @@ export struct ProfileScreen {
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.modalSheetPresented = false;
-        if (this.store.editSheetOpen) {
-          this.store.editSheetOpen = false;
-        } else {
-          this.store.relationshipMode = 'none';
+        if (!this.modalSheetPresented) {
+          if (this.store.editSheetOpen) {
+            this.store.editSheetOpen = false;
+          } else {
+            this.store.relationshipMode = 'none';
+          }
         }
       }
     })
