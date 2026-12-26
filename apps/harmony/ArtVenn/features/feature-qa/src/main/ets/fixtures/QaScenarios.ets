@@ -619,9 +619,6 @@ export function publishedWorkToDiscoverItem(work: PublishedWorkItem): DiscoverIt
       live: wm.motionSrc !== undefined
     });
   }
-  const authorDisplay = work.authorStudioName !== undefined && work.authorStudioName.length > 0
-    ? `${work.authorName} · ${work.authorStudioName}`
-    : work.authorName;
   return {
     target: { type: 'work', id: work.id },
     title: work.title,
@@ -635,9 +632,10 @@ export function publishedWorkToDiscoverItem(work: PublishedWorkItem): DiscoverIt
     excerptSource: 'description',
     aliases: [],
     contributors: [
-      { name: authorDisplay, role: 'calligrapher', traditionallyAttributed: false }
+      { name: work.authorName, role: 'calligrapher', traditionallyAttributed: false }
     ],
     authorId: work.authorId,
+    authorStudioName: work.authorStudioName,
     firstPublishedAt: work.firstPublishedAt,
     media: gallery.length > 0 ? gallery[0] : undefined,
     gallery,

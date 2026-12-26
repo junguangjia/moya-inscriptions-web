@@ -90,3 +90,14 @@ export {
   resolveArtworkPlateStyle,
   ArtVennArtworkPlate
 } from './src/main/ets/hds/ArtVennArtworkPlate';
+
+export {
+  formatChineseCount,
+  formatVerticalChineseDate,
+  formatQuietFeedDate,
+  formatProvinceStageBadge,
+  buildSealCarvingGlyphs,
+  ArtVennWoodenPlaque,
+  ArtVennPersonalSeal,
+  HdsStretchingTabStrip
+} from './src/main/ets/hds/ArtVennSignatureMotifs';

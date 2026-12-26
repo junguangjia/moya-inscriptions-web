@@ -408,6 +408,37 @@ export function buildInitialQaWorks(): QaStoredWork[] {
           }
         ]
       }
+    },
+    {
+      threadId: 'qa-synthetic-thread-hanli',
+      timelineEntryId: 'qa-synthetic-tl-shimen',
+      work: {
+        id: 'qa-synthetic-work-words-note',
+        authorId: QA_USER_GU_ID,
+        authorName: '顾砚秋',
+        authorStudioName: '观碑阁',
+        title: '夜读褒斜摩崖札记一则',
+        text: '古人摩崖不先界格，因石势高下而布字，故字有奇正，行有疏密。今人临汉隶多困于平直匀停，若以篆籀圆劲之毫行于粗麻生宣，略去燕尾圭角，反得汉人天真烂漫之趣。',
+        available: true,
+        canEdit: false,
+        publiclyVisible: true,
+        visibility: 'public',
+        version: 1,
+        firstPublishedAt: '2026-12-25T20:15:00Z',
+        editedAt: undefined,
+        trashedAt: undefined,
+        coverMediaId: undefined,
+        coverSrc: undefined,
+        coverFeed: undefined,
+        coverRenditions: [],
+        authorship: {
+          kind: 'original',
+          originalAuthor: undefined,
+          referenceTitle: undefined,
+          sourceNote: undefined
+        },
+        media: []
+      }
     }
   ];
 }

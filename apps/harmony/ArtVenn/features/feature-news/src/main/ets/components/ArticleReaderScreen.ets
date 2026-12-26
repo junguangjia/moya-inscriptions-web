@@ -2,6 +2,7 @@ import {
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
+  ArtVennPersonalSeal,
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
@@ -9,6 +10,8 @@ import {
   HarmonyPalette,
   HdsCircularIconButton,
   HdsEmptyStateView,
+  HdsSegmentOption,
+  HdsStretchingTabStrip,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import { ArticleDetail } from '@artvenn/core-model';
@@ -17,9 +20,14 @@ import { NewsStore } from '../state/NewsStore';
 import { BlockNoteReaderView } from './BlockNoteReaderView';
 
 /**
- * Pure HarmonyOS 6 HDS Editorial Article Reader (`HdsCircularIconButton` top bar,
- * native `SymbolGlyph`, `EdgeEffect.Spring`, `FolderStack` half-fold hover posture,
- * and live `ColophonScrollView` bindSheet).
+ * Pure HarmonyOS 6 HDS Editorial Article Reader (Section G.4 / ArtVenn v0.3):
+ * - Top bar principal slot holds `HdsStretchingTabStrip(["正文", "题跋" / "评论"])` bound to a
+ *   2-page horizontal `Swiper`: **swiping left anywhere in the article immediately slides into
+ *   comments/colophons**, and swiping right returns to the exact paragraph you were reading!
+ * - `研究` (`academic`) presents title/byline above a `Color.raised` `摘要` card; `资讯` (`news`)
+ *   leads with the cover photo.
+ * - End of article marks completion with a right-aligned `34×34vp` carved `ArtVennPersonalSeal`
+ *   and a tappable `TalkCard` preview.
  */
 @ComponentV2
 export struct ArticleReaderScreen {
@@ -40,9 +48,63 @@ export struct ArticleReaderScreen {
   @Param onRequireSignIn: () => void = () => {};
   @Param onReportComment: (commentId: string) => void = () => {};
 
+  @Local private activeReaderPage: number = 0;
+  @Local private readerSwipeProgress: number = 0;
+  private readonly readerPagerController: SwiperController = new SwiperController();
+  private loadedCommentsForArticleId: string = '';
+
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get readerTabs(): HdsSegmentOption[] {
+    const count = this.colophonStore !== undefined &&
+      this.store.activeArticle !== undefined &&
+      this.colophonStore.targetId === this.store.activeArticle.id
+      ? this.colophonStore.visibleTotal
+      : 0;
+    const commentLabel = this.isCalligraphyMode
+      ? (count > 0 ? `题跋 ${count}` : '题跋')
+      : (count > 0 ? `评论 ${count}` : '评论');
+    return [
+      { id: 'body', label: '正文', symbol: $r('sys.symbol.doc_plaintext') },
+      { id: 'comments', label: commentLabel, symbol: $r('sys.symbol.ellipsis_message') }
+    ];
+  }
+
+  aboutToAppear(): void {
+    if (this.store.articleColophonOpen) {
+      this.store.articleColophonOpen = false;
+      this.switchToReaderPage(1);
+    }
+  }
+
+  @Monitor('store.articleColophonOpen')
+  onColophonFlagChanged(): void {
+    if (this.store.articleColophonOpen) {
+      this.store.articleColophonOpen = false;
+      this.switchToReaderPage(1);
+    }
+  }
+
+  private ensureArticleCommentsLoaded(): void {
+    const artId = this.store.activeArticle?.id ?? this.store.activeArticleId;
+    if (artId.length > 0 && this.loadedCommentsForArticleId !== artId) {
+      this.loadedCommentsForArticleId = artId;
+      this.onOpenColophon(artId, this.store.activeArticle?.title ?? '');
+    }
+  }
+
+  private switchToReaderPage(pageIdx: number): void {
+    const clamped = pageIdx === 1 ? 1 : 0;
+    this.activeReaderPage = clamped;
+    this.readerSwipeProgress = clamped;
+    if (clamped === 1) {
+      this.ensureArticleCommentsLoaded();
+    }
+    this.readerPagerController.changeIndex(clamped, !this.reduceMotion);
   }
 
   private coverSrcOf(article: ArticleDetail): string {
@@ -66,80 +128,245 @@ export struct ArticleReaderScreen {
   }
 
   @Builder
-  ColophonSheetBuilder() {
-    if (this.colophonStore !== undefined) {
-      Scroll() {
-        ColophonScrollView({
-          store: this.colophonStore,
-          isCalligraphyMode: this.isCalligraphyMode,
-          isSignedIn: this.isSignedIn,
+  ArticleBodyScroll(article: ArticleDetail) {
+    Scroll() {
+      Column({ space: 18 }) {
+        // News articles place cover image above title; academic papers place title above raised Abstract card
+        if (article.presentation !== 'academic') {
+          if (this.coverSrcOf(article).length > 0) {
+            Image(this.coverSrcOf(article))
+              .width('100%')
+              .aspectRatio(1.5)
+              .borderRadius(HDS_INNER_RADIUS_VP)
+              .objectFit(ImageFit.Cover)
+              .backgroundColor(this.palette.mat)
+          } else if (this.qaShowcaseEnabled && this.coverMediaIdOf(article).length > 0) {
+            ArtVennArtworkPlate({
+              itemId: article.id,
+              mediaId: this.coverMediaIdOf(article),
+              title: article.title,
+              subtitle: article.section ?? '',
+              isDark: this.isDark,
+              allowQaShowcase: this.qaShowcaseEnabled
+            })
+              .width('100%')
+              .aspectRatio(1.5)
+              .borderRadius(HDS_INNER_RADIUS_VP)
+              .clip(true)
+          }
+        }
+
+        Row({ space: 8 }) {
+          Text(article.section ?? (article.presentation === 'academic' ? '研究专论' : '编辑部资讯'))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+          if (article.issue !== null) {
+            Text(`· ${article.issue}`)
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+          }
+        }
+        .width('100%')
+
+        Text(article.title)
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(HARMONY_TYPOGRAPHY.pageTitleFp)
+          .lineHeight(38)
+          .fontColor(this.palette.ink)
+          .width('100%')
+
+        if (article.subtitle !== null && article.subtitle.length > 0) {
+          Text(article.subtitle)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(18)
+            .lineHeight(27)
+            .fontColor(this.palette.inkSecond)
+            .width('100%')
+        }
+
+        Row({ space: 10 }) {
+          Text(article.byline)
+            .fontSize(13)
+            .fontColor(this.palette.inkSecond)
+          Text('·').fontSize(12).fontColor(this.palette.inkThird)
+          Text(article.publishedAt.slice(0, 10))
+            .fontSize(12)
+            .fontColor(this.palette.inkThird)
+        }
+        .width('100%')
+        .padding({ bottom: 10 })
+        .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+
+        // Raised Abstract card (`摘要`) for academic/special articles
+        if (article.summary !== null && article.summary.length > 0) {
+          Column({ space: 6 }) {
+            Text('提要')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.seal)
+              .width('100%')
+            Text(article.summary)
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(15)
+              .lineHeight(24)
+              .fontColor(this.palette.inkSecond)
+              .width('100%')
+          }
+          .width('100%')
+          .padding(16)
+          .borderRadius(16)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
+        }
+
+        BlockNoteReaderView({
+          article: article,
           isDark: this.isDark,
-          resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
-          onRequestSignIn: this.onRequireSignIn,
-          onOpenAuthor: (authorId: string) => {
-            this.store.articleColophonOpen = false;
-            this.onOpenAuthor(authorId);
-          },
-          onReportComment: this.onReportComment
+          qaShowcaseEnabled: this.qaShowcaseEnabled,
+          resolveMediaUrl: this.resolveMediaUrl,
+          onOpenUrl: this.onOpenUrl,
+          onOpenCatalog: this.onOpenCatalog
+        })
+
+        // End-of-article right-aligned 34×34vp carved PersonalSeal
+        Row() {
+          Blank()
+          ArtVennPersonalSeal({
+            label: article.byline,
+            sizeVp: 36,
+            isDark: this.isDark
+          })
+        }
+        .width('100%')
+        .padding({ top: 10, bottom: 6 })
+
+        // Tappable TalkCard (`左滑或点击展阅题跋/评论`)
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.ellipsis_message'))
+            .fontSize(16)
+            .fontColor([this.palette.seal])
+          Column({ space: 2 }) {
+            Text(this.isCalligraphyMode ? '文章题跋' : '读者评论')
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(16)
+              .fontColor(this.palette.ink)
+            Text('向左滑动屏幕或点击此处，即可展阅与题写评论')
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([this.palette.inkThird])
+        }
+        .width('100%')
+        .padding(16)
+        .borderRadius(16)
+        .backgroundColor(this.palette.raised)
+        .border({ width: 0.5, color: this.palette.borderRule })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.switchToReaderPage(1);
         })
       }
-      .edgeEffect(EdgeEffect.Spring)
       .width('100%')
-      .height('100%')
+      .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp + 2,
+        right: HARMONY_SPACING.sideMarginVp + 2,
+        top: 12,
+        bottom: 48
+      })
     }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+  }
+
+  @Builder
+  ArticleCommentsPage() {
+    Column() {
+      if (this.colophonStore !== undefined) {
+        Scroll() {
+          ColophonScrollView({
+            store: this.colophonStore,
+            isCalligraphyMode: this.isCalligraphyMode,
+            isSignedIn: this.isSignedIn,
+            isDark: this.isDark,
+            resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
+            onRequestSignIn: this.onRequireSignIn,
+            onOpenAuthor: (authorId: string) => {
+              this.onOpenAuthor(authorId);
+            },
+            onReportComment: this.onReportComment
+          })
+        }
+        .edgeEffect(EdgeEffect.Spring)
+        .width('100%')
+        .layoutWeight(1)
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   build() {
     Column() {
-      // HDS Top navigation bar
+      // HDS Top Navigation Bar with centered `正文 | 评论 N` stretching tab strip
       Row({ space: 10 }) {
         HdsCircularIconButton({
           symbol: $r('sys.symbol.chevron_left'),
           label: '返回上一页',
           isDark: this.isDark,
           onTap: () => {
-            this.onBack();
+            if (this.activeReaderPage === 1) {
+              this.switchToReaderPage(0);
+            } else {
+              this.onBack();
+            }
           }
         })
 
-        Text(
-          this.store.activeArticle?.section ??
-          (this.store.activeArticle?.presentation === 'academic' ? '学刊 · 研究' : '近闻')
-        )
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(15)
-          .fontColor(this.palette.inkSecond)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        Row({ space: 5 }) {
-          SymbolGlyph($r('sys.symbol.ellipsis_message'))
-            .fontSize(14)
-            .fontColor([this.palette.seal])
-          Text(this.isCalligraphyMode ? '题跋' : '评论')
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.seal)
+        Row() {
+          HdsStretchingTabStrip({
+            options: this.readerTabs,
+            selectedId: this.activeReaderPage === 0 ? 'body' : 'comments',
+            progress: this.readerSwipeProgress,
+            isDark: this.isDark,
+            reduceMotion: this.reduceMotion,
+            onSelect: (id: string) => {
+              this.switchToReaderPage(id === 'comments' ? 1 : 0);
+            }
+          })
         }
-        .height(36)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor(this.palette.sealWash)
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-        .onClick(() => {
-          ArtVennHaptics.trigger('selection_tick');
-          if (this.store.activeArticle !== undefined) {
-            this.onOpenColophon(this.store.activeArticle.id, this.store.activeArticle.title);
-          } else if (this.store.activeArticleId.length > 0) {
-            this.onOpenColophon(this.store.activeArticleId, '');
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+
+        HdsCircularIconButton({
+          symbol: $r('sys.symbol.square_and_pencil'),
+          label: this.isCalligraphyMode ? '写题跋' : '写评论',
+          active: true,
+          isDark: this.isDark,
+          onTap: () => {
+            this.switchToReaderPage(1);
+            if (this.colophonStore !== undefined) {
+              if (!this.isSignedIn) {
+                this.onRequireSignIn();
+              } else {
+                this.colophonStore.beginInscribe();
+              }
+            }
           }
-          this.store.articleColophonOpen = true;
         })
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .padding({ left: 14, right: 14, top: 10, bottom: 6 })
 
       if (this.store.articleDetailLoading && this.store.activeArticle === undefined) {
         Column({ space: 10 }) {
@@ -161,7 +388,7 @@ export struct ArticleReaderScreen {
             primaryActionLabel: '重试',
             isDark: this.isDark,
             onPrimaryAction: () => {
-              this.store.openArticle(this.store.activeArticleId, this.store.articleColophonOpen);
+              this.store.openArticle(this.store.activeArticleId, false);
             }
           })
         }
@@ -170,7 +397,7 @@ export struct ArticleReaderScreen {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.activeArticle !== undefined) {
-        if (this.isHalfFolded) {
+        if (this.isHalfFolded && this.activeReaderPage === 0) {
           FolderStack({ upperItems: ['articleCoverStage'] }) {
             Column({ space: 10 }) {
               Text(this.store.activeArticle.title)
@@ -189,20 +416,18 @@ export struct ArticleReaderScreen {
                   .objectFit(ImageFit.Contain)
                   .backgroundColor(this.palette.mat)
               } else if (this.qaShowcaseEnabled && this.coverMediaIdOf(this.store.activeArticle).length > 0) {
-                Column() {
-                  ArtVennArtworkPlate({
-                    itemId: this.store.activeArticle.id,
-                    mediaId: this.coverMediaIdOf(this.store.activeArticle),
-                    title: this.store.activeArticle.title,
-                    subtitle: this.store.activeArticle.section ?? '',
-                    isDark: this.isDark,
-                    allowQaShowcase: this.qaShowcaseEnabled
-                  })
-                }
-                .width('100%')
-                .layoutWeight(1)
-                .borderRadius(HDS_INNER_RADIUS_VP)
-                .clip(true)
+                ArtVennArtworkPlate({
+                  itemId: this.store.activeArticle.id,
+                  mediaId: this.coverMediaIdOf(this.store.activeArticle),
+                  title: this.store.activeArticle.title,
+                  subtitle: this.store.activeArticle.section ?? '',
+                  isDark: this.isDark,
+                  allowQaShowcase: this.qaShowcaseEnabled
+                })
+                  .width('100%')
+                  .layoutWeight(1)
+                  .borderRadius(HDS_INNER_RADIUS_VP)
+                  .clip(true)
               }
             }
             .id('articleCoverStage')
@@ -210,149 +435,42 @@ export struct ArticleReaderScreen {
             .height('100%')
             .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
 
-            Scroll() {
-              Column({ space: 14 }) {
-                Row({ space: 10 }) {
-                  Text(this.store.activeArticle.byline).fontSize(13).fontColor(this.palette.inkSecond)
-                  Text('·').fontSize(12).fontColor(this.palette.inkThird)
-                  Text(this.store.activeArticle.publishedAt.slice(0, 10)).fontSize(12).fontColor(this.palette.inkThird)
-                }
-                .width('100%')
-
-                BlockNoteReaderView({
-                  article: this.store.activeArticle,
-                  isDark: this.isDark,
-                  qaShowcaseEnabled: this.qaShowcaseEnabled,
-                  resolveMediaUrl: this.resolveMediaUrl,
-                  onOpenUrl: this.onOpenUrl,
-                  onOpenCatalog: this.onOpenCatalog
-                })
-              }
-              .width('100%')
-              .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
-              .padding({
-                left: HARMONY_SPACING.sideMarginVp + 2,
-                right: HARMONY_SPACING.sideMarginVp + 2,
-                top: 12,
-                bottom: 40
-              })
-            }
-            .edgeEffect(EdgeEffect.Spring)
-            .width('100%')
-            .height('100%')
-            .align(Alignment.Top)
+            this.ArticleBodyScroll(this.store.activeArticle)
           }
           .enableAnimation(!this.reduceMotion)
           .autoHalfFold(true)
           .width('100%')
           .layoutWeight(1)
         } else {
-          Scroll() {
-            Column({ space: 16 }) {
-              Row({ space: 8 }) {
-                Text(this.store.activeArticle.presentation === 'academic' ? '研究专论' : '编辑部近闻')
-                  .fontSize(11)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.seal)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(HARMONY_RADII.sealStampVp)
-                  .backgroundColor(this.palette.sealWash)
-                if (this.store.activeArticle.issue !== null) {
-                  Text(this.store.activeArticle.issue).fontSize(12).fontColor(this.palette.inkThird)
-                }
-              }
-              .width('100%')
-
-              Text(this.store.activeArticle.title)
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(HARMONY_TYPOGRAPHY.pageTitleFp)
-                .lineHeight(38)
-                .fontColor(this.palette.ink)
-                .width('100%')
-
-              if (this.store.activeArticle.subtitle !== null) {
-                Text(this.store.activeArticle.subtitle)
-                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(17)
-                  .lineHeight(26)
-                  .fontColor(this.palette.inkSecond)
-                  .width('100%')
-              }
-
-              Row({ space: 10 }) {
-                Text(this.store.activeArticle.byline)
-                  .fontSize(13)
-                  .fontColor(this.palette.inkSecond)
-                Text('·').fontSize(12).fontColor(this.palette.inkThird)
-                Text(this.store.activeArticle.publishedAt.slice(0, 10))
-                  .fontSize(12)
-                  .fontColor(this.palette.inkThird)
-              }
-              .width('100%')
-              .padding({ bottom: 10 })
-              .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
-
-              if (this.coverSrcOf(this.store.activeArticle).length > 0) {
-                Image(this.coverSrcOf(this.store.activeArticle))
-                  .width('100%')
-                  .aspectRatio(16 / 10)
-                  .borderRadius(HDS_INNER_RADIUS_VP)
-                  .objectFit(ImageFit.Cover)
-                  .backgroundColor(this.palette.mat)
-              } else if (this.qaShowcaseEnabled && this.coverMediaIdOf(this.store.activeArticle).length > 0) {
-                Column() {
-                  ArtVennArtworkPlate({
-                    itemId: this.store.activeArticle.id,
-                    mediaId: this.coverMediaIdOf(this.store.activeArticle),
-                    title: this.store.activeArticle.title,
-                    subtitle: this.store.activeArticle.section ?? '',
-                    isDark: this.isDark,
-                    allowQaShowcase: this.qaShowcaseEnabled
-                  })
-                }
-                .width('100%')
-                .aspectRatio(16 / 10)
-                .borderRadius(HDS_INNER_RADIUS_VP)
-                .clip(true)
-              }
-
-              BlockNoteReaderView({
-                article: this.store.activeArticle,
-                isDark: this.isDark,
-                qaShowcaseEnabled: this.qaShowcaseEnabled,
-                resolveMediaUrl: this.resolveMediaUrl,
-                onOpenUrl: this.onOpenUrl,
-                onOpenCatalog: this.onOpenCatalog
-              })
-            }
-            .width('100%')
-            .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
-            .padding({
-              left: HARMONY_SPACING.sideMarginVp + 2,
-              right: HARMONY_SPACING.sideMarginVp + 2,
-              top: 16,
-              bottom: 48
-            })
+          // 2-Page Horizontal Swiper: Page 0 = 正文, Page 1 = 题跋/评论 (left-swipe anywhere opens comments!)
+          Swiper(this.readerPagerController) {
+            this.ArticleBodyScroll(this.store.activeArticle)
+            this.ArticleCommentsPage()
           }
-          .edgeEffect(EdgeEffect.Spring)
-          .scrollBar(BarState.Off)
+          .index(this.activeReaderPage)
+          .loop(false)
+          .indicator(false)
+          .effectMode(EdgeEffect.Spring)
+          .duration(260)
+          .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
+            const frac = Math.max(-1, Math.min(1, -extraInfo.currentOffset / 360));
+            this.readerSwipeProgress = Math.max(0, Math.min(1, index + frac));
+          })
+          .onChange((idx: number) => {
+            ArtVennHaptics.trigger('selection_tick');
+            this.activeReaderPage = idx;
+            this.readerSwipeProgress = idx;
+            if (idx === 1) {
+              this.ensureArticleCommentsLoaded();
+            }
+          })
           .width('100%')
           .layoutWeight(1)
-          .align(Alignment.Top)
         }
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
-    .bindSheet($$this.store.articleColophonOpen, this.ColophonSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: this.isCalligraphyMode ? '文章题跋' : '文章评论' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.store.articleColophonOpen = false;
-      }
-    })
   }
 }

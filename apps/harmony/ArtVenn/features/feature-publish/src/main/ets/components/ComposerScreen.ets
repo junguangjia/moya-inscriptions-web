@@ -2,14 +2,13 @@ import {
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
+  ArtVennPersonalSeal,
   HARMONY_RADII,
   HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
   HDS_INNER_RADIUS_VP,
   HarmonyPalette,
   HdsCircularIconButton,
-  HdsSegmentControl,
-  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -23,19 +22,17 @@ import { PhotoEditRecipe, PhotoEditStudioSheet } from '@artvenn/photo-edit';
 import { ComposerPhotoEntry, ComposerStore } from '../state/ComposerStore';
 
 /**
- * Pure native HarmonyOS 6 single-page Xuan-paper Work Composer (H4):
- * - Top bar: leading `✕`, contextual title badge, `草稿箱`, seal-red `发布` pill.
- * - Inline right-to-left (`Direction.Rtl`) photo strip with system photo picker
- *   trigger, reorder controls, PhotoEdit studio launch, Standard/Original mode
- *   toggle, Live Photo badge, and live upload progress/retry.
- * - Editorial serif title & body with code-point counters and `@` mentions.
- * - Single personal seal-stamp confirmation overlay (`rigid_send_or_stamp`).
+ * Pure native HarmonyOS 6 single-page Xuan-paper Work Composer (Section G.1 / ArtVenn v0.3):
+ * - Quiet top bar: leading `✕`, transient draft status (`已保存` / contextual topic/timeline tag),
+ *   `草稿箱`, and trailing seal-red `发布`/`更新` capsule.
+ * - `186vp` RTL photo strip: empty state renders traditional ruled `BlankScroll` handscroll with
+ *   wooden roller rod (`选几张照片 · 从右往左展开`); populated state places Photo 1 (`首图`) at the
+ *   rightmost end and unrolls leftward with reorder, `修图`, `原图/标清`, and progress indicators.
+ * - `24fp` Song title + `16fp` Song body with `@` mentions above 3 quiet hairline metadata rows
+ *   (`作品性质` defaulting to `未设置`, `可见范围`, `时间轴词条`).
+ * - Vermilion `SealSheet` (`盖章落款`): carved `76×76vp` `ArtVennPersonalSeal` opening as a faint
+ *   watermark impression (`0.16`/`0.30`) and stamping down from `1.5× -> 1.0×` scale on confirm!
  */
-const VISIBILITY_SEGMENTS: ReadonlyArray<HdsSegmentOption> = [
-  { id: 'public', label: '公开可见' },
-  { id: 'self', label: '仅自己可见' }
-];
-
 @ComponentV2
 export struct ComposerScreen {
   @Param @Require store: ComposerStore;
@@ -49,6 +46,7 @@ export struct ComposerScreen {
   @Param onClose: () => void = () => {};
   @Param onPublished: (workId: string) => void = () => {};
   @Local private modalSheetPresented: boolean = false;
+  @Local private sealAnimStamped: boolean = false;
 
   @Computed
   get activeComposerSheetKind(): string {
@@ -69,6 +67,13 @@ export struct ComposerScreen {
     this.modalSheetPresented = this.activeComposerSheetKind.length > 0;
   }
 
+  @Monitor('store.sealConfirmOpen')
+  onSealConfirmOpenChanged(): void {
+    if (this.store.sealConfirmOpen) {
+      this.sealAnimStamped = false;
+    }
+  }
+
   aboutToAppear(): void {
     this.modalSheetPresented = this.activeComposerSheetKind.length > 0;
   }
@@ -85,39 +90,115 @@ export struct ComposerScreen {
     return resolveHarmonyPalette(this.isDark);
   }
 
-  private headerTitle(): string {
+  private quietTopStatus(): string {
     if (this.store.editWorkId.length > 0) {
       return '编辑作品';
     }
     if (this.store.contextThreadTitle.length > 0) {
-      return `参与话题 · ${this.store.contextThreadTitle.slice(0, 10)}`;
+      return `回答 · ${this.store.contextThreadTitle.slice(0, 12)}`;
     }
     if (this.store.contextTimelineEntryTitle.length > 0) {
-      return `时间轴 · ${this.store.contextTimelineEntryTitle.slice(0, 10)}`;
+      return `时间轴 · ${this.store.contextTimelineEntryTitle.slice(0, 12)}`;
     }
-    return '发布作品';
+    if (this.store.statusMessage.length > 0) {
+      return this.store.statusMessage;
+    }
+    return this.store.activeDraftId.length > 0 ? '已存草稿' : '';
   }
 
-  private sealLabel(): string {
-    if (this.authorStudioName.length > 0) {
-      return this.authorStudioName.slice(0, 4);
+  private sealSeedName(): string {
+    if (this.authorStudioName.trim().length > 0) {
+      return this.authorStudioName.trim();
     }
-    return `${this.authorDisplayName.slice(0, 2)}之印`;
+    return this.authorDisplayName.trim().length > 0 ? this.authorDisplayName.trim() : '由于艺';
+  }
+
+  private sealSummaryQuestion(): string {
+    const vis = this.store.visibility === 'public' ? '公开' : '私密';
+    const action = this.store.editWorkId.length > 0 ? '更新' : '发布';
+    if (this.store.photos.length > 0) {
+      return `${vis}${action} ${this.store.photos.length} 张照片？`;
+    }
+    return `${vis}${action}这则书法札记？`;
+  }
+
+  private authorshipLabel(): string {
+    if (this.store.authorshipKind === 'original') return '原创';
+    if (this.store.authorshipKind === 'copy_practice') return '临摹习作';
+    if (this.store.authorshipKind === 'material_sharing') return '资料分享';
+    return '未设置';
   }
 
   @Builder
   AuthorshipChip(kind: WorkAuthorshipKind | 'none', label: string) {
     Text(label)
-      .fontSize(12)
-      .fontColor(this.store.authorshipKind === kind ? this.palette.onSeal : this.palette.inkSecond)
-      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .fontSize(13)
+      .fontWeight(this.store.authorshipKind === kind ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.store.authorshipKind === kind ? this.palette.onSeal : this.palette.ink)
+      .padding({ left: 13, right: 13, top: 7, bottom: 7 })
       .borderRadius(HARMONY_RADII.filterCellVp)
-      .backgroundColor(this.store.authorshipKind === kind ? this.palette.seal : this.palette.slot)
+      .backgroundColor(this.store.authorshipKind === kind ? this.palette.seal : this.palette.grouped)
       .onClick(() => {
         ArtVennHaptics.trigger('selection_tick');
         this.store.authorshipKind = kind;
         this.store.dirty = true;
       })
+  }
+
+  @Builder
+  BlankScrollEmptyHint() {
+    // Traditional ruled handscroll with 13vp wooden roller rod at left + vertical Song invitation
+    Row() {
+      // Wooden roller rod (`轴杆`)
+      Column() {
+        Column().width(7).height(10).borderRadius(2).backgroundColor('#795B40')
+        Column().width(12).layoutWeight(1).borderRadius(3).backgroundColor('#A98A6B')
+          .border({ width: 0.7, color: '#795B40' })
+        Column().width(7).height(10).borderRadius(2).backgroundColor('#795B40')
+      }
+      .height(148)
+      .alignItems(HorizontalAlign.Center)
+
+      // Ruled Xuan handscroll sheet
+      Row({ space: 14 }) {
+        Column()
+          .width(0.6)
+          .height(108)
+          .backgroundColor(this.palette.borderRule)
+
+        Text('从\n右\n往\n左\n展\n开')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(14)
+          .lineHeight(18)
+          .fontColor(this.palette.inkThird)
+          .textAlign(TextAlign.Center)
+
+        Column()
+          .width(0.6)
+          .height(108)
+          .backgroundColor(this.palette.borderRule)
+
+        Text('选\n几\n张\n照\n片')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(15)
+          .lineHeight(20)
+          .fontColor(this.palette.inkSecond)
+          .textAlign(TextAlign.Center)
+      }
+      .height(136)
+      .padding({ left: 18, right: 20 })
+      .backgroundColor(this.palette.raised)
+      .border({
+        width: { top: 0.8, right: 0.8, bottom: 0.8 },
+        color: this.palette.borderRule
+      })
+      .borderRadius({ topRight: 8, bottomRight: 8 })
+    }
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      this.onPickPhotos();
+    })
   }
 
   @Builder
@@ -136,7 +217,7 @@ export struct ComposerScreen {
       .width('100%')
 
       if (this.store.drafts.length === 0) {
-        Text('暂无云端草稿').fontSize(14).fontColor(this.palette.inkThird).padding({ top: 32, bottom: 32 })
+        Text('暂无草稿').fontSize(14).fontColor(this.palette.inkThird).padding({ top: 32, bottom: 32 })
       } else {
         List({ space: 10 }) {
           ForEach(this.store.drafts.slice(), (d: PublishingDraftSummary) => {
@@ -252,7 +333,7 @@ export struct ComposerScreen {
   HistorySnapshotsSheet() {
     Column({ space: 12 }) {
       Row() {
-        Text('历史快照')
+        Text('版本历史')
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
           .fontSize(20)
           .fontColor(this.palette.ink)
@@ -302,47 +383,69 @@ export struct ComposerScreen {
 
   @Builder
   SealStampConfirmOverlay() {
+    // Vermilion SealSheet (`盖章落款`): Left summary & facts, Right 76×76vp carved PersonalSeal
     Column({ space: 20 }) {
-      Text('落款用印')
-        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(24)
-        .fontColor(this.palette.ink)
+      Row({ space: 16 }) {
+        Column({ space: 8 }) {
+          Text(this.sealSummaryQuestion())
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(23)
+            .lineHeight(30)
+            .fontColor(this.palette.ink)
+            .width('100%')
 
-      Text(this.store.titleInput.trim())
-        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(18)
-        .fontColor(this.palette.inkSecond)
-        .maxLines(2)
+          if (this.store.titleInput.trim().length > 0) {
+            Text(`《${this.store.titleInput.trim()}》`)
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(16)
+              .fontColor(this.palette.inkSecond)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
 
-      // Authentic vermilion personal seal stamp (`HARMONY_RADII.sealStampVp = 2`)
-      Column() {
-        Text(this.sealLabel())
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(20)
-          .fontColor(this.palette.onSeal)
-          .textAlign(TextAlign.Center)
-          .lineHeight(24)
+          Text(`作品性质：${this.authorshipLabel()} · ${this.store.visibility === 'public' ? '公开可见' : '仅自己可见'}`)
+            .fontSize(12)
+            .fontColor(this.palette.inkThird)
+            .width('100%')
+
+          Text('照片传完就自动发布，不用等在这里。')
+            .fontSize(12)
+            .fontColor(this.palette.inkSecond)
+            .width('100%')
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        // Carved 76×76vp PersonalSeal: faint watermark (0.18/0.30) -> 1.5x -> 1.0x heavy stamp!
+        Stack({ alignContent: Alignment.Center }) {
+          ArtVennPersonalSeal({
+            label: this.sealSeedName(),
+            sizeVp: 76,
+            isDark: this.isDark,
+            watermarkOpacity: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : (this.isDark ? 0.30 : 0.18)
+          })
+        }
+        .scale({
+          x: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : 1.38,
+          y: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : 1.38
+        })
+        .animation({ duration: 240, curve: Curve.FastOutSlowIn })
       }
-      .width(68)
-      .height(68)
-      .justifyContent(FlexAlign.Center)
-      .borderRadius(HARMONY_RADII.sealStampVp)
-      .backgroundColor(this.palette.seal)
-      .scale({ x: this.store.sealStamped ? 1.0 : 1.08, y: this.store.sealStamped ? 1.0 : 1.08 })
-      .animation({ duration: 220, curve: Curve.FastOutSlowIn })
-
-      Text(`${this.store.photos.length} 幅图像 · ${this.store.visibility === 'public' ? '公开可见' : '仅自己可见'}`)
-        .fontSize(12)
-        .fontColor(this.palette.inkThird)
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
 
       if (this.store.errorMessage.length > 0) {
-        Text(this.store.errorMessage).fontSize(12).fontColor(this.palette.seal).textAlign(TextAlign.Center)
+        Text(this.store.errorMessage)
+          .fontSize(12)
+          .fontColor(this.palette.seal)
+          .width('100%')
       }
 
       if (this.store.hasPendingLostSubmission()) {
         Button('核对发布状态')
           .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.slot)
+          .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.ink)
           .width('100%')
           .height(44)
@@ -356,24 +459,27 @@ export struct ComposerScreen {
       }
 
       Row({ space: 12 }) {
-        Button('再改改')
+        Button('返回修改')
           .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.slot)
+          .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.ink)
           .layoutWeight(1)
-          .height(44)
+          .height(46)
           .onClick(() => {
             this.store.sealConfirmOpen = false;
           })
 
-        Button(this.store.busy ? '用印中…' : '落款发布')
+        Button(this.store.busy ? '盖章发布中…' : '盖章发布')
           .type(ButtonType.Capsule)
           .backgroundColor(this.palette.seal)
           .fontColor(this.palette.onSeal)
-          .layoutWeight(1)
-          .height(44)
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .layoutWeight(2)
+          .height(46)
           .enabled(!this.store.busy)
           .onClick(async () => {
+            this.sealAnimStamped = true;
             ArtVennHaptics.trigger('rigid_send_or_stamp');
             const ok = await this.store.confirmAndStampPublish();
             if (ok && this.store.lastReceipt !== undefined) {
@@ -384,11 +490,12 @@ export struct ComposerScreen {
       }
       .width('100%')
     }
-    .width('86%')
+    .width('90%')
     .padding(24)
-    .borderRadius(HARMONY_RADII.replyBannerVp)
+    .borderRadius(HDS_CARD_RADIUS_VP)
     .backgroundColor(this.palette.raised)
     .border({ width: 0.8, color: this.palette.borderRule })
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_MD)
   }
 
   @Builder
@@ -405,7 +512,7 @@ export struct ComposerScreen {
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
-        // Top navigation bar: HdsCircularIconButton(xmark), contextual title, 草稿箱, seal-red 发布
+        // Quiet Top Bar: ✕ | Transient Status | 草稿 / 存稿 | 发布
         Row({ space: 10 }) {
           HdsCircularIconButton({
             symbol: $r('sys.symbol.xmark'),
@@ -417,29 +524,40 @@ export struct ComposerScreen {
             }
           })
 
-          Text(this.headerTitle())
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(18)
-            .fontColor(this.palette.ink)
+          Text(this.quietTopStatus())
+            .fontSize(13)
+            .fontColor(this.palette.inkThird)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
 
-          Text('草稿')
+          if (!this.store.noSaveMode) {
+            Text('保存')
+              .fontSize(13)
+              .fontColor(this.palette.inkSecond)
+              .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+              .onClick(async () => {
+                ArtVennHaptics.trigger('selection_tick');
+                await this.store.saveDraft(false);
+              })
+          }
+
+          Text('草稿箱')
             .fontSize(13)
             .fontColor(this.palette.inkSecond)
-            .padding({ left: 8, right: 8, top: 8, bottom: 8 })
+            .padding({ left: 6, right: 8, top: 8, bottom: 8 })
             .onClick(async () => {
               await this.store.loadDrafts(1);
               this.store.draftPickerOpen = true;
             })
 
-          Button(this.store.busy ? '校验…' : '发布')
+          Button(this.store.busy ? '校验…' : (this.store.editWorkId.length > 0 ? '更新' : '发布'))
             .type(ButtonType.Capsule)
             .backgroundColor(this.palette.seal)
             .fontColor(this.palette.onSeal)
             .height(34)
-            .fontSize(13)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
             .enabled(!this.store.busy)
             .onClick(async () => {
               await this.store.prepareSubmissionConfirmation();
@@ -447,52 +565,50 @@ export struct ComposerScreen {
         }
         .width('100%')
         .padding({ left: 10, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
-        .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
         Scroll() {
           Column({ space: 18 }) {
             if (this.store.errorMessage.length > 0) {
               Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
             }
-            if (this.store.statusMessage.length > 0) {
-              Text(this.store.statusMessage).fontSize(12).fontColor(this.palette.inkSecond).width('100%')
-            }
 
-            // Inline RTL horizontal photo strip (first work stands at right per calligraphic reading direction)
+            // RTL Photo Strip (`首图` stands at right; empty state draws BlankScroll handscroll!)
             Column({ space: 8 }) {
-              Row() {
-                Text(`作品图像（${this.store.photos.length} / ${this.store.effectiveMaxItems()} · 自右向左排列）`)
-                  .fontSize(12)
-                  .fontColor(this.palette.inkThird)
-                Blank()
-                if (this.store.activeDraftId.length > 0) {
-                  Text('历史快照')
+              if (this.store.photos.length > 0 || this.store.activeDraftId.length > 0) {
+                Row() {
+                  Text(`从右往左展开 · 已选 ${this.store.photos.length} / ${this.store.effectiveMaxItems()} 张`)
                     .fontSize(12)
-                    .fontColor(this.palette.inkSecond)
-                    .onClick(async () => {
-                      await this.store.loadDraftHistory();
-                      this.store.historySheetOpen = true;
-                    })
+                    .fontColor(this.palette.inkThird)
+                  Blank()
+                  if (this.store.activeDraftId.length > 0) {
+                    Text('版本历史')
+                      .fontSize(12)
+                      .fontColor(this.palette.inkSecond)
+                      .onClick(async () => {
+                        await this.store.loadDraftHistory();
+                        this.store.historySheetOpen = true;
+                      })
+                  }
                 }
+                .width('100%')
               }
-              .width('100%')
 
-              Scroll() {
-                Row({ space: 12 }) {
-                  // Inline photo picker trigger tile
+              if (this.store.photos.length === 0) {
+                Row({ space: 14 }) {
+                  this.BlankScrollEmptyHint()
+
                   Column({ space: 6 }) {
                     SymbolGlyph($r('sys.symbol.plus'))
                       .fontSize(24)
                       .fontColor([this.palette.seal])
-                    Text('选图').fontSize(12).fontColor(this.palette.inkSecond)
+                    Text('添加照片').fontSize(12).fontColor(this.palette.inkSecond)
                   }
-                  .width(104)
+                  .width(82)
                   .height(136)
                   .borderRadius(HDS_INNER_RADIUS_VP)
                   .justifyContent(FlexAlign.Center)
-                  .backgroundColor(this.palette.raised)
-                  .border({ width: 0.8, color: this.palette.borderRule })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                  .backgroundColor(this.palette.grouped)
+                  .border({ width: 1, color: this.palette.borderRule, style: BorderStyle.Dashed })
                   .onClick(() => {
                     ArtVennHaptics.trigger('selection_tick');
                     this.onPickPhotos();
@@ -501,17 +617,15 @@ export struct ComposerScreen {
                   if (this.qaShowcaseEnabled && this.onAddQaSamplePhoto !== undefined) {
                     Column({ space: 6 }) {
                       SymbolGlyph($r('sys.symbol.paintbrush_pointed'))
-                        .fontSize(22)
+                        .fontSize(20)
                         .fontColor([this.palette.seal])
-                      Text('模拟样图').fontSize(12).fontColor(this.palette.seal)
+                      Text('模拟样图').fontSize(11).fontColor(this.palette.seal)
                     }
-                    .width(92)
+                    .width(74)
                     .height(136)
                     .borderRadius(HDS_INNER_RADIUS_VP)
                     .justifyContent(FlexAlign.Center)
                     .backgroundColor(this.palette.sealWash)
-                    .border({ width: 0.8, color: this.palette.seal })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
                     .onClick(() => {
                       ArtVennHaptics.trigger('selection_tick');
                       if (this.onAddQaSamplePhoto !== undefined) {
@@ -519,215 +633,258 @@ export struct ComposerScreen {
                       }
                     })
                   }
-
-                  ForEach(this.store.photos.slice(), (photo: ComposerPhotoEntry, idx: number) => {
-                    Column({ space: 6 }) {
-                      Stack({ alignContent: Alignment.TopEnd }) {
-                        if (
-                          photo.previewUri.length > 0 &&
-                          !photo.previewUri.startsWith('memory://') &&
-                          (photo.previewUri.startsWith('/') ? this.resolveMediaUrl(photo.previewUri).length > 0 : true)
-                        ) {
-                          Image(
-                            photo.previewUri.startsWith('/')
-                              ? this.resolveMediaUrl(photo.previewUri)
-                              : photo.previewUri
-                          )
-                            .width(104)
-                            .height(104)
-                            .objectFit(ImageFit.Cover)
-                        } else if (this.qaShowcaseEnabled && (photo.itemId ?? '').startsWith('qa-m-')) {
-                          ArtVennArtworkPlate({
-                            itemId: '',
-                            mediaId: photo.itemId ?? 'qa-m-draft-1',
-                            title: `第 ${idx + 1} 图`,
-                            subtitle: '',
-                            isDark: this.isDark,
-                            allowQaShowcase: this.qaShowcaseEnabled
-                          })
-                            .width(104)
-                            .height(104)
-                        } else if (this.qaShowcaseEnabled && photo.previewUri.startsWith('memory://qa-')) {
-                          ArtVennArtworkPlate({
-                            itemId: '',
-                            mediaId: `qa-m-pub-${idx + 1}`,
-                            title: `第 ${idx + 1} 图`,
-                            subtitle: '',
-                            isDark: this.isDark,
-                            allowQaShowcase: this.qaShowcaseEnabled
-                          })
-                            .width(104)
-                            .height(104)
-                        } else {
-                          Column() {
-                            Text(`第 ${idx + 1} 图`)
-                              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                              .fontSize(14)
-                              .fontColor(this.palette.inkSecond)
-                          }
-                          .width(104)
-                          .height(104)
-                          .justifyContent(FlexAlign.Center)
-                          .backgroundColor(this.palette.mat)
-                        }
-
-                        Row({ space: 4 }) {
-                          if (this.store.coverKey === photo.key) {
-                            Text('封')
-                              .fontSize(10)
-                              .fontColor(this.palette.onSeal)
-                              .backgroundColor(this.palette.seal)
-                              .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-                              .borderRadius(HARMONY_RADII.sealStampVp)
-                          }
-                          if (photo.kind === 'live') {
-                            Text('实况')
-                              .fontSize(10)
-                              .fontColor(this.palette.ink)
-                              .backgroundColor(this.palette.raised)
-                              .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-                          }
-                          Row() {
-                            SymbolGlyph($r('sys.symbol.xmark'))
-                              .fontSize(11)
-                              .fontColor([this.palette.onSeal])
-                          }
-                          .backgroundColor('#AA27241F')
-                          .width(22)
-                          .height(22)
-                          .borderRadius(11)
-                          .justifyContent(FlexAlign.Center)
-                          .onClick(async () => {
-                            await this.store.removePhoto(photo.key);
-                          })
-                        }
-                        .padding(4)
-                      }
-                      .width(104)
-                      .height(104)
-                      .border({
-                        width: this.store.coverKey === photo.key ? 1.5 : 0.6,
-                        color: this.store.coverKey === photo.key ? this.palette.seal : this.palette.borderRule
-                      })
-                      .onClick(() => {
-                        this.store.openPhotoEditor(photo.key, false);
-                      })
-
-                      Row({ space: 6 }) {
-                        Text('修图')
-                          .fontSize(11)
-                          .fontColor(this.palette.seal)
-                          .onClick(() => {
-                            this.store.openPhotoEditor(photo.key, false);
-                          })
-                        if (photo.qualityMode !== 'legacy') {
-                          Text(photo.qualityMode === 'original' ? '原图' : '标清')
-                            .fontSize(11)
-                            .fontColor(this.palette.inkSecond)
-                            .onClick(() => {
-                              this.store.setPhotoQualityMode(
-                                photo.key,
-                                photo.qualityMode === 'original' ? 'standard' : 'original'
-                              );
-                            })
-                        }
-                        if (this.store.coverKey !== photo.key) {
-                          Text('封面')
-                            .fontSize(11)
-                            .fontColor(this.palette.inkThird)
-                            .onClick(() => {
-                              this.store.setCoverPhoto(photo.key);
-                            })
-                        }
-                      }
-
-                      // RTL reorder controls (`behavior-media-order-actions`): in Direction.Rtl, idx 0 is rightmost
-                      if (this.store.photos.length > 1) {
-                        Row({ space: 8 }) {
-                          if (idx < this.store.photos.length - 1) {
-                            Row({ space: 2 }) {
-                              SymbolGlyph($r('sys.symbol.chevron_left'))
-                                .fontSize(10)
-                                .fontColor([this.palette.inkThird])
-                              Text('左移')
-                                .fontSize(10)
-                                .fontColor(this.palette.inkThird)
-                            }
-                            .onClick(() => {
-                              ArtVennHaptics.trigger('selection_tick');
-                              this.store.movePhoto(idx, 1);
-                            })
-                          }
-                          if (idx > 0) {
-                            Row({ space: 2 }) {
-                              Text('右移')
-                                .fontSize(10)
-                                .fontColor(this.palette.inkThird)
-                              SymbolGlyph($r('sys.symbol.chevron_right'))
-                                .fontSize(10)
-                                .fontColor([this.palette.inkThird])
-                            }
-                            .onClick(() => {
-                              ArtVennHaptics.trigger('selection_tick');
-                              this.store.movePhoto(idx, -1);
-                            })
-                          }
-                        }
-                      }
-
-                      if (photo.uploadState === 'failed') {
-                        Text('失败·重试')
-                          .fontSize(10)
-                          .fontColor(this.palette.seal)
-                          .onClick(async () => {
-                            await this.store.retryPhoto(photo.key);
-                          })
-                      } else if (photo.uploadState === 'uploading' || photo.uploadState === 'processing') {
-                        Text(`${photo.uploadProgress}%`)
-                          .fontSize(10)
-                          .fontColor(this.palette.inkThird)
-                      }
-                    }
-                    .width(104)
-                  }, (p: ComposerPhotoEntry) => `${p.key}_${p.uploadState}_${p.uploadProgress}_${p.qualityMode}`)
                 }
-                .direction(Direction.Rtl)
+                .width('100%')
+                .justifyContent(FlexAlign.End)
+              } else {
+                Scroll() {
+                  Row({ space: 12 }) {
+                    ForEach(this.store.photos.slice(), (photo: ComposerPhotoEntry, idx: number) => {
+                      Column({ space: 6 }) {
+                        Stack({ alignContent: Alignment.TopEnd }) {
+                          if (
+                            photo.previewUri.length > 0 &&
+                            !photo.previewUri.startsWith('memory://') &&
+                            (photo.previewUri.startsWith('/') ? this.resolveMediaUrl(photo.previewUri).length > 0 : true)
+                          ) {
+                            Image(
+                              photo.previewUri.startsWith('/')
+                                ? this.resolveMediaUrl(photo.previewUri)
+                                : photo.previewUri
+                            )
+                              .width(114)
+                              .height(128)
+                              .objectFit(ImageFit.Cover)
+                          } else if (this.qaShowcaseEnabled && (photo.itemId ?? '').startsWith('qa-m-')) {
+                            ArtVennArtworkPlate({
+                              itemId: '',
+                              mediaId: photo.itemId ?? 'qa-m-draft-1',
+                              title: `第 ${idx + 1} 图`,
+                              subtitle: '',
+                              isDark: this.isDark,
+                              allowQaShowcase: this.qaShowcaseEnabled
+                            })
+                              .width(114)
+                              .height(128)
+                          } else if (this.qaShowcaseEnabled && photo.previewUri.startsWith('memory://qa-')) {
+                            ArtVennArtworkPlate({
+                              itemId: '',
+                              mediaId: `qa-m-pub-${idx + 1}`,
+                              title: `第 ${idx + 1} 图`,
+                              subtitle: '',
+                              isDark: this.isDark,
+                              allowQaShowcase: this.qaShowcaseEnabled
+                            })
+                              .width(114)
+                              .height(128)
+                          } else {
+                            Column() {
+                              Text(`第 ${idx + 1} 图`)
+                                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                                .fontSize(14)
+                                .fontColor(this.palette.inkSecond)
+                            }
+                            .width(114)
+                            .height(128)
+                            .justifyContent(FlexAlign.Center)
+                            .backgroundColor(this.palette.mat)
+                          }
+
+                          Row({ space: 4 }) {
+                            if (this.store.coverKey === photo.key) {
+                              Text('首图')
+                                .fontSize(10)
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(this.palette.onSeal)
+                                .backgroundColor(this.palette.seal)
+                                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                                .borderRadius(4)
+                            }
+                            if (photo.kind === 'live') {
+                              Text('实况')
+                                .fontSize(10)
+                                .fontColor(this.palette.ink)
+                                .backgroundColor(this.palette.raised)
+                                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                                .borderRadius(4)
+                            }
+                            Row() {
+                              SymbolGlyph($r('sys.symbol.xmark'))
+                                .fontSize(11)
+                                .fontColor([this.palette.onSeal])
+                            }
+                            .backgroundColor('#AA27241F')
+                            .width(22)
+                            .height(22)
+                            .borderRadius(11)
+                            .justifyContent(FlexAlign.Center)
+                            .onClick(async () => {
+                              await this.store.removePhoto(photo.key);
+                            })
+                          }
+                          .padding(5)
+                        }
+                        .width(114)
+                        .height(128)
+                        .borderRadius(10)
+                        .clip(true)
+                        .border({
+                          width: this.store.coverKey === photo.key ? 1.5 : 0.6,
+                          color: this.store.coverKey === photo.key ? this.palette.seal : this.palette.borderRule
+                        })
+                        .onClick(() => {
+                          this.store.openPhotoEditor(photo.key, false);
+                        })
+
+                        Row({ space: 6 }) {
+                          Text('修图')
+                            .fontSize(11)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.palette.seal)
+                            .onClick(() => {
+                              this.store.openPhotoEditor(photo.key, false);
+                            })
+                          if (photo.qualityMode !== 'legacy') {
+                            Text(photo.qualityMode === 'original' ? '原图' : '标准')
+                              .fontSize(11)
+                              .fontColor(this.palette.inkSecond)
+                              .onClick(() => {
+                                this.store.setPhotoQualityMode(
+                                  photo.key,
+                                  photo.qualityMode === 'original' ? 'standard' : 'original'
+                                );
+                              })
+                          }
+                          if (this.store.coverKey !== photo.key) {
+                            Text('首图')
+                              .fontSize(11)
+                              .fontColor(this.palette.inkThird)
+                              .onClick(() => {
+                                this.store.setCoverPhoto(photo.key);
+                              })
+                          }
+                        }
+
+                        if (this.store.photos.length > 1) {
+                          Row({ space: 8 }) {
+                            if (idx < this.store.photos.length - 1) {
+                              Text('‹ 后移')
+                                .fontSize(10)
+                                .fontColor(this.palette.inkThird)
+                                .onClick(() => {
+                                  ArtVennHaptics.trigger('selection_tick');
+                                  this.store.movePhoto(idx, 1);
+                                })
+                            }
+                            if (idx > 0) {
+                              Text('前移 ›')
+                                .fontSize(10)
+                                .fontColor(this.palette.inkThird)
+                                .onClick(() => {
+                                  ArtVennHaptics.trigger('selection_tick');
+                                  this.store.movePhoto(idx, -1);
+                                })
+                            }
+                          }
+                        }
+
+                        if (photo.uploadState === 'failed') {
+                          Text('失败·重试')
+                            .fontSize(10)
+                            .fontColor(this.palette.seal)
+                            .onClick(async () => {
+                              await this.store.retryPhoto(photo.key);
+                            })
+                        } else if (photo.uploadState === 'uploading' || photo.uploadState === 'processing') {
+                          Text(`上传 ${photo.uploadProgress}%`)
+                            .fontSize(10)
+                            .fontColor(this.palette.inkThird)
+                        }
+                      }
+                      .width(114)
+                    }, (p: ComposerPhotoEntry) => `${p.key}_${p.uploadState}_${p.uploadProgress}_${p.qualityMode}`)
+
+                    // Leftmost `+` add tile at end of RTL unroll
+                    Column({ space: 6 }) {
+                      SymbolGlyph($r('sys.symbol.plus'))
+                        .fontSize(22)
+                        .fontColor([this.palette.seal])
+                      Text('加图').fontSize(11).fontColor(this.palette.inkSecond)
+                    }
+                    .width(74)
+                    .height(128)
+                    .borderRadius(10)
+                    .justifyContent(FlexAlign.Center)
+                    .backgroundColor(this.palette.grouped)
+                    .border({ width: 0.8, color: this.palette.borderRule, style: BorderStyle.Dashed })
+                    .onClick(() => {
+                      ArtVennHaptics.trigger('selection_tick');
+                      this.onPickPhotos();
+                    })
+
+                    if (this.qaShowcaseEnabled && this.onAddQaSamplePhoto !== undefined) {
+                      Column({ space: 6 }) {
+                        SymbolGlyph($r('sys.symbol.paintbrush_pointed'))
+                          .fontSize(18)
+                          .fontColor([this.palette.seal])
+                        Text('样图').fontSize(11).fontColor(this.palette.seal)
+                      }
+                      .width(68)
+                      .height(128)
+                      .borderRadius(10)
+                      .justifyContent(FlexAlign.Center)
+                      .backgroundColor(this.palette.sealWash)
+                      .onClick(() => {
+                        ArtVennHaptics.trigger('selection_tick');
+                        if (this.onAddQaSamplePhoto !== undefined) {
+                          this.onAddQaSamplePhoto();
+                        }
+                      })
+                    }
+                  }
+                  .direction(Direction.Rtl)
+                }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .width('100%')
               }
-              .scrollable(ScrollDirection.Horizontal)
-              .scrollBar(BarState.Off)
-              .width('100%')
             }
             .width('100%')
 
-            // Editorial serif title input with code-point counter
+            // 24fp Song Title + 16fp Song Body directly on Xuan paper
             Column({ space: 4 }) {
-              TextInput({ placeholder: '作品题目（单行）', text: this.store.titleInput })
+              TextInput({ placeholder: '作品标题', text: this.store.titleInput })
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(22)
+                .fontSize(24)
                 .fontColor(this.palette.ink)
+                .placeholderColor(this.palette.inkThird)
+                .caretColor(this.palette.seal)
                 .backgroundColor(Color.Transparent)
-                .padding({ left: 0, right: 0, top: 8, bottom: 8 })
-                .border({ width: { bottom: 0.6 }, color: this.palette.borderRule })
+                .padding({ left: 0, right: 0, top: 6, bottom: 8 })
                 .onChange((v: string) => {
                   this.store.titleInput = v;
                   this.store.dirty = true;
                 })
-              Text(`${countCodePoints(this.store.titleInput.trim())} / ${this.store.limits.titleMax}`)
-                .fontSize(11)
-                .fontColor(this.palette.inkThird)
-                .width('100%')
-                .textAlign(TextAlign.End)
+              if (countCodePoints(this.store.titleInput.trim()) > this.store.limits.titleMax * 0.8) {
+                Text(`${countCodePoints(this.store.titleInput.trim())} / ${this.store.limits.titleMax}`)
+                  .fontSize(11)
+                  .fontColor(this.palette.inkThird)
+                  .width('100%')
+                  .textAlign(TextAlign.End)
+              }
             }
             .width('100%')
 
-            // Editorial serif body input + @mention lookup
-            Column({ space: 6 }) {
-              TextArea({ placeholder: '记述用笔、纸墨、临摹心得或器物出处（支持 @书友）', text: this.store.bodyInput })
+            Column({ space: 8 }) {
+              TextArea({ placeholder: '记述用笔、纸墨、临摹心得或器物出处（输入 @ 可提及书友）', text: this.store.bodyInput })
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                 .fontSize(16)
+                .lineHeight(25)
                 .fontColor(this.palette.ink)
+                .placeholderColor(this.palette.inkThird)
+                .caretColor(this.palette.seal)
                 .backgroundColor(Color.Transparent)
-                .height(140)
+                .height(148)
                 .padding({ left: 0, right: 0 })
                 .onChange((v: string) => {
                   this.store.bodyInput = v;
@@ -758,106 +915,157 @@ export struct ComposerScreen {
                 .width('100%')
               }
 
-              Text(`${countCodePoints(this.store.bodyInput.trim())} / ${this.store.limits.bodyMax}`)
-                .fontSize(11)
-                .fontColor(this.palette.inkThird)
-                .width('100%')
-                .textAlign(TextAlign.End)
-            }
-            .width('100%')
-
-            Divider().color(this.palette.borderRule)
-
-            // Nullable authorship declaration (never silently defaults to original!)
-            Column({ space: 10 }) {
-              Text('署名与出处声明').fontSize(13).fontColor(this.palette.inkSecond).width('100%')
-              Row({ space: 8 }) {
-                this.AuthorshipChip('none', '暂不声明')
-                this.AuthorshipChip('original', '原创')
-                this.AuthorshipChip('copy_practice', '临摹习作')
-                this.AuthorshipChip('material_sharing', '资料分享')
+              Row({ space: 14 }) {
+                Text('@ 提及书友')
+                  .fontSize(12)
+                  .fontColor(this.palette.inkSecond)
+                  .onClick(() => {
+                    this.store.bodyInput = `${this.store.bodyInput}@`;
+                    this.store.searchMentions('a');
+                  })
+                Blank()
+                Text(`${countCodePoints(this.store.bodyInput.trim())} / ${this.store.limits.bodyMax}`)
+                  .fontSize(11)
+                  .fontColor(this.palette.inkThird)
               }
               .width('100%')
-
-              if (this.store.authorshipKind === 'copy_practice' || this.store.authorshipKind === 'material_sharing') {
-                TextInput({ placeholder: '原作题名（选填）', text: this.store.referenceTitleInput })
-                  .height(40)
-                  .borderRadius(HARMONY_RADII.filterCellVp)
-                  .backgroundColor(this.palette.slot)
-                  .padding({ left: 12, right: 12 })
-                  .onChange((v: string) => {
-                    this.store.referenceTitleInput = v;
-                    this.store.dirty = true;
-                  })
-                TextInput({ placeholder: '原作者（选填）', text: this.store.originalAuthorInput })
-                  .height(40)
-                  .borderRadius(HARMONY_RADII.filterCellVp)
-                  .backgroundColor(this.palette.slot)
-                  .padding({ left: 12, right: 12 })
-                  .onChange((v: string) => {
-                    this.store.originalAuthorInput = v;
-                    this.store.dirty = true;
-                  })
-                TextInput({ placeholder: '出处与临摹备注（选填）', text: this.store.sourceNoteInput })
-                  .height(40)
-                  .borderRadius(HARMONY_RADII.filterCellVp)
-                  .backgroundColor(this.palette.slot)
-                  .padding({ left: 12, right: 12 })
-                  .onChange((v: string) => {
-                    this.store.sourceNoteInput = v;
-                    this.store.dirty = true;
-                  })
-              }
             }
             .width('100%')
 
-            // Visibility segmented card
-            Column({ space: 10 }) {
-              Text('可见范围').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.inkSecond).width('100%')
-              HdsSegmentControl({
-                options: VISIBILITY_SEGMENTS,
-                selectedId: this.store.visibility,
-                isDark: this.isDark,
-                onSelect: (id: string) => {
-                  this.store.visibility = id === 'self' ? 'self' : 'public';
-                  this.store.dirty = true;
+            // 3 Quiet Hairline Rows (`作品性质` · `可见范围` · `时间轴词条`)
+            Column() {
+              Divider().color(this.palette.borderRule)
+
+              // Row 1: 作品性质 (defaults to `未设置`, never silently `原创`!)
+              Column({ space: 10 }) {
+                Row() {
+                  Text('作品性质')
+                    .fontSize(15)
+                    .fontColor(this.palette.ink)
+                  Blank()
+                  Text(this.authorshipLabel())
+                    .fontSize(14)
+                    .fontColor(this.store.authorshipKind === 'none' ? this.palette.inkThird : this.palette.seal)
                 }
-              })
-            }
-            .width('100%')
-            .padding(14)
-            .borderRadius(HDS_CARD_RADIUS_VP)
-            .backgroundColor(this.palette.raised)
-            .border({ width: 0.5, color: this.palette.borderRule })
+                .width('100%')
 
-            if (!this.store.noSaveMode) {
-              Row({ space: 12 }) {
-                Button('存草稿')
-                  .type(ButtonType.Capsule)
-                  .backgroundColor(this.palette.slot)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-                  .height(40)
-                  .onClick(async () => {
-                    await this.store.saveDraft(false);
-                  })
+                Row({ space: 8 }) {
+                  this.AuthorshipChip('none', '未设置')
+                  this.AuthorshipChip('original', '原创')
+                  this.AuthorshipChip('copy_practice', '临摹习作')
+                  this.AuthorshipChip('material_sharing', '资料分享')
+                }
+                .width('100%')
 
-                Button('存为历史快照')
-                  .type(ButtonType.Capsule)
-                  .backgroundColor(this.palette.slot)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-                  .height(40)
-                  .onClick(async () => {
-                    await this.store.saveDraft(true);
-                  })
+                if (this.store.authorshipKind === 'copy_practice' || this.store.authorshipKind === 'material_sharing') {
+                  Column({ space: 8 }) {
+                    TextInput({ placeholder: '原作名称（选填）', text: this.store.referenceTitleInput })
+                      .height(42)
+                      .borderRadius(HARMONY_RADII.filterCellVp)
+                      .backgroundColor(this.palette.grouped)
+                      .fontColor(this.palette.ink)
+                      .caretColor(this.palette.seal)
+                      .padding({ left: 12, right: 12 })
+                      .onChange((v: string) => {
+                        this.store.referenceTitleInput = v;
+                        this.store.dirty = true;
+                      })
+                    TextInput({ placeholder: '原作者（选填）', text: this.store.originalAuthorInput })
+                      .height(42)
+                      .borderRadius(HARMONY_RADII.filterCellVp)
+                      .backgroundColor(this.palette.grouped)
+                      .fontColor(this.palette.ink)
+                      .caretColor(this.palette.seal)
+                      .padding({ left: 12, right: 12 })
+                      .onChange((v: string) => {
+                        this.store.originalAuthorInput = v;
+                        this.store.dirty = true;
+                      })
+                    TextInput({ placeholder: '来源与备注（选填）', text: this.store.sourceNoteInput })
+                      .height(42)
+                      .borderRadius(HARMONY_RADII.filterCellVp)
+                      .backgroundColor(this.palette.grouped)
+                      .fontColor(this.palette.ink)
+                      .caretColor(this.palette.seal)
+                      .padding({ left: 12, right: 12 })
+                      .onChange((v: string) => {
+                        this.store.sourceNoteInput = v;
+                        this.store.dirty = true;
+                      })
+                  }
+                  .width('100%')
+                }
               }
               .width('100%')
+              .padding({ top: 14, bottom: 14 })
+
+              Divider().color(this.palette.borderRule)
+
+              // Row 2: 可见范围 (`公开` / `仅自己可见`)
+              Row() {
+                Text('可见范围')
+                  .fontSize(15)
+                  .fontColor(this.palette.ink)
+                Blank()
+                Row({ space: 8 }) {
+                  Text('公开')
+                    .fontSize(13)
+                    .fontWeight(this.store.visibility === 'public' ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.store.visibility === 'public' ? this.palette.onSeal : this.palette.inkSecond)
+                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                    .borderRadius(HARMONY_RADII.filterCellVp)
+                    .backgroundColor(this.store.visibility === 'public' ? this.palette.seal : this.palette.grouped)
+                    .onClick(() => {
+                      ArtVennHaptics.trigger('selection_tick');
+                      this.store.visibility = 'public';
+                      this.store.dirty = true;
+                    })
+                  Text('仅自己可见')
+                    .fontSize(13)
+                    .fontWeight(this.store.visibility === 'self' ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.store.visibility === 'self' ? this.palette.onSeal : this.palette.inkSecond)
+                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                    .borderRadius(HARMONY_RADII.filterCellVp)
+                    .backgroundColor(this.store.visibility === 'self' ? this.palette.seal : this.palette.grouped)
+                    .onClick(() => {
+                      ArtVennHaptics.trigger('selection_tick');
+                      this.store.visibility = 'self';
+                      this.store.dirty = true;
+                    })
+                }
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 52 })
+
+              Divider().color(this.palette.borderRule)
+
+              // Row 3: 时间轴词条
+              Row() {
+                Text('时间轴词条')
+                  .fontSize(15)
+                  .fontColor(this.palette.ink)
+                Blank()
+                Text(
+                  this.store.contextTimelineEntryTitle.length > 0
+                    ? this.store.contextTimelineEntryTitle
+                    : '未关联（可从时间轴词条进入关联）'
+                )
+                  .fontSize(13)
+                  .fontColor(
+                    this.store.contextTimelineEntryTitle.length > 0 ? this.palette.seal : this.palette.inkThird
+                  )
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 50 })
+
+              Divider().color(this.palette.borderRule)
             }
+            .width('100%')
           }
           .width('100%')
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 36 })
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 36 })
         }
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
       }
       .width('100%')
@@ -901,7 +1109,7 @@ export struct ComposerScreen {
           .height('100%')
       }
 
-      // Single seal-stamp confirmation modal overlay
+      // Vermilion SealSheet modal confirmation overlay
       if (this.store.sealConfirmOpen) {
         Stack({ alignContent: Alignment.Center }) {
           Column()

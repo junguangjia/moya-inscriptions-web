@@ -4,14 +4,10 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
-  HARMONY_TYPOGRAPHY,
   HDS_CARD_RADIUS_VP,
   HDS_FLOATING_TAB_CLEARANCE_VP,
-  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
   HdsEmptyStateView,
-  HdsSegmentControl,
-  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -20,15 +16,57 @@ import {
 } from '@artvenn/core-model';
 import { NewsPresentationFilter, NewsStore } from '../state/NewsStore';
 
-const NEWS_FILTER_OPTIONS: ReadonlyArray<HdsSegmentOption> = [
-  { id: 'all', label: '全部' },
-  { id: 'news', label: '近闻' },
-  { id: 'academic', label: '研究' }
+interface ExhibitionHighlight {
+  readonly id: string;
+  readonly linkedArticleId: string;
+  readonly stageEyebrow: string;
+  readonly title: string;
+  readonly venue: string;
+  readonly dateSpan: string;
+  readonly hours: string;
+  readonly ticket: string;
+}
+
+const CURATED_EXHIBITIONS: ReadonlyArray<ExhibitionHighlight> = [
+  {
+    id: 'exh-shimen',
+    linkedArticleId: '',
+    stageEyebrow: '正在展出 · 还剩 18 天',
+    title: '汉魏摩崖特展：褒斜道与石门汉刻善本汇观',
+    venue: '陕西碑林博物馆 · 临展一厅',
+    dateSpan: '2026.11.15 – 2027.01.14',
+    hours: '周二至周日 09:00–17:30（周一闭馆）',
+    ticket: '凭馆藏通票预约入场'
+  },
+  {
+    id: 'exh-songyuan',
+    linkedArticleId: '',
+    stageEyebrow: '正在展出',
+    title: '尺牍千秋：宋元行草手札与题跋墨迹展',
+    venue: '上海博物馆东馆 · 书画馆',
+    dateSpan: '2026.12.01 – 2027.02.28',
+    hours: '每日 10:00–18:00（周二闭馆）',
+    ticket: '免费免预约'
+  },
+  {
+    id: 'exh-jinshi',
+    linkedArticleId: '',
+    stageEyebrow: '6 天后开幕',
+    title: '金石永年：清代碑学名家旧藏善拓特展',
+    venue: '浙江美术馆 · 四号厅',
+    dateSpan: '2027.01.01 – 2027.03.16',
+    hours: '周二至周日 09:00–17:00',
+    ticket: '特展票 30 元'
+  }
 ];
 
 /**
- * Pure HarmonyOS 6 HDS `近闻` published articles list (`HdsSegmentControl` +
- * 20 vp rounded elevated gallery cards + `HdsEmptyStateView` + `EdgeEffect.Spring`).
+ * Pure HarmonyOS 6 HDS `近闻 › 资讯` Rhythm (Section G.4 / ArtVenn v0.3):
+ * - Card 0 (and every 6th story): `LeadCard` (`22vp` `Color.raised`, full-width `3:2` photo,
+ *   seal-red eyebrow, `24fp` Song title, 3-line summary, `byline · date`).
+ * - Directly below Card 0: Horizontal `展览` (`ExhibitionShelf`) with snapping cards,
+ *   dynamic seal-red stage eyebrow (`正在展出` / `还剩 N 天` / `N 天后开幕`), and `ExhibitionFacts` sheet.
+ * - Remaining stories: Compact horizontal `StoryCard` (left text + right `108×108vp` `12vp`-radius square photo).
  */
 @ComponentV2
 export struct NewsArticlesListView {
@@ -38,6 +76,10 @@ export struct NewsArticlesListView {
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenArticle: (articleId: string) => void = () => {};
   @Param onEnableQaShowcase: (() => void) | undefined = undefined;
+
+  @Local private selectedExhibition: ExhibitionHighlight | undefined = undefined;
+  @Local private exhibitionSheetOpen: boolean = false;
+  @Local private calendarSavedIds: string[] = [];
 
   @Computed
   get palette(): HarmonyPalette {
@@ -64,25 +106,364 @@ export struct NewsArticlesListView {
     return '';
   }
 
-  build() {
-    Column() {
-      Column() {
-        HdsSegmentControl({
-          options: NEWS_FILTER_OPTIONS,
-          selectedId: this.store.presentationFilter,
+  private hasCover(item: ArticleSummary): boolean {
+    return this.coverSrcOf(item).length > 0 ||
+      (this.qaShowcaseEnabled && (item.cover !== null || (item.managedCover !== undefined && item.managedCover !== null)));
+  }
+
+  private isLeadStory(index: number): boolean {
+    return index === 0 || index % 6 === 0;
+  }
+
+  private isCalendarSaved(exhId: string): boolean {
+    return this.calendarSavedIds.indexOf(exhId) >= 0;
+  }
+
+  @Builder
+  FilterChip(id: NewsPresentationFilter, label: string) {
+    Text(label)
+      .fontSize(13)
+      .fontWeight(this.store.presentationFilter === id ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.store.presentationFilter === id ? this.palette.onSeal : this.palette.ink)
+      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+      .borderRadius(HARMONY_RADII.filterCellVp)
+      .backgroundColor(this.store.presentationFilter === id ? this.palette.seal : this.palette.grouped)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        ArtVennHaptics.trigger('selection_tick');
+        this.store.setPresentationFilter(id);
+      })
+  }
+
+  @Builder
+  LeadCardView(item: ArticleSummary) {
+    Column({ space: 12 }) {
+      if (this.coverSrcOf(item).length > 0) {
+        Image(this.coverSrcOf(item))
+          .width('100%')
+          .aspectRatio(1.5)
+          .objectFit(ImageFit.Cover)
+          .borderRadius(14)
+          .backgroundColor(this.palette.mat)
+      } else if (this.qaShowcaseEnabled) {
+        ArtVennArtworkPlate({
+          itemId: item.id,
+          mediaId: this.coverMediaIdOf(item),
+          title: item.title,
+          subtitle: item.section ?? '',
           isDark: this.isDark,
-          onSelect: (id: string) => {
-            this.store.setPresentationFilter(id as NewsPresentationFilter);
-          }
+          allowQaShowcase: this.qaShowcaseEnabled
         })
+          .width('100%')
+          .aspectRatio(1.5)
+          .borderRadius(14)
+          .clip(true)
+      }
+
+      Row({ space: 8 }) {
+        Text(item.section ?? (item.presentation === 'academic' ? '研究专论' : '近闻要览'))
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.seal)
+        if (item.issue !== null) {
+          Text(`· ${item.issue}`)
+            .fontSize(12)
+            .fontColor(this.palette.inkThird)
+        }
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 12 })
+
+      Text(item.title)
+        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+        .fontSize(24)
+        .lineHeight(32)
+        .fontColor(this.palette.ink)
+        .width('100%')
+
+      if (item.summary !== null && item.summary.length > 0) {
+        Text(item.summary)
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(16)
+          .lineHeight(24)
+          .fontColor(this.palette.inkSecond)
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+
+      Text(`${item.byline} · ${item.publishedAt.slice(0, 10)}`)
+        .fontSize(12)
+        .fontColor(this.palette.inkThird)
+        .width('100%')
+    }
+    .width('100%')
+    .padding(16)
+    .borderRadius(HDS_CARD_RADIUS_VP)
+    .backgroundColor(this.palette.raised)
+    .border({ width: 0.5, color: this.palette.borderRule })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      this.onOpenArticle(item.id);
+    })
+  }
+
+  @Builder
+  ExhibitionShelfSection() {
+    Column({ space: 10 }) {
+      Row() {
+        Text('近期展览')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(18)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+        Text('横滑查看展期')
+          .fontSize(12)
+          .fontColor(this.palette.inkThird)
+      }
+      .width('100%')
+
+      Scroll() {
+        Row({ space: 12 }) {
+          ForEach(CURATED_EXHIBITIONS.slice(), (exh: ExhibitionHighlight) => {
+            Column({ space: 8 }) {
+              ArtVennArtworkPlate({
+                itemId: exh.id,
+                mediaId: exh.id,
+                title: exh.title,
+                subtitle: exh.venue,
+                isDark: this.isDark,
+                allowQaShowcase: true
+              })
+                .width('100%')
+                .aspectRatio(1.6)
+                .borderRadius(12)
+                .clip(true)
+
+              Text(exh.stageEyebrow)
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.seal)
+                .width('100%')
+
+              Text(exh.title)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(19)
+                .lineHeight(26)
+                .fontColor(this.palette.ink)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+
+              Text(exh.venue)
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+
+              Text(exh.dateSpan)
+                .fontSize(12)
+                .fontColor(this.palette.inkThird)
+                .maxLines(1)
+                .width('100%')
+            }
+            .width(288)
+            .padding(14)
+            .borderRadius(18)
+            .backgroundColor(this.palette.raised)
+            .border({ width: 0.5, color: this.palette.borderRule })
+            .alignItems(HorizontalAlign.Start)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+            .onClick(() => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.selectedExhibition = exh;
+              this.exhibitionSheetOpen = true;
+            })
+          }, (exh: ExhibitionHighlight) => exh.id)
+        }
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ top: 4, bottom: 4 })
+  }
+
+  @Builder
+  StoryCardView(item: ArticleSummary) {
+    Row({ space: 14 }) {
+      Column({ space: 6 }) {
+        Text(item.section ?? (item.presentation === 'academic' ? '研究' : '资讯'))
+          .fontSize(11)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.seal)
+
+        Text(item.title)
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(18)
+          .lineHeight(25)
+          .fontColor(this.palette.ink)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        if (item.summary !== null && item.summary.length > 0) {
+          Text(item.summary)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(14)
+            .lineHeight(20)
+            .fontColor(this.palette.inkSecond)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+
+        Text(`${item.byline} · ${item.publishedAt.slice(0, 10)}`)
+          .fontSize(12)
+          .fontColor(this.palette.inkThird)
+          .width('100%')
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      // Right 108×108vp 12vp-radius square thumbnail
+      if (this.hasCover(item)) {
+        Stack() {
+          if (this.coverSrcOf(item).length > 0) {
+            Image(this.coverSrcOf(item))
+              .width(108)
+              .height(108)
+              .objectFit(ImageFit.Cover)
+              .backgroundColor(this.palette.mat)
+          } else {
+            ArtVennArtworkPlate({
+              itemId: item.id,
+              mediaId: this.coverMediaIdOf(item),
+              title: item.title,
+              subtitle: item.section ?? '',
+              isDark: this.isDark,
+              allowQaShowcase: this.qaShowcaseEnabled
+            })
+              .width(108)
+              .height(108)
+          }
+        }
+        .width(108)
+        .height(108)
+        .borderRadius(12)
+        .clip(true)
+      }
+    }
+    .width('100%')
+    .padding(16)
+    .borderRadius(HDS_CARD_RADIUS_VP)
+    .backgroundColor(this.palette.raised)
+    .border({ width: 0.5, color: this.palette.borderRule })
+    .alignItems(VerticalAlign.Center)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      this.onOpenArticle(item.id);
+    })
+  }
+
+  @Builder
+  ExhibitionFactsSheet() {
+    Column({ space: 16 }) {
+      if (this.selectedExhibition !== undefined) {
+        Text(this.selectedExhibition.stageEyebrow)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.seal)
+          .width('100%')
+
+        Text(this.selectedExhibition.title)
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(22)
+          .lineHeight(30)
+          .fontColor(this.palette.ink)
+          .width('100%')
+
+        Column({ space: 12 }) {
+          Row() {
+            Text('展期').fontSize(13).fontColor(this.palette.inkThird).width(72)
+            Text(this.selectedExhibition.dateSpan).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+          }.width('100%')
+          Divider().color(this.palette.borderRule)
+          Row() {
+            Text('地点').fontSize(13).fontColor(this.palette.inkThird).width(72)
+            Text(this.selectedExhibition.venue).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+          }.width('100%')
+          Divider().color(this.palette.borderRule)
+          Row() {
+            Text('开放时间').fontSize(13).fontColor(this.palette.inkThird).width(72)
+            Text(this.selectedExhibition.hours).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+          }.width('100%')
+          Divider().color(this.palette.borderRule)
+          Row() {
+            Text('票务').fontSize(13).fontColor(this.palette.inkThird).width(72)
+            Text(this.selectedExhibition.ticket).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+          }.width('100%')
+        }
+        .width('100%')
+        .padding(16)
+        .borderRadius(18)
+        .backgroundColor(this.palette.raised)
+
+        Row({ space: 10 }) {
+          Button(this.isCalendarSaved(this.selectedExhibition.id) ? '已加入看展提醒' : '加入日历提醒')
+            .type(ButtonType.Capsule)
+            .backgroundColor(this.isCalendarSaved(this.selectedExhibition.id) ? this.palette.grouped : this.palette.seal)
+            .fontColor(this.isCalendarSaved(this.selectedExhibition.id) ? this.palette.inkSecond : this.palette.onSeal)
+            .height(44)
+            .layoutWeight(1)
+            .onClick(() => {
+              if (this.selectedExhibition !== undefined && !this.isCalendarSaved(this.selectedExhibition.id)) {
+                ArtVennHaptics.trigger('success');
+                const next = this.calendarSavedIds.slice();
+                next.push(this.selectedExhibition.id);
+                this.calendarSavedIds = next;
+              }
+            })
+
+          if (this.store.articles.length > 0) {
+            Button('阅读相关报道')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.grouped)
+              .fontColor(this.palette.ink)
+              .height(44)
+              .layoutWeight(1)
+              .onClick(() => {
+                this.exhibitionSheetOpen = false;
+                this.onOpenArticle(this.store.articles[0].id);
+              })
+          }
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 12, bottom: 32 })
+    .backgroundColor(this.palette.paper)
+  }
+
+  build() {
+    Column() {
+      Row({ space: 8 }) {
+        this.FilterChip('all', '全部')
+        this.FilterChip('news', '资讯')
+        this.FilterChip('academic', '研究')
+      }
+      .width('100%')
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 10 })
 
       if (this.store.articlesLoading && this.store.articles.length === 0) {
         Column({ space: 10 }) {
           LoadingProgress().width(26).height(26).color(this.palette.seal)
-          Text('正在载入近闻…').fontSize(14).fontColor(this.palette.inkThird)
+          Text('正在载入资讯…').fontSize(14).fontColor(this.palette.inkThird)
         }
         .width('100%')
         .layoutWeight(1)
@@ -91,7 +472,7 @@ export struct NewsArticlesListView {
         Column() {
           HdsEmptyStateView({
             symbol: $r('sys.symbol.exclamationmark_circle'),
-            headline: '近闻暂不可用',
+            headline: '资讯暂不可用',
             body: this.store.articlesError,
             primaryActionLabel: '重试',
             secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
@@ -114,8 +495,8 @@ export struct NewsArticlesListView {
         Column() {
           HdsEmptyStateView({
             symbol: $r('sys.symbol.doc_plaintext'),
-            headline: '暂无已发布的文章',
-            body: '编辑部审核发布后的近闻与研究专论将呈现在此。',
+            headline: '暂无已发布的资讯',
+            body: '编辑部审核发布后的资讯与研究专论将呈现在此。',
             isDark: this.isDark
           })
         }
@@ -124,91 +505,22 @@ export struct NewsArticlesListView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List({ space: 14 }) {
-          ForEach(this.store.articles.slice(), (item: ArticleSummary) => {
+        List({ space: 16 }) {
+          ForEach(this.store.articles.slice(), (item: ArticleSummary, idx: number) => {
             ListItem() {
-              Column({ space: 10 }) {
-                if (this.coverSrcOf(item).length > 0) {
-                  Image(this.coverSrcOf(item))
-                    .width('100%')
-                    .aspectRatio(16 / 10)
-                    .objectFit(ImageFit.Cover)
-                    .borderRadius(HDS_INNER_RADIUS_VP)
-                    .backgroundColor(this.palette.mat)
-                } else if (this.qaShowcaseEnabled && (item.cover !== null || (item.managedCover !== undefined && item.managedCover !== null))) {
-                  Column() {
-                    ArtVennArtworkPlate({
-                      itemId: item.id,
-                      mediaId: this.coverMediaIdOf(item),
-                      title: item.title,
-                      subtitle: item.section ?? '',
-                      isDark: this.isDark,
-                      allowQaShowcase: this.qaShowcaseEnabled
-                    })
-                  }
-                  .width('100%')
-                  .aspectRatio(16 / 10)
-                  .borderRadius(HDS_INNER_RADIUS_VP)
-                  .clip(true)
+              Column({ space: 16 }) {
+                if (this.isLeadStory(idx)) {
+                  this.LeadCardView(item)
+                } else {
+                  this.StoryCardView(item)
                 }
 
-                Row({ space: 8 }) {
-                  Text(item.presentation === 'academic' ? '研究' : '近闻')
-                    .fontSize(11)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.seal)
-                    .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                    .borderRadius(HARMONY_RADII.sealStampVp)
-                    .backgroundColor(this.palette.sealWash)
-                  if (item.section !== null) {
-                    Text(item.section).fontSize(12).fontColor(this.palette.inkThird)
-                  }
-                  if (item.issue !== null) {
-                    Text(item.issue).fontSize(12).fontColor(this.palette.inkThird)
-                  }
+                // Directly below Card 0 sits the horizontal ExhibitionShelf (`展览`)
+                if (idx === 0 && this.store.presentationFilter !== 'academic') {
+                  this.ExhibitionShelfSection()
                 }
-                .width('100%')
-
-                Text(item.title)
-                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(HARMONY_TYPOGRAPHY.feedTitleFp)
-                  .lineHeight(32)
-                  .fontColor(this.palette.ink)
-                  .width('100%')
-
-                if (item.summary !== null) {
-                  Text(item.summary)
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(HARMONY_TYPOGRAPHY.feedExcerptFp)
-                    .lineHeight(24)
-                    .fontColor(this.palette.inkSecond)
-                    .maxLines(3)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .width('100%')
-                }
-
-                Row() {
-                  Text(`${item.byline} · ${item.publishedAt.slice(0, 10)}`)
-                    .fontSize(12)
-                    .fontColor(this.palette.inkThird)
-                    .layoutWeight(1)
-                  SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(13)
-                    .fontColor([this.palette.inkThird])
-                }
-                .width('100%')
               }
               .width('100%')
-              .padding(16)
-              .borderRadius(HDS_CARD_RADIUS_VP)
-              .backgroundColor(this.palette.raised)
-              .border({ width: 0.5, color: this.palette.borderRule })
-              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
-              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-              .onClick(() => {
-                ArtVennHaptics.trigger('selection_tick');
-                this.onOpenArticle(item.id);
-              })
             }
           }, (item: ArticleSummary) => `art_${item.id}`)
 
@@ -217,7 +529,7 @@ export struct NewsArticlesListView {
               Row() {
                 Button(this.store.articlesLoading ? '载入中…' : '继续加载')
                   .type(ButtonType.Capsule)
-                  .backgroundColor(this.palette.slot)
+                  .backgroundColor(this.palette.grouped)
                   .fontColor(this.palette.ink)
                   .height(40)
                   .enabled(!this.store.articlesLoading)
@@ -244,11 +556,23 @@ export struct NewsArticlesListView {
     }
     .width('100%')
     .height('100%')
+    .bindSheet($$this.exhibitionSheetOpen, this.ExhibitionFactsSheet(), {
+      height: SheetSize.MEDIUM,
+      dragBar: true,
+      title: { title: '展讯档案' },
+      backgroundColor: this.palette.paper,
+      onDisappear: () => {
+        this.exhibitionSheetOpen = false;
+      }
+    })
   }
 }
 
 /**
- * Pure HarmonyOS 6 HDS `专题` published collections list.
+ * Pure HarmonyOS 6 HDS `近闻 › 专题` Journal / Book-Cover `PaperCard`s (Section G.4 / ArtVenn v0.3):
+ * - Left book-proportioned cover (`118×164vp` on latest Card 0 with `22fp` Song title & 4-line abstract;
+ *   `94×130vp` on others with `19fp` Song title & 2-line abstract; `8vp` radius + subtle book-edge border).
+ * - Right literary column: seal-red `栏目 · 期号` eyebrow, Song title, abstract, and member count.
  */
 @ComponentV2
 export struct CollectionsListView {
@@ -262,6 +586,41 @@ export struct CollectionsListView {
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Builder
+  BookCoverView(col: ArticleCollectionSummary, widthVp: number, heightVp: number) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (col.cover !== null && this.resolveMediaUrl(col.cover.src).length > 0) {
+        Image(this.resolveMediaUrl(col.cover.src))
+          .width(widthVp)
+          .height(heightVp)
+          .objectFit(ImageFit.Cover)
+          .backgroundColor(this.palette.mat)
+      } else {
+        ArtVennArtworkPlate({
+          itemId: col.id,
+          mediaId: col.cover?.id ?? col.id,
+          title: col.title,
+          subtitle: col.category ?? '专题',
+          isDark: this.isDark,
+          allowQaShowcase: true
+        })
+          .width(widthVp)
+          .height(heightVp)
+      }
+
+      // Book-binding subtle spine line on left edge
+      Column()
+        .width(4)
+        .height(heightVp)
+        .backgroundColor('#22000000')
+    }
+    .width(widthVp)
+    .height(heightVp)
+    .borderRadius(8)
+    .clip(true)
+    .border({ width: 0.6, color: this.palette.borderRule })
   }
 
   build() {
@@ -311,76 +670,63 @@ export struct CollectionsListView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List({ space: 14 }) {
-          ForEach(this.store.collections.slice(), (col: ArticleCollectionSummary) => {
+        List({ space: 16 }) {
+          ForEach(this.store.collections.slice(), (col: ArticleCollectionSummary, idx: number) => {
             ListItem() {
-              Column({ space: 10 }) {
-                if (col.cover !== null && this.resolveMediaUrl(col.cover.src).length > 0) {
-                  Image(this.resolveMediaUrl(col.cover.src))
+              Row({ space: 16 }) {
+                this.BookCoverView(col, idx === 0 ? 118 : 94, idx === 0 ? 164 : 130)
+
+                Column({ space: 8 }) {
+                  Text(
+                    [col.category ?? '专题汇编', col.issue ?? '']
+                      .filter((s: string) => s.length > 0)
+                      .join(' · ')
+                  )
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.seal)
                     .width('100%')
-                    .aspectRatio(16 / 9)
-                    .objectFit(ImageFit.Cover)
-                    .borderRadius(HDS_INNER_RADIUS_VP)
-                    .backgroundColor(this.palette.mat)
-                } else if (this.qaShowcaseEnabled && col.cover !== null) {
-                  Column() {
-                    ArtVennArtworkPlate({
-                      itemId: col.id,
-                      mediaId: col.cover.id,
-                      title: col.title,
-                      subtitle: col.category ?? '',
-                      isDark: this.isDark,
-                      allowQaShowcase: this.qaShowcaseEnabled
-                    })
-                  }
-                  .width('100%')
-                  .aspectRatio(16 / 9)
-                  .borderRadius(HDS_INNER_RADIUS_VP)
-                  .clip(true)
-                }
 
-                Row({ space: 8 }) {
-                  if (col.category !== null) {
-                    Text(col.category)
-                      .fontSize(11)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.seal)
-                      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                      .borderRadius(HARMONY_RADII.sealStampVp)
-                      .backgroundColor(this.palette.sealWash)
-                  }
-                  if (col.issue !== null) {
-                    Text(col.issue).fontSize(12).fontColor(this.palette.inkThird)
-                  }
-                  Blank()
-                  Text(`${col.memberTotal} 篇目`).fontSize(12).fontColor(this.palette.inkThird)
-                }
-                .width('100%')
-
-                Text(col.title)
-                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(HARMONY_TYPOGRAPHY.feedTitleFp)
-                  .lineHeight(32)
-                  .fontColor(this.palette.ink)
-                  .width('100%')
-
-                if (col.summary !== null) {
-                  Text(col.summary)
+                  Text(col.title)
                     .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(HARMONY_TYPOGRAPHY.feedExcerptFp)
-                    .lineHeight(24)
-                    .fontColor(this.palette.inkSecond)
-                    .maxLines(3)
+                    .fontSize(idx === 0 ? 22 : 19)
+                    .lineHeight(idx === 0 ? 30 : 26)
+                    .fontColor(this.palette.ink)
+                    .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .width('100%')
+
+                  if (col.summary !== null && col.summary.length > 0) {
+                    Text(col.summary)
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(14)
+                      .lineHeight(21)
+                      .fontColor(this.palette.inkSecond)
+                      .maxLines(idx === 0 ? 4 : 2)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  }
+
+                  Row() {
+                    Text(`收录 ${col.memberTotal} 篇目`)
+                      .fontSize(12)
+                      .fontColor(this.palette.inkThird)
+                      .layoutWeight(1)
+                    Text('展读 ›')
+                      .fontSize(12)
+                      .fontColor(this.palette.seal)
+                  }
+                  .width('100%')
                 }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
               }
               .width('100%')
               .padding(16)
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(this.palette.raised)
               .border({ width: 0.5, color: this.palette.borderRule })
-              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+              .alignItems(VerticalAlign.Top)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
@@ -394,7 +740,7 @@ export struct CollectionsListView {
               Row() {
                 Button(this.store.collectionsLoading ? '载入中…' : '继续加载')
                   .type(ButtonType.Capsule)
-                  .backgroundColor(this.palette.slot)
+                  .backgroundColor(this.palette.grouped)
                   .fontColor(this.palette.ink)
                   .height(40)
                   .enabled(!this.store.collectionsLoading)

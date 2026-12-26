@@ -1,6 +1,7 @@
 import {
   ArtVennFontRegistry,
   ArtVennHaptics,
+  ArtVennWoodenPlaque,
   HARMONY_RADII,
   HARMONY_SPACING,
   HarmonyPalette,
@@ -10,85 +11,177 @@ import { buildXuanSampleBitmap, PROFILE_TONE_OPTIONS, ProfileToneOption } from '
 import { AvatarEditorStore } from '../state/AvatarEditorStore';
 
 /**
- * Full native Avatar Editor (HM09):
- * - 1:1 circular crop reticle over interactive zoom/pan/rotate stage.
- * - Fine straighten (-45°..+45°), exposure, contrast, and 4 calligraphic tones.
- * - Exports sanitized 512px PNG with resumable background save status.
+ * Full native Avatar Cropper (`AvatarCropper` — Section G.2 / HM09):
+ * - 1:1 circular crop reticle over interactive 1-finger pan + 2-finger pinch stage on `Color.mat`.
+ * - Live Multi-Size `AvatarFoot` Preview (`72vp` profile + nickname/`斋号` wooden plaque,
+ *   `36vp` colophon/feed avatar, and `22vp` inline avatar) updating in real time while framing!
+ * - Fine straighten (`-45°..+45°`), exposure, contrast, and 4 calligraphic paper/ink tones.
+ * - Exports sanitized `512px` PNG with resumable background save status.
  */
 @ComponentV2
 export struct AvatarEditorSheet {
   @Param @Require store: AvatarEditorStore;
+  @Param previewDisplayName: string = '书友';
+  @Param previewStudioName: string = '清远斋';
   @Param isDark: boolean = false;
   @Param qaShowcaseEnabled: boolean = false;
   @Param onPickPhoto: () => void = () => {};
   @Param onSaved: () => void = () => {};
 
   private pinchStartZoom: number = 1.0;
+  private panStartX: number = 0;
+  private panStartY: number = 0;
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
   }
 
+  @Builder
+  MiniAvatarCircle(sizeVp: number) {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.store.sourceUri.length > 0 && !this.store.sourceUri.startsWith('memory://')) {
+        Image(this.store.sourceUri)
+          .width(sizeVp)
+          .height(sizeVp)
+          .objectFit(ImageFit.Cover)
+          .scale({ x: this.store.zoom, y: this.store.zoom })
+          .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
+          .translate({
+            x: this.store.panX * (sizeVp * 0.32),
+            y: this.store.panY * (sizeVp * 0.32)
+          })
+      } else {
+        Text(this.previewDisplayName.slice(0, 1))
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(Math.max(10, Math.round(sizeVp * 0.42)))
+          .fontColor(this.palette.ink)
+          .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
+      }
+    }
+    .width(sizeVp)
+    .height(sizeVp)
+    .borderRadius(sizeVp / 2)
+    .clip(true)
+    .backgroundColor(this.palette.slot)
+    .border({ width: 0.6, color: this.palette.borderRule })
+  }
+
   build() {
     Scroll() {
-      Column({ space: 18 }) {
-        // 1:1 Circular Crop Preview Stage on Mat Ground
+      Column({ space: 16 }) {
+        // 1:1 Circular Crop Preview Stage on Mat Ground (interactive pan + pinch)
         Stack({ alignContent: Alignment.Center }) {
-          if (this.store.sourceUri.length > 0 && !this.store.sourceUri.startsWith('memory://')) {
-            Image(this.store.sourceUri)
-              .width(240)
-              .height(240)
-              .objectFit(ImageFit.Cover)
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.store.sourceUri.length > 0 && !this.store.sourceUri.startsWith('memory://')) {
+              Image(this.store.sourceUri)
+                .width(232)
+                .height(232)
+                .objectFit(ImageFit.Cover)
+                .scale({ x: this.store.zoom, y: this.store.zoom })
+                .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
+                .translate({ x: this.store.panX * 76, y: this.store.panY * 76 })
+            } else {
+              Column({ space: 6 }) {
+                Text('由于艺 · 印像')
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(20)
+                  .fontColor(this.palette.inkSecond)
+                Text(`${this.store.zoom.toFixed(1)}× · ${this.store.rotationQuarterTurns * 90 + Math.round(this.store.fineAngleDeg)}°`)
+                  .fontSize(12)
+                  .fontColor(this.palette.inkThird)
+              }
+              .width(232)
+              .height(232)
+              .justifyContent(FlexAlign.Center)
+              .backgroundColor(this.palette.grouped)
               .scale({ x: this.store.zoom, y: this.store.zoom })
               .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
-              .translate({ x: this.store.panX * 80, y: this.store.panY * 80 })
-              .borderRadius(120)
-          } else {
-            Column({ space: 6 }) {
-              Text('由于艺 · 印像')
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(20)
-                .fontColor(this.palette.inkSecond)
-              Text(`${this.store.zoom.toFixed(1)}× · ${this.store.rotationQuarterTurns * 90 + Math.round(this.store.fineAngleDeg)}°`)
-                .fontSize(12)
-                .fontColor(this.palette.inkThird)
+              .translate({ x: this.store.panX * 48, y: this.store.panY * 48 })
             }
-            .width(240)
-            .height(240)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(this.palette.grouped)
-            .borderRadius(120)
           }
+          .width(232)
+          .height(232)
+          .borderRadius(116)
+          .clip(true)
 
           // Crisp 1:1 circular crop reticle ring
           Row()
-            .width(240)
-            .height(240)
-            .borderRadius(120)
-            .border({ width: 1.4, color: this.palette.seal })
+            .width(232)
+            .height(232)
+            .borderRadius(116)
+            .border({ width: 1.5, color: this.palette.seal })
             .hitTestBehavior(HitTestMode.None)
         }
         .width('100%')
-        .height(268)
+        .height(254)
+        .borderRadius(16)
         .backgroundColor(this.palette.mat)
         .gesture(
-          PinchGesture()
-            .onActionStart(() => {
-              this.pinchStartZoom = this.store.zoom;
-            })
-            .onActionUpdate((e: GestureEvent) => {
-              this.store.setZoom(this.pinchStartZoom * e.scale);
-            })
+          GestureGroup(
+            GestureMode.Parallel,
+            PanGesture({ distance: 4 })
+              .onActionStart(() => {
+                this.panStartX = this.store.panX;
+                this.panStartY = this.store.panY;
+              })
+              .onActionUpdate((e: GestureEvent) => {
+                this.store.setPan(
+                  this.panStartX + e.offsetX / 110.0,
+                  this.panStartY + e.offsetY / 110.0
+                );
+              }),
+            PinchGesture()
+              .onActionStart(() => {
+                this.pinchStartZoom = this.store.zoom;
+              })
+              .onActionUpdate((e: GestureEvent) => {
+                this.store.setZoom(this.pinchStartZoom * e.scale);
+              })
+          )
         )
 
+        // Live Multi-Size `AvatarFoot` Preview (`72vp` profile + `36vp` colophon + `22vp` inline)
+        Row({ space: 14 }) {
+          this.MiniAvatarCircle(64)
+
+          Column({ space: 5 }) {
+            Row({ space: 6 }) {
+              Text(this.previewDisplayName)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(17)
+                .fontColor(this.palette.ink)
+              if (this.previewStudioName.length > 0) {
+                ArtVennWoodenPlaque({ studioName: this.previewStudioName })
+              }
+            }
+            Text('72 · 36 · 22 多尺寸实景预览')
+              .fontSize(11)
+              .fontColor(this.palette.inkThird)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Row({ space: 10 }) {
+            this.MiniAvatarCircle(36)
+            this.MiniAvatarCircle(22)
+          }
+          .alignItems(VerticalAlign.Bottom)
+        }
+        .width('100%')
+        .padding(12)
+        .borderRadius(16)
+        .backgroundColor(this.palette.raised)
+        .border({ width: 0.5, color: this.palette.borderRule })
+
         // Photo Picker & Quick Transform Actions
-        Row({ space: 10 }) {
-          Button('选择相册照片')
+        Row({ space: 8 }) {
+          Button('选择照片')
             .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.slot)
+            .backgroundColor(this.palette.grouped)
             .fontColor(this.palette.ink)
-            .height(38)
+            .fontSize(13)
+            .height(36)
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
               this.onPickPhoto();
@@ -99,7 +192,8 @@ export struct AvatarEditorSheet {
               .type(ButtonType.Capsule)
               .backgroundColor(this.palette.sealWash)
               .fontColor(this.palette.seal)
-              .height(38)
+              .fontSize(13)
+              .height(36)
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
                 this.store.selectSourceBitmap(buildXuanSampleBitmap(512, 512));
@@ -108,9 +202,10 @@ export struct AvatarEditorSheet {
 
           Button('旋转 90°')
             .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.slot)
+            .backgroundColor(this.palette.grouped)
             .fontColor(this.palette.ink)
-            .height(38)
+            .fontSize(13)
+            .height(36)
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
               this.store.rotate90();
@@ -118,9 +213,10 @@ export struct AvatarEditorSheet {
 
           Button('复原')
             .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.slot)
+            .backgroundColor(this.palette.grouped)
             .fontColor(this.palette.inkSecond)
-            .height(38)
+            .fontSize(13)
+            .height(36)
             .onClick(() => {
               this.store.resetAdjustments();
             })
@@ -128,9 +224,9 @@ export struct AvatarEditorSheet {
         .width('100%')
 
         // Zoom, Fine Straighten, Exposure, Contrast Sliders
-        Column({ space: 12 }) {
+        Column({ space: 10 }) {
           Row() {
-            Text('缩放').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+            Text('取景').fontSize(13).fontColor(this.palette.inkSecond).width(44)
             Slider({ value: this.store.zoom, min: 1.0, max: 4.0, step: 0.05 })
               .selectedColor(this.palette.seal)
               .layoutWeight(1)
@@ -142,7 +238,7 @@ export struct AvatarEditorSheet {
           .width('100%')
 
           Row() {
-            Text('拉直').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+            Text('校正').fontSize(13).fontColor(this.palette.inkSecond).width(44)
             Slider({ value: this.store.fineAngleDeg, min: -45, max: 45, step: 1 })
               .selectedColor(this.palette.seal)
               .layoutWeight(1)
@@ -154,7 +250,7 @@ export struct AvatarEditorSheet {
           .width('100%')
 
           Row() {
-            Text('明暗').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+            Text('光线').fontSize(13).fontColor(this.palette.inkSecond).width(44)
             Slider({ value: this.store.exposure, min: -1.0, max: 1.0, step: 0.05 })
               .selectedColor(this.palette.seal)
               .layoutWeight(1)
@@ -180,18 +276,15 @@ export struct AvatarEditorSheet {
         .width('100%')
 
         // Calligraphic Tone Presets
-        Row({ space: 10 }) {
+        Row({ space: 8 }) {
           ForEach(PROFILE_TONE_OPTIONS, (opt: ProfileToneOption) => {
             Text(opt.label)
               .fontSize(13)
-              .fontColor(this.store.tonePreset === opt.id ? this.palette.seal : this.palette.inkSecond)
-              .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+              .fontWeight(this.store.tonePreset === opt.id ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.store.tonePreset === opt.id ? this.palette.onSeal : this.palette.inkSecond)
+              .padding({ left: 13, right: 13, top: 7, bottom: 7 })
               .borderRadius(HARMONY_RADII.filterCellVp)
-              .backgroundColor(this.store.tonePreset === opt.id ? this.palette.sealWash : this.palette.grouped)
-              .border({
-                width: 0.7,
-                color: this.store.tonePreset === opt.id ? this.palette.seal : this.palette.borderRule
-              })
+              .backgroundColor(this.store.tonePreset === opt.id ? this.palette.seal : this.palette.grouped)
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
                 this.store.tonePreset = opt.id;
@@ -211,11 +304,13 @@ export struct AvatarEditorSheet {
             ? '继续保存头像'
             : this.store.savePhase === 'uploading' || this.store.savePhase === 'applying'
               ? '正在保存…'
-              : '导出 512px 洁净头像并保存'
+              : '保存头像'
         )
           .type(ButtonType.Capsule)
           .backgroundColor(this.palette.seal)
           .fontColor(this.palette.onSeal)
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
           .width('100%')
           .height(46)
           .onClick(async () => {

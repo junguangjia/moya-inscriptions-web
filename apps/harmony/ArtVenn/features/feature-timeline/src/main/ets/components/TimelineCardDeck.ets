@@ -4,9 +4,7 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
-  HARMONY_TYPOGRAPHY,
   HDS_CARD_RADIUS_VP,
-  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
@@ -22,18 +20,28 @@ import {
 } from '../model/TimelineDynastyModel';
 import { TimelineStore } from '../state/TimelineStore';
 
-/** Mounted fan card rotation angle per HarmonyOS H5 design matrix (9 degrees). */
+/** Mounted fan card rotation angle per ArtVenn Timeline EntryDeck matrix (9 degrees). */
 export const TIMELINE_DECK_FAN_DEGREES: number = 9;
 
+interface PhysicalDeckSlide {
+  readonly visualIndex: number;
+  readonly logicalEntryIndex: number;
+  readonly entry: TimelineEntry;
+}
+
 /**
- * Pure HarmonyOS 6 HDS veiled 9-degree mounted fan card deck:
- * - Preserves dimmed & blurred Timeline context behind the veil.
- * - Rounded 20 vp mounted scroll cards with `SymbolGlyph` controls and spring scrolling.
- * - Renders `ArtVennArtworkPlate` when a QA/offline media entry has no remote URL.
+ * Frosted-paper `装裱` (`Mount`) Entry Card Deck (`EntryDeck` — Section F.4 / ArtVenn v0.3):
+ * - Translucent frosted Xuan-paper overlay (`backdropBlur(22)`) keeping Timeline context underneath.
+ * - Ordered **RTL in 书法模式** (physical reversed-index `Swiper`, 1 card per flick + `.selection` haptic)
+ *   and LTR in 正常模式, with interactive `-9°` 3D tilt on off-center neighbors.
+ * - Each `Mount` is a `22vp` `Color.raised` card (`20vp` mat border) framing a **`3:4` inner window**
+ *   (`8vp` corner radius) showing 100% uncropped `WholeWork` + 1-line Song caption + community posts.
+ * - Footer: monospaced `"1 / N"` counter + prominent seal-red `+ 发布` capsule.
  */
 @ComponentV2
 export struct TimelineCardDeck {
   @Param @Require store: TimelineStore;
+  @Param calligraphyMode: boolean = true;
   @Param isDark: boolean = false;
   @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
@@ -41,264 +49,224 @@ export struct TimelineCardDeck {
   @Param onOpenWork: (workId: string, titleHint: string) => void = () => {};
   @Param onPostToTimelineEntry: (entryId: string, entryTitle: string) => void = () => {};
 
-  @Local private dragOffsetX: number = 0;
+  private readonly deckSwiperController: SwiperController = new SwiperController();
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
   }
 
-  private prevEntry(): TimelineEntry | undefined {
-    return this.store.deckIndex > 0 ? this.store.deckEntries[this.store.deckIndex - 1] : undefined;
-  }
-
-  private nextEntry(): TimelineEntry | undefined {
-    return this.store.deckIndex + 1 < this.store.deckEntries.length
-      ? this.store.deckEntries[this.store.deckIndex + 1]
-      : undefined;
-  }
-
-  private goPrev(): void {
-    if (this.store.deckIndex > 0) {
-      ArtVennHaptics.trigger('selection_tick');
-      this.store.selectDeckIndex(this.store.deckIndex - 1);
-    }
-  }
-
-  private goNext(): void {
-    if (this.store.deckIndex + 1 < this.store.deckEntries.length) {
-      ArtVennHaptics.trigger('selection_tick');
-      this.store.selectDeckIndex(this.store.deckIndex + 1);
-    }
-  }
-
-  private cardMediaRatio(entry: TimelineEntry): number {
-    if (entry.media === null) {
-      return 268 / 179;
-    }
-    return entry.media.height > entry.media.width ? (268 / 357) : (268 / 179);
-  }
-
-  @Builder
-  BackFanCard(entry: TimelineEntry, angle: number, shiftX: number) {
-    Column({ space: 8 }) {
-      Text(entry.title)
-        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(17)
-        .fontColor(this.palette.inkSecond)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      if (timelineEntryDateText(entry) !== null) {
-        Text(timelineEntryDateText(entry)!)
-          .fontSize(12)
-          .fontColor(this.palette.inkThird)
+  /**
+   * In 书法模式, places entries in reversed physical order so Card 0 stands at the rightmost end
+   * and flicking right-to-left advances chronologically through time!
+   */
+  @Computed
+  get physicalSlides(): PhysicalDeckSlide[] {
+    const total = this.store.deckEntries.length;
+    const slides: PhysicalDeckSlide[] = [];
+    if (this.calligraphyMode) {
+      for (let v = 0; v < total; v++) {
+        const logical = total - 1 - v;
+        slides.push({
+          visualIndex: v,
+          logicalEntryIndex: logical,
+          entry: this.store.deckEntries[logical]
+        });
+      }
+    } else {
+      for (let v = 0; v < total; v++) {
+        slides.push({
+          visualIndex: v,
+          logicalEntryIndex: v,
+          entry: this.store.deckEntries[v]
+        });
       }
     }
-    .width('84%')
-    .height('68%')
-    .padding(18)
-    .borderRadius(HDS_CARD_RADIUS_VP)
-    .alignItems(HorizontalAlign.Start)
-    .backgroundColor(this.palette.grouped)
-    .border({ width: 0.7, color: this.palette.borderRule })
-    .opacity(0.62)
-    .scale({ x: 0.92, y: 0.92 })
-    .translate({ x: shiftX, y: 12 })
-    .rotate({ z: 1, angle: angle })
-    .animation({ duration: 260, curve: Curve.FastOutSlowIn })
+    return slides;
+  }
+
+  @Computed
+  get activeVisualIndex(): number {
+    const total = this.store.deckEntries.length;
+    if (total === 0) {
+      return 0;
+    }
+    return this.calligraphyMode
+      ? Math.max(0, total - 1 - this.store.deckIndex)
+      : this.store.deckIndex;
+  }
+
+  private headerMetaLine(entry: TimelineEntry): string {
+    const parts: string[] = [];
+    const when = timelineEntryDateText(entry);
+    if (when !== null && when.length > 0) {
+      parts.push(when);
+    }
+    if (entry.province !== null && entry.province.length > 0) {
+      parts.push(entry.province);
+    }
+    if (entry.holder !== null && entry.holder.length > 0) {
+      parts.push(entry.holder);
+    }
+    return parts.join(' · ');
+  }
+
+  private cardTiltAngle(slide: PhysicalDeckSlide): number {
+    const delta = slide.visualIndex - this.activeVisualIndex;
+    if (delta === 0) {
+      return 0;
+    }
+    return delta < 0 ? -TIMELINE_DECK_FAN_DEGREES : TIMELINE_DECK_FAN_DEGREES;
+  }
+
+  private cardScale(slide: PhysicalDeckSlide): number {
+    return slide.visualIndex === this.activeVisualIndex ? 1.0 : 0.93;
   }
 
   @Builder
-  ActiveMountedCard(entry: TimelineEntry) {
+  MountedEntryCard(slide: PhysicalDeckSlide) {
     Scroll() {
       Column({ space: 14 }) {
-        // Dynasty & dispute / multi tag line
-        Row({ space: 8 }) {
-          Text(timelineEraInfo(timelineEraOf(entry.chapter, entry.polity)).name)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(13)
-            .fontColor(this.palette.seal)
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .borderRadius(HARMONY_RADII.sealStampVp)
-            .border({ width: 0.7, color: this.palette.seal })
-
-          if (entry.disputed) {
-            Text('异说')
-              .fontSize(11)
-              .fontColor(this.palette.seal)
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(HARMONY_RADII.sealStampVp)
-              .backgroundColor(this.palette.sealWash)
-          } else if (entry.precision === 'multi') {
-            Text('多期')
-              .fontSize(11)
-              .fontColor(this.palette.inkSecond)
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(HARMONY_RADII.sealStampVp)
-              .backgroundColor(this.palette.slot)
-          }
-
-          Blank()
-          if (entry.polity !== null) {
-            Text(entry.polity).fontSize(12).fontColor(this.palette.inkThird)
-          }
-        }
-        .width('100%')
-
-        // Approved uncropped artwork frame on mat ground
-        if (entry.media !== null) {
-          if (this.resolveMediaUrl(entry.media.src).length > 0) {
-            Image(this.resolveMediaUrl(entry.media.src))
-              .width('100%')
-              .aspectRatio(this.cardMediaRatio(entry))
-              .objectFit(ImageFit.Contain)
-              .borderRadius(HDS_INNER_RADIUS_VP)
-              .backgroundColor(this.palette.mat)
-              .onClick(() => {
-                if (entry.catalogId !== null) {
-                  this.store.closeCardDeck();
-                  this.onOpenCatalog(entry.catalogId, entry.fullTitle);
-                }
-              })
-          } else {
-            Column() {
+        // 3:4 Inner Mounted Window (`装裱`) showing WholeWork or vertical EntryFacts slip
+        Stack({ alignContent: Alignment.Center }) {
+          if (slide.entry.media !== null) {
+            if (this.resolveMediaUrl(slide.entry.media.src).length > 0) {
+              Image(this.resolveMediaUrl(slide.entry.media.src))
+                .width('100%')
+                .height('100%')
+                .objectFit(ImageFit.Contain)
+                .backgroundColor(this.palette.mat)
+            } else {
               ArtVennArtworkPlate({
-                itemId: entry.catalogId ?? entry.id,
-                mediaId: entry.id,
-                title: entry.fullTitle,
-                subtitle: timelineEraInfo(timelineEraOf(entry.chapter, entry.polity)).name,
+                itemId: slide.entry.catalogId ?? slide.entry.id,
+                mediaId: slide.entry.id,
+                title: slide.entry.fullTitle,
+                subtitle: timelineEraInfo(timelineEraOf(slide.entry.chapter, slide.entry.polity)).name,
                 isDark: this.isDark,
                 allowQaShowcase: this.qaShowcaseEnabled
               })
+                .width('100%')
+                .height('100%')
             }
-            .width('100%')
-            .aspectRatio(this.cardMediaRatio(entry))
-            .borderRadius(HDS_INNER_RADIUS_VP)
-            .clip(true)
-            .onClick(() => {
-              if (entry.catalogId !== null) {
-                this.store.closeCardDeck();
-                this.onOpenCatalog(entry.catalogId, entry.fullTitle);
+          } else {
+            // Vertical Song EntryFacts slip when 0 images exist
+            Row({ space: 18 }) {
+              if (slide.entry.holder !== null) {
+                Text(slide.entry.holder)
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(14)
+                  .lineHeight(20)
+                  .fontColor(this.palette.inkThird)
+                  .width(20)
               }
-            })
-          }
-        }
-
-        // Full title & archive metadata
-        Column({ space: 6 }) {
-          Text(entry.fullTitle)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(HARMONY_TYPOGRAPHY.workTitleFp)
-            .fontColor(this.palette.ink)
-            .width('100%')
-
-          if (timelineEntryDateText(entry) !== null) {
-            Text(`年代：${timelineEntryDateText(entry)!}`)
-              .fontSize(13)
-              .fontColor(this.palette.inkSecond)
-              .width('100%')
-          }
-          if (entry.province !== null) {
-            Text(`地域：${entry.province}`)
-              .fontSize(13)
-              .fontColor(this.palette.inkSecond)
-              .width('100%')
-          }
-          if (entry.holder !== null) {
-            Text(`收藏 / 现存：${entry.holder}`)
-              .fontSize(13)
-              .fontColor(this.palette.inkSecond)
-              .width('100%')
+              if (timelineEntryDateText(slide.entry) !== null) {
+                Text(timelineEntryDateText(slide.entry)!)
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(15)
+                  .lineHeight(22)
+                  .fontColor(this.palette.inkSecond)
+                  .width(22)
+              }
+              Text(slide.entry.fullTitle)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(20)
+                .lineHeight(28)
+                .fontColor(this.palette.ink)
+                .width(28)
+            }
+            .padding(24)
+            .justifyContent(FlexAlign.Center)
           }
         }
         .width('100%')
-        .alignItems(HorizontalAlign.Start)
+        .aspectRatio(0.75)
+        .constraintSize({ maxHeight: 316 })
+        .borderRadius(8)
+        .clip(true)
+        .backgroundColor(this.palette.mat)
+        .onClick(() => {
+          if (slide.entry.catalogId !== null) {
+            ArtVennHaptics.trigger('selection_tick');
+            this.store.closeCardDeck();
+            this.onOpenCatalog(slide.entry.catalogId, slide.entry.fullTitle);
+          }
+        })
 
-        // Primary actions: Catalog archive & Post to timeline entry
-        Row({ space: 10 }) {
-          if (entry.catalogId !== null) {
-            Button('查看馆藏档案')
-              .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.seal)
-              .fontColor(this.palette.onSeal)
+        // 1-line 14fp Song caption beneath mounted window
+        Row({ space: 8 }) {
+          Text(`馆藏 · ${slide.entry.fullTitle}`)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(14)
+            .fontColor(this.palette.inkSecond)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+
+          if (slide.entry.catalogId !== null) {
+            Text('展卷 ›')
               .fontSize(13)
-              .height(40)
-              .layoutWeight(1)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.seal)
               .onClick(() => {
-                ArtVennHaptics.trigger('selection_tick');
-                const catId = entry.catalogId;
-                if (catId !== null) {
+                if (slide.entry.catalogId !== null) {
+                  ArtVennHaptics.trigger('selection_tick');
                   this.store.closeCardDeck();
-                  this.onOpenCatalog(catId, entry.fullTitle);
+                  this.onOpenCatalog(slide.entry.catalogId, slide.entry.fullTitle);
                 }
               })
           }
-
-          Button('发布到此节点')
-            .type(ButtonType.Capsule)
-            .backgroundColor(entry.catalogId !== null ? this.palette.sealWash : this.palette.seal)
-            .fontColor(entry.catalogId !== null ? this.palette.seal : this.palette.onSeal)
-            .fontSize(13)
-            .height(40)
-            .layoutWeight(1)
-            .onClick(() => {
-              ArtVennHaptics.trigger('selection_tick');
-              this.store.closeCardDeck();
-              this.onPostToTimelineEntry(entry.id, entry.title);
-            })
         }
         .width('100%')
 
-        // Entry posts list (`readTimelineEntryPosts`)
-        Column({ space: 10 }) {
-          Divider().color(this.palette.borderRule)
-          Row() {
-            Text(
-              timelinePostCountText(Math.max(this.store.deckPostsTotal, this.store.postCountFor(entry.id))) ?? '节点帖子'
-            )
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(16)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            if (this.store.deckPostsLoading) {
-              LoadingProgress().width(16).height(16).color(this.palette.seal)
-            }
-          }
-          .width('100%')
-
-          if (this.store.deckPostsError.length > 0) {
-            Row({ space: 8 }) {
-              Text(this.store.deckPostsError)
-                .fontSize(12)
-                .fontColor(this.palette.inkThird)
+        // Associated community posts on this timeline node
+        if (slide.logicalEntryIndex === this.store.deckIndex) {
+          Column({ space: 8 }) {
+            Divider().color(this.palette.borderRule)
+            Row() {
+              Text(
+                timelinePostCountText(Math.max(this.store.deckPostsTotal, this.store.postCountFor(slide.entry.id))) ?? '书友临习与考记'
+              )
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(15)
+                .fontColor(this.palette.ink)
                 .layoutWeight(1)
-              Text('重试')
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.seal)
-                .onClick(() => {
-                  this.store.loadDeckEntryPosts(entry.id, true);
-                })
+              if (this.store.deckPostsLoading) {
+                LoadingProgress().width(14).height(14).color(this.palette.seal)
+              }
             }
             .width('100%')
-          } else if (!this.store.deckPostsLoading && this.store.deckPosts.length === 0) {
-            Text('此节点暂未关联公开作品，可点击上方「发布到此节点」分享临习或考记。')
-              .fontSize(13)
-              .lineHeight(20)
-              .fontColor(this.palette.inkThird)
+
+            if (this.store.deckPostsError.length > 0) {
+              Row({ space: 8 }) {
+                Text(this.store.deckPostsError)
+                  .fontSize(12)
+                  .fontColor(this.palette.inkThird)
+                  .layoutWeight(1)
+                Text('重试')
+                  .fontSize(12)
+                  .fontColor(this.palette.seal)
+                  .onClick(() => {
+                    this.store.loadDeckEntryPosts(slide.entry.id, true);
+                  })
+              }
               .width('100%')
-          } else {
-            ForEach(this.store.deckPosts.slice(), (work: PublishedWorkItem) => {
-              Row({ space: 10 }) {
-                if (work.coverSrc !== undefined && this.resolveMediaUrl(work.coverSrc).length > 0) {
-                  Image(this.resolveMediaUrl(work.coverSrc))
-                    .width(56)
-                    .height(56)
-                    .borderRadius(10)
-                    .objectFit(ImageFit.Cover)
-                    .backgroundColor(this.palette.mat)
-                } else if (this.qaShowcaseEnabled && work.id.startsWith('qa-synthetic-')) {
-                  Column() {
+            } else if (!this.store.deckPostsLoading && this.store.deckPosts.length === 0) {
+              Text('此词条暂未关联书友帖子，点下方「+ 发布」可关联临习或考记。')
+                .fontSize(12)
+                .lineHeight(18)
+                .fontColor(this.palette.inkThird)
+                .width('100%')
+            } else {
+              ForEach(this.store.deckPosts.slice(), (work: PublishedWorkItem) => {
+                Row({ space: 10 }) {
+                  if (work.coverSrc !== undefined && this.resolveMediaUrl(work.coverSrc).length > 0) {
+                    Image(this.resolveMediaUrl(work.coverSrc))
+                      .width(44)
+                      .height(56)
+                      .borderRadius(6)
+                      .objectFit(ImageFit.Cover)
+                      .backgroundColor(this.palette.mat)
+                  } else if (this.qaShowcaseEnabled) {
                     ArtVennArtworkPlate({
                       itemId: work.id,
                       mediaId: work.coverMediaId ?? '',
@@ -307,173 +275,228 @@ export struct TimelineCardDeck {
                       isDark: this.isDark,
                       allowQaShowcase: this.qaShowcaseEnabled
                     })
+                      .width(44)
+                      .height(56)
+                      .borderRadius(6)
+                      .clip(true)
                   }
-                  .width(56)
-                  .height(56)
-                  .borderRadius(10)
-                  .clip(true)
-                }
-                Column({ space: 4 }) {
-                  Text(work.title.length > 0 ? work.title : '无题作品')
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(15)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text(work.authorStudioName !== undefined ? `${work.authorName} · ${work.authorStudioName}` : work.authorName)
-                    .fontSize(12)
-                    .fontColor(this.palette.inkThird)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
 
-                SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(14)
-                  .fontColor([this.palette.inkThird])
-              }
-              .width('100%')
-              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-              .borderRadius(12)
-              .backgroundColor(this.palette.grouped)
-              .onClick(() => {
-                ArtVennHaptics.trigger('selection_tick');
-                this.store.closeCardDeck();
-                this.onOpenWork(work.id, work.title);
-              })
-            }, (work: PublishedWorkItem) => `deck_post_${work.id}`)
+                  Column({ space: 3 }) {
+                    Text(work.title.length > 0 ? work.title : '无题作品')
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(14)
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(work.authorStudioName !== undefined ? `${work.authorName} · ${work.authorStudioName}` : work.authorName)
+                      .fontSize(12)
+                      .fontColor(this.palette.inkThird)
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
 
-            if (this.store.hasMoreDeckPosts()) {
-              Button(this.store.deckPostsLoading ? '载入中…' : '继续加载')
-                .type(ButtonType.Capsule)
-                .backgroundColor(this.palette.slot)
-                .fontColor(this.palette.ink)
-                .fontSize(13)
-                .height(38)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(13)
+                    .fontColor([this.palette.inkThird])
+                }
                 .width('100%')
-                .enabled(!this.store.deckPostsLoading)
+                .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+                .borderRadius(10)
+                .backgroundColor(this.palette.grouped)
                 .onClick(() => {
-                  this.store.loadDeckEntryPosts(entry.id, false);
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.closeCardDeck();
+                  this.onOpenWork(work.id, work.title);
                 })
+              }, (work: PublishedWorkItem) => `deck_post_${work.id}`)
+
+              if (this.store.hasMoreDeckPosts()) {
+                Button(this.store.deckPostsLoading ? '载入中…' : '更多帖子')
+                  .type(ButtonType.Capsule)
+                  .backgroundColor(this.palette.grouped)
+                  .fontColor(this.palette.ink)
+                  .fontSize(12)
+                  .height(34)
+                  .width('100%')
+                  .enabled(!this.store.deckPostsLoading)
+                  .onClick(() => {
+                    this.store.loadDeckEntryPosts(slide.entry.id, false);
+                  })
+              }
             }
           }
+          .width('100%')
         }
-        .width('100%')
       }
-      .padding({ left: 18, right: 18, top: 18, bottom: 26 })
+      .padding(20)
     }
     .edgeEffect(EdgeEffect.Spring)
     .scrollBar(BarState.Off)
-    .width('90%')
-    .height('78%')
+    .width('100%')
+    .height('100%')
     .borderRadius(HDS_CARD_RADIUS_VP)
     .clip(true)
-    .backgroundColor(this.palette.paper)
-    .border({ width: 0.8, color: this.palette.borderRule })
-    .shadow(ShadowStyle.OUTER_DEFAULT_MD)
-    .translate({ x: this.dragOffsetX, y: 0 })
-    .rotate({ z: 1, angle: Math.max(-TIMELINE_DECK_FAN_DEGREES, Math.min(TIMELINE_DECK_FAN_DEGREES, this.dragOffsetX * 0.04)) })
+    .backgroundColor(this.palette.raised)
+    .border({ width: 0.6, color: this.palette.borderRule })
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_MD)
+    .scale({ x: this.cardScale(slide), y: this.cardScale(slide) })
+    .rotate({ y: 1, angle: this.cardTiltAngle(slide), perspective: 800 })
+    .opacity(slide.visualIndex === this.activeVisualIndex ? 1.0 : 0.78)
     .animation({ duration: 240, curve: Curve.FastOutSlowIn })
-    .gesture(
-      PanGesture({ direction: PanDirection.Horizontal, distance: 16 })
-        .onActionUpdate((event: GestureEvent) => {
-          this.dragOffsetX = Math.max(-140, Math.min(140, event.offsetX));
-        })
-        .onActionEnd((event: GestureEvent) => {
-          const offset = event.offsetX;
-          this.dragOffsetX = 0;
-          if (offset < -54) {
-            this.goNext();
-          } else if (offset > 54) {
-            this.goPrev();
-          }
-        })
-    )
   }
 
   build() {
     Column() {
-      // Top bar: circular close SymbolGlyph + centered deck counter
-      Row() {
+      // Top Header on Frosted Paper: ✕ + Active Entry Title & Stamps + Metadata
+      Row({ space: 12 }) {
         Row() {
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(18)
-            .fontColor(['#F4F0E6'])
+            .fontColor([this.palette.ink])
         }
-        .width(42)
-        .height(42)
+        .width(40)
+        .height(40)
         .justifyContent(FlexAlign.Center)
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor('#551B1A17')
-        .accessibilityText('关闭卡片叠')
+        .borderRadius(20)
+        .backgroundColor(this.palette.raised)
+        .border({ width: 0.5, color: this.palette.borderRule })
+        .accessibilityText('关闭卡片组')
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
           this.store.closeCardDeck();
         })
 
-        Text(`${this.store.deckIndex + 1} / ${this.store.deckEntries.length}`)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#F4F0E6')
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
+        if (this.store.activeDeckEntry() !== undefined) {
+          Column({ space: 3 }) {
+            Row({ space: 6 }) {
+              Text(this.store.activeDeckEntry()!.title)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(24)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: '80%' })
 
-        Row().width(42).height(42)
+              if (this.store.activeDeckEntry()!.disputed) {
+                Text('异说')
+                  .fontSize(10)
+                  .fontColor(this.palette.seal)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .borderRadius(HARMONY_RADII.sealStampVp)
+                  .backgroundColor(this.palette.sealWash)
+              } else if (this.store.activeDeckEntry()!.precision === 'multi') {
+                Text('多期')
+                  .fontSize(10)
+                  .fontColor(this.palette.inkSecond)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .borderRadius(HARMONY_RADII.sealStampVp)
+                  .backgroundColor(this.palette.slot)
+              }
+            }
+            .width('100%')
+
+            if (this.headerMetaLine(this.store.activeDeckEntry()!).length > 0) {
+              Text(this.headerMetaLine(this.store.activeDeckEntry()!))
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+        }
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 48, bottom: 8 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 48,
+        bottom: 12
+      })
 
-      // 9-degree mounted fan deck stage
-      Stack({ alignContent: Alignment.Center }) {
-        if (this.prevEntry() !== undefined) {
-          this.BackFanCard(this.prevEntry()!, -TIMELINE_DECK_FAN_DEGREES, -26)
-        }
-        if (this.nextEntry() !== undefined) {
-          this.BackFanCard(this.nextEntry()!, TIMELINE_DECK_FAN_DEGREES, 26)
-        }
-        if (this.store.activeDeckEntry() !== undefined) {
-          this.ActiveMountedCard(this.store.activeDeckEntry()!)
-        }
+      // 1-Card-Per-Flick Mounted Deck Swiper (RTL in 书法模式, LTR in 正常模式)
+      Swiper(this.deckSwiperController) {
+        ForEach(this.physicalSlides, (slide: PhysicalDeckSlide) => {
+          Column() {
+            this.MountedEntryCard(slide)
+          }
+          .width('100%')
+          .height('100%')
+          .padding({ left: 6, right: 6, top: 4, bottom: 8 })
+        }, (slide: PhysicalDeckSlide) => `deck_slide_${slide.entry.id}_${this.calligraphyMode ? 'rtl' : 'ltr'}`)
       }
+      .index(this.activeVisualIndex)
+      .loop(false)
+      .indicator(false)
+      .prevMargin(22)
+      .nextMargin(22)
+      .effectMode(EdgeEffect.Spring)
+      .curve(Curve.FastOutSlowIn)
+      .duration(260)
+      .onChange((visualIdx: number) => {
+        const total = this.store.deckEntries.length;
+        const logicalIdx = this.calligraphyMode ? (total - 1 - visualIdx) : visualIdx;
+        if (logicalIdx >= 0 && logicalIdx < total && logicalIdx !== this.store.deckIndex) {
+          ArtVennHaptics.trigger('selection_tick');
+          this.store.selectDeckIndex(logicalIdx);
+        }
+      })
       .width('100%')
       .layoutWeight(1)
 
-      // Bottom card navigation controls with native SymbolGlyph chevrons
-      Row({ space: 18 }) {
-        Row({ space: 6 }) {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(14)
-            .fontColor([this.store.deckIndex > 0 ? '#F4F0E6' : '#66F4F0E6'])
-          Text('上一条')
-            .fontSize(14)
-            .fontColor(this.store.deckIndex > 0 ? '#F4F0E6' : '#66F4F0E6')
-        }
-        .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor('#551B1A17')
-        .onClick(() => {
-          this.goPrev();
-        })
+      // Bottom Footer: Monospaced Counter + Seal-Red `+ 发布` Capsule
+      Row({ space: 14 }) {
+        Text(`${this.store.deckIndex + 1} / ${this.store.deckEntries.length}`)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.inkSecond)
 
-        Row({ space: 6 }) {
-          Text('下一条')
-            .fontSize(14)
-            .fontColor(this.store.deckIndex + 1 < this.store.deckEntries.length ? '#F4F0E6' : '#66F4F0E6')
-          SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(14)
-            .fontColor([this.store.deckIndex + 1 < this.store.deckEntries.length ? '#F4F0E6' : '#66F4F0E6'])
+        if (this.calligraphyMode) {
+          Text('向左滑看下一条')
+            .fontSize(12)
+            .fontColor(this.palette.inkThird)
         }
-        .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor('#551B1A17')
-        .onClick(() => {
-          this.goNext();
-        })
+
+        Blank()
+
+        if (this.store.activeDeckEntry() !== undefined) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.plus'))
+              .fontSize(14)
+              .fontColor([this.palette.onSeal])
+            Text('发布')
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.onSeal)
+          }
+          .height(40)
+          .padding({ left: 18, right: 18 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.palette.seal)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => {
+            const active = this.store.activeDeckEntry();
+            if (active !== undefined) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.store.closeCardDeck();
+              this.onPostToTimelineEntry(active.id, active.title);
+            }
+          })
+        }
       }
-      .padding({ top: 10, bottom: 32 })
+      .width('100%')
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp + 6,
+        right: HARMONY_SPACING.sideMarginVp + 6,
+        top: 10,
+        bottom: 34
+      })
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#C41B1A17')
-    .backdropBlur(18)
+    .backgroundColor(this.isDark ? '#D61B1A17' : '#DBF4F0E6')
+    .backdropBlur(22)
   }
 }

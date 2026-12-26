@@ -260,6 +260,11 @@ export class AppShellState {
       const backendRef = this.qaBackend;
       this.discoverStore.attachQaCommunityWorksProvider(() => backendRef.listPublicCommunityWorks(this.isDebugBuild));
     }
+    this.discoverStore.attachSocialPreviewClients(
+      this.interactionClient,
+      this.communityClient,
+      () => this.sessionStore.activeAccountId()
+    );
     this.catalogStore = new CatalogBrowseStore(this.api);
     this.workPageStore = new WorkPageStateStore(
       this.api,
@@ -320,7 +325,8 @@ export class AppShellState {
         this.closeEditorialOverlays();
         this.navHistory.clear();
         this.cache.clearAllAccountScopedCaches();
-        this.discoverStore.clearItemsAndResetForAccountChange();
+        this.discoverStore.clearSocialPreviewCaches();
+    this.discoverStore.clearItemsAndResetForAccountChange();
         this.syncAccountHeaderState();
         this.ownProfileLoadedForAccount = '';
         this.discoverStore.loadInitial(true);
@@ -527,6 +533,7 @@ export class AppShellState {
       this.sessionStore.enterGuestMode();
       this.syncAccountHeaderState();
     }
+    this.discoverStore.clearSocialPreviewCaches();
     this.discoverStore.clearItemsAndResetForAccountChange();
     this.discoverStore.loadInitial(true);
     this.timelineStore.refreshPostCounts();
@@ -1071,6 +1078,7 @@ export class AppShellState {
 
     this.cache.clearAllAccountScopedCaches();
     this.timelineCache.clearAll();
+    this.discoverStore.clearSocialPreviewCaches();
     this.discoverStore.setQaScenario(scenario);
     this.catalogStore.setQaScenario(scenario);
     this.discoverStore.loadInitial(true);
@@ -1099,6 +1107,7 @@ export class AppShellState {
       this.inboxStore.loadNotifications(true);
       this.dmStore.loadConversations(true);
       this.dmStore.refreshUnreadCount();
+      this.composerStore.loadDrafts(1);
     }
 
     if (scenario === 'visual') {
@@ -1108,13 +1117,39 @@ export class AppShellState {
     }
   }
 
-  openDiscoverItem(item: DiscoverItem, openColophon: boolean): void {
-    const sheet: WorkPageSheetMode = openColophon ? 'colophon' : 'none';
-    if (item.target.type === 'catalog') {
-      this.openCatalogWorkPage(item.target.id, item.title, sheet);
+  openDiscoverItem(item: DiscoverItem, openColophon: boolean, startInscribe: boolean = false): void {
+    if (startInscribe && !this.isSignedIn()) {
+      this.openAuthFlow();
       return;
     }
-    this.openPublishedWorkPage(item.target.id, item.title, sheet);
+    const sheet: WorkPageSheetMode = (openColophon || startInscribe) ? 'colophon' : 'none';
+    if (item.target.type === 'catalog') {
+      this.openCatalogWorkPage(item.target.id, item.title, sheet);
+    } else {
+      this.openPublishedWorkPage(item.target.id, item.title, sheet);
+    }
+    if (startInscribe) {
+      this.colophonStore.beginInscribe();
+    }
+  }
+
+  openCatalogSearchFromFeed(): void {
+    this.workPageOpen = false;
+    this.closeEditorialOverlays();
+    this.selectTab('catalog');
+    this.catalogStore.searchOpen = true;
+  }
+
+  async openDirectMessageToAuthor(authorId: string): Promise<void> {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.messagesSheetOpen = true;
+    this.inboxStore.loadNotifications(true);
+    await this.dmStore.loadConversations(true);
+    await this.dmStore.openConversationWithAuthor(authorId);
   }
 
   async quickToggleFavoriteFromFeed(item: DiscoverItem): Promise<void> {

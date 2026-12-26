@@ -31,10 +31,12 @@ import {
   HdsSectionHeader,
   HdsSegmentControl,
   HdsSegmentOption,
+  HdsStretchingTabStrip,
   buildHdsTitleBarStyle,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
+  AuthorProfile,
   DiscoverInterestOption,
   DiscoverItem,
   DiscussionTargetType,
@@ -138,8 +140,8 @@ const PRIMARY_TABS: ReadonlyArray<TabNavSpec> = [
   }
 ];
 
-const DISCUSSION_SEGMENTS: ReadonlyArray<HdsSegmentOption> = [
-  { id: 'news', label: '近闻', symbol: $r('sys.symbol.doc_plaintext') },
+const DISCUSSION_STRETCHING_TABS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'news', label: '资讯', symbol: $r('sys.symbol.doc_plaintext') },
   { id: 'threads', label: '话题', symbol: $r('sys.symbol.ellipsis_message') },
   { id: 'articles', label: '专题', symbol: $r('sys.symbol.book') }
 ];
@@ -573,9 +575,9 @@ struct Index {
   DiscussionSurface() {
     HdsNavigation(this.newsNavStack) {
       Column() {
-        Column() {
-          HdsSegmentControl({
-            options: DISCUSSION_SEGMENTS,
+        Row() {
+          HdsStretchingTabStrip({
+            options: DISCUSSION_STRETCHING_TABS,
             selectedId: this.shell.discussionSubTab,
             isDark: this.isDark,
             reduceMotion: this.shell.reduceMotion,
@@ -589,7 +591,7 @@ struct Index {
           left: HARMONY_SPACING.sideMarginVp,
           right: HARMONY_SPACING.sideMarginVp,
           top: HDS_HEADER_CLEARANCE_VP,
-          bottom: 10
+          bottom: 8
         })
 
         if (this.shell.discussionSubTab === 'threads') {
@@ -671,21 +673,33 @@ struct Index {
           value: [
             {
               content: {
-                label: '写专题',
-                icon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')).fontColor([this.palette.seal]),
+                label: '消息',
+                icon: new SymbolGlyphModifier($r('sys.symbol.bell')).fontColor([this.palette.ink]),
                 action: () => {
                   ArtVennHaptics.trigger('selection_tick');
-                  this.shell.openArticleEditor();
+                  this.shell.openMessagesHub();
                 }
-              }
+              },
+              badge: (this.shell.inboxStore.unread.total + this.shell.dmStore.unreadConversations) > 0
+                ? { count: this.shell.inboxStore.unread.total + this.shell.dmStore.unreadConversations }
+                : undefined
             },
             {
               content: {
-                label: '设置',
-                icon: new SymbolGlyphModifier($r('sys.symbol.gearshape')).fontColor([this.palette.ink]),
+                label: this.shell.discussionSubTab === 'threads' ? '提出话题' : '写专题',
+                icon: new SymbolGlyphModifier($r('sys.symbol.plus')).fontColor([this.palette.seal]),
                 action: () => {
                   ArtVennHaptics.trigger('selection_tick');
-                  this.shell.openSettings();
+                  if (this.shell.discussionSubTab === 'threads') {
+                    if (!this.shell.isSignedIn()) {
+                      this.shell.openAuthFlow();
+                    } else {
+                      this.shell.threadsStore.errorMessage = '';
+                      this.shell.threadsStore.proposeSheetOpen = true;
+                    }
+                  } else {
+                    this.shell.openArticleEditor();
+                  }
                 }
               }
             }
@@ -701,6 +715,7 @@ struct Index {
   TimelineSurface() {
     TimelineScreen({
       store: this.shell.timelineStore,
+      calligraphyMode: this.shell.feedLayout === 'calligraphy',
       isDark: this.isDark,
       highContrast: this.shell.highContrast,
       reduceMotion: this.shell.reduceMotion,
@@ -727,10 +742,26 @@ struct Index {
       ProfileScreen({
         store: this.shell.ownProfileStore,
         isDark: this.isDark,
+        reduceMotion: this.shell.reduceMotion,
         qaShowcaseEnabled: this.isDebugQaShowcase,
+        viewportWidthVp: this.contentPaneWidthVp,
+        unreadMessageCount: this.shell.inboxStore.unread.total + this.shell.dmStore.unreadConversations,
+        draftCount: this.shell.composerStore.drafts.length,
         resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
         onOpenSettings: () => {
           this.shell.openSettings();
+        },
+        onOpenMessages: () => {
+          this.shell.openMessagesHub();
+        },
+        onOpenComposer: () => {
+          this.shell.openComposerNew();
+        },
+        onOpenArticleEditor: () => {
+          this.shell.openArticleEditor();
+        },
+        onOpenAccountSwitcher: () => {
+          this.shell.openAccountSecurity();
         },
         onOpenAvatarEditor: () => {
           this.shell.avatarEditorOpen = true;
@@ -966,6 +997,9 @@ struct Index {
       highContrast: this.shell.highContrast,
       reduceMotion: this.shell.reduceMotion,
       qaShowcaseEnabled: this.isDebugQaShowcase,
+      isSignedIn: this.shell.isSignedIn(),
+      currentAccountId: this.shell.activeAccount?.accountId ?? '',
+      personalizationOff: this.shell.personalizationOff,
       stageWidthVp: Math.min(
         HARMONY_SPACING.readingContainerMaxVp,
         Math.max(280, this.contentPaneWidthVp - HARMONY_SPACING.sideMarginVp * 2)
@@ -974,8 +1008,8 @@ struct Index {
       onScrollIndexChanged: (idx: number) => {
         this.shell.saveTabScrollIndex('discover', idx);
       },
-      onOpenItem: (item: DiscoverItem, openColophon: boolean) => {
-        this.shell.openDiscoverItem(item, openColophon);
+      onOpenItem: (item: DiscoverItem, openColophon: boolean, startInscribe?: boolean) => {
+        this.shell.openDiscoverItem(item, openColophon, startInscribe === true);
       },
       onOpenAuthor: (authorId: string) => {
         this.shell.openAuthorProfile(authorId);
@@ -989,6 +1023,12 @@ struct Index {
       onToggleLayout: () => {
         this.shell.toggleFeedLayout();
       },
+      onTogglePersonalization: () => {
+        this.shell.setPersonalizationOff(!this.shell.personalizationOff);
+      },
+      onOpenCatalogSearch: () => {
+        this.shell.openCatalogSearchFromFeed();
+      },
       onOpenSettings: () => {
         this.shell.openSettings();
       },
@@ -997,6 +1037,9 @@ struct Index {
       },
       onOpenComposer: () => {
         this.shell.openComposerNew();
+      },
+      onRequireSignIn: () => {
+        this.shell.openAuthFlow();
       },
       onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
         this.enableFullQaShowcase();
@@ -1690,6 +1733,8 @@ struct Index {
   AvatarEditorSheetBuilder() {
     AvatarEditorSheet({
       store: this.shell.avatarEditorStore,
+      previewDisplayName: this.shell.ownProfileStore.profile?.displayName ?? this.shell.activeAccount?.displayName ?? '书友',
+      previewStudioName: this.shell.ownProfileStore.profile?.studioName ?? this.shell.activeAccount?.studioName ?? '',
       isDark: this.isDark,
       qaShowcaseEnabled: this.isDebugQaShowcase,
       onPickPhoto: () => {
@@ -1706,6 +1751,9 @@ struct Index {
   CoverEditorSheetBuilder() {
     CoverEditorSheet({
       store: this.shell.coverEditorStore,
+      previewDisplayName: this.shell.ownProfileStore.profile?.displayName ?? this.shell.activeAccount?.displayName ?? '书友',
+      previewStudioName: this.shell.ownProfileStore.profile?.studioName ?? this.shell.activeAccount?.studioName ?? '',
+      previewBio: this.shell.ownProfileStore.profile?.bio ?? '临池学书，尤嗜汉隶摩崖与晋唐行草。',
       isDark: this.isDark,
       qaShowcaseEnabled: this.isDebugQaShowcase,
       onPickPhoto: () => {
@@ -1990,8 +2038,13 @@ struct Index {
         ProfileScreen({
           store: this.shell.viewedAuthorProfileStore,
           isDark: this.isDark,
+          reduceMotion: this.shell.reduceMotion,
           qaShowcaseEnabled: this.isDebugQaShowcase,
+          viewportWidthVp: this.contentPaneWidthVp,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onOpenDirectMessageToAuthor: (author: AuthorProfile) => {
+            this.shell.openDirectMessageToAuthor(author.id);
+          },
           onOpenWork: (workId: string, titleHint: string) => {
             this.shell.openPublishedWorkPage(workId, titleHint);
           },
