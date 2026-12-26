@@ -160,16 +160,16 @@ export function tokenizeVerticalParagraph(paragraph: string): VerticalGlyphToken
         text: glyph,
         kind: 'punctuation_corner',
         rotateDeg: 0,
-        offsetXRatio: 0.30,
-        offsetYRatio: -0.26
+        offsetXRatio: 0.40,
+        offsetYRatio: -0.38
       });
     } else if (COLON_SEMI_PUNCTUATION.includes(glyph)) {
       tokens.push({
         text: glyph,
         kind: 'punctuation_corner',
         rotateDeg: 0,
-        offsetXRatio: 0.20,
-        offsetYRatio: -0.14
+        offsetXRatio: 0.42,
+        offsetYRatio: -0.32
       });
     } else if (CENTERED_END_PUNCTUATION.includes(glyph)) {
       tokens.push({

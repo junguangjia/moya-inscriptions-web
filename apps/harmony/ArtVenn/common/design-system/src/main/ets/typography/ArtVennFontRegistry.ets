@@ -10,20 +10,21 @@ export interface EditorialFontDescriptor {
 }
 
 /**
- * Single-point editorial serif font descriptor (HD3).
- * Defaults to free-commercial Source Han Serif SC; if a commercial license for
- * another serif typeface is later confirmed by the Owner, swap here once.
+ * Single-point editorial serif font descriptor (HD3, updated per explicit Owner instruction
+ * to match iOS `京華老宋体` / `KingHwa_OldSong` v2.002).
+ * `licenseVerifiedCommercial` remains false until separately confirmed prior to AppGallery release (`S3`/`S4`).
  */
 export const DEFAULT_EDITORIAL_FONT: EditorialFontDescriptor = {
-  familyName: 'ArtVennSourceHanSerifSC',
-  familySrc: 'file:///system/fonts/ShuS-SC.ttf',
-  licenseVerifiedCommercial: true,
+  familyName: 'KingHwa_OldSong',
+  familySrc: 'rawfile/fonts/KingHwa_OldSong.ttf',
+  licenseVerifiedCommercial: false,
   hairlineBoldStrokeEm: HARMONY_TYPOGRAPHY.hairlineBoldStrokeEm
 };
 
 export const FALLBACK_EDITORIAL_FONT_PATHS: ReadonlyArray<string> = [
+  'rawfile/fonts/KingHwa_OldSong.ttf',
   'file:///system/fonts/ShuS-SC.ttf',
-  'rawfile/fonts/SourceHanSerifSC-Regular.otf'
+  'file:///system/fonts/NotoSerifCJK-Regular.ttc'
 ];
 
 export const INTERFACE_FONT_FAMILY: string = 'HarmonyOS Sans';

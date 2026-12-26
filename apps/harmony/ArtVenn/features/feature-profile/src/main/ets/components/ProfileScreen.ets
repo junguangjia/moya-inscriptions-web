@@ -1521,6 +1521,17 @@ export struct ProfileScreen {
         .height('100%')
         .clip(true)
         .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            if (this.isDraggingStage) {
+              if (this.touchAnchorStageProgress >= 0.5) {
+                this.snapToStage(this.stageProgress < 0.86 ? 0.0 : 1.0);
+              } else {
+                this.snapToStage(this.stageProgress > 0.14 ? 1.0 : 0.0);
+              }
+            }
+            this.touchAxisLock = 'none';
+            return;
+          }
           if (event.touches.length === 0) {
             return;
           }
@@ -1555,15 +1566,6 @@ export struct ProfileScreen {
                 }
               }
             }
-          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-            if (this.isDraggingStage) {
-              if (this.touchAnchorStageProgress >= 0.5) {
-                this.snapToStage(this.stageProgress < 0.86 ? 0.0 : 1.0);
-              } else {
-                this.snapToStage(this.stageProgress > 0.14 ? 1.0 : 0.0);
-              }
-            }
-            this.touchAxisLock = 'none';
           }
         })
         .onAreaChange((_oldArea: Area, newArea: Area) => {

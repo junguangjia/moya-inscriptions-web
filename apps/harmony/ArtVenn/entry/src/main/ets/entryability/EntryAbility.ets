@@ -1,6 +1,7 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { text } from '@kit.ArkGraphics2D';
+import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
 import {
@@ -112,11 +113,66 @@ export default class EntryAbility extends UIAbility {
     this.detachObservers();
   }
 
-  private loadedEditorialFontUri: string = '';
+  private loadedEditorialFontSrc: string | Resource | undefined = undefined;
+  private loadedEditorialFontIndex: number = 0;
+
+  private ensureCachedBundledFontUri(): string {
+    try {
+      const targetPath = `${this.context.cacheDir}/KingHwa_OldSong_v2002.ttf`;
+      let exists = false;
+      try {
+        exists = fileIo.accessSync(targetPath);
+      } catch {
+        exists = false;
+      }
+      if (!exists) {
+        const bytes = this.context.resourceManager.getRawFileContentSync('fonts/KingHwa_OldSong.ttf');
+        const out = fileIo.openSync(targetPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+        try {
+          fileIo.writeSync(out.fd, bytes.buffer);
+        } finally {
+          fileIo.closeSync(out);
+        }
+      }
+      return `file://${targetPath}`;
+    } catch {
+      return '';
+    }
+  }
 
   private registerSystemEditorialSerifFont(): void {
     const fc = text.FontCollection.getGlobalInstance();
     const alias = DEFAULT_EDITORIAL_FONT.familyName;
+
+    // 1. Primary: bundled iOS-identical `京華老宋体` (`KingHwa_OldSong` v2.002) via `$rawfile`
+    try {
+      const rawFont: Resource = $rawfile('fonts/KingHwa_OldSong.ttf');
+      fc.loadFontSyncWithCheck(alias, rawFont, 0);
+      this.loadedEditorialFontSrc = rawFont;
+      this.loadedEditorialFontIndex = 0;
+      ArtVennFontRegistry.markRegistered(true);
+      hilog.info(DOMAIN, TAG, '%{public}s', 'Loaded bundled KingHwa_OldSong v2.002 via $rawfile');
+      return;
+    } catch {
+      // Fall through to extracted cacheDir file:// path before system fallbacks.
+    }
+
+    // 2. Extracted `file://` path for bundled `KingHwa_OldSong` v2.002 (if `$rawfile` needed WindowStage context)
+    const cachedUri = this.ensureCachedBundledFontUri();
+    if (cachedUri.length > 0) {
+      try {
+        fc.loadFontSyncWithCheck(alias, cachedUri, 0);
+        this.loadedEditorialFontSrc = cachedUri;
+        this.loadedEditorialFontIndex = 0;
+        ArtVennFontRegistry.markRegistered(true);
+        hilog.info(DOMAIN, TAG, 'Loaded bundled KingHwa_OldSong v2.002 via %{public}s', cachedUri);
+        return;
+      } catch {
+        // Fall through to system Songti fallbacks.
+      }
+    }
+
+    // 3. System Songti fallbacks (Source Han Serif / ShuSong)
     const candidates: ReadonlyArray<[string, number]> = [
       ['file:///system/fonts/ShuS-SC.ttf', 0],
       ['file:///system/fonts/FZShuS-SC.ttf', 0],
@@ -129,15 +185,16 @@ export default class EntryAbility extends UIAbility {
       const ttcIndex = candidates[i][1];
       try {
         fc.loadFontSyncWithCheck(alias, uri, ttcIndex);
-        this.loadedEditorialFontUri = uri;
+        this.loadedEditorialFontSrc = uri;
+        this.loadedEditorialFontIndex = ttcIndex;
         ArtVennFontRegistry.markRegistered(true);
-        hilog.info(DOMAIN, TAG, 'Loaded editorial Songti font %{public}s (idx=%{public}d)', uri, ttcIndex);
+        hilog.info(DOMAIN, TAG, 'Loaded fallback system Songti font %{public}s (idx=%{public}d)', uri, ttcIndex);
         return;
       } catch {
         // Try next system Songti candidate.
       }
     }
-    hilog.warn(DOMAIN, TAG, '%{public}s', 'No system Songti font loaded; keeping generic serif fallback');
+    hilog.warn(DOMAIN, TAG, '%{public}s', 'No editorial Songti font loaded; keeping generic serif fallback');
   }
 
   private getShellState(): AppShellState {
@@ -183,11 +240,11 @@ export default class EntryAbility extends UIAbility {
       const win = windowStage.getMainWindowSync();
       this.mainWindow = win;
       const uiContext = win.getUIContext();
-      if (this.loadedEditorialFontUri.length > 0) {
+      if (this.loadedEditorialFontSrc !== undefined && this.loadedEditorialFontIndex === 0) {
         try {
           uiContext.getFont().registerFont({
             familyName: DEFAULT_EDITORIAL_FONT.familyName,
-            familySrc: this.loadedEditorialFontUri
+            familySrc: this.loadedEditorialFontSrc
           });
         } catch (fontErr) {
           hilog.warn(DOMAIN, TAG, 'UIContext registerFont notice: %{public}s', JSON.stringify(fontErr));
