@@ -59,26 +59,29 @@ export struct ColophonScrollView {
     likeCount: number
   ) {
     Column() {
-      // Top of side column: 喜欢 & 举报 (& 删除 if own)
+      // Top of side column: 喜欢 & 举报 (& 删除 if own) using native SymbolGlyph
       Column({ space: 10 }) {
-        Text(liked ? `♥\n${likeCount}` : `♡\n${likeCount}`)
-          .fontSize(11)
-          .textAlign(TextAlign.Center)
-          .fontColor(liked ? this.palette.seal : this.palette.inkThird)
-          .onClick(() => {
-            if (!this.isSignedIn) {
-              this.onRequestSignIn();
-              return;
-            }
-            ArtVennHaptics.trigger('toggle_on');
-            this.store.toggleLikeComment(commentId);
-          })
+        Column({ space: 2 }) {
+          SymbolGlyph(liked ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
+            .fontSize(14)
+            .fontColor([liked ? this.palette.seal : this.palette.inkThird])
+          Text(`${likeCount}`)
+            .fontSize(10)
+            .fontColor(liked ? this.palette.seal : this.palette.inkThird)
+        }
+        .alignItems(HorizontalAlign.Center)
+        .onClick(() => {
+          if (!this.isSignedIn) {
+            this.onRequestSignIn();
+            return;
+          }
+          ArtVennHaptics.trigger('toggle_on');
+          this.store.toggleLikeComment(commentId);
+        })
 
-        Text('举\n报')
-          .fontSize(10)
-          .lineHeight(12)
-          .textAlign(TextAlign.Center)
-          .fontColor(this.palette.inkThird)
+        SymbolGlyph($r('sys.symbol.flag'))
+          .fontSize(13)
+          .fontColor([this.palette.inkThird])
           .onClick(() => {
             if (!this.isSignedIn) {
               this.onRequestSignIn();
@@ -88,9 +91,9 @@ export struct ColophonScrollView {
           })
 
         if (this.store.currentAccountId.length > 0 && authorId === this.store.currentAccountId) {
-          Text('删')
-            .fontSize(10)
-            .fontColor(this.palette.seal)
+          SymbolGlyph($r('sys.symbol.trash'))
+            .fontSize(13)
+            .fontColor([this.palette.seal])
             .onClick(() => {
               this.store.requestDeleteBranch(commentId);
             })
@@ -470,16 +473,21 @@ export struct ColophonScrollView {
                 .width('100%')
 
               Row({ space: 16 }) {
-                Text(comment.liked ? `♥ ${comment.likeCount}` : `♡ ${comment.likeCount}`)
-                  .fontSize(12)
-                  .fontColor(comment.liked ? this.palette.seal : this.palette.inkThird)
-                  .onClick(() => {
-                    if (!this.isSignedIn) {
-                      this.onRequestSignIn();
-                      return;
-                    }
-                    this.store.toggleLikeComment(comment.id);
-                  })
+                Row({ space: 4 }) {
+                  SymbolGlyph(comment.liked ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
+                    .fontSize(13)
+                    .fontColor([comment.liked ? this.palette.seal : this.palette.inkThird])
+                  Text(`${comment.likeCount}`)
+                    .fontSize(12)
+                    .fontColor(comment.liked ? this.palette.seal : this.palette.inkThird)
+                }
+                .onClick(() => {
+                  if (!this.isSignedIn) {
+                    this.onRequestSignIn();
+                    return;
+                  }
+                  this.store.toggleLikeComment(comment.id);
+                })
                 Text('回复')
                   .fontSize(12)
                   .fontColor(this.palette.inkSecond)

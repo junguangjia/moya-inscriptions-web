@@ -1,12 +1,24 @@
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import {
+  HdsNavigation,
+  HdsNavigationTitleMode
+} from '@kit.UIDesignKit';
+import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
-  ArtVennIcon,
-  GENERATED_ARTVENN_ICONS,
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
+  HDS_CARD_RADIUS_VP,
+  HDS_FLOATING_TAB_CLEARANCE_VP,
+  HDS_HEADER_CLEARANCE_VP,
+  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
+  HdsEmptyStateView,
+  HdsSegmentControl,
+  HdsSegmentOption,
+  buildHdsTitleBarStyle,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -29,12 +41,21 @@ import {
   CatalogTabMode
 } from '../state/CatalogBrowseStore';
 
+const CATALOG_SEGMENTS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'all', label: '全部' },
+  { id: 'inscription', label: '碑刻' },
+  { id: 'calligraphy', label: '书帖' }
+];
+
 /**
- * Stele-Wall Catalog surface (HD2 & HM05):
- * - Search sits directly in the title bar position.
- * - Inline top tabs (`全部 · 碑刻 · 书帖`) with 3 vp seal-red indicator.
- * - Whole, uncropped artworks in Stele-Wall rows (or 2-col grid) on `mat`.
- * - Single-page Word-Cell filter sheet (`10 vp` rounded word cells).
+ * Pure HarmonyOS 6 HDS Stele-Wall Catalog surface (HM05):
+ * - Official `HdsNavigation` with `HdsNavigationTitleMode.FREE`,
+ *   `ScrollEffectType.IMMERSIVE_GRADIENT_BLUR`, `bindToScrollable`, and circular
+ *   `SymbolGlyphModifier` actions (Search, Word-Cell Filter with active badge,
+ *   Stele-Wall / Two-Column toggle).
+ * - Native `HdsSegmentControl` for `全部 · 碑刻 · 书帖`, whole uncropped artworks
+ *   with `ArtVennArtworkPlate` fallback, `EdgeEffect.Spring`, and `HdsTabs`
+ *   floating clearance.
  */
 @ComponentV2
 export struct CatalogScreen {
@@ -42,12 +63,16 @@ export struct CatalogScreen {
   @Param @Require backendOrigin: string;
   @Param allowLoopbackHttp: boolean = true;
   @Param isDark: boolean = false;
+  @Param highContrast: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Param viewportWidthVp: number = 390;
   @Param initialScrollIndex: number = 0;
   @Param onScrollIndexChanged: (index: number) => void = () => {};
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
 
+  private readonly tabNavStack: NavPathStack = new NavPathStack();
   private readonly steleScroller: Scroller = new Scroller();
+  private readonly gridScroller: Scroller = new Scroller();
   private restoredScrollOnce: boolean = false;
 
   @Computed
@@ -94,146 +119,61 @@ export struct CatalogScreen {
   }
 
   @Builder
-  TitleSearchBar() {
+  SearchCapsuleBar() {
     Row({ space: 10 }) {
-      // Search sits directly in the title position (HD2).
       Row({ space: 8 }) {
-        ArtVennIcon({
-          parts: GENERATED_ARTVENN_ICONS.search,
-          color: this.palette.inkThird,
-          sizeVp: 16
-        })
-        if (this.store.searchOpen) {
-          TextInput({ placeholder: '检索碑刻、书帖、书家或释文', text: this.store.searchInput })
-            .fontSize(14)
-            .fontColor(this.palette.ink)
-            .placeholderColor(this.palette.inkThird)
-            .backgroundColor(Color.Transparent)
-            .layoutWeight(1)
-            .height(36)
-            .enterKeyType(EnterKeyType.Search)
-            .onChange((val: string) => {
-              this.store.updateSearchInput(val);
+        SymbolGlyph($r('sys.symbol.magnifyingglass'))
+          .fontSize(16)
+          .fontColor([this.palette.inkThird])
+        TextInput({ placeholder: '检索碑刻、书帖、书家或释文', text: this.store.searchInput })
+          .fontSize(14)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkThird)
+          .backgroundColor(Color.Transparent)
+          .layoutWeight(1)
+          .height(36)
+          .enterKeyType(EnterKeyType.Search)
+          .onChange((val: string) => {
+            this.store.updateSearchInput(val);
+          })
+          .onSubmit(() => {
+            this.store.submitSearch();
+          })
+        if (this.store.searchInput.length > 0) {
+          SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
+            .fontSize(16)
+            .fontColor([this.palette.inkThird])
+            .onClick(() => {
+              this.store.updateSearchInput('');
             })
-            .onSubmit(() => {
-              this.store.submitSearch();
-            })
-        } else {
-          Text('检索碑帖、书家与释文')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
-            .fontSize(14)
-            .fontColor(this.palette.inkThird)
-            .layoutWeight(1)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
       .height(40)
       .layoutWeight(1)
       .padding({ left: 14, right: 12 })
-      .borderRadius(HARMONY_RADII.inputFieldVp)
-      .backgroundColor(this.palette.slot)
-      .onClick(() => {
-        if (!this.store.searchOpen) {
-          this.store.searchOpen = true;
-        }
-      })
+      .borderRadius(20)
+      .backgroundColor(this.palette.raised)
 
-      if (this.store.searchOpen) {
-        Text('取消')
-          .fontSize(14)
-          .fontColor(this.palette.inkSecond)
-          .padding({ left: 6, right: 4, top: 8, bottom: 8 })
-          .onClick(() => {
-            this.store.closeSearch();
-          })
-      } else {
-        Row({ space: 4 }) {
-          Text('筛选')
-            .fontSize(13)
-            .fontColor(this.store.activeFilterCount() > 0 ? this.palette.seal : this.palette.inkSecond)
-          if (this.store.activeFilterCount() > 0) {
-            Text(`${this.store.activeFilterCount()}`)
-              .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.onSeal)
-              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-              .borderRadius(999)
-              .backgroundColor(this.palette.seal)
-          }
-        }
-        .height(40)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor(this.store.activeFilterCount() > 0 ? this.palette.sealWash : this.palette.slot)
+      Text('取消')
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.seal)
+        .padding({ left: 4, right: 4, top: 8, bottom: 8 })
         .onClick(() => {
-          ArtVennHaptics.trigger('selection_tick');
-          this.store.filterSheetOpen = true;
-          this.store.loadFilterOptions();
+          this.store.closeSearch();
         })
-      }
     }
     .width('100%')
     .padding({
       left: HARMONY_SPACING.sideMarginVp,
       right: HARMONY_SPACING.sideMarginVp,
-      top: 10,
       bottom: 8
     })
   }
 
   @Builder
-  InlineTabsBar() {
-    Row() {
-      Row({ space: 22 }) {
-        this.TabPill('all', '全部')
-        this.TabPill('inscription', '碑刻')
-        this.TabPill('calligraphy', '书帖')
-      }
-      .layoutWeight(1)
-
-      Text(this.store.displayMode === 'stele_wall' ? '双列' : '碑林')
-        .fontSize(12)
-        .fontColor(this.palette.inkThird)
-        .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-        .onClick(() => {
-          ArtVennHaptics.trigger('selection_tick');
-          this.store.toggleDisplayMode();
-        })
-    }
-    .width('100%')
-    .padding({
-      left: HARMONY_SPACING.sideMarginVp,
-      right: HARMONY_SPACING.sideMarginVp,
-      bottom: 10
-    })
-  }
-
-  @Builder
-  TabPill(tab: CatalogTabMode, label: string) {
-    Column({ space: 5 }) {
-      Text(label)
-        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(18)
-        .fontColor(this.store.activeTab === tab ? this.palette.seal : this.palette.inkSecond)
-      // 3 vp signature seal-red indicator (HD2)
-      Row()
-        .width(this.store.activeTab === tab ? 22 : 0)
-        .height(HARMONY_SPACING.tabIndicatorWidthVp)
-        .borderRadius(2)
-        .backgroundColor(this.palette.seal)
-        .animation({ duration: 250, curve: Curve.FastOutSlowIn })
-    }
-    .alignItems(HorizontalAlign.Center)
-    .onClick(() => {
-      ArtVennHaptics.trigger('selection_tick');
-      this.store.selectTab(tab);
-    })
-  }
-
-  @Builder
   CalligraphySubBar() {
-    Row({ space: 10 }) {
+    Row({ space: 8 }) {
       this.SubChip('all', '全部书帖')
       this.SubChip('ink', '墨迹')
       this.SubChip('rubbing', '拓本')
@@ -250,10 +190,12 @@ export struct CatalogScreen {
   SubChip(sub: CalligraphySubCategory, label: string) {
     Text(label)
       .fontSize(12)
-      .fontColor(this.store.calligraphySub === sub ? this.palette.seal : this.palette.inkThird)
-      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-      .borderRadius(HARMONY_RADII.filterCellVp)
-      .backgroundColor(this.store.calligraphySub === sub ? this.palette.sealWash : this.palette.grouped)
+      .fontWeight(this.store.calligraphySub === sub ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.store.calligraphySub === sub ? this.palette.onSeal : this.palette.inkSecond)
+      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .borderRadius(14)
+      .backgroundColor(this.store.calligraphySub === sub ? this.palette.seal : this.palette.raised)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
       .onClick(() => {
         ArtVennHaptics.trigger('selection_tick');
         this.store.selectCalligraphySub(sub);
@@ -273,15 +215,12 @@ export struct CatalogScreen {
         ForEach(bucket.values.slice(), (val: string) => {
           Text(val)
             .fontSize(13)
-            .fontColor(this.isFilterSelected(dim, val) ? this.palette.seal : this.palette.inkSecond)
-            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .fontColor(this.isFilterSelected(dim, val) ? this.palette.onSeal : this.palette.inkSecond)
+            .padding({ left: 13, right: 13, top: 7, bottom: 7 })
             .margin({ right: 8, bottom: 8 })
-            .borderRadius(HARMONY_RADII.filterCellVp)
-            .backgroundColor(this.isFilterSelected(dim, val) ? this.palette.sealWash : this.palette.grouped)
-            .border({
-              width: 0.7,
-              color: this.isFilterSelected(dim, val) ? this.palette.seal : this.palette.borderRule
-            })
+            .borderRadius(16)
+            .backgroundColor(this.isFilterSelected(dim, val) ? this.palette.seal : this.palette.slot)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
             .onClick(() => {
               ArtVennHaptics.trigger('toggle_on');
               this.store.toggleFilterValue(dim, val);
@@ -291,11 +230,11 @@ export struct CatalogScreen {
         if (bucket.unknownCount > 0) {
           Text('未知')
             .fontSize(13)
-            .fontColor(this.isFilterSelected(dim, '@unknown') ? this.palette.seal : this.palette.inkThird)
-            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .fontColor(this.isFilterSelected(dim, '@unknown') ? this.palette.onSeal : this.palette.inkThird)
+            .padding({ left: 13, right: 13, top: 7, bottom: 7 })
             .margin({ right: 8, bottom: 8 })
-            .borderRadius(HARMONY_RADII.filterCellVp)
-            .backgroundColor(this.isFilterSelected(dim, '@unknown') ? this.palette.sealWash : this.palette.slot)
+            .borderRadius(16)
+            .backgroundColor(this.isFilterSelected(dim, '@unknown') ? this.palette.seal : this.palette.slot)
             .onClick(() => {
               ArtVennHaptics.trigger('toggle_on');
               this.store.toggleFilterValue(dim, '@unknown');
@@ -304,11 +243,11 @@ export struct CatalogScreen {
         if (bucket.unsuppliedCount > 0) {
           Text('未提供')
             .fontSize(13)
-            .fontColor(this.isFilterSelected(dim, '@unsupplied') ? this.palette.seal : this.palette.inkThird)
-            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+            .fontColor(this.isFilterSelected(dim, '@unsupplied') ? this.palette.onSeal : this.palette.inkThird)
+            .padding({ left: 13, right: 13, top: 7, bottom: 7 })
             .margin({ right: 8, bottom: 8 })
-            .borderRadius(HARMONY_RADII.filterCellVp)
-            .backgroundColor(this.isFilterSelected(dim, '@unsupplied') ? this.palette.sealWash : this.palette.slot)
+            .borderRadius(16)
+            .backgroundColor(this.isFilterSelected(dim, '@unsupplied') ? this.palette.seal : this.palette.slot)
             .onClick(() => {
               ArtVennHaptics.trigger('toggle_on');
               this.store.toggleFilterValue(dim, '@unsupplied');
@@ -318,13 +257,16 @@ export struct CatalogScreen {
       .width('100%')
     }
     .width('100%')
+    .padding(16)
+    .borderRadius(HDS_CARD_RADIUS_VP)
+    .backgroundColor(this.palette.raised)
   }
 
   @Builder
   WordCellFilterSheet() {
     Column() {
       Scroll() {
-        Column({ space: 20 }) {
+        Column({ space: 12 }) {
           if (this.store.filterOptions !== undefined) {
             this.FilterDimensionSection('朝代', 'dynasty', this.store.filterOptions.dynasty)
             this.FilterDimensionSection('书体', 'script', this.store.filterOptions.script)
@@ -334,14 +276,17 @@ export struct CatalogScreen {
             this.FilterDimensionSection('书家', 'calligrapher', this.store.filterOptions.calligrapher)
             this.FilterDimensionSection('撰文', 'textAuthor', this.store.filterOptions.textAuthor)
           } else {
-            Text('正在读取筛选项…')
-              .fontSize(14)
-              .fontColor(this.palette.inkThird)
-              .padding(24)
+            Column({ space: 10 }) {
+              LoadingProgress().width(24).height(24).color(this.palette.seal)
+              Text('正在读取筛选项…').fontSize(13).fontColor(this.palette.inkThird)
+            }
+            .width('100%')
+            .padding(32)
           }
         }
-        .padding({ left: 16, right: 16, bottom: 20 })
+        .padding({ left: 16, right: 16, top: 6, bottom: 20 })
       }
+      .edgeEffect(EdgeEffect.Spring)
       .layoutWeight(1)
       .width('100%')
 
@@ -351,7 +296,8 @@ export struct CatalogScreen {
           .backgroundColor(this.palette.slot)
           .fontColor(this.palette.ink)
           .layoutWeight(1)
-          .height(42)
+          .height(44)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             this.store.clearFilters();
           })
@@ -361,7 +307,8 @@ export struct CatalogScreen {
           .backgroundColor(this.palette.seal)
           .fontColor(this.palette.onSeal)
           .layoutWeight(2)
-          .height(42)
+          .height(44)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
             this.store.filterSheetOpen = false;
@@ -369,7 +316,7 @@ export struct CatalogScreen {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
     }
     .width('100%')
     .height('100%')
@@ -388,32 +335,35 @@ export struct CatalogScreen {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.searchError.length > 0) {
-        Column({ space: 12 }) {
-          Text(this.store.searchError).fontSize(14).fontColor(this.palette.inkSecond)
-          Button('重试')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.seal)
-            .fontColor(this.palette.onSeal)
-            .height(38)
-            .onClick(() => {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.exclamationmark_circle'),
+            headline: '检索暂不可用',
+            body: this.store.searchError,
+            primaryActionLabel: '重试',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
               this.store.submitSearch();
-            })
+            }
+          })
         }
-        .width('100%')
+        .padding(20)
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.submittedQuery.length > 0 && this.store.searchResults.length === 0) {
-        Column({ space: 8 }) {
-          Text(`未找到与「${this.store.submittedQuery}」相关的碑帖`)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(16)
-            .fontColor(this.palette.inkSecond)
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.magnifyingglass'),
+            headline: `未找到与「${this.store.submittedQuery}」相关的碑帖`,
+            body: '试试搜索朝代、书体、书家或碑文名句。',
+            isDark: this.isDark
+          })
         }
-        .width('100%')
+        .padding(20)
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List({ space: 16 }) {
+        List({ space: 10 }) {
           ForEach(this.store.searchResults, (hit: CatalogSearchItem) => {
             ListItem() {
               Row({ space: 12 }) {
@@ -429,8 +379,8 @@ export struct CatalogScreen {
                     Text(formatSearchMatchBadge(hit.matchKind))
                       .fontSize(11)
                       .fontColor(this.palette.seal)
-                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                      .borderRadius(HARMONY_RADII.sealStampVp)
+                      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                      .borderRadius(8)
                       .backgroundColor(this.palette.sealWash)
                   }
                   .width('100%')
@@ -450,17 +400,28 @@ export struct CatalogScreen {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
+
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(14)
+                  .fontColor([this.palette.inkThird])
               }
               .width('100%')
-              .padding({ top: 10, bottom: 10 })
-              .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+              .padding(14)
+              .borderRadius(HDS_CARD_RADIUS_VP)
+              .backgroundColor(this.palette.raised)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
                 this.onOpenCatalog(hit.summary.id, hit.summary.title);
               })
             }
           }, (hit: CatalogSearchItem) => `sr_${hit.summary.id}`)
         }
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 32 })
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+        })
+        .edgeEffect(EdgeEffect.Spring)
         .width('100%')
         .layoutWeight(1)
       }
@@ -472,26 +433,30 @@ export struct CatalogScreen {
   @Builder
   SteleWallTile(cell: SteleWallCell) {
     Column({ space: 6 }) {
-      if (this.resolveThumb(cell.item.representativeMedia, Math.round(cell.widthVp * 2)).length > 0) {
-        Image(this.resolveThumb(cell.item.representativeMedia, Math.round(cell.widthVp * 2)))
-          .width(cell.widthVp)
-          .height(cell.heightVp)
-          .objectFit(ImageFit.Contain)
-          .backgroundColor(cell.item.representativeMedia?.placeholderColor ?? this.palette.mat)
-      } else {
-        Column({ space: 4 }) {
-          Text(cell.item.title)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(13)
-            .fontColor(this.palette.inkThird)
-            .textAlign(TextAlign.Center)
-            .padding(8)
+      Stack() {
+        if (this.resolveThumb(cell.item.representativeMedia, Math.round(cell.widthVp * 2)).length > 0) {
+          Image(this.resolveThumb(cell.item.representativeMedia, Math.round(cell.widthVp * 2)))
+            .width(cell.widthVp)
+            .height(cell.heightVp)
+            .objectFit(ImageFit.Contain)
+            .backgroundColor(cell.item.representativeMedia?.placeholderColor ?? this.palette.mat)
+        } else {
+          ArtVennArtworkPlate({
+            itemId: cell.item.id,
+            mediaId: cell.item.representativeMedia?.id ?? '',
+            title: cell.item.title,
+            subtitle: cell.item.periodLabel ?? '',
+            isDark: this.isDark
+          })
+            .width(cell.widthVp)
+            .height(cell.heightVp)
         }
-        .width(cell.widthVp)
-        .height(cell.heightVp)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(cell.item.representativeMedia?.placeholderColor ?? this.palette.mat)
       }
+      .width(cell.widthVp)
+      .height(cell.heightVp)
+      .borderRadius(HDS_INNER_RADIUS_VP)
+      .clip(true)
+      .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
 
       Text(cell.item.title)
         .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -511,6 +476,7 @@ export struct CatalogScreen {
       }
     }
     .alignItems(HorizontalAlign.Start)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
       this.onOpenCatalog(cell.item.id, cell.item.title);
@@ -519,56 +485,67 @@ export struct CatalogScreen {
 
   @Builder
   TwoColumnGrid() {
-    WaterFlow() {
+    WaterFlow({ scroller: this.gridScroller }) {
       ForEach(this.store.items, (item: CatalogSummaryItem) => {
         FlowItem() {
           Column({ space: 6 }) {
-            if (this.resolveThumb(item.representativeMedia, 480).length > 0) {
-              Image(this.resolveThumb(item.representativeMedia, 480))
-                .width('100%')
-                .height(
-                  item.representativeMedia !== undefined && item.representativeMedia.width > 0 && item.representativeMedia.height > 0
-                    ? Math.round(
-                      Math.max(120, Math.min(260, 170 * (item.representativeMedia.height / item.representativeMedia.width)))
-                    )
-                    : 180
-                )
-                .objectFit(ImageFit.Contain)
-                .backgroundColor(item.representativeMedia?.placeholderColor ?? this.palette.mat)
-            } else {
-              Column() {
-                Text(item.title)
-                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(13)
-                  .fontColor(this.palette.inkThird)
-                  .textAlign(TextAlign.Center)
-                  .padding(10)
+            Stack() {
+              if (this.resolveThumb(item.representativeMedia, 480).length > 0) {
+                Image(this.resolveThumb(item.representativeMedia, 480))
+                  .width('100%')
+                  .height(
+                    item.representativeMedia !== undefined && item.representativeMedia.width > 0 && item.representativeMedia.height > 0
+                      ? Math.round(
+                        Math.max(120, Math.min(260, 170 * (item.representativeMedia.height / item.representativeMedia.width)))
+                      )
+                      : 180
+                  )
+                  .objectFit(ImageFit.Contain)
+                  .backgroundColor(item.representativeMedia?.placeholderColor ?? this.palette.mat)
+              } else {
+                ArtVennArtworkPlate({
+                  itemId: item.id,
+                  mediaId: item.representativeMedia?.id ?? '',
+                  title: item.title,
+                  subtitle: item.periodLabel ?? '',
+                  isDark: this.isDark
+                })
+                  .width('100%')
+                  .height(176)
               }
-              .width('100%')
-              .height(170)
-              .justifyContent(FlexAlign.Center)
-              .backgroundColor(item.representativeMedia?.placeholderColor ?? this.palette.mat)
             }
+            .width('100%')
+            .borderRadius(HDS_INNER_RADIUS_VP)
+            .clip(true)
 
-            Text(item.title)
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(HARMONY_TYPOGRAPHY.cardTitleFp)
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-
-            if (item.periodLabel !== undefined) {
-              Text(item.periodLabel)
-                .fontSize(11)
-                .fontColor(this.palette.inkThird)
+            Column({ space: 3 }) {
+              Text(item.title)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(HARMONY_TYPOGRAPHY.cardTitleFp)
+                .fontColor(this.palette.ink)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .width('100%')
+
+              if (item.periodLabel !== undefined) {
+                Text(item.periodLabel)
+                  .fontSize(11)
+                  .fontColor(this.palette.inkThird)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+              }
             }
+            .width('100%')
+            .padding({ left: 4, right: 4, bottom: 4 })
           }
           .width('100%')
+          .padding(8)
+          .borderRadius(18)
+          .backgroundColor(this.palette.raised)
+          .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
           .alignItems(HorizontalAlign.Start)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
             this.onOpenCatalog(item.id, item.title);
@@ -578,11 +555,12 @@ export struct CatalogScreen {
     }
     .columnsTemplate('1fr 1fr')
     .columnsGap(12)
-    .rowsGap(18)
+    .rowsGap(12)
+    .edgeEffect(EdgeEffect.Spring)
     .padding({
       left: HARMONY_SPACING.sideMarginVp,
       right: HARMONY_SPACING.sideMarginVp,
-      bottom: 36
+      bottom: HDS_FLOATING_TAB_CLEARANCE_VP
     })
     .width('100%')
     .layoutWeight(1)
@@ -592,21 +570,43 @@ export struct CatalogScreen {
   }
 
   build() {
-    Column() {
-      this.TitleSearchBar()
+    HdsNavigation(this.tabNavStack) {
+      Column() {
+        Column() {
+          if (this.store.searchOpen) {
+            this.SearchCapsuleBar()
+          } else {
+            Column({ space: 10 }) {
+              HdsSegmentControl({
+                options: CATALOG_SEGMENTS,
+                selectedId: this.store.activeTab,
+                isDark: this.isDark,
+                reduceMotion: this.reduceMotion,
+                onSelect: (id: string) => {
+                  this.store.selectTab(id as CatalogTabMode);
+                }
+              })
+            }
+            .width('100%')
+            .padding({
+              left: HARMONY_SPACING.sideMarginVp,
+              right: HARMONY_SPACING.sideMarginVp,
+              bottom: 10
+            })
 
-      if (this.store.searchOpen) {
-        this.SearchResultsPane()
-      } else {
-        this.InlineTabsBar()
-
-        if (this.store.activeTab === 'calligraphy') {
-          this.CalligraphySubBar()
+            if (this.store.activeTab === 'calligraphy') {
+              this.CalligraphySubBar()
+            }
+          }
         }
+        .width('100%')
+        .padding({ top: HDS_HEADER_CLEARANCE_VP })
 
-        if (this.store.loading && this.store.items.length === 0) {
+        if (this.store.searchOpen) {
+          this.SearchResultsPane()
+        } else if (this.store.loading && this.store.items.length === 0) {
           Column({ space: 10 }) {
-            LoadingProgress().width(26).height(26).color(this.palette.seal)
+            LoadingProgress().width(28).height(28).color(this.palette.seal)
             Text('正在整列碑帖…')
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(14)
@@ -616,40 +616,48 @@ export struct CatalogScreen {
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
         } else if (this.store.errorMessage.length > 0 && this.store.items.length === 0) {
-          Column({ space: 12 }) {
-            Text(this.store.errorMessage).fontSize(14).fontColor(this.palette.inkSecond)
-            Button('重试')
-              .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.seal)
-              .fontColor(this.palette.onSeal)
-              .height(40)
-              .onClick(() => {
+          Column() {
+            HdsEmptyStateView({
+              symbol: $r('sys.symbol.exclamationmark_circle'),
+              headline: '碑帖目录暂不可用',
+              body: this.store.errorMessage,
+              primaryActionLabel: '重试',
+              isDark: this.isDark,
+              onPrimaryAction: () => {
                 this.store.loadCatalog(true);
-              })
+              }
+            })
           }
+          .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
         } else if (this.store.items.length === 0) {
-          Column({ space: 8 }) {
-            Text(
-              this.store.activeTab === 'calligraphy' && this.store.calligraphySub === 'ink'
+          Column() {
+            HdsEmptyStateView({
+              symbol: $r('sys.symbol.book'),
+              headline: this.store.activeTab === 'calligraphy' && this.store.calligraphySub === 'ink'
                 ? '暂无墨迹书帖'
-                : this.store.activeTab === 'calligraphy' && this.store.calligraphySub === 'rubbing'
+                : (this.store.activeTab === 'calligraphy' && this.store.calligraphySub === 'rubbing'
                   ? '暂无拓本书帖'
-                  : '暂无符合条件的碑帖'
-            )
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(17)
-              .fontColor(this.palette.inkSecond)
+                  : '暂无符合条件的碑帖'),
+              body: '可放宽字格筛选条件或切换门类查看。',
+              primaryActionLabel: this.store.activeFilterCount() > 0 ? '清除筛选' : '',
+              isDark: this.isDark,
+              onPrimaryAction: () => {
+                this.store.clearFilters();
+                this.store.loadCatalog(true);
+              }
+            })
           }
+          .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
         } else if (this.store.displayMode === 'two_column') {
           this.TwoColumnGrid()
         } else {
-          List({ space: 22, scroller: this.steleScroller }) {
+          List({ space: 20, scroller: this.steleScroller }) {
             ForEach(this.steleRows, (row: SteleWallRow) => {
               ListItem() {
                 Row({ space: 12 }) {
@@ -665,8 +673,9 @@ export struct CatalogScreen {
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
-            bottom: 36
+            bottom: HDS_FLOATING_TAB_CLEARANCE_VP
           })
+          .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)
           .width('100%')
           .layoutWeight(1)
@@ -684,7 +693,62 @@ export struct CatalogScreen {
           })
         }
       }
+      .width('100%')
+      .height('100%')
     }
+    .mode(NavigationMode.Stack)
+    .titleMode(HdsNavigationTitleMode.FREE)
+    .bindToScrollable([this.steleScroller, this.gridScroller])
+    .titleBar({
+      style: buildHdsTitleBarStyle(this.palette, this.isDark, this.highContrast),
+      content: {
+        title: {
+          mainTitle: '碑帖',
+          subTitle: this.store.activeFilterCount() > 0 ? `已选 ${this.store.activeFilterCount()} 项筛选` : undefined
+        },
+        menu: {
+          value: [
+            {
+              content: {
+                label: '搜索碑帖',
+                icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass')).fontColor([this.palette.ink]),
+                action: () => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.searchOpen = !this.store.searchOpen;
+                }
+              }
+            },
+            {
+              content: {
+                label: '字格筛选',
+                icon: new SymbolGlyphModifier($r('sys.symbol.slider_horizontal_2'))
+                  .fontColor([this.store.activeFilterCount() > 0 ? this.palette.seal : this.palette.ink]),
+                action: () => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.filterSheetOpen = true;
+                  this.store.loadFilterOptions();
+                }
+              },
+              badge: this.store.activeFilterCount() > 0 ? { count: this.store.activeFilterCount() } : undefined
+            },
+            {
+              content: {
+                label: this.store.displayMode === 'stele_wall' ? '双列模式' : '碑墙模式',
+                icon: new SymbolGlyphModifier(
+                  this.store.displayMode === 'stele_wall'
+                    ? $r('sys.symbol.square_grid_2x2')
+                    : $r('sys.symbol.rectangle_split_3x1')
+                ).fontColor([this.palette.ink]),
+                action: () => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.toggleDisplayMode();
+                }
+              }
+            }
+          ]
+        }
+      }
+    })
     .width('100%')
     .height('100%')
     .bindSheet($$this.store.filterSheetOpen, this.WordCellFilterSheet(), {

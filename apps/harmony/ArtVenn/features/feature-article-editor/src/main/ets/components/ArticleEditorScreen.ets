@@ -4,6 +4,9 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HarmonyPalette,
+  HdsCircularIconButton,
+  HdsSegmentControl,
+  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -93,6 +96,11 @@ function resolveBgHighlightHex(color: ArticleInlineColor | undefined, palette: H
  *   body-image resize (15%-100%) & crop sheet, cloud drafts drawer,
  *   and validate -> preview -> publish -> withdraw modal sheet.
  */
+const COVER_PREVIEW_SEGMENTS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'news', label: '近闻封面' },
+  { id: 'academic', label: '专论封面' }
+];
+
 @ComponentV2
 export struct ArticleEditorScreen {
   @Param @Require store: ArticleAuthoringStore;
@@ -325,21 +333,19 @@ export struct ArticleEditorScreen {
   @Builder
   TopBar() {
     Row({ space: 8 }) {
-      Text('✕')
-        .fontSize(18)
-        .fontColor(this.palette.ink)
-        .width(36)
-        .height(36)
-        .textAlign(TextAlign.Center)
-        .onClick(async () => {
-          ArtVennHaptics.trigger('selection_tick');
+      HdsCircularIconButton({
+        symbol: $r('sys.symbol.xmark'),
+        label: '关闭专题编辑器',
+        isDark: this.isDark,
+        onTap: async () => {
           if (this.store.dirty) {
             await this.store.persistLocalEncryptedDraft();
           }
           this.onClose();
-        })
+        }
+      })
 
-      Row({ space: 6 }) {
+      Row({ space: 5 }) {
         Text(
           this.store.articleId !== null
             ? `${statusLabel(this.store.status)} · v${this.store.version}`
@@ -348,9 +354,13 @@ export struct ArticleEditorScreen {
           .fontSize(12)
           .fontColor(this.palette.inkSecond)
           .maxLines(1)
-        Text('草稿箱 ▾')
+        Text('草稿箱')
           .fontSize(12)
+          .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.seal)
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(11)
+          .fontColor([this.palette.seal])
       }
       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
       .borderRadius(HARMONY_RADII.capsuleVp)
@@ -400,27 +410,18 @@ export struct ArticleEditorScreen {
   @Builder
   DualCoverPreviewSection() {
     Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Text('近闻封面')
-          .fontSize(12)
-          .fontColor(this.store.coverPreviewMode === 'news' ? this.palette.seal : this.palette.inkThird)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.store.coverPreviewMode === 'news' ? this.palette.sealWash : this.palette.slot)
-          .onClick(() => {
-            this.store.coverPreviewMode = 'news';
+      Row({ space: 10 }) {
+        Column() {
+          HdsSegmentControl({
+            options: COVER_PREVIEW_SEGMENTS,
+            selectedId: this.store.coverPreviewMode,
+            isDark: this.isDark,
+            onSelect: (id: string) => {
+              this.store.coverPreviewMode = id === 'academic' ? 'academic' : 'news';
+            }
           })
-        Text('专论封面')
-          .fontSize(12)
-          .fontColor(this.store.coverPreviewMode === 'academic' ? this.palette.seal : this.palette.inkThird)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.store.coverPreviewMode === 'academic' ? this.palette.sealWash : this.palette.slot)
-          .onClick(() => {
-            this.store.coverPreviewMode = 'academic';
-          })
-
-        Blank()
+        }
+        .layoutWeight(1)
 
         Text('选封面')
           .fontSize(12)
@@ -705,13 +706,18 @@ export struct ArticleEditorScreen {
         if (this.extractInlineLinks(row.block).length > 0) {
           Flex({ wrap: FlexWrap.Wrap }) {
             ForEach(this.extractInlineLinks(row.block), (linkDesc: string, idx: number) => {
-              Text(`🔗 ${linkDesc}`)
-                .fontSize(11)
-                .fontColor(this.palette.seal)
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .margin({ right: 6, top: 4 })
-                .borderRadius(HARMONY_RADII.capsuleVp)
-                .backgroundColor(this.palette.sealWash)
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.link'))
+                  .fontSize(11)
+                  .fontColor([this.palette.seal])
+                Text(linkDesc)
+                  .fontSize(11)
+                  .fontColor(this.palette.seal)
+              }
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .margin({ right: 6, top: 4 })
+              .borderRadius(HARMONY_RADII.capsuleVp)
+              .backgroundColor(this.palette.sealWash)
             }, (linkDesc: string, idx: number) => `lnk_${row.block.id}_${idx}_${linkDesc}`)
           }
           .width('100%')
@@ -721,24 +727,41 @@ export struct ArticleEditorScreen {
 
       if (this.store.activeBlockId === row.block.id) {
         Row({ space: 12 }) {
-          Text('↑ 上移')
-            .fontSize(11)
-            .fontColor(this.palette.inkThird)
-            .onClick(() => {
-              this.store.moveBlock(row.block.id, -1);
-            })
-          Text('↓ 下移')
-            .fontSize(11)
-            .fontColor(this.palette.inkThird)
-            .onClick(() => {
-              this.store.moveBlock(row.block.id, 1);
-            })
-          Text('+ 续段')
-            .fontSize(11)
-            .fontColor(this.palette.seal)
-            .onClick(() => {
-              this.store.insertNewParagraphAfterActive();
-            })
+          Row({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.chevron_up'))
+              .fontSize(11)
+              .fontColor([this.palette.inkThird])
+            Text('上移')
+              .fontSize(11)
+              .fontColor(this.palette.inkThird)
+          }
+          .onClick(() => {
+            this.store.moveBlock(row.block.id, -1);
+          })
+
+          Row({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(11)
+              .fontColor([this.palette.inkThird])
+            Text('下移')
+              .fontSize(11)
+              .fontColor(this.palette.inkThird)
+          }
+          .onClick(() => {
+            this.store.moveBlock(row.block.id, 1);
+          })
+
+          Row({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.plus'))
+              .fontSize(11)
+              .fontColor([this.palette.seal])
+            Text('续段')
+              .fontSize(11)
+              .fontColor(this.palette.seal)
+          }
+          .onClick(() => {
+            this.store.insertNewParagraphAfterActive();
+          })
           if (this.store.flattenedBlocks.length > 1) {
             Text('删块')
               .fontSize(11)

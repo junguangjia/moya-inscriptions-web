@@ -4,16 +4,16 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HarmonyPalette,
+  HdsCircularIconButton,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import { DirectMessageItem } from '@artvenn/core-model';
 import { DirectMessagesStore, describeSendRefusal } from '../state/DirectMessagesStore';
 
 /**
- * 1:1 Direct Chat screen on Xuan paper (HD2 / H3):
- * - Enforces request gate (`canSend`, `sendRefusal`).
- * - Quote replies (`引用`) and pull-left timestamp reveal.
- * - Hide and Mute actions cleanly in header.
+ * Pure HarmonyOS 6 HDS 1:1 Direct Chat screen on Xuan paper:
+ * - `HdsCircularIconButton` back, `SymbolGlyph` dismiss quote, `EdgeEffect.Spring`.
+ * - Enforces request gate (`canSend`, `sendRefusal`), quote replies, and pull-left timestamp reveal.
  */
 @ComponentV2
 export struct DirectChatScreen {
@@ -33,18 +33,16 @@ export struct DirectChatScreen {
 
   build() {
     Column() {
-      // Top bar
       Row({ space: 10 }) {
-        Text('←')
-          .fontSize(20)
-          .fontColor(this.palette.ink)
-          .width(40)
-          .height(40)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
+        HdsCircularIconButton({
+          symbol: $r('sys.symbol.chevron_left'),
+          label: '返回会话列表',
+          isDark: this.isDark,
+          onTap: () => {
             this.store.closeConversation();
             this.onBack();
-          })
+          }
+        })
 
         Column({ space: 1 }) {
           Text(this.store.activeConversation?.participant.displayName ?? '新私信')
@@ -80,7 +78,7 @@ export struct DirectChatScreen {
         }
       }
       .width('100%')
-      .padding({ left: 8, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
+      .padding({ left: 12, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
       if (this.store.errorMessage.length > 0) {
@@ -91,7 +89,6 @@ export struct DirectChatScreen {
           .width('100%')
       }
 
-      // Message list (pull left to reveal timestamps!)
       List({ space: 10 }) {
         ForEach(this.store.messages.slice(), (msg: DirectMessageItem) => {
           ListItem() {
@@ -129,6 +126,7 @@ export struct DirectChatScreen {
           }
         }, (msg: DirectMessageItem) => `${msg.id}_${this.store.timestampsRevealed ? 't' : 'h'}`)
       }
+      .edgeEffect(EdgeEffect.Spring)
       .width('100%')
       .layoutWeight(1)
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 12 })
@@ -143,7 +141,6 @@ export struct DirectChatScreen {
           })
       )
 
-      // Gate notice OR composer
       if (this.store.activeConversation !== undefined && !this.store.activeConversation.canSend) {
         Text(describeSendRefusal(this.store.activeConversation.sendRefusal))
           .fontSize(13)
@@ -160,15 +157,15 @@ export struct DirectChatScreen {
                 .fontSize(12)
                 .fontColor(this.palette.sealSmallText)
                 .layoutWeight(1)
-              Text('×')
-                .fontSize(14)
-                .fontColor(this.palette.inkThird)
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(13)
+                .fontColor([this.palette.inkThird])
                 .onClick(() => {
                   this.store.setQuotedMessage(undefined);
                 })
             }
             .width('100%')
-            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
             .backgroundColor(this.palette.grouped)
             .borderRadius(HARMONY_RADII.filterCellVp)
           }

@@ -2537,7 +2537,7 @@
     "summary": "Validate the platform equivalents of the Web's accessibility and motion conventions.",
     "status": "native",
     "increment": "H7",
-    "evidence": "Issue #547 · AccessibilityRuntime.ets + ArtVennIcon.ets (native SVG Shape/Path icons for all 5 tabs) + reduceMotion/highContrast toggles + EntryAbility fontSizeScale & AccessibilityKit sync + >=44 vp targets & semantic accessibilityText"
+    "evidence": "Issue #547 · AccessibilityRuntime.ets + universal HarmonyOS 6 SymbolGlyph & HdsNavigation/HdsTabs/HdsSideBar/HdsActionBar/HdsListItemCard + ArtVennIcon.ets (Canvas+Path2D) + reduceMotion/highContrast toggles + EntryAbility fontSizeScale & AccessibilityKit sync + >=44 vp targets & semantic accessibilityText"
   },
   {
     "id": "behavior-verified-link-association",

@@ -1,9 +1,12 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
+  HDS_CARD_RADIUS_VP,
+  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
@@ -23,12 +26,10 @@ import { TimelineStore } from '../state/TimelineStore';
 export const TIMELINE_DECK_FAN_DEGREES: number = 9;
 
 /**
- * Full-window veiled 9-degree mounted fan card deck (`behavior-timeline-card-deck`,
- * `behavior-timeline-deck-backdrop`, `behavior-timeline-entry-posts`):
- * - Preserves dimmed & blurred Timeline context behind the veil (`#B81B1A17` + backdropBlur).
- * - Renders neighboring mounted scroll cards rotated at -9° / +9° behind the active card.
- * - Uses approved uncropped image aspect framing (268:179 landscape / 268:357 portrait).
- * - Displays paginated entry posts (`readTimelineEntryPosts`) and direct Catalog / Work / Publish actions.
+ * Pure HarmonyOS 6 HDS veiled 9-degree mounted fan card deck:
+ * - Preserves dimmed & blurred Timeline context behind the veil.
+ * - Rounded 20 vp mounted scroll cards with `SymbolGlyph` controls and spring scrolling.
+ * - Renders `ArtVennArtworkPlate` when a QA/offline media entry has no remote URL.
  */
 @ComponentV2
 export struct TimelineCardDeck {
@@ -95,10 +96,11 @@ export struct TimelineCardDeck {
     .width('84%')
     .height('68%')
     .padding(18)
+    .borderRadius(HDS_CARD_RADIUS_VP)
     .alignItems(HorizontalAlign.Start)
     .backgroundColor(this.palette.grouped)
     .border({ width: 0.7, color: this.palette.borderRule })
-    .opacity(0.58)
+    .opacity(0.62)
     .scale({ x: 0.92, y: 0.92 })
     .translate({ x: shiftX, y: 12 })
     .rotate({ z: 1, angle: angle })
@@ -142,19 +144,42 @@ export struct TimelineCardDeck {
         }
         .width('100%')
 
-        // Approved uncropped artwork frame on mat ground (no overlays on picture)
-        if (entry.media !== null && this.resolveMediaUrl(entry.media.src).length > 0) {
-          Image(this.resolveMediaUrl(entry.media.src))
+        // Approved uncropped artwork frame on mat ground
+        if (entry.media !== null) {
+          if (this.resolveMediaUrl(entry.media.src).length > 0) {
+            Image(this.resolveMediaUrl(entry.media.src))
+              .width('100%')
+              .aspectRatio(this.cardMediaRatio(entry))
+              .objectFit(ImageFit.Contain)
+              .borderRadius(HDS_INNER_RADIUS_VP)
+              .backgroundColor(this.palette.mat)
+              .onClick(() => {
+                if (entry.catalogId !== null) {
+                  this.store.closeCardDeck();
+                  this.onOpenCatalog(entry.catalogId, entry.fullTitle);
+                }
+              })
+          } else {
+            Column() {
+              ArtVennArtworkPlate({
+                itemId: entry.catalogId ?? entry.id,
+                mediaId: entry.id,
+                title: entry.fullTitle,
+                subtitle: timelineEraInfo(timelineEraOf(entry.chapter, entry.polity)).name,
+                isDark: this.isDark
+              })
+            }
             .width('100%')
             .aspectRatio(this.cardMediaRatio(entry))
-            .objectFit(ImageFit.Contain)
-            .backgroundColor(this.palette.mat)
+            .borderRadius(HDS_INNER_RADIUS_VP)
+            .clip(true)
             .onClick(() => {
               if (entry.catalogId !== null) {
                 this.store.closeCardDeck();
                 this.onOpenCatalog(entry.catalogId, entry.fullTitle);
               }
             })
+          }
         }
 
         // Full title & archive metadata
@@ -195,7 +220,7 @@ export struct TimelineCardDeck {
               .backgroundColor(this.palette.seal)
               .fontColor(this.palette.onSeal)
               .fontSize(13)
-              .height(38)
+              .height(40)
               .layoutWeight(1)
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
@@ -212,7 +237,7 @@ export struct TimelineCardDeck {
             .backgroundColor(entry.catalogId !== null ? this.palette.sealWash : this.palette.seal)
             .fontColor(entry.catalogId !== null ? this.palette.seal : this.palette.onSeal)
             .fontSize(13)
-            .height(38)
+            .height(40)
             .layoutWeight(1)
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
@@ -247,6 +272,7 @@ export struct TimelineCardDeck {
                 .layoutWeight(1)
               Text('重试')
                 .fontSize(12)
+                .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.seal)
                 .onClick(() => {
                   this.store.loadDeckEntryPosts(entry.id, true);
@@ -266,6 +292,7 @@ export struct TimelineCardDeck {
                   Image(this.resolveMediaUrl(work.coverSrc))
                     .width(56)
                     .height(56)
+                    .borderRadius(10)
                     .objectFit(ImageFit.Cover)
                     .backgroundColor(this.palette.mat)
                 }
@@ -283,11 +310,14 @@ export struct TimelineCardDeck {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
 
-                Text('→').fontSize(14).fontColor(this.palette.inkThird)
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(14)
+                  .fontColor([this.palette.inkThird])
               }
               .width('100%')
-              .padding({ top: 8, bottom: 8 })
-              .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+              .borderRadius(12)
+              .backgroundColor(this.palette.grouped)
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
                 this.store.closeCardDeck();
@@ -301,7 +331,7 @@ export struct TimelineCardDeck {
                 .backgroundColor(this.palette.slot)
                 .fontColor(this.palette.ink)
                 .fontSize(13)
-                .height(36)
+                .height(38)
                 .width('100%')
                 .enabled(!this.store.deckPostsLoading)
                 .onClick(() => {
@@ -314,10 +344,15 @@ export struct TimelineCardDeck {
       }
       .padding({ left: 18, right: 18, top: 18, bottom: 26 })
     }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
     .width('90%')
     .height('78%')
+    .borderRadius(HDS_CARD_RADIUS_VP)
+    .clip(true)
     .backgroundColor(this.palette.paper)
     .border({ width: 0.8, color: this.palette.borderRule })
+    .shadow(ShadowStyle.OUTER_DEFAULT_MD)
     .translate({ x: this.dragOffsetX, y: 0 })
     .rotate({ z: 1, angle: Math.max(-TIMELINE_DECK_FAN_DEGREES, Math.min(TIMELINE_DECK_FAN_DEGREES, this.dragOffsetX * 0.04)) })
     .animation({ duration: 240, curve: Curve.FastOutSlowIn })
@@ -340,31 +375,35 @@ export struct TimelineCardDeck {
 
   build() {
     Column() {
-      // Top bar: leading ✕, centered deck counter
+      // Top bar: circular close SymbolGlyph + centered deck counter
       Row() {
-        Text('✕')
-          .fontSize(18)
-          .fontColor('#F4F0E6')
-          .width(44)
-          .height(44)
-          .textAlign(TextAlign.Center)
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor('#441B1A17')
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.store.closeCardDeck();
-          })
+        Row() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(18)
+            .fontColor(['#F4F0E6'])
+        }
+        .width(42)
+        .height(42)
+        .justifyContent(FlexAlign.Center)
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .backgroundColor('#551B1A17')
+        .accessibilityText('关闭卡片叠')
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.store.closeCardDeck();
+        })
 
         Text(`${this.store.deckIndex + 1} / ${this.store.deckEntries.length}`)
           .fontSize(14)
+          .fontWeight(FontWeight.Medium)
           .fontColor('#F4F0E6')
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
 
-        Row().width(44).height(44)
+        Row().width(42).height(42)
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 8 })
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 48, bottom: 8 })
 
       // 9-degree mounted fan deck stage
       Stack({ alignContent: Alignment.Center }) {
@@ -381,35 +420,43 @@ export struct TimelineCardDeck {
       .width('100%')
       .layoutWeight(1)
 
-      // Bottom card navigation controls
-      Row({ space: 20 }) {
-        Text('← 上一条')
-          .fontSize(14)
-          .fontColor(this.store.deckIndex > 0 ? '#F4F0E6' : '#66F4F0E6')
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor('#441B1A17')
-          .onClick(() => {
-            this.goPrev();
-          })
+      // Bottom card navigation controls with native SymbolGlyph chevrons
+      Row({ space: 18 }) {
+        Row({ space: 6 }) {
+          SymbolGlyph($r('sys.symbol.chevron_left'))
+            .fontSize(14)
+            .fontColor([this.store.deckIndex > 0 ? '#F4F0E6' : '#66F4F0E6'])
+          Text('上一条')
+            .fontSize(14)
+            .fontColor(this.store.deckIndex > 0 ? '#F4F0E6' : '#66F4F0E6')
+        }
+        .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .backgroundColor('#551B1A17')
+        .onClick(() => {
+          this.goPrev();
+        })
 
-        Text('下一条 →')
-          .fontSize(14)
-          .fontColor(this.store.deckIndex + 1 < this.store.deckEntries.length ? '#F4F0E6' : '#66F4F0E6')
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor('#441B1A17')
-          .onClick(() => {
-            this.goNext();
-          })
+        Row({ space: 6 }) {
+          Text('下一条')
+            .fontSize(14)
+            .fontColor(this.store.deckIndex + 1 < this.store.deckEntries.length ? '#F4F0E6' : '#66F4F0E6')
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([this.store.deckIndex + 1 < this.store.deckEntries.length ? '#F4F0E6' : '#66F4F0E6'])
+        }
+        .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .backgroundColor('#551B1A17')
+        .onClick(() => {
+          this.goNext();
+        })
       }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .padding({ top: 8, bottom: 24 })
+      .padding({ top: 10, bottom: 32 })
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.isDark ? '#CC141310' : '#B81B1A17')
-    .backdropBlur(20)
+    .backgroundColor('#C41B1A17')
+    .backdropBlur(18)
   }
 }

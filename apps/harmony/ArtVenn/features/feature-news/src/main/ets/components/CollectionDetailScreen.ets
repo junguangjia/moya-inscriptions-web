@@ -4,7 +4,11 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
+  HDS_CARD_RADIUS_VP,
+  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
+  HdsCircularIconButton,
+  HdsEmptyStateView,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -13,8 +17,9 @@ import {
 import { NewsStore } from '../state/NewsStore';
 
 /**
- * Full-screen native Article Collection (`专题`) dossier view:
- * displays editorial metadata and ordered `article` + `catalog` members.
+ * Pure HarmonyOS 6 HDS Article Collection (`专题`) dossier view:
+ * `HdsCircularIconButton` top bar, 20 vp rounded member cards, `SymbolGlyph` chevrons,
+ * and `EdgeEffect.Spring`.
  */
 @ComponentV2
 export struct CollectionDetailScreen {
@@ -33,16 +38,14 @@ export struct CollectionDetailScreen {
   build() {
     Column() {
       Row({ space: 10 }) {
-        Text('←')
-          .fontSize(20)
-          .fontColor(this.palette.ink)
-          .width(44)
-          .height(44)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
+        HdsCircularIconButton({
+          symbol: $r('sys.symbol.chevron_left'),
+          label: '返回',
+          isDark: this.isDark,
+          onTap: () => {
             this.onBack();
-          })
+          }
+        })
 
         Text(this.store.activeCollection?.category ?? '专题汇编')
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -51,11 +54,10 @@ export struct CollectionDetailScreen {
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
 
-        Row().width(44).height(44)
+        Row().width(40).height(40)
       }
       .width('100%')
-      .padding({ left: 10, right: 14, top: 8, bottom: 8 })
-      .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
 
       if (this.store.collectionDetailLoading && this.store.activeCollection === undefined) {
         Column({ space: 10 }) {
@@ -66,40 +68,44 @@ export struct CollectionDetailScreen {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.collectionDetailError.length > 0 && this.store.activeCollection === undefined) {
-        Column({ space: 12 }) {
-          Text(this.store.collectionDetailError).fontSize(14).fontColor(this.palette.inkSecond)
-          Button('重试')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.seal)
-            .fontColor(this.palette.onSeal)
-            .height(38)
-            .onClick(() => {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.exclamationmark_circle'),
+            headline: '专题暂不可用',
+            body: this.store.collectionDetailError,
+            primaryActionLabel: '重试',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
               this.store.openCollection(this.store.activeCollectionId);
-            })
+            }
+          })
         }
+        .padding(24)
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.activeCollection !== undefined) {
         Scroll() {
-          Column({ space: 18 }) {
-            if (this.store.activeCollection.cover !== null && this.resolveMediaUrl(this.store.activeCollection.cover.src).length > 0) {
-              Image(this.resolveMediaUrl(this.store.activeCollection.cover.src))
-                .width('100%')
-                .aspectRatio(16 / 9)
-                .objectFit(ImageFit.Cover)
-                .backgroundColor(this.palette.mat)
-            }
+          Column({ space: 14 }) {
+            Column({ space: 12 }) {
+              if (this.store.activeCollection.cover !== null && this.resolveMediaUrl(this.store.activeCollection.cover.src).length > 0) {
+                Image(this.resolveMediaUrl(this.store.activeCollection.cover.src))
+                  .width('100%')
+                  .aspectRatio(16 / 9)
+                  .borderRadius(HDS_INNER_RADIUS_VP)
+                  .objectFit(ImageFit.Cover)
+                  .backgroundColor(this.palette.mat)
+              }
 
-            Column({ space: 8 }) {
               Row({ space: 8 }) {
                 if (this.store.activeCollection.issue !== null) {
                   Text(this.store.activeCollection.issue)
                     .fontSize(11)
+                    .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.seal)
-                    .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
                     .borderRadius(HARMONY_RADII.sealStampVp)
-                    .border({ width: 0.6, color: this.palette.seal })
+                    .backgroundColor(this.palette.sealWash)
                 }
                 Text(`共收录 ${this.store.activeCollection.memberTotal} 篇目`)
                   .fontSize(12)
@@ -130,9 +136,11 @@ export struct CollectionDetailScreen {
               }
             }
             .width('100%')
+            .padding(18)
+            .borderRadius(HDS_CARD_RADIUS_VP)
+            .backgroundColor(this.palette.raised)
+            .border({ width: 0.5, color: this.palette.borderRule })
             .alignItems(HorizontalAlign.Start)
-            .padding({ bottom: 12 })
-            .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
             ForEach(this.store.activeCollection.members.slice(), (member: ArticleCollectionMember, idx: number) => {
               if (member.kind === 'article' && member.article !== undefined) {
@@ -140,6 +148,7 @@ export struct CollectionDetailScreen {
                   Column({ space: 5 }) {
                     Text(`文章 · ${member.article.byline}`)
                       .fontSize(11)
+                      .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.seal)
                     Text(member.article.title)
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -159,11 +168,16 @@ export struct CollectionDetailScreen {
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1)
 
-                  Text('展阅 →').fontSize(12).fontColor(this.palette.inkThird)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([this.palette.inkThird])
                 }
                 .width('100%')
-                .padding({ top: 10, bottom: 12 })
-                .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+                .padding(16)
+                .borderRadius(HDS_CARD_RADIUS_VP)
+                .backgroundColor(this.palette.raised)
+                .border({ width: 0.5, color: this.palette.borderRule })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                 .onClick(() => {
                   const artId = member.article?.id;
                   if (artId !== undefined) {
@@ -177,6 +191,7 @@ export struct CollectionDetailScreen {
                     Image(this.resolveMediaUrl(member.record.representativeMedia.src))
                       .width(56)
                       .height(56)
+                      .borderRadius(10)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(this.palette.mat)
                   }
@@ -197,11 +212,16 @@ export struct CollectionDetailScreen {
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1)
 
-                  Text('→').fontSize(14).fontColor(this.palette.inkThird)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([this.palette.inkThird])
                 }
                 .width('100%')
-                .padding({ top: 10, bottom: 12 })
-                .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+                .padding(16)
+                .borderRadius(HDS_CARD_RADIUS_VP)
+                .backgroundColor(this.palette.raised)
+                .border({ width: 0.5, color: this.palette.borderRule })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                 .onClick(() => {
                   const rec = member.record;
                   if (rec !== undefined) {
@@ -215,10 +235,12 @@ export struct CollectionDetailScreen {
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
-            top: 14,
-            bottom: 40
+            top: 10,
+            bottom: 44
           })
         }
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
         .width('100%')
         .layoutWeight(1)
       }

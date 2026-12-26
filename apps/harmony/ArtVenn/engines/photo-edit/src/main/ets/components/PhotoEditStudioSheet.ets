@@ -3,7 +3,11 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
+  HDS_CARD_RADIUS_VP,
   HarmonyPalette,
+  HdsCircularIconButton,
+  HdsSegmentControl,
+  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -16,12 +20,7 @@ import {
 } from '../model/PhotoEditRecipe';
 import { PhotoEditStore, PhotoEditToolTab } from '../state/PhotoEditStore';
 
-interface ToolTabItem {
-  readonly id: PhotoEditToolTab;
-  readonly label: string;
-}
-
-const STUDIO_TABS: ToolTabItem[] = [
+const STUDIO_TABS: ReadonlyArray<HdsSegmentOption> = [
   { id: 'crop', label: '裁剪' },
   { id: 'perspective', label: '透视' },
   { id: 'light', label: '光影' },
@@ -91,17 +90,16 @@ export struct PhotoEditStudioSheet {
 
   build() {
     Column() {
-      // Top navigation bar: ✕ | 撤销 / 重做 / 复原 | 完成
+      // Top navigation bar: HdsCircularIconButton(xmark) | 撤销 / 重做 / 复原 | 完成
       Row({ space: 12 }) {
-        Text('✕')
-          .fontSize(18)
-          .fontColor(this.palette.ink)
-          .width(44)
-          .height(44)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
+        HdsCircularIconButton({
+          symbol: $r('sys.symbol.xmark'),
+          label: '取消修图',
+          isDark: this.isDark,
+          onTap: () => {
             this.onCancel();
-          })
+          }
+        })
 
         Row({ space: 14 }) {
           Text('撤销')
@@ -184,27 +182,19 @@ export struct PhotoEditStudioSheet {
 
       // Tool controls panel on Xuan paper
       Column({ space: 12 }) {
-        // 5-tab tool selector
-        Row({ space: 6 }) {
-          ForEach(STUDIO_TABS, (tab: ToolTabItem) => {
-            Text(tab.label)
-              .fontSize(13)
-              .fontWeight(this.store.activeTool === tab.id ? FontWeight.Medium : FontWeight.Normal)
-              .fontColor(this.store.activeTool === tab.id ? this.palette.seal : this.palette.inkSecond)
-              .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-              .border({
-                width: { bottom: this.store.activeTool === tab.id ? 2 : 0 },
-                color: this.palette.seal
-              })
-              .onClick(() => {
-                ArtVennHaptics.trigger('selection_tick');
-                this.store.activeTool = tab.id;
-              })
-          }, (tab: ToolTabItem) => tab.id)
+        // 5-tab HDS segmented tool selector
+        Column() {
+          HdsSegmentControl({
+            options: STUDIO_TABS,
+            selectedId: this.store.activeTool,
+            isDark: this.isDark,
+            onSelect: (id: string) => {
+              this.store.activeTool = id as PhotoEditToolTab;
+            }
+          })
         }
         .width('100%')
-        .justifyContent(FlexAlign.SpaceEvenly)
-        .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12 })
 
         Scroll() {
           Column({ space: 12 }) {
@@ -388,9 +378,12 @@ export struct PhotoEditStudioSheet {
           .width('100%')
           .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 20 })
         }
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
         .height(210)
       }
       .width('100%')
+      .borderRadius({ topLeft: HDS_CARD_RADIUS_VP, topRight: HDS_CARD_RADIUS_VP })
       .backgroundColor(this.palette.paper)
     }
     .width('100%')

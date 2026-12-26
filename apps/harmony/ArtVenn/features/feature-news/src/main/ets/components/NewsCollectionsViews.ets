@@ -4,7 +4,13 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
+  HDS_CARD_RADIUS_VP,
+  HDS_FLOATING_TAB_CLEARANCE_VP,
+  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
+  HdsEmptyStateView,
+  HdsSegmentControl,
+  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -13,8 +19,15 @@ import {
 } from '@artvenn/core-model';
 import { NewsPresentationFilter, NewsStore } from '../state/NewsStore';
 
+const NEWS_FILTER_OPTIONS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'all', label: '全部' },
+  { id: 'news', label: '近闻' },
+  { id: 'academic', label: '研究' }
+];
+
 /**
- * Cardless, whitespace-separated `近闻` published articles list (`behavior-articles-and-collections`).
+ * Pure HarmonyOS 6 HDS `近闻` published articles list (`HdsSegmentControl` +
+ * 20 vp rounded elevated gallery cards + `HdsEmptyStateView` + `EdgeEffect.Spring`).
  */
 @ComponentV2
 export struct NewsArticlesListView {
@@ -38,29 +51,20 @@ export struct NewsArticlesListView {
     return '';
   }
 
-  @Builder
-  FilterChip(filter: NewsPresentationFilter, label: string) {
-    Text(label)
-      .fontSize(13)
-      .fontColor(this.store.presentationFilter === filter ? this.palette.seal : this.palette.inkSecond)
-      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .borderRadius(HARMONY_RADII.capsuleVp)
-      .backgroundColor(this.store.presentationFilter === filter ? this.palette.sealWash : this.palette.slot)
-      .onClick(() => {
-        ArtVennHaptics.trigger('selection_tick');
-        this.store.setPresentationFilter(filter);
-      })
-  }
-
   build() {
     Column() {
-      Row({ space: 8 }) {
-        this.FilterChip('all', '全部')
-        this.FilterChip('news', '近闻')
-        this.FilterChip('academic', '研究')
+      Column() {
+        HdsSegmentControl({
+          options: NEWS_FILTER_OPTIONS,
+          selectedId: this.store.presentationFilter,
+          isDark: this.isDark,
+          onSelect: (id: string) => {
+            this.store.setPresentationFilter(id as NewsPresentationFilter);
+          }
+        })
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 10 })
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 12 })
 
       if (this.store.articlesLoading && this.store.articles.length === 0) {
         Column({ space: 10 }) {
@@ -71,35 +75,37 @@ export struct NewsArticlesListView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.articlesError.length > 0 && this.store.articles.length === 0) {
-        Column({ space: 12 }) {
-          Text(this.store.articlesError).fontSize(14).fontColor(this.palette.inkSecond)
-          Button('重试')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.seal)
-            .fontColor(this.palette.onSeal)
-            .height(38)
-            .onClick(() => {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.exclamationmark_circle'),
+            headline: '近闻暂不可用',
+            body: this.store.articlesError,
+            primaryActionLabel: '重试',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
               this.store.loadArticles(true);
-            })
+            }
+          })
         }
+        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.articles.length === 0) {
-        Column({ space: 8 }) {
-          Text('暂无已发布的文章')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(19)
-            .fontColor(this.palette.ink)
-          Text('编辑部审核发布后的近闻与专论将呈现在此。')
-            .fontSize(13)
-            .fontColor(this.palette.inkThird)
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.doc_plaintext'),
+            headline: '暂无已发布的文章',
+            body: '编辑部审核发布后的近闻与研究专论将呈现在此。',
+            isDark: this.isDark
+          })
         }
+        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List() {
+        List({ space: 14 }) {
           ForEach(this.store.articles.slice(), (item: ArticleSummary) => {
             ListItem() {
               Column({ space: 10 }) {
@@ -108,16 +114,18 @@ export struct NewsArticlesListView {
                     .width('100%')
                     .aspectRatio(16 / 10)
                     .objectFit(ImageFit.Cover)
+                    .borderRadius(HDS_INNER_RADIUS_VP)
                     .backgroundColor(this.palette.mat)
                 }
 
                 Row({ space: 8 }) {
                   Text(item.presentation === 'academic' ? '研究' : '近闻')
                     .fontSize(11)
+                    .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.seal)
-                    .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                    .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                     .borderRadius(HARMONY_RADII.sealStampVp)
-                    .border({ width: 0.6, color: this.palette.seal })
+                    .backgroundColor(this.palette.sealWash)
                   if (item.section !== null) {
                     Text(item.section).fontSize(12).fontColor(this.palette.inkThird)
                   }
@@ -145,18 +153,24 @@ export struct NewsArticlesListView {
                     .width('100%')
                 }
 
-                Text(`${item.byline} · ${item.publishedAt.slice(0, 10)}`)
-                  .fontSize(12)
-                  .fontColor(this.palette.inkThird)
-                  .width('100%')
+                Row() {
+                  Text(`${item.byline} · ${item.publishedAt.slice(0, 10)}`)
+                    .fontSize(12)
+                    .fontColor(this.palette.inkThird)
+                    .layoutWeight(1)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(13)
+                    .fontColor([this.palette.inkThird])
+                }
+                .width('100%')
               }
               .width('100%')
-              .padding({
-                left: HARMONY_SPACING.sideMarginVp,
-                right: HARMONY_SPACING.sideMarginVp,
-                top: 8,
-                bottom: HARMONY_SPACING.postGapVp
-              })
+              .padding(16)
+              .borderRadius(HDS_CARD_RADIUS_VP)
+              .backgroundColor(this.palette.raised)
+              .border({ width: 0.5, color: this.palette.borderRule })
+              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
                 this.onOpenArticle(item.id);
@@ -171,7 +185,7 @@ export struct NewsArticlesListView {
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.palette.slot)
                   .fontColor(this.palette.ink)
-                  .height(38)
+                  .height(40)
                   .enabled(!this.store.articlesLoading)
                   .onClick(() => {
                     this.store.loadArticles(false);
@@ -179,10 +193,17 @@ export struct NewsArticlesListView {
               }
               .width('100%')
               .justifyContent(FlexAlign.Center)
-              .padding({ top: 6, bottom: 32 })
+              .padding({ top: 6, bottom: 12 })
             }
           }
         }
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+        })
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
         .width('100%')
         .layoutWeight(1)
       }
@@ -193,7 +214,7 @@ export struct NewsArticlesListView {
 }
 
 /**
- * Cardless, whitespace-separated `专题` published collections list.
+ * Pure HarmonyOS 6 HDS `专题` published collections list.
  */
 @ComponentV2
 export struct CollectionsListView {
@@ -218,35 +239,37 @@ export struct CollectionsListView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.collectionsError.length > 0 && this.store.collections.length === 0) {
-        Column({ space: 12 }) {
-          Text(this.store.collectionsError).fontSize(14).fontColor(this.palette.inkSecond)
-          Button('重试')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.seal)
-            .fontColor(this.palette.onSeal)
-            .height(38)
-            .onClick(() => {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.exclamationmark_circle'),
+            headline: '专题暂不可用',
+            body: this.store.collectionsError,
+            primaryActionLabel: '重试',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
               this.store.loadCollections(true);
-            })
+            }
+          })
         }
+        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.collections.length === 0) {
-        Column({ space: 8 }) {
-          Text('暂无已发布的专题')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(19)
-            .fontColor(this.palette.ink)
-          Text('成辑发布的专题汇编与关联碑帖将在此呈现。')
-            .fontSize(13)
-            .fontColor(this.palette.inkThird)
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.book_pages'),
+            headline: '暂无已发布的专题',
+            body: '成辑发布的专题汇编与关联碑帖将在此呈现。',
+            isDark: this.isDark
+          })
         }
+        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List() {
+        List({ space: 14 }) {
           ForEach(this.store.collections.slice(), (col: ArticleCollectionSummary) => {
             ListItem() {
               Column({ space: 10 }) {
@@ -255,6 +278,7 @@ export struct CollectionsListView {
                     .width('100%')
                     .aspectRatio(16 / 9)
                     .objectFit(ImageFit.Cover)
+                    .borderRadius(HDS_INNER_RADIUS_VP)
                     .backgroundColor(this.palette.mat)
                 }
 
@@ -262,10 +286,11 @@ export struct CollectionsListView {
                   if (col.category !== null) {
                     Text(col.category)
                       .fontSize(11)
+                      .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.seal)
-                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                       .borderRadius(HARMONY_RADII.sealStampVp)
-                      .border({ width: 0.6, color: this.palette.seal })
+                      .backgroundColor(this.palette.sealWash)
                   }
                   if (col.issue !== null) {
                     Text(col.issue).fontSize(12).fontColor(this.palette.inkThird)
@@ -294,12 +319,12 @@ export struct CollectionsListView {
                 }
               }
               .width('100%')
-              .padding({
-                left: HARMONY_SPACING.sideMarginVp,
-                right: HARMONY_SPACING.sideMarginVp,
-                top: 8,
-                bottom: HARMONY_SPACING.postGapVp
-              })
+              .padding(16)
+              .borderRadius(HDS_CARD_RADIUS_VP)
+              .backgroundColor(this.palette.raised)
+              .border({ width: 0.5, color: this.palette.borderRule })
+              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
                 this.onOpenCollection(col.id);
@@ -314,7 +339,7 @@ export struct CollectionsListView {
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.palette.slot)
                   .fontColor(this.palette.ink)
-                  .height(38)
+                  .height(40)
                   .enabled(!this.store.collectionsLoading)
                   .onClick(() => {
                     this.store.loadCollections(false);
@@ -322,10 +347,17 @@ export struct CollectionsListView {
               }
               .width('100%')
               .justifyContent(FlexAlign.Center)
-              .padding({ top: 6, bottom: 32 })
+              .padding({ top: 6, bottom: 12 })
             }
           }
         }
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+        })
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
         .width('100%')
         .layoutWeight(1)
       }

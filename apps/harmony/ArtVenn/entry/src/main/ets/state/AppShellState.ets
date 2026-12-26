@@ -170,7 +170,7 @@ export class AppShellState {
   readonly newsStore: NewsStore;
   readonly articleAuthoringStore: ArticleAuthoringStore;
   readonly agentOAuthStore: AgentOAuthStore;
-  readonly navHistory: NavigationHistoryStack = new NavigationHistoryStack();
+  @Trace navHistory: NavigationHistoryStack = new NavigationHistoryStack();
 
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
@@ -272,6 +272,7 @@ export class AppShellState {
         this.articleEditorOpen = false;
         this.agentOAuthSheetOpen = false;
         this.closeEditorialOverlays();
+        this.navHistory.clear();
         this.cache.clearAllAccountScopedCaches();
         this.discoverStore.clearItemsAndResetForAccountChange();
         this.syncAccountHeaderState();
@@ -451,6 +452,7 @@ export class AppShellState {
     this.workPageOpen = false;
     this.ownProfileLoadedForAccount = '';
     this.viewingAuthorProfileId = '';
+    this.navHistory.clear();
     if (reason === 'reauth') {
       // Recover Discover as guest when active session expires.
       this.sessionStore.enterGuestMode();
@@ -582,6 +584,7 @@ export class AppShellState {
     this.closeEditorialOverlays();
     this.activeTab = 'timeline';
     this.viewingAuthorProfileId = '';
+    this.navHistory.clear();
     if (!this.timelineLoadedOnce || this.timelineStore.entries.length === 0 || !this.timelineStore.openCardDeckForEntry(entryId)) {
       this.timelineLoadedOnce = true;
       await this.timelineStore.loadTimeline(false);

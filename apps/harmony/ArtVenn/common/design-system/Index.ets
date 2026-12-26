@@ -67,3 +67,24 @@ export {
   clampReadableFontScale,
   isAdequateTouchTarget
 } from './src/main/ets/accessibility/AccessibilityRuntime';
+
+export {
+  HDS_CARD_RADIUS_VP,
+  HDS_INNER_RADIUS_VP,
+  HDS_ICON_BUTTON_VP,
+  HDS_FLOATING_TAB_CLEARANCE_VP,
+  HDS_HEADER_CLEARANCE_VP,
+  HdsSegmentOption,
+  resolveHdsSpringCurve,
+  buildHdsTitleBarStyle,
+  HdsCircularIconButton,
+  HdsSectionHeader,
+  HdsSegmentControl,
+  HdsEmptyStateView,
+  hdsCardRadius,
+  hdsCapsuleRadius
+} from './src/main/ets/hds/HdsHarmonyPrimitives';
+
+export {
+  ArtVennArtworkPlate
+} from './src/main/ets/hds/ArtVennArtworkPlate';

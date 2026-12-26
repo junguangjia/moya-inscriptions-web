@@ -1,12 +1,27 @@
+import { ColorMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import {
+  ActionBarButton,
+  ActionBarStyle,
+  BlurStrategy,
+  HdsActionBar
+} from '@kit.UIDesignKit';
+import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
+  HDS_CARD_RADIUS_VP,
+  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
-  resolveGlassSurface,
-  resolveHarmonyPalette
+  HdsCircularIconButton,
+  HdsEmptyStateView,
+  HdsSectionHeader,
+  HdsSegmentControl,
+  HdsSegmentOption,
+  resolveHarmonyPalette,
+  resolveHdsSpringCurve
 } from '@artvenn/design-system';
 import {
   CatalogContributor,
@@ -30,15 +45,20 @@ import {
 } from '@artvenn/feature-colophon';
 import { WorkPageStateStore } from '../state/WorkPageStateStore';
 
+const TRANSCRIPTION_SEGMENTS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'vertical', label: '竖排释文' },
+  { id: 'horizontal', label: '横排释文' }
+];
+
 /**
- * 4-in-1 WorkPage (HD2 & HM06):
- * - Frameless square artwork on `mat` ground with pinch/double-tap zoom.
- * - Tap clears tools; swipe up raises `释文/档案` bindSheet.
- * - Centered `图 n / total ▾` jump menu via native `bindMenu`.
- * - Strict 5-action bottom bar: `喜欢 · 题跋 · 收藏 | 释文 | 分享`.
- * - Content V1 archive (with `传` badge, auto-deduped period, vertical/horizontal
- *   transcription toggle, zero upload button inside Catalog Detail).
- * - Foldable half-fold hover posture splits stage upper / archive lower via `FolderStack`.
+ * Pure HarmonyOS 6 HDS 4-in-1 WorkPage (`HdsActionBar` + `HdsCircularIconButton` + `ArtVennArtworkPlate`):
+ * - Frameless zoomable artwork stage on `mat` ground with pinch/double-tap deep-zoom and Live Photo playback.
+ * - Tap clears tools; swipe up raises `释文与档案` native `bindSheet`.
+ * - Centered optical-material capsule `图 n / total` with `SymbolGlyph` chevron and native `bindMenu`.
+ * - Official HarmonyOS 6 `HdsActionBar` (`BlurStrategy.ADAPTIVE`) carrying the 5 strict actions:
+ *   `喜欢 · 题跋` | primary vermilion `释文` | `收藏 · 分享`.
+ * - Content V1 archive rebuilt in 20 vp rounded HarmonyOS grouped cards with `HdsSegmentControl`
+ *   vertical/horizontal transcription switch and foldable `FolderStack` half-fold split.
  */
 @ComponentV2
 export struct WorkPageScreen {
@@ -47,6 +67,7 @@ export struct WorkPageScreen {
   @Param isCalligraphyMode: boolean = true;
   @Param isSignedIn: boolean = false;
   @Param isDark: boolean = false;
+  @Param highContrast: boolean = false;
   @Param isHalfFolded: boolean = false;
   @Param reduceMotion: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
@@ -66,6 +87,9 @@ export struct WorkPageScreen {
   @Local private confirmDeleteWorkId: string = '';
   @Local private modalSheetPresented: boolean = false;
   private readonly swiperController: SwiperController = new SwiperController();
+  private pinchStartScale: number = 1.0;
+  private panStartX: number = 0;
+  private panStartY: number = 0;
 
   @Computed
   get activeWorkSheetOpen(): boolean {
@@ -80,9 +104,6 @@ export struct WorkPageScreen {
   aboutToAppear(): void {
     this.modalSheetPresented = this.activeWorkSheetOpen;
   }
-  private pinchStartScale: number = 1.0;
-  private panStartX: number = 0;
-  private panStartY: number = 0;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -107,12 +128,12 @@ export struct WorkPageScreen {
     return entries;
   }
 
-  private currentSlideLabel(): string {
+  private currentSlideCounter(): string {
     const total = this.store.mediaList().length;
     if (total === 0) {
       return this.store.detail?.title ?? this.store.titleHint;
     }
-    return `图 ${this.store.currentMediaIndex + 1} / ${total} ▾`;
+    return `图 ${this.store.currentMediaIndex + 1} / ${total}`;
   }
 
   private resolveLiveMotionUrl(mediaId: string): string {
@@ -129,159 +150,217 @@ export struct WorkPageScreen {
     return '';
   }
 
+  private safeColorMetrics(color: string): ColorMetrics | undefined {
+    try {
+      return ColorMetrics.resourceColor(color);
+    } catch (_err) {
+      return undefined;
+    }
+  }
+
+  private resolvePlateSubtitle(): string {
+    if (this.store.detail !== undefined) {
+      const parts: string[] = [];
+      if (this.store.detail.periodLabel !== undefined && this.store.detail.periodLabel.length > 0) {
+        parts.push(this.store.detail.periodLabel);
+      }
+      if (this.store.detail.scriptStyle !== undefined && this.store.detail.scriptStyle.length > 0) {
+        parts.push(this.store.detail.scriptStyle);
+      }
+      return parts.join(' · ');
+    }
+    if (this.store.publishedWork !== undefined) {
+      return this.store.publishedWork.authorName;
+    }
+    return '';
+  }
+
+  private buildStartActionButtons(): Array<ActionBarButton> {
+    const likeIcon = this.store.liked ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart');
+    const likeTint = this.store.liked ? this.palette.seal : this.palette.ink;
+    const colophonLabel = this.isCalligraphyMode ? '题跋' : '评论';
+
+    return [
+      new ActionBarButton({
+        baseIconSymbolGlyphModifier: new SymbolGlyphModifier(likeIcon).fontColor([likeTint]),
+        accessibilityText: this.store.likeCount > 0 ? `喜欢 ${this.store.likeCount}` : '喜欢',
+        onClick: async () => {
+          ArtVennHaptics.trigger('toggle_on');
+          const ok = await this.store.toggleLike();
+          if (!ok && this.store.inlineNotice === '登录后可以喜欢内容') {
+            this.onRequireSignIn();
+          }
+        }
+      }),
+      new ActionBarButton({
+        baseIconSymbolGlyphModifier: new SymbolGlyphModifier($r('sys.symbol.ellipsis_message'))
+          .fontColor([this.palette.ink]),
+        accessibilityText: this.store.commentCount > 0 ? `${colophonLabel} ${this.store.commentCount}` : colophonLabel,
+        onClick: () => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onOpenColophonSheet();
+          this.store.openSheet('colophon');
+        }
+      })
+    ];
+  }
+
+  private buildPrimaryActionButton(): ActionBarButton {
+    return new ActionBarButton({
+      baseIconSymbolGlyphModifier: new SymbolGlyphModifier($r('sys.symbol.doc_text'))
+        .fontColor([this.palette.onSeal]),
+      backgroundColor: this.safeColorMetrics(this.palette.seal),
+      accessibilityText: '释文与档案',
+      onClick: () => {
+        ArtVennHaptics.trigger('selection_tick');
+        this.store.openSheet('archive');
+      }
+    });
+  }
+
+  private buildEndActionButtons(): Array<ActionBarButton> {
+    const favIcon = this.store.favorited ? $r('sys.symbol.star_fill') : $r('sys.symbol.star');
+    const favTint = this.store.favorited ? this.palette.seal : this.palette.ink;
+
+    return [
+      new ActionBarButton({
+        baseIconSymbolGlyphModifier: new SymbolGlyphModifier(favIcon).fontColor([favTint]),
+        accessibilityText: this.store.favorited ? '已收藏' : '收藏',
+        onClick: async () => {
+          ArtVennHaptics.trigger('toggle_on');
+          await this.store.toggleFavorite();
+        }
+      }),
+      new ActionBarButton({
+        baseIconSymbolGlyphModifier: new SymbolGlyphModifier($r('sys.symbol.share'))
+          .fontColor([this.palette.ink]),
+        accessibilityText: '分享',
+        onClick: () => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onShare(this.store.detail?.title ?? this.store.titleHint, this.store.catalogId);
+        }
+      })
+    ];
+  }
+
+  private buildSummaryCaption(): string {
+    const parts: string[] = [];
+    if (this.store.likeCount > 0) {
+      parts.push(`喜欢 ${this.store.likeCount}`);
+    }
+    const commentWord = this.isCalligraphyMode ? '题跋' : '评论';
+    if (this.store.commentCount > 0) {
+      parts.push(`${commentWord} ${this.store.commentCount}`);
+    }
+    parts.push('上滑展读释文');
+    return parts.join(' · ');
+  }
+
   @Builder
   FloatingTopBar() {
-    Row() {
-      Text('←')
-        .fontSize(20)
-        .fontColor(this.palette.ink)
-        .width(44)
-        .height(44)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor(resolveGlassSurface('regular', {
-          isDark: this.isDark,
-          highContrastEnabled: false,
-          reducedTransparency: false,
-          lowRamDevice: false,
-          glassBlurAllowed: true
-        }).backgroundColor)
-        .opacity(0.92)
-        .onClick(() => {
-          ArtVennHaptics.trigger('selection_tick');
+    Row({ space: 10 }) {
+      HdsCircularIconButton({
+        symbol: $r('sys.symbol.chevron_left'),
+        label: '返回',
+        isDark: this.isDark,
+        highContrast: this.highContrast,
+        onTap: () => {
           this.onBack();
-        })
+        }
+      })
 
       Row() {
         if (this.store.mediaList().length > 1) {
-          Text(this.currentSlideLabel())
-            .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.palette.raised)
-            .opacity(0.92)
-            .bindMenu(this.jumpMenuItems())
+          Row({ space: 4 }) {
+            Text(this.currentSlideCounter())
+              .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(13)
+              .fontColor([this.palette.inkSecond])
+          }
+          .height(38)
+          .padding({ left: 16, right: 14 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.highContrast ? this.palette.raised : Color.Transparent)
+          .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
+          .border({ width: 0.6, color: this.palette.borderRule })
+          .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+          .bindMenu(this.jumpMenuItems())
         } else {
           Text(this.store.detail?.title ?? this.store.titleHint)
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(16)
+            .fontSize(15)
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+            .height(38)
+            .padding({ left: 16, right: 16 })
             .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.palette.raised)
-            .opacity(0.92)
+            .backgroundColor(this.highContrast ? this.palette.raised : Color.Transparent)
+            .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
+            .border({ width: 0.6, color: this.palette.borderRule })
+            .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
         }
       }
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
 
-      Text('⋯')
-        .fontSize(20)
-        .fontColor(this.palette.ink)
-        .width(44)
-        .height(44)
-        .textAlign(TextAlign.Center)
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor(this.palette.raised)
-        .opacity(0.92)
-        .onClick(() => {
-          ArtVennHaptics.trigger('selection_tick');
+      HdsCircularIconButton({
+        symbol: $r('sys.symbol.ellipsis_circle'),
+        label: '释文与档案',
+        isDark: this.isDark,
+        highContrast: this.highContrast,
+        onTap: () => {
           this.store.openSheet('archive');
-        })
+        }
+      })
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 10, bottom: 8 })
+    .padding({ left: 16, right: 16, top: 12, bottom: 8 })
   }
 
   @Builder
   BottomActionBar() {
-    Column({ space: 6 }) {
+    Column({ space: 8 }) {
       if (this.store.inlineNotice.length > 0) {
         Text(this.store.inlineNotice)
           .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.highContrast ? this.palette.raised : Color.Transparent)
+          .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
+          .border({ width: 0.6, color: this.palette.borderRule })
+      } else {
+        Text(this.buildSummaryCaption())
+          .fontSize(11)
           .fontColor(this.palette.inkSecond)
           .padding({ left: 12, right: 12, top: 4, bottom: 4 })
           .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.palette.raised)
+          .backgroundColor(this.highContrast ? this.palette.raised : Color.Transparent)
+          .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_ULTRA_THIN)
       }
 
-      // Strict HD2 bottom bar order: 喜欢 · 题跋 · 收藏 | 释文 | 分享
-      Row() {
-        Row({ space: 18 }) {
-          Text(this.store.likeCount > 0 ? `喜欢 ${this.store.likeCount}` : '喜欢')
-            .fontSize(14)
-            .fontWeight(this.store.liked ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.store.liked ? this.palette.seal : this.palette.ink)
-            .padding({ top: 10, bottom: 10 })
-            .onClick(async () => {
-              ArtVennHaptics.trigger('toggle_on');
-              const ok = await this.store.toggleLike();
-              if (!ok && this.store.inlineNotice === '登录后可以喜欢内容') {
-                this.onRequireSignIn();
-              }
-            })
-
-          Text(
-            this.isCalligraphyMode
-              ? (this.store.commentCount > 0 ? `题跋 ${this.store.commentCount}` : '题跋')
-              : (this.store.commentCount > 0 ? `评论 ${this.store.commentCount}` : '评论')
-          )
-            .fontSize(14)
-            .fontColor(this.palette.ink)
-            .padding({ top: 10, bottom: 10 })
-            .onClick(() => {
-              ArtVennHaptics.trigger('selection_tick');
-              this.onOpenColophonSheet();
-              this.store.openSheet('colophon');
-            })
-
-          Text(this.store.favorited ? '已藏' : '收藏')
-            .fontSize(14)
-            .fontWeight(this.store.favorited ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.store.favorited ? this.palette.seal : this.palette.ink)
-            .padding({ top: 10, bottom: 10 })
-            .onClick(async () => {
-              ArtVennHaptics.trigger('toggle_on');
-              await this.store.toggleFavorite();
-            })
-        }
-
-        Divider().vertical(true).height(18).color(this.palette.borderRule).margin({ left: 14, right: 14 })
-
-        Text('释文')
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(15)
-          .fontColor(this.palette.seal)
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.palette.sealWash)
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.store.openSheet('archive');
-          })
-
-        Divider().vertical(true).height(18).color(this.palette.borderRule).margin({ left: 14, right: 14 })
-
-        Text('分享')
-          .fontSize(14)
-          .fontColor(this.palette.ink)
-          .padding({ top: 10, bottom: 10 })
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.onShare(this.store.detail?.title ?? this.store.titleHint, this.store.catalogId);
-          })
-      }
-      .padding({ left: 18, right: 18, top: 4, bottom: 4 })
-      .borderRadius(HARMONY_RADII.capsuleVp)
-      .backgroundColor(this.palette.raised)
-      .border({ width: 0.6, color: this.palette.borderRule })
+      HdsActionBar({
+        primaryButton: this.buildPrimaryActionButton(),
+        startButtons: this.buildStartActionButtons(),
+        endButtons: this.buildEndActionButtons(),
+        actionBarStyle: new ActionBarStyle({
+          backgroundBlurStyle: this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK,
+          backgroundColor: this.highContrast ? this.safeColorMetrics(this.palette.raised) : undefined,
+          isHorizontal: true
+        }),
+        isExpand: true,
+        blurStrategy: this.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE
+      })
     }
-    .padding({ bottom: 18 })
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+    .padding({ bottom: 20 })
   }
 
   @Builder
@@ -296,35 +375,37 @@ export struct WorkPageScreen {
             .fontColor(this.palette.inkThird)
         }
       } else if (this.store.errorMessage.length > 0) {
-        Column({ space: 12 }) {
-          Text(this.store.errorMessage).fontSize(14).fontColor(this.palette.inkSecond)
-          Button('重试')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.seal)
-            .fontColor(this.palette.onSeal)
-            .height(40)
-            .onClick(() => {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.exclamationmark_circle'),
+            headline: '作品暂不可展阅',
+            body: this.store.errorMessage,
+            primaryActionLabel: '重试',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
               if (this.store.targetType === 'work') {
                 this.store.openWork(this.store.catalogId, this.store.titleHint);
               } else {
                 this.store.openCatalog(this.store.catalogId, this.store.titleHint);
               }
-            })
+            }
+          })
         }
-        .padding(32)
+        .padding(24)
       } else if (this.store.mediaList().length === 0) {
-        Column({ space: 10 }) {
-          Text(this.store.detail?.title ?? this.store.titleHint)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(HARMONY_TYPOGRAPHY.workTitleFp)
-            .fontColor(this.palette.ink)
-            .textAlign(TextAlign.Center)
-          Text('此条目暂无公开图像，上滑或点击下方「释文」查看档案。')
-            .fontSize(13)
-            .fontColor(this.palette.inkThird)
-            .textAlign(TextAlign.Center)
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.book_pages'),
+            headline: this.store.detail?.title ?? this.store.titleHint,
+            body: '此条目暂无公开图像，上滑或点击下方朱红释文按钮即可展读全文档案。',
+            primaryActionLabel: '打开释文档案',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
+              this.store.openSheet('archive');
+            }
+          })
         }
-        .padding(32)
+        .padding(24)
       } else {
         Swiper(this.swiperController) {
           ForEach(this.store.mediaList().slice(), (media: CatalogMediaItem, mediaIdx: number) => {
@@ -348,7 +429,6 @@ export struct WorkPageScreen {
                     .height('100%')
                     .objectFit(ImageFit.Contain)
 
-                  // Bounded 1024 px Deep-Zoom tile overlay strictly on active slide aligned 1:1 with ImageFit.Contain box
                   if (
                     mediaIdx === this.store.currentMediaIndex &&
                     this.store.deepZoomActive &&
@@ -382,24 +462,36 @@ export struct WorkPageScreen {
                 .height('100%')
                 .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
                 .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
-                .animation({ duration: 220, curve: Curve.FastOutSlowIn })
+                .animation({
+                  duration: this.reduceMotion ? 120 : 240,
+                  curve: resolveHdsSpringCurve(this.reduceMotion)
+                })
               } else {
-                Column({ space: 10 }) {
-                  Text(media.alt.length > 0 ? media.alt : (this.store.detail?.title ?? ''))
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(20)
-                    .fontColor(this.palette.inkSecond)
-                    .textAlign(TextAlign.Center)
-                  Text(`${media.width} × ${media.height} · ${this.store.zoomScale.toFixed(1)}×`)
-                    .fontSize(12)
-                    .fontColor(this.palette.inkThird)
+                // High-DPI museum-grade procedural calligraphy / rubbing plate for QA & offline showcase
+                Column() {
+                  ArtVennArtworkPlate({
+                    itemId: this.store.catalogId,
+                    mediaId: media.id,
+                    title: media.alt.length > 0 ? media.alt : (this.store.detail?.title ?? this.store.titleHint),
+                    subtitle: this.resolvePlateSubtitle(),
+                    isDark: this.isDark
+                  })
                 }
-                .width('90%')
-                .height('64%')
-                .justifyContent(FlexAlign.Center)
-                .backgroundColor(media.placeholderColor ?? this.palette.grouped)
+                .width('92%')
+                .aspectRatio(
+                  media.height > 0 && media.width > 0
+                    ? Math.max(0.68, Math.min(1.42, media.width / media.height))
+                    : 0.85
+                )
+                .borderRadius(10)
+                .clip(true)
+                .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_SM)
                 .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
                 .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
+                .animation({
+                  duration: this.reduceMotion ? 120 : 240,
+                  curve: resolveHdsSpringCurve(this.reduceMotion)
+                })
               }
 
               // Deep-zoom tile status badge strictly on active slide
@@ -408,29 +500,49 @@ export struct WorkPageScreen {
                 this.store.deepZoomActive &&
                 this.store.visibleZoomTiles.length > 0
               ) {
-                Text(`高清瓦片 · ${this.store.zoomScale.toFixed(1)}×`)
-                  .fontSize(11)
-                  .fontColor(this.palette.inkSecond)
-                  .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                  .borderRadius(HARMONY_RADII.capsuleVp)
-                  .backgroundColor(this.palette.raised)
-                  .opacity(0.88)
-                  .position({ x: 16, y: 118 })
+                Row({ space: 4 }) {
+                  SymbolGlyph($r('sys.symbol.magnifyingglass'))
+                    .fontSize(12)
+                    .fontColor([this.palette.seal])
+                  Text(`高清瓦片 · ${this.store.zoomScale.toFixed(1)}×`)
+                    .fontSize(11)
+                    .fontColor(this.palette.ink)
+                }
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(this.highContrast ? this.palette.raised : Color.Transparent)
+                .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
+                .position({ x: 16, y: 112 })
               }
 
               // Live Photo motion toggle pill when work exposes motionSrc (`behavior-live-photo-playback`)
               if (this.resolveLiveMotionUrl(media.id).length > 0) {
-                Text(this.playingLiveMediaId === media.id ? '实况播放中 · 停' : '实况 · 播')
-                  .fontSize(12)
-                  .fontColor(this.playingLiveMediaId === media.id ? this.palette.onSeal : this.palette.ink)
-                  .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                  .borderRadius(HARMONY_RADII.capsuleVp)
-                  .backgroundColor(this.playingLiveMediaId === media.id ? this.palette.seal : this.palette.raised)
-                  .position({ x: 16, y: 76 })
-                  .onClick(() => {
-                    ArtVennHaptics.trigger('toggle_on');
-                    this.playingLiveMediaId = this.playingLiveMediaId === media.id ? '' : media.id;
-                  })
+                Row({ space: 4 }) {
+                  SymbolGlyph(this.playingLiveMediaId === media.id ? $r('sys.symbol.eye_slash') : $r('sys.symbol.eye'))
+                    .fontSize(13)
+                    .fontColor([this.playingLiveMediaId === media.id ? this.palette.onSeal : this.palette.ink])
+                  Text(this.playingLiveMediaId === media.id ? '实况播放中 · 停' : '实况 · 播')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.playingLiveMediaId === media.id ? this.palette.onSeal : this.palette.ink)
+                }
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(
+                  this.playingLiveMediaId === media.id
+                    ? this.palette.seal
+                    : (this.highContrast ? this.palette.raised : Color.Transparent)
+                )
+                .backgroundBlurStyle(
+                  this.playingLiveMediaId === media.id || this.highContrast
+                    ? BlurStyle.NONE
+                    : BlurStyle.COMPONENT_THICK
+                )
+                .position({ x: 16, y: 68 })
+                .onClick(() => {
+                  ArtVennHaptics.trigger('toggle_on');
+                  this.playingLiveMediaId = this.playingLiveMediaId === media.id ? '' : media.id;
+                })
               }
             }
             .width('100%')
@@ -478,7 +590,10 @@ export struct WorkPageScreen {
           .onActionUpdate((event: GestureEvent) => {
             this.store.updateZoomScale(this.pinchStartScale * event.scale);
           }),
-        PanGesture({ direction: PanDirection.All, distance: 12 })
+        PanGesture({
+          direction: this.store.zoomScale > 1.05 ? PanDirection.All : PanDirection.Vertical,
+          distance: 12
+        })
           .onActionStart(() => {
             this.panStartX = this.store.panOffsetX;
             this.panStartY = this.store.panOffsetY;
@@ -501,9 +616,9 @@ export struct WorkPageScreen {
   @Builder
   ArchiveContentBody(detail: CatalogDetail) {
     Scroll() {
-      Column({ space: 20 }) {
-        // 1. 题要
-        Column({ space: 6 }) {
+      Column({ space: 16 }) {
+        // 1. 题要卡片
+        Column({ space: 8 }) {
           Text(detail.title)
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
             .fontSize(HARMONY_TYPOGRAPHY.workTitleFp)
@@ -515,14 +630,21 @@ export struct WorkPageScreen {
           }
           if (this.store.contentTimelineEntry !== null) {
             Row({ space: 6 }) {
+              SymbolGlyph($r('sys.symbol.clock'))
+                .fontSize(13)
+                .fontColor([this.palette.seal])
               Text(`收录于时间轴 · ${this.store.contentTimelineEntry.title}`)
                 .fontSize(12)
+                .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.seal)
-              Text('→').fontSize(12).fontColor(this.palette.seal)
+              SymbolGlyph($r('sys.symbol.chevron_right'))
+                .fontSize(12)
+                .fontColor([this.palette.seal])
             }
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .borderRadius(HARMONY_RADII.capsuleVp)
             .backgroundColor(this.palette.sealWash)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
             .onClick(() => {
               if (this.store.contentTimelineEntry !== null) {
                 const entryId = this.store.contentTimelineEntry.id;
@@ -534,14 +656,15 @@ export struct WorkPageScreen {
           }
         }
         .width('100%')
+        .padding(18)
+        .borderRadius(HDS_CARD_RADIUS_VP)
+        .backgroundColor(this.palette.raised)
+        .border({ width: 0.5, color: this.palette.borderRule })
         .alignItems(HorizontalAlign.Start)
 
         // 2. 基本资料 (with `传` badge and auto-deduped periodLabel)
-        Column({ space: 8 }) {
-          Text('基本资料')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(17)
-            .fontColor(this.palette.ink)
+        Column({ space: 10 }) {
+          HdsSectionHeader({ title: '基本资料', isDark: this.isDark })
 
           if (detail.contributors.length > 0) {
             Flex({ wrap: FlexWrap.Wrap }) {
@@ -591,20 +714,19 @@ export struct WorkPageScreen {
           }
         }
         .width('100%')
+        .padding(18)
+        .borderRadius(HDS_CARD_RADIUS_VP)
+        .backgroundColor(this.palette.raised)
+        .border({ width: 0.5, color: this.palette.borderRule })
         .alignItems(HorizontalAlign.Start)
-        .padding({ bottom: 12 })
-        .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
-        // 3. 简介 (Constitution §5: description is primary 简介; fallback to summary when description absent)
+        // 3. 简介
         if (
           (detail.description !== undefined && detail.description.length > 0) ||
           (detail.summary !== undefined && detail.summary.length > 0)
         ) {
           Column({ space: 8 }) {
-            Text('简介')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(17)
-              .fontColor(this.palette.ink)
+            HdsSectionHeader({ title: '简介', isDark: this.isDark })
             if (detail.description !== undefined && detail.description.length > 0) {
               Text(detail.description)
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -620,30 +742,29 @@ export struct WorkPageScreen {
             }
           }
           .width('100%')
+          .padding(18)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
           .alignItems(HorizontalAlign.Start)
         }
 
-        // 4. 释文 (vertical classical engine <-> horizontal switch)
+        // 4. 释文 (vertical classical engine <-> horizontal HdsSegmentControl switch)
         if (detail.transcription !== undefined && detail.transcription.length > 0) {
-          Column({ space: 10 }) {
-            Row() {
-              Text('释文')
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(17)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-              Text(this.store.transcriptionMode === 'vertical' ? '切横排' : '切竖排')
-                .fontSize(12)
-                .fontColor(this.palette.seal)
-                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .borderRadius(HARMONY_RADII.capsuleVp)
-                .backgroundColor(this.palette.sealWash)
-                .onClick(() => {
-                  ArtVennHaptics.trigger('selection_tick');
+          Column({ space: 12 }) {
+            HdsSectionHeader({ title: '释文', isDark: this.isDark })
+
+            HdsSegmentControl({
+              options: TRANSCRIPTION_SEGMENTS,
+              selectedId: this.store.transcriptionMode,
+              isDark: this.isDark,
+              reduceMotion: this.reduceMotion,
+              onSelect: (id: string) => {
+                if ((id === 'vertical' || id === 'horizontal') && id !== this.store.transcriptionMode) {
                   this.store.toggleTranscriptionOrientation();
-                })
-            }
-            .width('100%')
+                }
+              }
+            })
 
             if (this.store.transcriptionMode === 'vertical') {
               VerticalTextView({
@@ -661,16 +782,17 @@ export struct WorkPageScreen {
             }
           }
           .width('100%')
+          .padding(18)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
           .alignItems(HorizontalAlign.Start)
         }
 
         // 5. 历史背景
         if (detail.historicalContext !== undefined && detail.historicalContext.length > 0) {
           Column({ space: 8 }) {
-            Text('历史背景')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(17)
-              .fontColor(this.palette.ink)
+            HdsSectionHeader({ title: '历史背景', isDark: this.isDark })
             Text(detail.historicalContext)
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(15)
@@ -678,16 +800,17 @@ export struct WorkPageScreen {
               .fontColor(this.palette.inkSecond)
           }
           .width('100%')
+          .padding(18)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
           .alignItems(HorizontalAlign.Start)
         }
 
         // 6. 学术研究
         if (detail.scholarlyResearch !== undefined && detail.scholarlyResearch.length > 0) {
           Column({ space: 8 }) {
-            Text('学术研究')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(17)
-              .fontColor(this.palette.ink)
+            HdsSectionHeader({ title: '学术研究', isDark: this.isDark })
             Text(detail.scholarlyResearch)
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(15)
@@ -695,18 +818,19 @@ export struct WorkPageScreen {
               .fontColor(this.palette.inkSecond)
           }
           .width('100%')
+          .padding(18)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
           .alignItems(HorizontalAlign.Start)
         }
 
         // 7. 资料来源 (5 scope badges)
         if (detail.sourceCitations.length > 0) {
-          Column({ space: 10 }) {
-            Text('资料来源')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(17)
-              .fontColor(this.palette.ink)
+          Column({ space: 12 }) {
+            HdsSectionHeader({ title: '资料来源', isDark: this.isDark })
             ForEach(detail.sourceCitations.slice(), (cite: CatalogSourceCitation, idx: number) => {
-              Column({ space: 4 }) {
+              Column({ space: 6 }) {
                 Text(cite.label)
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
@@ -717,14 +841,20 @@ export struct WorkPageScreen {
                     .fontColor(this.palette.inkThird)
                 }
                 if (cite.url !== undefined && cite.url.length > 0) {
-                  Text('查看来源链接 ↗')
-                    .fontSize(12)
-                    .fontColor(this.palette.seal)
-                    .onClick(() => {
-                      if (cite.url !== undefined) {
-                        this.onOpenUrl(cite.url);
-                      }
-                    })
+                  Row({ space: 4 }) {
+                    Text('查看来源链接')
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.seal)
+                    SymbolGlyph($r('sys.symbol.arrow_up_right'))
+                      .fontSize(12)
+                      .fontColor([this.palette.seal])
+                  }
+                  .onClick(() => {
+                    if (cite.url !== undefined) {
+                      this.onOpenUrl(cite.url);
+                    }
+                  })
                 }
                 if (cite.appliesTo.length > 0) {
                   Flex({ wrap: FlexWrap.Wrap }) {
@@ -732,19 +862,26 @@ export struct WorkPageScreen {
                       Text(formatCitationScopeLabel(scope))
                         .fontSize(11)
                         .fontColor(this.palette.inkThird)
-                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
                         .margin({ right: 6, bottom: 4 })
-                        .borderRadius(4)
+                        .borderRadius(HARMONY_RADII.capsuleVp)
                         .backgroundColor(this.palette.slot)
                     }, (scope: CitationScope) => `${idx}_${scope}`)
                   }
                 }
               }
               .width('100%')
+              .padding(12)
+              .borderRadius(HDS_INNER_RADIUS_VP)
+              .backgroundColor(this.palette.grouped)
               .alignItems(HorizontalAlign.Start)
             }, (cite: CatalogSourceCitation, idx: number) => `cite_${idx}_${cite.label}`)
           }
           .width('100%')
+          .padding(18)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
           .alignItems(HorizontalAlign.Start)
         }
       }
@@ -752,117 +889,146 @@ export struct WorkPageScreen {
         left: HARMONY_SPACING.sideMarginVp,
         right: HARMONY_SPACING.sideMarginVp,
         top: 12,
-        bottom: 36
+        bottom: 40
       })
     }
+    .edgeEffect(EdgeEffect.Spring)
     .width('100%')
     .height('100%')
-    .scrollBar(BarState.Auto)
+    .scrollBar(BarState.Off)
   }
 
   @Builder
   PublishedWorkArchiveBody(work: PublishedWorkItem) {
     Scroll() {
-      Column({ space: 18 }) {
-        Text(work.title.length > 0 ? work.title : '无题作品')
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(HARMONY_TYPOGRAPHY.workTitleFp)
-          .fontColor(this.palette.ink)
-          .width('100%')
+      Column({ space: 16 }) {
+        Column({ space: 10 }) {
+          Text(work.title.length > 0 ? work.title : '无题作品')
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(HARMONY_TYPOGRAPHY.workTitleFp)
+            .fontColor(this.palette.ink)
+            .width('100%')
 
-        if (this.store.contentTimelineEntry !== null) {
-          Row({ space: 6 }) {
-            Text(`收录于时间轴 · ${this.store.contentTimelineEntry.title}`)
-              .fontSize(12)
-              .fontColor(this.palette.seal)
-            Text('→').fontSize(12).fontColor(this.palette.seal)
-          }
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.palette.sealWash)
-          .onClick(() => {
-            if (this.store.contentTimelineEntry !== null) {
-              const entryId = this.store.contentTimelineEntry.id;
-              ArtVennHaptics.trigger('selection_tick');
-              this.store.closeSheet();
-              this.onOpenTimelineEntry(entryId);
+          if (this.store.contentTimelineEntry !== null) {
+            Row({ space: 6 }) {
+              SymbolGlyph($r('sys.symbol.clock'))
+                .fontSize(13)
+                .fontColor([this.palette.seal])
+              Text(`收录于时间轴 · ${this.store.contentTimelineEntry.title}`)
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.seal)
+              SymbolGlyph($r('sys.symbol.chevron_right'))
+                .fontSize(12)
+                .fontColor([this.palette.seal])
             }
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.palette.sealWash)
+            .onClick(() => {
+              if (this.store.contentTimelineEntry !== null) {
+                const entryId = this.store.contentTimelineEntry.id;
+                ArtVennHaptics.trigger('selection_tick');
+                this.store.closeSheet();
+                this.onOpenTimelineEntry(entryId);
+              }
+            })
+          }
+
+          Row({ space: 8 }) {
+            Text(work.authorName)
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(15)
+              .fontColor(this.palette.ink)
+            if (work.authorStudioName !== undefined && work.authorStudioName.length > 0) {
+              Text(work.authorStudioName)
+                .fontSize(11)
+                .fontColor(this.palette.seal)
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .borderRadius(HARMONY_RADII.sealStampVp)
+                .border({ width: 0.6, color: this.palette.seal })
+            }
+            Blank()
+            Row({ space: 2 }) {
+              Text('查看主页')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.seal)
+              SymbolGlyph($r('sys.symbol.chevron_right'))
+                .fontSize(12)
+                .fontColor([this.palette.seal])
+            }
+          }
+          .width('100%')
+          .padding({ top: 6 })
+          .onClick(() => {
+            this.store.closeSheet();
+            this.onOpenAuthor(work.authorId);
           })
         }
-
-        Row({ space: 8 }) {
-          Text(work.authorName)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-          if (work.authorStudioName !== undefined && work.authorStudioName.length > 0) {
-            Text(work.authorStudioName)
-              .fontSize(11)
-              .fontColor(this.palette.seal)
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(HARMONY_RADII.sealStampVp)
-              .border({ width: 0.6, color: this.palette.seal })
-          }
-          Blank()
-          Text('查看主页 →')
-            .fontSize(12)
-            .fontColor(this.palette.seal)
-        }
         .width('100%')
-        .padding({ top: 6, bottom: 10 })
-        .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
-        .onClick(() => {
-          this.store.closeSheet();
-          this.onOpenAuthor(work.authorId);
-        })
+        .padding(18)
+        .borderRadius(HDS_CARD_RADIUS_VP)
+        .backgroundColor(this.palette.raised)
+        .border({ width: 0.5, color: this.palette.borderRule })
+        .alignItems(HorizontalAlign.Start)
 
-        if (work.authorship !== undefined) {
-          Column({ space: 4 }) {
-            Text(
-              work.authorship.kind === 'original'
-                ? '创作方式：原创'
-                : work.authorship.kind === 'copy_practice'
-                  ? '创作方式：临摹 / 习作'
-                  : work.authorship.kind === 'material_sharing'
-                    ? '创作方式：资料分享'
-                    : '创作方式：署名说明'
-            )
-              .fontSize(13)
-              .fontColor(this.palette.inkSecond)
-            if (work.authorship.originalAuthor !== undefined) {
-              Text(`原作者：${work.authorship.originalAuthor}`).fontSize(13).fontColor(this.palette.inkThird)
+        if (work.authorship !== undefined || work.text.length > 0) {
+          Column({ space: 10 }) {
+            if (work.authorship !== undefined) {
+              Column({ space: 4 }) {
+                Text(
+                  work.authorship.kind === 'original'
+                    ? '创作方式：原创'
+                    : work.authorship.kind === 'copy_practice'
+                      ? '创作方式：临摹 / 习作'
+                      : work.authorship.kind === 'material_sharing'
+                        ? '创作方式：资料分享'
+                        : '创作方式：署名说明'
+                )
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.inkSecond)
+                if (work.authorship.originalAuthor !== undefined) {
+                  Text(`原作者：${work.authorship.originalAuthor}`).fontSize(13).fontColor(this.palette.inkThird)
+                }
+                if (work.authorship.referenceTitle !== undefined) {
+                  Text(`参考碑帖：${work.authorship.referenceTitle}`).fontSize(13).fontColor(this.palette.inkThird)
+                }
+                if (work.authorship.sourceNote !== undefined) {
+                  Text(work.authorship.sourceNote).fontSize(13).fontColor(this.palette.inkThird)
+                }
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
             }
-            if (work.authorship.referenceTitle !== undefined) {
-              Text(`参考碑帖：${work.authorship.referenceTitle}`).fontSize(13).fontColor(this.palette.inkThird)
-            }
-            if (work.authorship.sourceNote !== undefined) {
-              Text(work.authorship.sourceNote).fontSize(13).fontColor(this.palette.inkThird)
+
+            if (work.text.length > 0) {
+              Text(work.text)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(HARMONY_TYPOGRAPHY.bodyFp)
+                .lineHeight(28)
+                .fontColor(this.palette.ink)
+                .width('100%')
             }
           }
           .width('100%')
+          .padding(18)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
           .alignItems(HorizontalAlign.Start)
         }
 
-        if (work.text.length > 0) {
-          Text(work.text)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(HARMONY_TYPOGRAPHY.bodyFp)
-            .lineHeight(28)
-            .fontColor(this.palette.ink)
-            .width('100%')
-        }
-
-        // Authored work management (H4 `behavior-work-edit-and-visibility`, `behavior-work-delete`)
         if (work.canEdit) {
-          Column({ space: 10 }) {
-            Divider().color(this.palette.borderRule)
-            Text('作者管理').fontSize(13).fontColor(this.palette.inkSecond).width('100%')
+          Column({ space: 12 }) {
+            HdsSectionHeader({ title: '作者管理', isDark: this.isDark })
             Row({ space: 10 }) {
               Button('编辑作品')
                 .type(ButtonType.Capsule)
                 .backgroundColor(this.palette.slot)
                 .fontColor(this.palette.ink)
-                .height(38)
+                .height(40)
                 .fontSize(13)
                 .layoutWeight(1)
                 .onClick(() => {
@@ -874,7 +1040,7 @@ export struct WorkPageScreen {
                 .type(ButtonType.Capsule)
                 .backgroundColor(this.palette.slot)
                 .fontColor(this.palette.ink)
-                .height(38)
+                .height(40)
                 .fontSize(13)
                 .layoutWeight(1)
                 .onClick(() => {
@@ -890,7 +1056,7 @@ export struct WorkPageScreen {
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.palette.slot)
                   .fontColor(this.palette.ink)
-                  .height(38)
+                  .height(40)
                   .layoutWeight(1)
                   .onClick(() => {
                     this.confirmDeleteWorkId = '';
@@ -899,7 +1065,7 @@ export struct WorkPageScreen {
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.palette.seal)
                   .fontColor(this.palette.onSeal)
-                  .height(38)
+                  .height(40)
                   .layoutWeight(1)
                   .onClick(() => {
                     this.confirmDeleteWorkId = '';
@@ -909,20 +1075,38 @@ export struct WorkPageScreen {
               }
               .width('100%')
             } else {
-              Text('永久删除此作品')
-                .fontSize(13)
-                .fontColor(this.palette.seal)
-                .padding({ top: 4, bottom: 4 })
-                .onClick(() => {
-                  this.confirmDeleteWorkId = work.id;
-                })
+              Row({ space: 6 }) {
+                SymbolGlyph($r('sys.symbol.trash'))
+                  .fontSize(14)
+                  .fontColor([this.palette.seal])
+                Text('永久删除此作品')
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.seal)
+              }
+              .padding({ top: 4, bottom: 4 })
+              .onClick(() => {
+                this.confirmDeleteWorkId = work.id;
+              })
             }
           }
           .width('100%')
+          .padding(18)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
+          .alignItems(HorizontalAlign.Start)
         }
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 36 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 12,
+        bottom: 40
+      })
     }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
     .width('100%')
     .height('100%')
   }
@@ -951,34 +1135,28 @@ export struct WorkPageScreen {
               }
             })
           }
+          .edgeEffect(EdgeEffect.Spring)
           .width('100%')
           .height('100%')
         } else {
-          Column({ space: 12 }) {
-            Text(this.isCalligraphyMode ? '题 跋' : '评 论')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(22)
-              .fontColor(this.palette.ink)
-            Text('暂未连接题跋服务。')
-              .fontSize(14)
-              .fontColor(this.palette.inkThird)
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.ellipsis_message'),
+            headline: this.isCalligraphyMode ? '题 跋' : '评 论',
+            body: '暂未连接题跋服务。',
+            isDark: this.isDark
+          })
         }
       } else if (this.store.detail !== undefined) {
         this.ArchiveContentBody(this.store.detail)
       } else if (this.store.publishedWork !== undefined) {
         this.PublishedWorkArchiveBody(this.store.publishedWork)
       } else {
-        Column() {
-          Text('暂无档案内容').fontSize(14).fontColor(this.palette.inkThird)
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
+        HdsEmptyStateView({
+          symbol: $r('sys.symbol.doc_plaintext'),
+          headline: '暂无档案内容',
+          body: '该条目尚未补充公开释文或著录。',
+          isDark: this.isDark
+        })
       }
     }
     .width('100%')
@@ -988,7 +1166,6 @@ export struct WorkPageScreen {
 
   build() {
     if (this.isHalfFolded && this.store.detail !== undefined) {
-      // Foldable half-fold hover posture: stage upper half, live archive lower half (HM02).
       FolderStack({ upperItems: ['workStage'] }) {
         this.MediaStage()
         Column() {

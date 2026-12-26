@@ -3,7 +3,12 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
+  HDS_CARD_RADIUS_VP,
+  HDS_INNER_RADIUS_VP,
   HarmonyPalette,
+  HdsCircularIconButton,
+  HdsSegmentControl,
+  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -25,6 +30,11 @@ import { ComposerPhotoEntry, ComposerStore } from '../state/ComposerStore';
  * - Editorial serif title & body with code-point counters and `@` mentions.
  * - Single personal seal-stamp confirmation overlay (`rigid_send_or_stamp`).
  */
+const VISIBILITY_SEGMENTS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'public', label: '公开可见' },
+  { id: 'self', label: '仅自己可见' }
+];
+
 @ComponentV2
 export struct ComposerScreen {
   @Param @Require store: ComposerStore;
@@ -392,18 +402,17 @@ export struct ComposerScreen {
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
-        // Top navigation bar: leading ✕, contextual title, 草稿箱, seal-red 发布
+        // Top navigation bar: HdsCircularIconButton(xmark), contextual title, 草稿箱, seal-red 发布
         Row({ space: 10 }) {
-          Text('✕')
-            .fontSize(18)
-            .fontColor(this.palette.ink)
-            .width(44)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(async () => {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.xmark'),
+            label: '关闭发布页',
+            isDark: this.isDark,
+            onTap: async () => {
               await this.store.leaveComposerCleanly();
               this.onClose();
-            })
+            }
+          })
 
           Text(this.headerTitle())
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -469,14 +478,18 @@ export struct ComposerScreen {
                 Row({ space: 12 }) {
                   // Inline photo picker trigger tile
                   Column({ space: 6 }) {
-                    Text('＋').fontSize(26).fontColor(this.palette.seal)
+                    SymbolGlyph($r('sys.symbol.plus'))
+                      .fontSize(24)
+                      .fontColor([this.palette.seal])
                     Text('选图').fontSize(12).fontColor(this.palette.inkSecond)
                   }
                   .width(104)
                   .height(136)
+                  .borderRadius(HDS_INNER_RADIUS_VP)
                   .justifyContent(FlexAlign.Center)
-                  .backgroundColor(this.palette.mat)
+                  .backgroundColor(this.palette.raised)
                   .border({ width: 0.8, color: this.palette.borderRule })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
                   .onClick(() => {
                     ArtVennHaptics.trigger('selection_tick');
                     this.onPickPhotos();
@@ -523,16 +536,19 @@ export struct ComposerScreen {
                               .backgroundColor(this.palette.raised)
                               .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                           }
-                          Text('×')
-                            .fontSize(12)
-                            .fontColor(this.palette.onSeal)
-                            .backgroundColor('#AA27241F')
-                            .width(20)
-                            .height(20)
-                            .textAlign(TextAlign.Center)
-                            .onClick(async () => {
-                              await this.store.removePhoto(photo.key);
-                            })
+                          Row() {
+                            SymbolGlyph($r('sys.symbol.xmark'))
+                              .fontSize(11)
+                              .fontColor([this.palette.onSeal])
+                          }
+                          .backgroundColor('#AA27241F')
+                          .width(22)
+                          .height(22)
+                          .borderRadius(11)
+                          .justifyContent(FlexAlign.Center)
+                          .onClick(async () => {
+                            await this.store.removePhoto(photo.key);
+                          })
                         }
                         .padding(4)
                       }
@@ -576,24 +592,34 @@ export struct ComposerScreen {
 
                       // RTL reorder controls (`behavior-media-order-actions`): in Direction.Rtl, idx 0 is rightmost
                       if (this.store.photos.length > 1) {
-                        Row({ space: 10 }) {
+                        Row({ space: 8 }) {
                           if (idx < this.store.photos.length - 1) {
-                            Text('← 左移')
-                              .fontSize(10)
-                              .fontColor(this.palette.inkThird)
-                              .onClick(() => {
-                                ArtVennHaptics.trigger('selection_tick');
-                                this.store.movePhoto(idx, 1);
-                              })
+                            Row({ space: 2 }) {
+                              SymbolGlyph($r('sys.symbol.chevron_left'))
+                                .fontSize(10)
+                                .fontColor([this.palette.inkThird])
+                              Text('左移')
+                                .fontSize(10)
+                                .fontColor(this.palette.inkThird)
+                            }
+                            .onClick(() => {
+                              ArtVennHaptics.trigger('selection_tick');
+                              this.store.movePhoto(idx, 1);
+                            })
                           }
                           if (idx > 0) {
-                            Text('右移 →')
-                              .fontSize(10)
-                              .fontColor(this.palette.inkThird)
-                              .onClick(() => {
-                                ArtVennHaptics.trigger('selection_tick');
-                                this.store.movePhoto(idx, -1);
-                              })
+                            Row({ space: 2 }) {
+                              Text('右移')
+                                .fontSize(10)
+                                .fontColor(this.palette.inkThird)
+                              SymbolGlyph($r('sys.symbol.chevron_right'))
+                                .fontSize(10)
+                                .fontColor([this.palette.inkThird])
+                            }
+                            .onClick(() => {
+                              ArtVennHaptics.trigger('selection_tick');
+                              this.store.movePhoto(idx, -1);
+                            })
                           }
                         }
                       }
@@ -734,32 +760,24 @@ export struct ComposerScreen {
             }
             .width('100%')
 
-            // Visibility & draft save bar
-            Row({ space: 12 }) {
-              Text('可见范围').fontSize(13).fontColor(this.palette.inkSecond)
-              Blank()
-              Text('公开')
-                .fontSize(12)
-                .fontColor(this.store.visibility === 'public' ? this.palette.onSeal : this.palette.ink)
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(HARMONY_RADII.capsuleVp)
-                .backgroundColor(this.store.visibility === 'public' ? this.palette.seal : this.palette.slot)
-                .onClick(() => {
-                  this.store.visibility = 'public';
+            // Visibility segmented card
+            Column({ space: 10 }) {
+              Text('可见范围').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.inkSecond).width('100%')
+              HdsSegmentControl({
+                options: VISIBILITY_SEGMENTS,
+                selectedId: this.store.visibility,
+                isDark: this.isDark,
+                onSelect: (id: string) => {
+                  this.store.visibility = id === 'self' ? 'self' : 'public';
                   this.store.dirty = true;
-                })
-              Text('仅自己')
-                .fontSize(12)
-                .fontColor(this.store.visibility === 'self' ? this.palette.onSeal : this.palette.ink)
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(HARMONY_RADII.capsuleVp)
-                .backgroundColor(this.store.visibility === 'self' ? this.palette.seal : this.palette.slot)
-                .onClick(() => {
-                  this.store.visibility = 'self';
-                  this.store.dirty = true;
-                })
+                }
+              })
             }
             .width('100%')
+            .padding(14)
+            .borderRadius(HDS_CARD_RADIUS_VP)
+            .backgroundColor(this.palette.raised)
+            .border({ width: 0.5, color: this.palette.borderRule })
 
             if (!this.store.noSaveMode) {
               Row({ space: 12 }) {

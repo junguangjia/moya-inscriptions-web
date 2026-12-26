@@ -531,15 +531,21 @@ export struct BlockNoteReaderView {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Text('展阅档案 →')
-          .fontSize(13)
-          .fontColor(this.palette.seal)
+        Row({ space: 3 }) {
+          Text('展阅档案')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(13)
+            .fontColor([this.palette.seal])
+        }
       }
       .width('100%')
-      .padding(14)
-      .backgroundColor(this.palette.grouped)
-      .border({ width: 0.7, color: this.palette.borderRule })
-      .borderRadius(HARMONY_RADII.filterCellVp)
+      .padding(16)
+      .backgroundColor(this.palette.raised)
+      .border({ width: 0.6, color: this.palette.borderRule })
+      .borderRadius(20)
       .onClick(() => {
         const catId = row.block.props.catalogId;
         if (catId !== undefined) {
