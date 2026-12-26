@@ -1,12 +1,14 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { accessibility } from '@kit.AccessibilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
-import { ArtVennHaptics } from '@artvenn/design-system';
+import { ArtVennHaptics, clampReadableFontScale } from '@artvenn/design-system';
 import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
 import { HarmonyVibratorSink } from '../runtime/HarmonyHapticsSink';
 import { PreferencesKeyValueDriver } from '../runtime/PreferencesKeyValueDriver';
 import { AssetStoreVaultDriver } from '../runtime/AssetStoreVaultDriver';
 import { HuksDraftCipherDriver } from '../runtime/HuksDraftCipherDriver';
+import { PerfTraceMeter } from '../runtime/PerfTraceMeter';
 import {
   AppShellState,
   configureAppShellCredentialVault,
@@ -38,6 +40,7 @@ export default class EntryAbility extends UIAbility {
   private shellState: AppShellState | undefined = undefined;
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP1_COLD_START);
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onCreate');
     ArtVennHaptics.attachSink(new HarmonyVibratorSink());
     configureAppShellCredentialVault(new AssetStoreVaultDriver());
@@ -49,8 +52,9 @@ export default class EntryAbility extends UIAbility {
       hilog.warn(DOMAIN, TAG, '%{public}s', 'Preferences unavailable, falling back to memory store');
     }
     this.shellState = connectAppShellState();
-    this.syncSystemColorMode(this.context.config);
+    this.syncSystemConfiguration(this.context.config);
     this.consumeIncomingWant(want);
+    PerfTraceMeter.end(PerfTraceMeter.HP1_COLD_START, traceId);
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
@@ -58,7 +62,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onConfigurationUpdate(newConfig: Configuration): void {
-    this.syncSystemColorMode(newConfig);
+    this.syncSystemConfiguration(newConfig);
   }
 
   onForeground(): void {
@@ -107,9 +111,21 @@ export default class EntryAbility extends UIAbility {
     return this.shellState;
   }
 
-  private syncSystemColorMode(config: Configuration): void {
+  private syncSystemConfiguration(config: Configuration): void {
     const state = this.getShellState();
     state.systemIsDark = config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    state.updateSystemAccessibility(
+      clampReadableFontScale(config.fontSizeScale),
+      this.readScreenReaderState()
+    );
+  }
+
+  private readScreenReaderState(): boolean {
+    try {
+      return accessibility.isOpenAccessibilitySync();
+    } catch {
+      return false;
+    }
   }
 
   private consumeIncomingWant(want: Want): void {

@@ -2,9 +2,12 @@ import { describe, it, expect } from '@ohos/hypium';
 import { HARMONY_LIGHT_PALETTE, HARMONY_SEAL_RED_SLOTS } from '@artvenn/design-system';
 import {
   OPENAPI_OPERATION_COUNT,
+  classifyIncomingLink,
   createEmptyArticleDocument,
   resolveBackendMediaUrl
 } from '@artvenn/core-model';
+import { isQaEnabledForEnvironment } from '@artvenn/feature-qa';
+import { PerfTraceMeter } from '../main/ets/runtime/PerfTraceMeter';
 import { DEFAULT_DEV_NETWORK_CONFIG, InMemoryMockTransport } from '@artvenn/core-network';
 import { MemoryCredentialVault, MemoryKeyValueDriver } from '@artvenn/core-storage';
 import { AppShellState } from '../main/ets/state/AppShellState';
@@ -437,6 +440,80 @@ export default function localUnitTest() {
       await shell.accountSecurityStore.signOutAllAccounts();
       expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct2, 'd2') === undefined).assertTrue();
       expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct3, 'd3') === undefined).assertTrue();
+    });
+
+    it('preserves_lifo_navigation_history_tab_scroll_anchors_accessibility_and_link_association', 0, () => {
+      const mock = new InMemoryMockTransport();
+      const kv = new MemoryKeyValueDriver();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        kv,
+        mock,
+        new MemoryCredentialVault()
+      );
+
+      // 1. Per-tab scroll anchor persistence & restoration
+      shell.saveTabScrollIndex('discover', 7);
+      shell.saveTabScrollIndex('catalog', 3);
+      expect(shell.readTabScrollIndex('discover')).assertEqual(7);
+      expect(shell.readTabScrollIndex('catalog')).assertEqual(3);
+
+      // 2. LIFO NavigationHistoryStack: Discover -> Author Profile -> WorkPage -> Back -> Author Profile -> Back -> Discover
+      shell.openAuthorProfile('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      expect(shell.viewingAuthorProfileId).assertEqual('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      shell.openPublishedWorkPage('work-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '兰亭临本');
+      expect(shell.workPageOpen).assertTrue();
+      expect(shell.navHistory.depth()).assertEqual(2);
+
+      expect(shell.popTopSurface()).assertTrue();
+      expect(shell.workPageOpen).assertFalse();
+      expect(shell.viewingAuthorProfileId).assertEqual('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+
+      expect(shell.popTopSurface()).assertTrue();
+      expect(shell.viewingAuthorProfileId).assertEqual('');
+      expect(shell.navHistory.depth()).assertEqual(0);
+
+      // 3. Accessibility toggles persist across cold start & honor system font scaling
+      shell.setReduceMotion(true);
+      shell.setHighContrast(true);
+      shell.updateSystemAccessibility(1.45, true);
+      expect(shell.reduceMotion).assertTrue();
+      expect(shell.highContrast).assertTrue();
+      expect(shell.fontSizeScale).assertEqual(1.45);
+      expect(shell.screenReaderEnabled).assertTrue();
+
+      const reloaded = new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, kv, mock, new MemoryCredentialVault());
+      expect(reloaded.reduceMotion).assertTrue();
+      expect(reloaded.highContrast).assertTrue();
+
+      // 4. Verified link association & unverified external fallback classifier
+      const schemeDecision = classifyIncomingLink('artvenn://catalog/cat-1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(schemeDecision.disposition).assertEqual('in_app_scheme');
+      expect(schemeDecision.route.kind).assertEqual('catalog_detail');
+
+      const configuredOrigin = classifyIncomingLink(
+        `${DEFAULT_DEV_NETWORK_CONFIG.webOrigin}/catalog/cat-2`,
+        DEFAULT_DEV_NETWORK_CONFIG.webOrigin,
+        false
+      );
+      expect(configuredOrigin.disposition).assertEqual('in_app_configured_origin');
+      expect(configuredOrigin.verifiedHostAssociationPending).assertTrue();
+
+      const extFallback = classifyIncomingLink('https://museum.example/exhibit/1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(extFallback.disposition).assertEqual('external_browser_fallback');
+
+      const blocked = classifyIncomingLink('javascript:alert(1)', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(blocked.disposition).assertEqual('rejected');
+
+      // Shell deep link populates explicit browser fallback banner on external link
+      shell.handleDeepLink('https://museum.example/exhibit/1');
+      expect(shell.pendingExternalLinkFallbackUrl).assertEqual('https://museum.example/exhibit/1');
+
+      // 5. Release baseline: QA disabled in production & hiTraceMeter safe in test host
+      expect(isQaEnabledForEnvironment('production')).assertFalse();
+      const tid = PerfTraceMeter.begin(PerfTraceMeter.HP1_COLD_START);
+      PerfTraceMeter.end(PerfTraceMeter.HP1_COLD_START, tid);
+      expect(tid >= 100).assertTrue();
     });
   });
 }

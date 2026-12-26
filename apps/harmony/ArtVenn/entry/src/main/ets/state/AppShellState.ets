@@ -7,11 +7,12 @@ import {
   ContentTargetRef,
   DiscoverItem,
   DiscussionTargetType,
+  IncomingLinkDecision,
   ReportTargetType,
   ThreadSummary,
   WorkVisibility,
-  generateRequestUuid,
-  parseAppDeepLink
+  classifyIncomingLink,
+  generateRequestUuid
 } from '@artvenn/core-model';
 import {
   ArticleAuthoringClient,
@@ -73,7 +74,10 @@ import {
   AgentOAuthStore,
   ArticleAuthoringStore
 } from '@artvenn/feature-article-editor';
+import { clampReadableFontScale } from '@artvenn/design-system';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
+import { NavigationHistoryStack } from './NavigationHistoryStack';
+import { PerfTraceMeter } from '../runtime/PerfTraceMeter';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
 export type DiscussionSubTab = 'news' | 'threads' | 'articles';
@@ -100,8 +104,13 @@ export class AppShellState {
   @Trace themePreference: ThemePreference = 'light';
   @Trace feedLayout: FeedLayoutPreference = 'calligraphy';
   @Trace personalizationOff: boolean = false;
+  @Trace reduceMotion: boolean = false;
+  @Trace highContrast: boolean = false;
+  @Trace screenReaderEnabled: boolean = false;
+  @Trace fontSizeScale: number = 1.0;
   @Trace guestFavoriteKeys: string[] = [];
   @Trace qaScenario: QaScenarioId = 'live_backend';
+  @Trace pendingExternalLinkFallbackUrl: string = '';
 
   // Active account & overlay states (H2)
   @Trace activeAccount: AccountSessionSlot | undefined = undefined;
@@ -159,6 +168,7 @@ export class AppShellState {
   readonly newsStore: NewsStore;
   readonly articleAuthoringStore: ArticleAuthoringStore;
   readonly agentOAuthStore: AgentOAuthStore;
+  readonly navHistory: NavigationHistoryStack = new NavigationHistoryStack();
 
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
@@ -287,10 +297,35 @@ export class AppShellState {
     this.themePreference = this.prefs.getTheme();
     this.feedLayout = this.prefs.getFeedLayout();
     this.personalizationOff = this.prefs.isPersonalizationOff();
+    this.reduceMotion = this.prefs.isReduceMotionEnabled();
+    this.highContrast = this.prefs.isHighContrastEnabled();
     this.guestFavoriteKeys = this.prefs.getGuestFavorites();
     this.syncAccountHeaderState();
     this.discoverStore.hydrateFromCache();
     this.timelineStore.hydrateFromCache();
+  }
+
+  setReduceMotion(enabled: boolean): void {
+    this.reduceMotion = enabled;
+    this.prefs.setReduceMotionEnabled(enabled);
+  }
+
+  setHighContrast(enabled: boolean): void {
+    this.highContrast = enabled;
+    this.prefs.setHighContrastEnabled(enabled);
+  }
+
+  updateSystemAccessibility(fontScale: number, screenReader: boolean): void {
+    this.fontSizeScale = clampReadableFontScale(fontScale);
+    this.screenReaderEnabled = screenReader;
+  }
+
+  saveTabScrollIndex(tabKey: string, index: number): void {
+    this.cache.saveScrollAnchor(`tab:${tabKey}`, Math.max(0, Math.floor(index)));
+  }
+
+  readTabScrollIndex(tabKey: string): number {
+    return Math.floor(this.cache.readScrollAnchor(`tab:${tabKey}`));
   }
 
   syncAccountHeaderState(): void {
@@ -306,8 +341,10 @@ export class AppShellState {
       return;
     }
     this.postFirstFrameStarted = true;
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP5_POST_FIRST_FRAME);
     this.discoverStore.loadInitial(false);
     this.discoverStore.ensureInterestOptionsLoaded();
+    PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
   }
 
   /** Resumes any pending background avatar save and pending sign-out revocations on foreground (HM09 / HD4). */
@@ -448,8 +485,10 @@ export class AppShellState {
   }
 
   selectTab(tab: PrimaryTabId): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP2_TAB_SWITCH);
     this.activeTab = tab;
     this.viewingAuthorProfileId = '';
+    this.navHistory.clear();
     if (tab === 'catalog' && !this.catalogLoadedOnce) {
       this.catalogLoadedOnce = true;
       this.catalogStore.loadCatalog(true);
@@ -476,6 +515,7 @@ export class AppShellState {
         this.ownProfileStore.openAuthor(acct.accountId);
       }
     }
+    PerfTraceMeter.end(PerfTraceMeter.HP2_TAB_SWITCH, traceId);
   }
 
   setTheme(theme: ThemePreference): void {
@@ -610,6 +650,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.composerStore.openNew(acctId, false);
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: 'new', openerTab: this.activeTab, openerFocusKey: '' });
   }
 
   openComposerForThread(thread: ThreadSummary): void {
@@ -668,6 +709,7 @@ export class AppShellState {
 
   closeComposer(): void {
     this.composerOpen = false;
+    this.navHistory.removeKind('composer');
   }
 
   openArticleEditor(): void {
@@ -675,16 +717,94 @@ export class AppShellState {
       this.openAuthFlow();
       return;
     }
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP6_EDITOR_SAVE);
     const acctId = this.activeAccount?.accountId ?? '';
     this.settingsSheetOpen = false;
     this.closeEditorialOverlays();
     this.workPageOpen = false;
     this.articleEditorOpen = true;
+    this.navHistory.push({ kind: 'article_editor', targetId: 'draft', openerTab: this.activeTab, openerFocusKey: '' });
     this.articleAuthoringStore.openNewDraft(acctId);
+    PerfTraceMeter.end(PerfTraceMeter.HP6_EDITOR_SAVE, traceId);
   }
 
   closeArticleEditor(): void {
     this.articleEditorOpen = false;
+    this.navHistory.removeKind('article_editor');
+  }
+
+  openArticleReaderWithHistory(articleId: string, openColophon: boolean = false): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP4_ARTICLE_OPEN);
+    this.navHistory.push({ kind: 'article_reader', targetId: articleId, openerTab: this.activeTab, openerFocusKey: articleId });
+    this.newsStore.openArticle(articleId, openColophon);
+    PerfTraceMeter.end(PerfTraceMeter.HP4_ARTICLE_OPEN, traceId);
+  }
+
+  openCollectionWithHistory(collectionId: string): void {
+    this.navHistory.push({ kind: 'collection_detail', targetId: collectionId, openerTab: this.activeTab, openerFocusKey: collectionId });
+    this.newsStore.openCollection(collectionId);
+  }
+
+  /** Pops the top pushed surface in strict LIFO order, restoring prior Author Profile / Collection / Tab cleanly. */
+  popTopSurface(): boolean {
+    const popped = this.navHistory.pop();
+    if (popped === undefined) {
+      if (this.articleEditorOpen) {
+        this.articleEditorOpen = false;
+        return true;
+      }
+      if (this.composerOpen) {
+        this.composerOpen = false;
+        return true;
+      }
+      if (this.newsStore.articleReaderOpen) {
+        this.newsStore.closeArticleReader();
+        return true;
+      }
+      if (this.newsStore.collectionDetailOpen) {
+        this.newsStore.closeCollectionDetail();
+        return true;
+      }
+      if (this.workPageOpen) {
+        this.workPageOpen = false;
+        this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+        return true;
+      }
+      if (this.viewingAuthorProfileId.length > 0) {
+        this.viewingAuthorProfileId = '';
+        return true;
+      }
+      return false;
+    }
+
+    if (popped.kind === 'article_editor') {
+      this.articleEditorOpen = false;
+    } else if (popped.kind === 'composer') {
+      this.composerOpen = false;
+    } else if (popped.kind === 'article_reader') {
+      this.newsStore.closeArticleReader();
+    } else if (popped.kind === 'collection_detail') {
+      this.newsStore.closeCollectionDetail();
+    } else if (popped.kind === 'work_page') {
+      this.workPageOpen = false;
+      this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+    } else if (popped.kind === 'author_profile') {
+      this.viewingAuthorProfileId = '';
+    }
+
+    // Re-activate prior surface if one remains on the stack (e.g. Author Profile -> WorkPage -> Back -> Author Profile).
+    const nextTop = this.navHistory.peek();
+    if (nextTop !== undefined) {
+      if (nextTop.kind === 'author_profile') {
+        this.viewingAuthorProfileId = nextTop.targetId;
+        this.viewedAuthorProfileStore.openAuthor(nextTop.targetId);
+      } else if (nextTop.kind === 'collection_detail') {
+        this.newsStore.collectionDetailOpen = true;
+      } else if (nextTop.kind === 'article_reader') {
+        this.newsStore.articleReaderOpen = true;
+      }
+    }
+    return true;
   }
 
   openAgentOAuthConnections(): void {
@@ -754,11 +874,13 @@ export class AppShellState {
     }
     this.workPageOpen = false;
     this.viewingAuthorProfileId = authorId;
+    this.navHistory.push({ kind: 'author_profile', targetId: authorId, openerTab: this.activeTab, openerFocusKey: authorId });
     this.viewedAuthorProfileStore.openAuthor(authorId);
   }
 
   closeAuthorProfile(): void {
     this.viewingAuthorProfileId = '';
+    this.navHistory.removeKind('author_profile');
   }
 
   setPersonalizationOff(off: boolean): void {
@@ -781,6 +903,7 @@ export class AppShellState {
 
   dismissStatusBanner(): void {
     this.statusBanner = '';
+    this.pendingExternalLinkFallbackUrl = '';
   }
 
   applyQaScenario(scenario: QaScenarioId): void {
@@ -839,12 +962,15 @@ export class AppShellState {
     initialMediaId: string | undefined = undefined,
     skipInitialColophonLoad: boolean = false
   ): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP3_WORKPAGE_OPEN);
     this.closeEditorialOverlays();
     this.workPageOpen = true;
+    this.navHistory.push({ kind: 'work_page', targetId: `catalog:${catalogId}`, openerTab: this.activeTab, openerFocusKey: catalogId });
     this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
       this.colophonStore.openDiscussion('catalog', catalogId, titleHint);
     }
+    PerfTraceMeter.end(PerfTraceMeter.HP3_WORKPAGE_OPEN, traceId);
   }
 
   openPublishedWorkPage(
@@ -853,21 +979,37 @@ export class AppShellState {
     initialSheet: WorkPageSheetMode = 'none',
     skipInitialColophonLoad: boolean = false
   ): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP3_WORKPAGE_OPEN);
     this.closeEditorialOverlays();
     this.workPageOpen = true;
+    this.navHistory.push({ kind: 'work_page', targetId: `work:${workId}`, openerTab: this.activeTab, openerFocusKey: workId });
     this.workPageStore.openWork(workId, titleHint, initialSheet);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
       this.colophonStore.openDiscussion('work', workId, titleHint);
     }
+    PerfTraceMeter.end(PerfTraceMeter.HP3_WORKPAGE_OPEN, traceId);
   }
 
   closeWorkPage(): void {
-    this.workPageOpen = false;
-    this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+    this.popTopSurface();
   }
 
   handleDeepLink(rawUrl: string): AppDeepLinkRoute {
-    const route: AppDeepLinkRoute = parseAppDeepLink(rawUrl);
+    const decision: IncomingLinkDecision = classifyIncomingLink(rawUrl, this.config.webOrigin, false);
+    const route: AppDeepLinkRoute = decision.route;
+    if (decision.disposition === 'external_browser_fallback') {
+      this.pendingExternalLinkFallbackUrl = decision.normalizedUrl;
+      this.statusBanner = decision.fallbackGuidance;
+      return route;
+    }
+    if (decision.disposition === 'rejected') {
+      this.pendingExternalLinkFallbackUrl = '';
+      if (decision.fallbackGuidance.length > 0) {
+        this.statusBanner = decision.fallbackGuidance;
+      }
+      return route;
+    }
+    this.pendingExternalLinkFallbackUrl = '';
     if (route.kind !== 'unknown') {
       this.closeEditorialOverlays();
     }

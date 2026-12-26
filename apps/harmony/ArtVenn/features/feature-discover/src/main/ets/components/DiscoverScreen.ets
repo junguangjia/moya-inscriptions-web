@@ -36,6 +36,8 @@ export struct DiscoverScreen {
   @Param allowLoopbackHttp: boolean = true;
   @Param isDark: boolean = false;
   @Param stageWidthVp: number = 358;
+  @Param initialScrollIndex: number = 0;
+  @Param onScrollIndexChanged: (index: number) => void = () => {};
   @Param onOpenItem: (item: DiscoverItem, openColophon: boolean) => void = () => {};
   @Param onOpenAuthor: (authorId: string) => void = () => {};
   @Param onQuickFavorite: (item: DiscoverItem) => void = () => {};
@@ -44,6 +46,9 @@ export struct DiscoverScreen {
   @Param onOpenSettings: () => void = () => {};
   @Param onOpenPrivacy: () => void = () => {};
   @Param onOpenComposer: () => void = () => {};
+
+  private readonly listScroller: Scroller = new Scroller();
+  private restoredScrollOnce: boolean = false;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -619,7 +624,7 @@ export struct DiscoverScreen {
           if (this.feedLayout === 'normal') {
             this.NormalModeGrid()
           } else {
-            List({ space: HARMONY_SPACING.postGapVp }) {
+            List({ space: HARMONY_SPACING.postGapVp, scroller: this.listScroller }) {
               ForEach(this.store.items, (item: DiscoverItem, idx: number) => {
                 ListItem() {
                   Column({ space: HARMONY_SPACING.postGapVp }) {
@@ -629,7 +634,10 @@ export struct DiscoverScreen {
                     }
                   }
                   .width('100%')
+                  .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
                 }
+                .width('100%')
+                .align(Alignment.Top)
               }, (item: DiscoverItem, idx: number) => `${item.target.type}:${item.target.id}_${idx}`)
 
               ListItem() {
@@ -676,7 +684,14 @@ export struct DiscoverScreen {
             .width('100%')
             .height('100%')
             .scrollBar(BarState.Off)
+            .onAppear(() => {
+              if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.store.items.length) {
+                this.restoredScrollOnce = true;
+                this.listScroller.scrollToIndex(this.initialScrollIndex, false);
+              }
+            })
             .onScrollIndex((first: number) => {
+              this.onScrollIndexChanged(first);
               for (let i = 0; i < first; i++) {
                 this.store.markCardPassed(i);
               }

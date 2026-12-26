@@ -1,13 +1,19 @@
 import { common, Want } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
 import {
+  ArtVennBrandMark,
   ArtVennFontRegistry,
   ArtVennHaptics,
+  ArtVennIcon,
+  GENERATED_ARTVENN_ICONS,
+  GeneratedIconPart,
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
   HarmonyPalette,
   resolveGlassSurface,
-  resolveHarmonyPalette
+  resolveHarmonyPalette,
+  resolveMotionDurationMs
 } from '@artvenn/design-system';
 import {
   DiscoverInterestOption,
@@ -75,15 +81,15 @@ import {
 interface TabNavItem {
   readonly id: PrimaryTabId;
   readonly label: string;
-  readonly glyph: string;
+  readonly icon: ReadonlyArray<GeneratedIconPart>;
 }
 
 const PRIMARY_TABS: TabNavItem[] = [
-  { id: 'discover', label: '发现', glyph: '◈' },
-  { id: 'news', label: '近闻', glyph: '◎' },
-  { id: 'catalog', label: '碑帖', glyph: '⊞' },
-  { id: 'timeline', label: '时间轴', glyph: '⋮' },
-  { id: 'me', label: '我', glyph: '○' }
+  { id: 'discover', label: '发现', icon: GENERATED_ARTVENN_ICONS.home },
+  { id: 'news', label: '近闻', icon: GENERATED_ARTVENN_ICONS.news },
+  { id: 'catalog', label: '碑帖', icon: GENERATED_ARTVENN_ICONS.inscriptions },
+  { id: 'timeline', label: '时间轴', icon: GENERATED_ARTVENN_ICONS.timeline },
+  { id: 'me', label: '我', icon: GENERATED_ARTVENN_ICONS.user }
 ];
 
 @Entry
@@ -92,6 +98,7 @@ struct Index {
   @Local private shell: AppShellState = connectAppShellState();
   @Local private containerWidthVp: number = 0;
   @Local private containerHeightVp: number = 0;
+  @Local private modalSheetPresented: boolean = false;
 
   @Computed
   get metrics(): ShellMetrics {
@@ -108,6 +115,35 @@ struct Index {
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Monitor('isDark')
+  onThemeModeChanged(): void {
+    this.syncSystemBarAppearance();
+  }
+
+  @Monitor('activeModalSheetKind')
+  onActiveModalSheetKindChanged(): void {
+    this.modalSheetPresented = this.activeModalSheetKind.length > 0;
+  }
+
+  aboutToAppear(): void {
+    this.modalSheetPresented = this.activeModalSheetKind.length > 0;
+  }
+
+  private syncSystemBarAppearance(): void {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const contentColor = this.isDark ? '#E7E1D6' : '#27241F';
+      window.getLastWindow(ctx).then((win: window.Window) => {
+        win.setWindowSystemBarProperties({
+          statusBarContentColor: contentColor,
+          navigationBarContentColor: contentColor
+        }).catch(() => {});
+      }).catch(() => {});
+    } catch {
+      // Safe no-op in headless unit-test hosts.
+    }
   }
 
   onBackPress(): boolean {
@@ -200,12 +236,10 @@ struct Index {
         this.shell.newsStore.articleColophonOpen = false;
         return true;
       }
-      this.shell.newsStore.closeArticleReader();
-      return true;
+      return this.shell.popTopSurface();
     }
     if (this.shell.newsStore.collectionDetailOpen) {
-      this.shell.newsStore.closeCollectionDetail();
-      return true;
+      return this.shell.popTopSurface();
     }
     if (this.shell.timelineStore.deckOpen) {
       this.shell.timelineStore.closeCardDeck();
@@ -215,13 +249,8 @@ struct Index {
       this.shell.timelineStore.closeYearSheet();
       return true;
     }
-    if (this.shell.workPageOpen) {
-      this.shell.closeWorkPage();
-      return true;
-    }
-    if (this.shell.viewingAuthorProfileId.length > 0) {
-      this.shell.closeAuthorProfile();
-      return true;
+    if (this.shell.workPageOpen || this.shell.viewingAuthorProfileId.length > 0) {
+      return this.shell.popTopSurface();
     }
     if (this.shell.activeTab === 'catalog' && this.shell.catalogStore.searchOpen) {
       this.shell.catalogStore.closeSearch();
@@ -328,6 +357,16 @@ struct Index {
           .fontSize(12)
           .fontColor(this.palette.inkSecond)
           .layoutWeight(1)
+        if (this.shell.pendingExternalLinkFallbackUrl.length > 0) {
+          Text('浏览器打开 ↗')
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+            .onClick(() => {
+              const target = this.shell.pendingExternalLinkFallbackUrl;
+              this.shell.dismissStatusBanner();
+              this.openExternalUrl(target);
+            })
+        }
         Text('知道了')
           .fontSize(12)
           .fontColor(this.palette.seal)
@@ -398,7 +437,7 @@ struct Index {
             isDark: this.isDark,
             resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
             onOpenCollection: (collectionId: string) => {
-              this.shell.newsStore.openCollection(collectionId);
+              this.shell.openCollectionWithHistory(collectionId);
             }
           })
         }
@@ -411,7 +450,7 @@ struct Index {
             isDark: this.isDark,
             resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
             onOpenArticle: (articleId: string) => {
-              this.shell.newsStore.openArticle(articleId, false);
+              this.shell.openArticleReaderWithHistory(articleId, false);
             }
           })
         }
@@ -435,7 +474,7 @@ struct Index {
         .height(HARMONY_SPACING.tabIndicatorWidthVp)
         .borderRadius(2)
         .backgroundColor(this.palette.seal)
-        .animation({ duration: 250, curve: Curve.FastOutSlowIn })
+        .animation({ duration: resolveMotionDurationMs(250, this.shell.reduceMotion), curve: Curve.FastOutSlowIn })
     }
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
@@ -599,10 +638,13 @@ struct Index {
             .width('100%')
             .alignItems(HorizontalAlign.Start)
           }
+          .width('100%')
+          .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
           .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 36 })
         }
         .layoutWeight(1)
         .width('100%')
+        .align(Alignment.Top)
       }
       .width('100%')
       .height('100%')
@@ -622,6 +664,10 @@ struct Index {
           HARMONY_SPACING.readingContainerMaxVp,
           Math.max(280, this.metrics.widthVp - (this.metrics.layoutMode === 'split-pane' ? 120 : 32))
         ),
+        initialScrollIndex: this.shell.readTabScrollIndex('discover'),
+        onScrollIndexChanged: (idx: number) => {
+          this.shell.saveTabScrollIndex('discover', idx);
+        },
         onOpenItem: (item: DiscoverItem, openColophon: boolean) => {
           this.shell.openDiscoverItem(item, openColophon);
         },
@@ -656,6 +702,10 @@ struct Index {
         viewportWidthVp: this.metrics.layoutMode === 'split-pane'
           ? Math.max(360, this.metrics.widthVp - 120)
           : this.metrics.widthVp,
+        initialScrollIndex: this.shell.readTabScrollIndex('catalog'),
+        onScrollIndexChanged: (idx: number) => {
+          this.shell.saveTabScrollIndex('catalog', idx);
+        },
         onOpenCatalog: (catalogId: string, titleHint: string) => {
           this.shell.openCatalogWorkPage(catalogId, titleHint);
         }
@@ -673,10 +723,18 @@ struct Index {
   FixedBottomTabBar() {
     Row() {
       ForEach(PRIMARY_TABS, (tab: TabNavItem) => {
-        Column({ space: 3 }) {
-          Text(tab.glyph)
-            .fontSize(17)
-            .fontColor(this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkThird)
+        Column({ space: 4 }) {
+          Row()
+            .width(this.shell.activeTab === tab.id ? 20 : 0)
+            .height(HARMONY_SPACING.tabIndicatorWidthVp)
+            .borderRadius(2)
+            .backgroundColor(this.palette.seal)
+            .animation({ duration: resolveMotionDurationMs(220, this.shell.reduceMotion), curve: Curve.FastOutSlowIn })
+          ArtVennIcon({
+            parts: tab.icon,
+            color: this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkThird,
+            sizeVp: 22
+          })
           Text(tab.label)
             .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
             .fontSize(11)
@@ -684,8 +742,10 @@ struct Index {
             .fontColor(this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkSecond)
         }
         .id(`tab_${tab.id}`)
+        .accessibilityText(`${tab.label}标签页${this.shell.activeTab === tab.id ? '，已选中' : ''}`)
         .layoutWeight(1)
-        .height(54)
+        .height(58)
+        .alignItems(HorizontalAlign.Center)
         .justifyContent(FlexAlign.Center)
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
@@ -694,31 +754,43 @@ struct Index {
       }, (tab: TabNavItem) => tab.id)
     }
     .width('100%')
-    .padding({ top: 4, bottom: 8 })
+    .padding({ top: 3, bottom: 8 })
     .backgroundColor(resolveGlassSurface('regular', {
       isDark: this.isDark,
-      highContrastEnabled: false,
-      reducedTransparency: false,
+      highContrastEnabled: this.shell.highContrast,
+      reducedTransparency: this.shell.reduceMotion,
       lowRamDevice: false,
-      glassBlurAllowed: true
+      glassBlurAllowed: !this.shell.highContrast
     }).backgroundColor)
-    .border({ width: { top: 0.5 }, color: this.palette.borderRule })
+    .border({ width: { top: this.shell.highContrast ? 1.0 : 0.5 }, color: this.shell.highContrast ? this.palette.borderStrong : this.palette.borderRule })
   }
 
   @Builder
   SideNavRail() {
     Column({ space: 8 }) {
-      Text('由于艺')
-        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(this.metrics.widthClass === 'wide' ? 20 : 15)
-        .fontColor(this.palette.ink)
-        .padding({ top: 18, bottom: 16 })
+      Row({ space: 8 }) {
+        ArtVennBrandMark({
+          color: this.palette.ink,
+          accentColor: this.palette.seal,
+          heightVp: 20
+        })
+        if (this.metrics.widthClass === 'wide') {
+          Text('由于艺')
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(19)
+            .fontColor(this.palette.ink)
+        }
+      }
+      .padding({ top: 18, bottom: 16 })
+      .justifyContent(FlexAlign.Center)
 
       ForEach(PRIMARY_TABS, (tab: TabNavItem) => {
         Row({ space: 10 }) {
-          Text(tab.glyph)
-            .fontSize(17)
-            .fontColor(this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkThird)
+          ArtVennIcon({
+            parts: tab.icon,
+            color: this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkThird,
+            sizeVp: 21
+          })
           if (this.metrics.widthClass === 'wide') {
             Text(tab.label)
               .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
@@ -728,6 +800,7 @@ struct Index {
           }
         }
         .id(`rail_${tab.id}`)
+        .accessibilityText(`${tab.label}导航项${this.shell.activeTab === tab.id ? '，当前所在' : ''}`)
         .width('100%')
         .height(48)
         .justifyContent(this.metrics.widthClass === 'wide' ? FlexAlign.Start : FlexAlign.Center)
@@ -740,11 +813,11 @@ struct Index {
         })
       }, (tab: TabNavItem) => `rail_${tab.id}`)
     }
-    .width(this.metrics.widthClass === 'wide' ? 168 : 76)
+    .width(this.metrics.widthClass === 'wide' ? 180 : 76)
     .height('100%')
     .padding({ left: 10, right: 10 })
     .backgroundColor(this.palette.grouped)
-    .border({ width: { right: 0.5 }, color: this.palette.borderRule })
+    .border({ width: { right: this.shell.highContrast ? 1.0 : 0.5 }, color: this.shell.highContrast ? this.palette.borderStrong : this.palette.borderRule })
   }
 
   @Builder
@@ -889,6 +962,42 @@ struct Index {
             this.LayoutChoice('normal', '正常模式（双列）')
           }
           .width('100%')
+
+          Row() {
+            Column({ space: 2 }) {
+              Text('减弱动态效果').fontSize(14).fontColor(this.palette.ink)
+              Text('关闭非必要过渡动效，优先瞬时清晰切换。').fontSize(12).fontColor(this.palette.inkThird)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.shell.reduceMotion })
+              .selectedColor(this.palette.seal)
+              .onChange((isOn: boolean) => {
+                this.shell.setReduceMotion(isOn);
+              })
+          }
+          .width('100%')
+          .padding({ top: 4 })
+
+          Row() {
+            Column({ space: 2 }) {
+              Text('高对比度界面').fontSize(14).fontColor(this.palette.ink)
+              Text('以不透明宣纸底面与加粗界线替代半透明毛玻璃。').fontSize(12).fontColor(this.palette.inkThird)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.shell.highContrast })
+              .selectedColor(this.palette.seal)
+              .onChange((isOn: boolean) => {
+                this.shell.setHighContrast(isOn);
+              })
+          }
+          .width('100%')
+
+          Text(`当前断点：${this.metrics.breakpoint}（${Math.round(this.metrics.widthVp)} × ${Math.round(this.metrics.heightVp)} vp）· 字号缩放 ${this.shell.fontSizeScale}× · 支持 artvenn:// 应用内直达`)
+            .fontSize(11)
+            .fontColor(this.palette.inkThird)
+            .width('100%')
         }
         .width('100%')
 
@@ -1292,6 +1401,125 @@ struct Index {
     })
   }
 
+  @Computed
+  get activeModalSheetKind(): string {
+    if (this.shell.agentOAuthSheetOpen) {
+      return 'agent_oauth';
+    }
+    if (this.shell.accountDeletionSheetOpen) {
+      return 'account_deletion';
+    }
+    if (this.shell.appealSignInSheetOpen) {
+      return 'appeal_sign_in';
+    }
+    if (this.shell.reportSheetOpen) {
+      return 'report';
+    }
+    if (this.shell.moderationSheetOpen) {
+      return 'moderation';
+    }
+    if (this.shell.feedbackSheetOpen) {
+      return 'feedback';
+    }
+    if (this.shell.messagesSheetOpen) {
+      return 'messages';
+    }
+    if (this.shell.coverEditorOpen) {
+      return 'cover_editor';
+    }
+    if (this.shell.avatarEditorOpen) {
+      return 'avatar_editor';
+    }
+    if (this.shell.accountSecuritySheetOpen) {
+      return 'account_security';
+    }
+    if (this.shell.authSheetOpen) {
+      return 'auth';
+    }
+    if (this.shell.settingsSheetOpen) {
+      return 'settings';
+    }
+    return '';
+  }
+
+  private activeModalSheetTitle(): string {
+    switch (this.activeModalSheetKind) {
+      case 'agent_oauth': return 'AI 写作协作授权';
+      case 'account_deletion': return '注销账号';
+      case 'appeal_sign_in': return '受限账号申诉登录';
+      case 'report': return '举报与投诉';
+      case 'moderation': return '我的举报与申诉';
+      case 'feedback': return '意见反馈';
+      case 'messages': return '消息中心';
+      case 'cover_editor': return '编辑主页背景';
+      case 'avatar_editor': return '编辑头像';
+      case 'account_security': return '账户与安全';
+      case 'auth': return '登录与注册';
+      case 'settings': return '设置';
+      default: return '';
+    }
+  }
+
+  private closeActiveModalSheet(): void {
+    const kind = this.activeModalSheetKind;
+    if (kind === 'agent_oauth') {
+      this.shell.agentOAuthStore.closeEphemeralWeb();
+      this.shell.agentOAuthSheetOpen = false;
+    } else if (kind === 'account_deletion') {
+      this.shell.accountDeletionSheetOpen = false;
+    } else if (kind === 'appeal_sign_in') {
+      this.shell.appealSignInSheetOpen = false;
+    } else if (kind === 'report') {
+      this.shell.reportSheetOpen = false;
+    } else if (kind === 'moderation') {
+      this.shell.moderationSheetOpen = false;
+    } else if (kind === 'feedback') {
+      this.shell.feedbackSheetOpen = false;
+    } else if (kind === 'messages') {
+      this.shell.messagesSheetOpen = false;
+    } else if (kind === 'cover_editor') {
+      this.shell.coverEditorOpen = false;
+    } else if (kind === 'avatar_editor') {
+      this.shell.avatarEditorOpen = false;
+    } else if (kind === 'account_security') {
+      this.shell.accountSecuritySheetOpen = false;
+      this.shell.syncAccountHeaderState();
+    } else if (kind === 'auth') {
+      this.shell.authSheetOpen = false;
+    } else if (kind === 'settings') {
+      this.shell.settingsSheetOpen = false;
+    }
+  }
+
+  @Builder
+  ActiveModalSheetContent() {
+    if (this.activeModalSheetKind === 'agent_oauth') {
+      this.AgentOAuthSheetBuilder()
+    } else if (this.activeModalSheetKind === 'account_deletion') {
+      this.AccountDeletionSheetBuilder()
+    } else if (this.activeModalSheetKind === 'appeal_sign_in') {
+      this.AppealSignInSheetBuilder()
+    } else if (this.activeModalSheetKind === 'report') {
+      this.ReportSheetBuilder()
+    } else if (this.activeModalSheetKind === 'moderation') {
+      this.ModerationSheetBuilder()
+    } else if (this.activeModalSheetKind === 'feedback') {
+      this.FeedbackSheetBuilder()
+    } else if (this.activeModalSheetKind === 'messages') {
+      this.MessagesSheetBuilder()
+    } else if (this.activeModalSheetKind === 'cover_editor') {
+      this.CoverEditorSheetBuilder()
+    } else if (this.activeModalSheetKind === 'avatar_editor') {
+      this.AvatarEditorSheetBuilder()
+    } else if (this.activeModalSheetKind === 'account_security') {
+      this.AccountSecuritySheetBuilder()
+    } else if (this.activeModalSheetKind === 'auth') {
+      this.AuthSheetBuilder()
+    } else if (this.activeModalSheetKind === 'settings') {
+      this.SettingsSheetContent()
+    }
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       this.PaperBackdrop()
@@ -1332,9 +1560,10 @@ struct Index {
           isCalligraphyMode: this.shell.feedLayout === 'calligraphy',
           isSignedIn: this.shell.isSignedIn(),
           isDark: this.isDark,
+          isHalfFolded: this.shell.isHalfFolded(),
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
-            this.shell.newsStore.closeArticleReader();
+            this.shell.popTopSurface();
           },
           onOpenUrl: (url: string) => {
             this.openExternalUrl(url);
@@ -1363,10 +1592,10 @@ struct Index {
           isDark: this.isDark,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
-            this.shell.newsStore.closeCollectionDetail();
+            this.shell.popTopSurface();
           },
           onOpenArticle: (articleId: string) => {
-            this.shell.newsStore.openArticle(articleId, false);
+            this.shell.openArticleReaderWithHistory(articleId, false);
           },
           onOpenCatalog: (catalogId: string, titleHint: string) => {
             this.shell.newsStore.closeCollectionDetail();
@@ -1470,6 +1699,7 @@ struct Index {
       [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END]
     )
     .onAppear(() => {
+      this.syncSystemBarAppearance();
       this.shell.onPostFirstFrameAppear();
     })
     .onAreaChange((_oldArea: Area, newArea: Area) => {
@@ -1480,114 +1710,14 @@ struct Index {
         this.containerHeightVp = nextH;
       }
     })
-    .bindSheet(this.shell.settingsSheetOpen, this.SettingsSheetContent(), {
+    .bindSheet($$this.modalSheetPresented, this.ActiveModalSheetContent(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '设置' },
+      title: { title: this.activeModalSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.shell.settingsSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.authSheetOpen, this.AuthSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '登录与注册' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.authSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.accountSecuritySheetOpen, this.AccountSecuritySheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '账户与安全' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.accountSecuritySheetOpen = false;
-        this.shell.syncAccountHeaderState();
-      }
-    })
-    .bindSheet(this.shell.avatarEditorOpen, this.AvatarEditorSheetBuilder(), {
-      detents: [SheetSize.LARGE],
-      title: { title: '编辑头像' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.avatarEditorOpen = false;
-      }
-    })
-    .bindSheet(this.shell.coverEditorOpen, this.CoverEditorSheetBuilder(), {
-      detents: [SheetSize.LARGE],
-      title: { title: '编辑主页背景' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.coverEditorOpen = false;
-      }
-    })
-    .bindSheet(this.shell.messagesSheetOpen, this.MessagesSheetBuilder(), {
-      detents: [SheetSize.LARGE],
-      title: { title: '消息中心' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.messagesSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.feedbackSheetOpen, this.FeedbackSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '意见反馈' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.feedbackSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.moderationSheetOpen, this.ModerationSheetBuilder(), {
-      detents: [SheetSize.LARGE],
-      title: { title: '我的举报与申诉' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.moderationSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.reportSheetOpen, this.ReportSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '举报与投诉' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.reportSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.appealSignInSheetOpen, this.AppealSignInSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '受限账号申诉登录' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.appealSignInSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.accountDeletionSheetOpen, this.AccountDeletionSheetBuilder(), {
-      detents: [SheetSize.LARGE],
-      title: { title: '注销账号' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.accountDeletionSheetOpen = false;
-      }
-    })
-    .bindSheet(this.shell.agentOAuthSheetOpen, this.AgentOAuthSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: 'AI 写作协作授权' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.shell.agentOAuthStore.closeEphemeralWeb();
-        this.shell.agentOAuthSheetOpen = false;
+        this.modalSheetPresented = false;
+        this.closeActiveModalSheet();
       }
     })
   }

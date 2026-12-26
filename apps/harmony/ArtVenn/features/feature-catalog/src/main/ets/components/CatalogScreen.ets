@@ -1,6 +1,8 @@
 import {
   ArtVennFontRegistry,
   ArtVennHaptics,
+  ArtVennIcon,
+  GENERATED_ARTVENN_ICONS,
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
@@ -41,7 +43,12 @@ export struct CatalogScreen {
   @Param allowLoopbackHttp: boolean = true;
   @Param isDark: boolean = false;
   @Param viewportWidthVp: number = 390;
+  @Param initialScrollIndex: number = 0;
+  @Param onScrollIndexChanged: (index: number) => void = () => {};
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
+
+  private readonly steleScroller: Scroller = new Scroller();
+  private restoredScrollOnce: boolean = false;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -91,9 +98,11 @@ export struct CatalogScreen {
     Row({ space: 10 }) {
       // Search sits directly in the title position (HD2).
       Row({ space: 8 }) {
-        Text('⌕')
-          .fontSize(15)
-          .fontColor(this.palette.inkThird)
+        ArtVennIcon({
+          parts: GENERATED_ARTVENN_ICONS.search,
+          color: this.palette.inkThird,
+          sizeVp: 16
+        })
         if (this.store.searchOpen) {
           TextInput({ placeholder: '检索碑刻、书帖、书家或释文', text: this.store.searchInput })
             .fontSize(14)
@@ -640,7 +649,7 @@ export struct CatalogScreen {
         } else if (this.store.displayMode === 'two_column') {
           this.TwoColumnGrid()
         } else {
-          List({ space: 22 }) {
+          List({ space: 22, scroller: this.steleScroller }) {
             ForEach(this.steleRows, (row: SteleWallRow) => {
               ListItem() {
                 Row({ space: 12 }) {
@@ -661,6 +670,15 @@ export struct CatalogScreen {
           .scrollBar(BarState.Off)
           .width('100%')
           .layoutWeight(1)
+          .onAppear(() => {
+            if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.steleRows.length) {
+              this.restoredScrollOnce = true;
+              this.steleScroller.scrollToIndex(this.initialScrollIndex, false);
+            }
+          })
+          .onScrollIndex((first: number) => {
+            this.onScrollIndexChanged(first);
+          })
           .onReachEnd(() => {
             this.store.loadCatalog(false);
           })
@@ -669,7 +687,7 @@ export struct CatalogScreen {
     }
     .width('100%')
     .height('100%')
-    .bindSheet(this.store.filterSheetOpen, this.WordCellFilterSheet(), {
+    .bindSheet($$this.store.filterSheetOpen, this.WordCellFilterSheet(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       title: { title: '字格筛选', subtitle: `已选 ${this.store.activeFilterCount()} / 25` },
       backgroundColor: this.palette.paper,

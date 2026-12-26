@@ -116,6 +116,16 @@ export struct ArticleEditorScreen {
   @Local private editCropY: number = 0;
   @Local private editCropW: number = 1;
   @Local private editCropH: number = 1;
+  @Local private modalSheetPresented: boolean = false;
+
+  @Monitor('activeEditorSheetKind')
+  onActiveEditorSheetKindChanged(): void {
+    this.modalSheetPresented = this.activeEditorSheetKind.length > 0;
+  }
+
+  aboutToAppear(): void {
+    this.modalSheetPresented = this.activeEditorSheetKind.length > 0;
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -1440,6 +1450,44 @@ export struct ArticleEditorScreen {
       .onClick(action)
   }
 
+  @Computed
+  get activeEditorSheetKind(): string {
+    if (this.store.imageEditBlockId.length > 0) {
+      return 'image_edit';
+    }
+    if (this.store.publishSheetOpen) {
+      return 'publish';
+    }
+    if (this.store.draftsDrawerOpen) {
+      return 'drafts';
+    }
+    return '';
+  }
+
+  private activeEditorSheetTitle(): string {
+    if (this.activeEditorSheetKind === 'image_edit') {
+      return '插图尺寸与裁剪';
+    }
+    if (this.activeEditorSheetKind === 'publish') {
+      return '校验、预览与发布';
+    }
+    if (this.activeEditorSheetKind === 'drafts') {
+      return '专题草稿箱';
+    }
+    return '';
+  }
+
+  @Builder
+  ActiveEditorSheetBuilder() {
+    if (this.activeEditorSheetKind === 'image_edit') {
+      this.ImageEditSheetBuilder()
+    } else if (this.activeEditorSheetKind === 'publish') {
+      this.PublishPreviewSheetBuilder()
+    } else if (this.activeEditorSheetKind === 'drafts') {
+      this.DraftsDrawerSheetBuilder()
+    }
+  }
+
   build() {
     Column() {
       this.TopBar()
@@ -1536,31 +1584,20 @@ export struct ArticleEditorScreen {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
-    .bindSheet(this.store.draftsDrawerOpen, this.DraftsDrawerSheetBuilder(), {
+    .bindSheet($$this.modalSheetPresented, this.ActiveEditorSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '专题草稿箱' },
+      title: { title: this.activeEditorSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.store.draftsDrawerOpen = false;
-      }
-    })
-    .bindSheet(this.store.publishSheetOpen, this.PublishPreviewSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '校验、预览与发布' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.store.publishSheetOpen = false;
-      }
-    })
-    .bindSheet(this.store.imageEditBlockId.length > 0, this.ImageEditSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '插图尺寸与裁剪' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.store.imageEditBlockId = '';
+        this.modalSheetPresented = false;
+        if (this.activeEditorSheetKind === 'image_edit') {
+          this.store.imageEditBlockId = '';
+        } else if (this.activeEditorSheetKind === 'publish') {
+          this.store.publishSheetOpen = false;
+        } else if (this.activeEditorSheetKind === 'drafts') {
+          this.store.draftsDrawerOpen = false;
+        }
       }
     })
   }

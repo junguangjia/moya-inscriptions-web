@@ -35,6 +35,21 @@ export struct ComposerScreen {
   @Param onPickPhotos: () => void = () => {};
   @Param onClose: () => void = () => {};
   @Param onPublished: (workId: string) => void = () => {};
+  @Local private modalSheetPresented: boolean = false;
+
+  @Computed
+  get activeComposerSheetOpen(): boolean {
+    return this.store.conflictSheetOpen || this.store.historySheetOpen || this.store.draftPickerOpen;
+  }
+
+  @Monitor('activeComposerSheetOpen')
+  onActiveComposerSheetOpenChanged(): void {
+    this.modalSheetPresented = this.activeComposerSheetOpen;
+  }
+
+  aboutToAppear(): void {
+    this.modalSheetPresented = this.activeComposerSheetOpen;
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -347,6 +362,17 @@ export struct ComposerScreen {
     .border({ width: 0.8, color: this.palette.borderRule })
   }
 
+  @Builder
+  ActiveComposerSheetBuilder() {
+    if (this.store.conflictSheetOpen) {
+      this.ConflictResolverSheet()
+    } else if (this.store.historySheetOpen) {
+      this.HistorySnapshotsSheet()
+    } else if (this.store.draftPickerOpen) {
+      this.DraftPickerSheet()
+    }
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
@@ -445,7 +471,7 @@ export struct ComposerScreen {
                       Stack({ alignContent: Alignment.TopEnd }) {
                         if (photo.previewUri.length > 0 && !photo.previewUri.startsWith('memory://')) {
                           Image(
-                            photo.previewUri.startsWith('/api/community/')
+                            photo.previewUri.startsWith('/')
                               ? this.resolveMediaUrl(photo.previewUri)
                               : photo.previewUri
                           )
@@ -752,21 +778,25 @@ export struct ComposerScreen {
       .width('100%')
       .height('100%')
       .backgroundColor(this.palette.paper)
-      .bindSheet($$this.store.draftPickerOpen, this.DraftPickerSheet(), {
-        detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-        dragBar: true,
-        backgroundColor: this.palette.paper
-      })
-      .bindSheet($$this.store.historySheetOpen, this.HistorySnapshotsSheet(), {
-        detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-        dragBar: true,
-        backgroundColor: this.palette.paper
-      })
-      .bindSheet($$this.store.conflictSheetOpen, this.ConflictResolverSheet(), {
-        detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-        dragBar: true,
-        backgroundColor: this.palette.paper
-      })
+      .bindSheet(
+        $$this.modalSheetPresented,
+        this.ActiveComposerSheetBuilder(),
+        {
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+          dragBar: true,
+          backgroundColor: this.palette.paper,
+          onDisappear: () => {
+            this.modalSheetPresented = false;
+            if (this.store.conflictSheetOpen) {
+              this.store.conflictSheetOpen = false;
+            } else if (this.store.historySheetOpen) {
+              this.store.historySheetOpen = false;
+            } else if (this.store.draftPickerOpen) {
+              this.store.draftPickerOpen = false;
+            }
+          }
+        }
+      )
 
       // Full-screen PhotoEdit studio overlay
       if (this.store.photoEditOpen) {

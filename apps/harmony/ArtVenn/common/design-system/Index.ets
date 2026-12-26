@@ -52,3 +52,18 @@ export {
   resolveHapticSpec,
   ArtVennHaptics
 } from './src/main/ets/haptics/ArtVennHaptics';
+
+export {
+  ArtVennIcon,
+  ArtVennBrandMark
+} from './src/main/ets/icons/ArtVennIcon';
+
+export {
+  MIN_TOUCH_TARGET_VP,
+  MAX_READABLE_FONT_SCALE,
+  AccessibilityPolicy,
+  DEFAULT_ACCESSIBILITY_POLICY,
+  resolveMotionDurationMs,
+  clampReadableFontScale,
+  isAdequateTouchTarget
+} from './src/main/ets/accessibility/AccessibilityRuntime';

@@ -14,9 +14,13 @@ import {
   HapticFeedbackSink,
   HapticVibrationSpec,
   INTERFACE_FONT_FAMILY,
+  MIN_TOUCH_TARGET_VP,
+  clampReadableFontScale,
+  isAdequateTouchTarget,
   resolveGlassSurface,
   resolveHarmonyPalette,
-  resolveMaterialTier
+  resolveMaterialTier,
+  resolveMotionDurationMs
 } from '../../Index';
 
 class CapturingHapticSink implements HapticFeedbackSink {
@@ -132,6 +136,18 @@ export default function designSystemUnitTest() {
 
       ArtVennHaptics.setEnabled(true);
       ArtVennHaptics.resetSink();
+    });
+
+    it('enforces_accessibility_motion_reduction_font_scale_and_touch_target_bounds', 0, () => {
+      expect(MIN_TOUCH_TARGET_VP).assertEqual(44);
+      expect(isAdequateTouchTarget(44, 44)).assertTrue();
+      expect(isAdequateTouchTarget(36, 44)).assertFalse();
+      expect(resolveMotionDurationMs(250, false)).assertEqual(250);
+      expect(resolveMotionDurationMs(250, true)).assertEqual(0);
+      expect(clampReadableFontScale(undefined)).assertEqual(1.0);
+      expect(clampReadableFontScale(0.8)).assertEqual(1.0);
+      expect(clampReadableFontScale(1.3)).assertEqual(1.3);
+      expect(clampReadableFontScale(2.4)).assertEqual(1.75);
     });
   });
 }

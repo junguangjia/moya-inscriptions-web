@@ -24,6 +24,7 @@ export struct ArticleReaderScreen {
   @Param isCalligraphyMode: boolean = true;
   @Param isSignedIn: boolean = false;
   @Param isDark: boolean = false;
+  @Param isHalfFolded: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onBack: () => void = () => {};
   @Param onOpenUrl: (url: string) => void = () => {};
@@ -81,6 +82,7 @@ export struct ArticleReaderScreen {
           .width(44)
           .height(44)
           .textAlign(TextAlign.Center)
+          .accessibilityText('返回上一页')
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
             this.onBack();
@@ -147,6 +149,66 @@ export struct ArticleReaderScreen {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.activeArticle !== undefined) {
+        if (this.isHalfFolded) {
+          // Native HarmonyOS Foldable half-fold hover posture: upper half displays title & cover, lower half scrolls body
+          FolderStack({ upperItems: ['articleCoverStage'] }) {
+            Column({ space: 10 }) {
+              Text(this.store.activeArticle.title)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(22)
+                .lineHeight(30)
+                .fontColor(this.palette.ink)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+              if (this.coverSrcOf(this.store.activeArticle).length > 0) {
+                Image(this.coverSrcOf(this.store.activeArticle))
+                  .width('100%')
+                  .layoutWeight(1)
+                  .objectFit(ImageFit.Contain)
+                  .backgroundColor(this.palette.mat)
+              }
+            }
+            .id('articleCoverStage')
+            .width('100%')
+            .height('100%')
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
+
+            Scroll() {
+              Column({ space: 14 }) {
+                Row({ space: 10 }) {
+                  Text(this.store.activeArticle.byline).fontSize(13).fontColor(this.palette.inkSecond)
+                  Text('·').fontSize(12).fontColor(this.palette.inkThird)
+                  Text(this.store.activeArticle.publishedAt.slice(0, 10)).fontSize(12).fontColor(this.palette.inkThird)
+                }
+                .width('100%')
+
+                BlockNoteReaderView({
+                  article: this.store.activeArticle,
+                  isDark: this.isDark,
+                  resolveMediaUrl: this.resolveMediaUrl,
+                  onOpenUrl: this.onOpenUrl,
+                  onOpenCatalog: this.onOpenCatalog
+                })
+              }
+              .width('100%')
+              .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
+              .padding({
+                left: HARMONY_SPACING.sideMarginVp + 2,
+                right: HARMONY_SPACING.sideMarginVp + 2,
+                top: 12,
+                bottom: 40
+              })
+            }
+            .width('100%')
+            .height('100%')
+            .align(Alignment.Top)
+          }
+          .enableAnimation(true)
+          .autoHalfFold(true)
+          .width('100%')
+          .layoutWeight(1)
+        } else {
         Scroll() {
           Column({ space: 16 }) {
             // Issue & presentation badge
@@ -212,6 +274,8 @@ export struct ArticleReaderScreen {
               onOpenCatalog: this.onOpenCatalog
             })
           }
+          .width('100%')
+          .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
           .padding({
             left: HARMONY_SPACING.sideMarginVp + 2,
             right: HARMONY_SPACING.sideMarginVp + 2,
@@ -221,12 +285,14 @@ export struct ArticleReaderScreen {
         }
         .width('100%')
         .layoutWeight(1)
+        .align(Alignment.Top)
+        }
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
-    .bindSheet(this.store.articleColophonOpen, this.ColophonSheetBuilder(), {
+    .bindSheet($$this.store.articleColophonOpen, this.ColophonSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       title: { title: this.isCalligraphyMode ? '文章题跋' : '文章评论' },
       backgroundColor: this.palette.paper,

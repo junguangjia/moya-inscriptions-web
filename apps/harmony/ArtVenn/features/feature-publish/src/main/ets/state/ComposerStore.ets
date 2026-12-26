@@ -463,7 +463,7 @@ export class ComposerStore {
       if (p.key !== key) {
         return p;
       }
-      const needsReupload = hasPixelLevelEdits(recipe) && p.qualityMode === 'standard' && p.itemId !== null;
+      const needsReupload = (hasPixelLevelEdits(recipe) || hasPixelLevelEdits(p.recipe)) && p.qualityMode === 'standard' && p.itemId !== null;
       return {
         key: p.key,
         itemId: needsReupload ? null : p.itemId,
@@ -859,44 +859,46 @@ export class ComposerStore {
       entry.qualityMode === 'original' &&
       stillMimeToSend.startsWith('image/');
 
-    const stillOutcomeRes = await this.uploader.uploadComponentBytes(
-      this.currentAccountId,
-      key,
-      serverItem.id,
-      stillComp.id,
-      'still',
-      stillBytesToSend,
-      eligibleForDirectMultipart,
-      (evt) => {
-        const pct = Math.min(90, Math.max(10, Math.round((evt.uploadedBytes / Math.max(1, evt.totalBytes)) * 90)));
-        this.updatePhotoEntry(key, (p: ComposerPhotoEntry): ComposerPhotoEntry => ({
-          key: p.key,
-          itemId: serverItem.id,
-          kind: p.kind,
-          qualityMode: p.qualityMode,
-          previewUri: p.previewUri,
-          sourceFrame: p.sourceFrame,
-          rawStillBytes: p.rawStillBytes,
-          rawStillMime: p.rawStillMime,
-          rawMotionBytes: p.rawMotionBytes,
-          rawMotionMime: p.rawMotionMime,
-          rawContainerBytes: p.rawContainerBytes,
-          clientPairing: p.clientPairing,
-          recipe: p.recipe,
-          uploadState: 'uploading',
-          uploadProgress: pct,
-          errorMessage: '',
-          serverItem: p.serverItem,
-          origin: p.origin
-        }));
+    let latestServerItem = serverItem;
+    if (stillComp.state !== 'verified') {
+      const stillOutcomeRes = await this.uploader.uploadComponentBytes(
+        this.currentAccountId,
+        key,
+        serverItem.id,
+        stillComp.id,
+        'still',
+        stillBytesToSend,
+        eligibleForDirectMultipart,
+        (evt) => {
+          const pct = Math.min(90, Math.max(10, Math.round((evt.uploadedBytes / Math.max(1, evt.totalBytes)) * 90)));
+          this.updatePhotoEntry(key, (p: ComposerPhotoEntry): ComposerPhotoEntry => ({
+            key: p.key,
+            itemId: serverItem.id,
+            kind: p.kind,
+            qualityMode: p.qualityMode,
+            previewUri: p.previewUri,
+            sourceFrame: p.sourceFrame,
+            rawStillBytes: p.rawStillBytes,
+            rawStillMime: p.rawStillMime,
+            rawMotionBytes: p.rawMotionBytes,
+            rawMotionMime: p.rawMotionMime,
+            rawContainerBytes: p.rawContainerBytes,
+            clientPairing: p.clientPairing,
+            recipe: p.recipe,
+            uploadState: 'uploading',
+            uploadProgress: pct,
+            errorMessage: '',
+            serverItem: p.serverItem,
+            origin: p.origin
+          }));
+        }
+      );
+      if (!stillOutcomeRes.ok) {
+        this.markPhotoFailed(key, stillOutcomeRes.errorMessage, serverItem.id, serverItem);
+        return false;
       }
-    );
-    if (!stillOutcomeRes.ok) {
-      this.markPhotoFailed(key, stillOutcomeRes.errorMessage, serverItem.id, serverItem);
-      return false;
+      latestServerItem = stillOutcomeRes.item ?? serverItem;
     }
-
-    let latestServerItem = stillOutcomeRes.item ?? serverItem;
 
     // Upload motion component for paired Live Photos (never eligible for direct multipart upload)
     if (entry.kind === 'live' && entry.rawMotionBytes !== undefined) {

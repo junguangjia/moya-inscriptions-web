@@ -550,7 +550,7 @@ export struct TimelineScreen {
       }
       .width('100%')
       .height('100%')
-      .bindSheet(this.store.yearSheetOpen, this.YearSheetBuilder(), {
+      .bindSheet($$this.store.yearSheetOpen, this.YearSheetBuilder(), {
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         title: { title: '纪年与朝代' },
         backgroundColor: this.palette.paper,

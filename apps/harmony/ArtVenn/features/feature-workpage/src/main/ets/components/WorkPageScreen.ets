@@ -63,7 +63,22 @@ export struct WorkPageScreen {
 
   @Local private playingLiveMediaId: string = '';
   @Local private confirmDeleteWorkId: string = '';
+  @Local private modalSheetPresented: boolean = false;
   private readonly swiperController: SwiperController = new SwiperController();
+
+  @Computed
+  get activeWorkSheetOpen(): boolean {
+    return this.store.sheetMode !== 'none';
+  }
+
+  @Monitor('activeWorkSheetOpen')
+  onActiveWorkSheetOpenChanged(): void {
+    this.modalSheetPresented = this.activeWorkSheetOpen;
+  }
+
+  aboutToAppear(): void {
+    this.modalSheetPresented = this.activeWorkSheetOpen;
+  }
   private pinchStartScale: number = 1.0;
   private panStartX: number = 0;
   private panStartY: number = 0;
@@ -1003,7 +1018,7 @@ export struct WorkPageScreen {
       .width('100%')
       .height('100%')
       .backgroundColor(this.palette.mat)
-      .bindSheet(this.store.sheetMode !== 'none', this.WorkSheetContent(), {
+      .bindSheet($$this.modalSheetPresented, this.WorkSheetContent(), {
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         title: {
           title: this.store.sheetMode === 'colophon'
@@ -1013,6 +1028,7 @@ export struct WorkPageScreen {
         backgroundColor: this.palette.paper,
         dragBar: true,
         onDisappear: () => {
+          this.modalSheetPresented = false;
           this.store.closeSheet();
         }
       })

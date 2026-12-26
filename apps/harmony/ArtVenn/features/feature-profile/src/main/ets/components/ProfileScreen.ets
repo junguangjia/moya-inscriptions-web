@@ -34,7 +34,22 @@ export struct ProfileScreen {
   @Param onOpenAuthor: (authorId: string) => void = () => {};
   @Param onBack: (() => void) | undefined = undefined;
 
+  @Local private modalSheetPresented: boolean = false;
   private readonly pageSwiper: SwiperController = new SwiperController();
+
+  @Computed
+  get activeProfileSheetOpen(): boolean {
+    return this.store.editSheetOpen || this.store.relationshipMode !== 'none';
+  }
+
+  @Monitor('activeProfileSheetOpen')
+  onActiveProfileSheetOpenChanged(): void {
+    this.modalSheetPresented = this.activeProfileSheetOpen;
+  }
+
+  aboutToAppear(): void {
+    this.modalSheetPresented = this.activeProfileSheetOpen;
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -577,6 +592,31 @@ export struct ProfileScreen {
     .backgroundColor(this.palette.paper)
   }
 
+  @Builder
+  ActiveProfileSheetBuilder() {
+    if (this.store.editSheetOpen) {
+      this.EditProfileSheet()
+    } else if (this.store.relationshipMode !== 'none') {
+      this.RelationshipsSheet()
+    }
+  }
+
+  private activeProfileSheetTitle(): string {
+    if (this.store.editSheetOpen) {
+      return '编辑资料';
+    }
+    if (this.store.relationshipMode === 'followers') {
+      return '粉丝';
+    }
+    if (this.store.relationshipMode === 'following') {
+      return '关注';
+    }
+    if (this.store.relationshipMode === 'blocks') {
+      return '已屏蔽账户';
+    }
+    return '';
+  }
+
   build() {
     Column() {
       if (this.store.loading && this.store.profile === undefined) {
@@ -618,28 +658,18 @@ export struct ProfileScreen {
     }
     .width('100%')
     .height('100%')
-    .bindSheet(this.store.editSheetOpen, this.EditProfileSheet(), {
+    .bindSheet($$this.modalSheetPresented, this.ActiveProfileSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '编辑资料' },
+      title: { title: this.activeProfileSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.store.editSheetOpen = false;
-      }
-    })
-    .bindSheet(this.store.relationshipMode !== 'none', this.RelationshipsSheet(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: {
-        title: this.store.relationshipMode === 'followers'
-          ? '粉丝'
-          : this.store.relationshipMode === 'following'
-            ? '关注'
-            : '已屏蔽账户'
-      },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.store.relationshipMode = 'none';
+        this.modalSheetPresented = false;
+        if (this.store.editSheetOpen) {
+          this.store.editSheetOpen = false;
+        } else {
+          this.store.relationshipMode = 'none';
+        }
       }
     })
   }
