@@ -834,6 +834,8 @@ struct DiscoverCalligraphyPostRow {
 interface IndexedDiscoverTile {
   readonly item: DiscoverItem;
   readonly index: number;
+  readonly topYVp: number;
+  readonly bottomYVp: number;
 }
 
 @ComponentV2
@@ -904,6 +906,7 @@ export struct DiscoverScreen {
 
   private splitNormalMasonryColumns(targetCol: number): IndexedDiscoverTile[] {
     const colW = this.normalColumnWidthVp;
+    const gridStartYVp = HDS_HEADER_CLEARANCE_VP - 14 + 38;
     let leftH = 0;
     let rightH = 0;
     const left: IndexedDiscoverTile[] = [];
@@ -912,14 +915,45 @@ export struct DiscoverScreen {
       const it = this.store.items[i];
       const estH = this.clampCardFramingHeight(colW, it.media) + 62;
       if (leftH <= rightH) {
-        left.push({ item: it, index: i });
+        const topY = gridStartYVp + leftH;
+        left.push({ item: it, index: i, topYVp: topY, bottomYVp: topY + estH });
         leftH += estH + 12;
       } else {
-        right.push({ item: it, index: i });
+        const topY = gridStartYVp + rightH;
+        right.push({ item: it, index: i, topYVp: topY, bottomYVp: topY + estH });
         rightH += estH + 12;
       }
     }
     return targetCol === 0 ? left : right;
+  }
+
+  private syncNormalModePassedCards(): void {
+    const yOff = this.normalScroller.currentOffset()?.yOffset ?? 0;
+    if (yOff <= 0) {
+      return;
+    }
+    let highestPassed = -1;
+    const left = this.normalLeftColumnTiles;
+    for (let i = 0; i < left.length; i++) {
+      if (left[i].bottomYVp <= yOff) {
+        this.store.markCardPassed(left[i].index);
+        if (left[i].index > highestPassed) {
+          highestPassed = left[i].index;
+        }
+      }
+    }
+    const right = this.normalRightColumnTiles;
+    for (let i = 0; i < right.length; i++) {
+      if (right[i].bottomYVp <= yOff) {
+        this.store.markCardPassed(right[i].index);
+        if (right[i].index > highestPassed) {
+          highestPassed = right[i].index;
+        }
+      }
+    }
+    if (highestPassed >= 0) {
+      this.onScrollIndexChanged(highestPassed + 1);
+    }
   }
 
   private resolveImageSrc(media: CatalogMediaItem | undefined, targetWidthPx: number): string {
@@ -990,7 +1024,7 @@ export struct DiscoverScreen {
             if (this.feedLayout !== 'normal') {
               ArtVennHaptics.trigger('selection_tick');
               this.onToggleLayout();
-              this.normalScroller.scrollToIndex(0, false);
+              this.normalScroller.scrollEdge(Edge.Top);
             }
           }
         },
@@ -1318,6 +1352,24 @@ export struct DiscoverScreen {
     .align(Alignment.Top)
     .width('100%')
     .height('100%')
+    .onAppear(() => {
+      if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.store.items.length) {
+        this.restoredScrollOnce = true;
+        const allTiles = this.normalLeftColumnTiles.concat(this.normalRightColumnTiles);
+        for (let i = 0; i < allTiles.length; i++) {
+          if (allTiles[i].index === this.initialScrollIndex) {
+            this.normalScroller.scrollTo({ xOffset: 0, yOffset: Math.max(0, allTiles[i].topYVp - 72) });
+            break;
+          }
+        }
+      }
+    })
+    .onDidScroll(() => {
+      this.syncNormalModePassedCards();
+    })
+    .onScrollStop(() => {
+      this.syncNormalModePassedCards();
+    })
     .onReachEnd(() => {
       this.store.loadNextPage();
     })
