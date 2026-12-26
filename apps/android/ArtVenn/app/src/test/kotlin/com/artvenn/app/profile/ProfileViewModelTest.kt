@@ -1,15 +1,18 @@
 package com.artvenn.app.profile
 
 import com.artvenn.app.shell.ProfilePeople
-import com.artvenn.model.WorkPage
+import com.artvenn.model.PublishingVisibility
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingFailure
+import com.artvenn.reading.account.IdentityState
+import com.artvenn.reading.account.IdentityStatus
 import com.artvenn.reading.social.PeopleCommand
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -144,22 +147,114 @@ class ProfileViewModelTest {
     }
 
     @Test
-    fun theWorksTabShowsOnlyAvailableWorksAndHoldsEveryWorkItRead() = runTest {
+    fun anOwnerEditOpensItsOwnVersionEvenWhenAnOlderWorkIsPublicOrNoCoverExists() {
+        val base = gridFixture((1..3).map {
+            profileWork(it).copy(canEdit = true, visibility = PublishingVisibility.PUBLIC, publiclyVisible = true)
+        })
+        val rows = base.copy(items = base.items.mapIndexed { index, item ->
+            if (index == 0) item.copy(card = workCardOf(1), mediaCount = 1, ownerVersion = true)
+            else item.copy(ownerVersion = index == 1)
+        })
+        val page = rows.gridPage(OWNER, owner = true)
+        assertEquals(page.items.take(2).toSet(), page.ownerOnly)
+        assertEquals(3, page.items.size)
+        assertNull(page.items[1].media)
+        assertTrue(rows.gridPage(OWNER, owner = false).items.isEmpty())
+    }
+
+    @Test
+    fun aVisitorCannotAdoptAnUnavailableForeignOrOwnerRevision() = runTest {
         val sources = FakeProfileSources().apply {
             authors += Scripted.Value(authorProfile())
-            works += Scripted.Value(WorkPage(listOf(profileWork(1), profileWork(2, available = false)), total = 2, page = 1, pageSize = 12))
+            works += Scripted.Value(gridFixture(listOf(
+                profileWork(1), profileWork(2, available = false),
+                profileWork(3).copy(canEdit = true, visibility = PublishingVisibility.SELF),
+                profileWork(4).copy(authorId = FRIEND),
+                profileWork(5).copy(visibility = PublishingVisibility.PUBLIC, publiclyVisible = true),
+            )))
         }
         val model = model(sources)
         model.activate(ProfileTab.WORKS)
         advanceUntilIdle()
         val state = model.list(ProfileTab.WORKS).state.value
         assertEquals(listOf(profileWork(1).id), state.items.map { it.target.id })
-        assertEquals(listOf(profileWork(1).id, profileWork(2).id), sources.recorded)
+        assertTrue(state.ownerOnly.isEmpty())
+        assertNull(state.items.single().gallery)
+        assertEquals(5L, state.total)
         assertTrue(state.empty.not())
     }
 
     @Test
-    fun aTabLoadsTwelvePerPageNearTheEndAndReloadsEachTimeItBecomesActive() = runTest {
+    fun aRejectedDetailDropsOnlyItsMatchingGridBeforeAnImmediateReturn() = runTest {
+        val removed = profileWork(1)
+        val refused = kotlinx.coroutines.flow.MutableSharedFlow<String>()
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            works += Scripted.Value(gridFixture(listOf(removed)))
+            works += Scripted.Value(gridFixture(emptyList()))
+            favorites += Scripted.Value(collection(listOf(workCardOf(2)), total = 1))
+        }
+        val model = ProfileViewModel(OWNER, sources, backgroundScope, refusedWorks = refused)
+        model.activate(ProfileTab.WORKS)
+        model.activate(ProfileTab.FAVORITES)
+        runCurrent()
+        val grid = model.list(ProfileTab.WORKS).state
+        assertEquals(1, grid.value.items.size)
+        model.present(false)
+        refused.emit(removed.id)
+        runCurrent()
+        assertTrue(grid.value.items.isEmpty())
+        val reads = sources.requests.size
+        model.present(true)
+        model.activate(ProfileTab.WORKS)
+        model.activate(ProfileTab.FAVORITES)
+        runCurrent()
+        assertTrue(grid.value.empty)
+        assertEquals(1, model.list(ProfileTab.FAVORITES).state.value.items.size)
+        assertEquals(reads + 1, sources.requests.size)
+    }
+
+    // A return to the foreground re-checks the same reader: the visitor's pages and header stay.
+    @Test
+    fun aSameAccountRecheckKeepsTheVisitorsPagesAndAnotherAccountClearsThem() = runTest {
+        val reader = IdentityState(FRIEND, null, IdentityStatus.CONFIRMED, 2L, 4L)
+        val identities = MutableStateFlow(reader)
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            favorites += Scripted.Value(collection((1..12).map { workCardOf(it) }, total = 14))
+            favorites += Scripted.Value(collection((13..14).map { workCardOf(it) }, total = 14, page = 2))
+        }
+        val model = ProfileViewModel(
+            OWNER, sources, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()), identities = identities,
+        )
+        val list = model.list(ProfileTab.FAVORITES)
+        model.activate(ProfileTab.FAVORITES)
+        advanceUntilIdle()
+        model.loadMore(ProfileTab.FAVORITES)
+        advanceUntilIdle()
+        val header = model.header.value
+        assertTrue(header is ProfileHeader.Loaded)
+        val reads = sources.requests.toList()
+
+        identities.value = reader.copy(status = IdentityStatus.CHECKING, sequence = 5L)
+        advanceUntilIdle()
+        identities.value = reader.copy(sequence = 5L)
+        advanceUntilIdle()
+        model.activate(ProfileTab.FAVORITES, 13)
+        advanceUntilIdle()
+        assertEquals(reads, sources.requests.toList())
+        assertSame(header, model.header.value)
+        assertEquals(14, list.state.value.items.size)
+        assertEquals(0L, model.refresh.value)
+
+        identities.value = IdentityState(null, null, IdentityStatus.GUEST, 3L, 5L)
+        runCurrent()
+        assertTrue(list.state.value.items.isEmpty())
+        assertEquals(1L, model.refresh.value)
+    }
+
+    @Test
+    fun aTabLoadsTwelvePerPageAndReusesTheConfirmedRangeOnQuickReturn() = runTest {
         val first = (1..12).map { workCardOf(it) }
         val second = (13..14).map { workCardOf(it) }
         val sources = FakeProfileSources().apply {
@@ -179,11 +274,92 @@ class ProfileViewModelTest {
         assertEquals(14, loaded.items.size)
         assertEquals(2L, loaded.page)
         assertTrue(!loaded.hasMore)
-        // Back on the tab: pages 1 through 2 again, replacing the records.
+        // Back on the tab without a change: keep the complete range and its stable keys.
         model.activate(ProfileTab.FAVORITES)
         advanceUntilIdle()
-        assertEquals(listOf("favorites:1", "favorites:2", "favorites:1", "favorites:2"), sources.requests.filter { it.startsWith("favorites") })
+        assertEquals(listOf("favorites:1", "favorites:2"), sources.requests.filter { it.startsWith("favorites") })
+        assertEquals(first + second, model.list(ProfileTab.FAVORITES).state.value.items)
         assertEquals(14, model.list(ProfileTab.FAVORITES).state.value.items.size)
+    }
+
+    @Test
+    fun pullingReloadsOnlyTheSelectedFirstPageAndHeaderOnceAndHonorsPrivacy() = runTest {
+        val old = (1..12).map { workCardOf(it) }
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            authors += Scripted.Failure(503)
+            authors += Scripted.Value(authorProfile(name = "改名"))
+            favorites += Scripted.Value(collection(old, total = 13))
+            favorites += Scripted.Value(collection(listOf(workCardOf(13)), total = 13, page = 2))
+            favorites += Scripted.Failure(503)
+            favorites += Scripted.Value(collection(listOf(workCardOf(21))))
+            favorites += Scripted.Failure(403)
+        }
+        val model = model(sources)
+        val tab = ProfileTab.FAVORITES
+        val state = model.list(tab).state
+        model.activate(tab)
+        advanceUntilIdle()
+        model.loadMore(tab)
+        advanceUntilIdle()
+        val before = state.value.items
+        assertEquals(13, before.size)
+        sources.gate = CompletableDeferred()
+        val pending = launch { model.pullToRefresh(tab) }
+        runCurrent()
+        model.pullToRefresh(tab)
+        model.loadMore(tab)
+        assertTrue(pending.isActive)
+        assertTrue(state.value.loading)
+        assertEquals(before, state.value.items)
+        assertEquals(2, sources.authorReads())
+        sources.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(before, state.value.items)
+        assertEquals(2L, state.value.page)
+        assertEquals(503, state.value.failure?.status)
+        assertFalse(state.value.canLoadMore)
+        assertEquals(ProfileHeader.Loaded(authorProfile(), ReadingFailure.UNAVAILABLE), model.header.value)
+
+        model.pullToRefresh(tab)
+        assertEquals(ProfileHeader.Loaded(authorProfile(name = "改名")), model.header.value)
+        assertEquals(listOf(workCardOf(21)), state.value.items)
+        assertEquals(1L, state.value.page)
+        model.pullToRefresh(tab)
+        assertTrue(state.value.items.isEmpty())
+        assertEquals(403, state.value.failure?.status)
+        assertEquals(
+            listOf("favorites:1", "favorites:2", "favorites:1", "favorites:1", "favorites:1"),
+            sources.requests.filterNot { it.startsWith("author:") },
+        )
+    }
+
+    @Test
+    fun revisionDuringAPullLetsTheNewActivationReadWithoutWaiting() = runTest {
+        val sources = FakeProfileSources().apply {
+            authors += Scripted.Value(authorProfile())
+            likes += Scripted.Value(collection(listOf(workCardOf(1))))
+        }
+        val revision = MutableStateFlow(0L)
+        val model = model(sources, revisions = revision)
+        val tab = ProfileTab.LIKES
+        model.activate(tab)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        sources.gate = gate
+        launch { model.pullToRefresh(tab) }
+        runCurrent()
+        sources.gate = null
+        sources.likes.clear()
+        sources.likes += Scripted.Value(collection(emptyList()))
+        revision.value++
+        runCurrent()
+        model.activate(tab)
+        advanceUntilIdle()
+        assertTrue(model.list(tab).state.value.empty)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(3, sources.requests.count { it == "likes:1" })
     }
 
     @Test

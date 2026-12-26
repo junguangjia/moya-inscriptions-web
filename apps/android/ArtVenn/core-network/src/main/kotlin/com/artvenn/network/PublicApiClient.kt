@@ -37,6 +37,9 @@ import com.artvenn.model.AuthVerifyRequest
 import com.artvenn.model.AuthVerifyResult
 import com.artvenn.model.AuthorPeoplePage
 import com.artvenn.model.AuthorProfile
+import com.artvenn.model.AuthorBadge
+import com.artvenn.model.AuthorWorkCardPage
+import com.artvenn.model.badge
 import com.artvenn.model.AvatarUpdate
 import com.artvenn.model.AvatarUpdateResult
 import com.artvenn.model.BackgroundUpdate
@@ -137,6 +140,8 @@ import com.artvenn.model.ThreadPage
 import com.artvenn.model.ThreadReadResult
 import com.artvenn.model.ThreadSummary
 import com.artvenn.model.Timeline
+import com.artvenn.model.TimelineManifest
+import com.artvenn.model.TimelinePartRef
 import com.artvenn.model.TimelinePostCounts
 import com.artvenn.model.UploadedMedia
 import com.artvenn.model.UserWork
@@ -425,6 +430,49 @@ public class PublicApiClient private constructor(
         return PublicApiDtoCodec.decodeAuthor(
             call(PublicApiOperation.READ_AUTHOR, path = mapOf("authorId" to authorId), credential = credential),
         )
+    }
+
+    // Servers predating these two views reject unknown query parameters. Only
+    // that explicit refusal can enable legacy reads for this client instance.
+    @Volatile private var legacyProfileViews = false
+
+    private suspend fun <T> profileView(read: suspend () -> T): T? {
+        if (legacyProfileViews) return null
+        return try {
+            read()
+        } catch (error: PublicApiFailure) {
+            if (error.status != 422 || error.code != ApiErrorCode.INVALID_INPUT) throw error
+            legacyProfileViews = true
+            null
+        }
+    }
+
+    public suspend fun authorBadge(authorId: String, credential: SessionCredential? = null): AuthorBadge {
+        requireAuthorId(authorId)
+        return profileView {
+            PublicApiDtoCodec.decodeAuthorBadge(
+                call(PublicApiOperation.READ_AUTHOR, path = mapOf("authorId" to authorId),
+                    query = mapOf("view" to "badge"), credential = credential),
+            )
+        } ?: author(authorId, credential).badge()
+    }
+
+    /** Null only for servers that rejected the opt-in representation. */
+    public suspend fun workCardPage(
+        authorId: String, page: Long, credential: SessionCredential? = null,
+    ): AuthorWorkCardPage? {
+        requireAuthorId(authorId)
+        require(page in 1..MAX_LIST_PAGE)
+        return profileView {
+            PublicApiDtoCodec.decodeAuthorWorkCards(
+                call(
+                    PublicApiOperation.READ_AUTHOR_WORKS,
+                    path = mapOf("authorId" to authorId),
+                    query = mapOf("page" to page, "pageSize" to CONTENT_PAGE_SIZE, "view" to "cards"),
+                    credential = credential,
+                ),
+            )
+        }
     }
 
     /** One page of an author's works, 12 per page as on the Web. */
@@ -1851,6 +1899,20 @@ public class PublicApiClient private constructor(
     public suspend fun readTimeline(credential: SessionCredential? = null): Timeline =
         PublicApiDtoCodec.decodeTimeline(call(PublicApiOperation.READ_TIMELINE, credential = credential))
 
+    /** A null manifest is a conditional 304. Keep the server's opaque validator verbatim. */
+    public suspend fun readTimelineManifest(
+        credential: SessionCredential?, validator: String?,
+    ): Pair<TimelineManifest?, String?> {
+        var tag: String? = null
+        var unchanged = false
+        val body = call(PublicApiOperation.READ_TIMELINE_MANIFEST, credential = credential,
+            validator = validator, onManifest = { status, etag -> tag = etag; unchanged = status == 304 })
+        return (if (unchanged) null else PublicApiDtoCodec.decodeTimelineManifest(body)) to tag
+    }
+
+    public suspend fun readTimelinePart(part: TimelinePartRef, credential: SessionCredential?): String =
+        call(PublicApiOperation.READ_TIMELINE_PART, path = mapOf("partId" to part.id), credential = credential)
+
     public suspend fun readTimelinePostCounts(credential: SessionCredential? = null): TimelinePostCounts =
         PublicApiDtoCodec.decodeTimelinePostCounts(call(PublicApiOperation.READ_TIMELINE_POST_COUNTS, credential = credential))
 
@@ -2519,6 +2581,8 @@ public class PublicApiClient private constructor(
         appealCredential: AppealCredential? = null,
         publishingUpload: PublishingUploadStream? = null,
         uploadAttempt: String? = null,
+        validator: String? = null,
+        onManifest: ((Int, String?) -> Unit)? = null,
         onSuccess: ((Int) -> Unit)? = null,
     ): String {
         check(!operation.isImageRead && !operation.isEventStream && !operation.isBinaryRead)
@@ -2551,6 +2615,7 @@ public class PublicApiClient private constructor(
             transport.request(target) {
                 method = HttpMethod.parse(operation.method)
                 accept(ContentType.Application.Json)
+                validator?.let { header("If-None-Match", it) }
                 timeout {
                     connectTimeoutMillis = 5_000
                     requestTimeoutMillis = when {
@@ -2592,6 +2657,8 @@ public class PublicApiClient private constructor(
         } catch (failure: Exception) {
             throw unreachable(failure)
         }
+        onManifest?.invoke(response.status.value, response.headers["ETag"])
+        if (validator != null && response.status.value == 304) return ""
         if (!response.status.isSuccess()) {
             val error = try {
                 PublicApiDtoCodec.decodeError(text).error

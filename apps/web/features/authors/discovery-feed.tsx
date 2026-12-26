@@ -113,6 +113,7 @@ const ScopedDiscoveryFeed = ({ kind, active, children }: FeedProps) => {
   const feed = useRef<HTMLElement>(null);
   const [allPassed, setAllPassed] = useState(false);
   const confirmed = useRef("");
+  const revalidated = useRef<string | null>(null);
   const observePass = useCallback((ordinals: number[]) => {
     const current = state.current,
       queue = current.start?.queue;
@@ -370,16 +371,18 @@ const ScopedDiscoveryFeed = ({ kind, active, children }: FeedProps) => {
     error,
     snapshot.cursor,
   ]);
+  // Cached cards are checked again on a return (leaving the feed or closing
+  // a page over it) and on a new listRevision, never on a passive session
+  // check alone. Cards read while nothing was cached are already current.
+  const revalidationKey = `${key}:${author.listRevision}`;
   useEffect(() => {
-    if (
-      !active ||
-      author.checking ||
-      shell.activeContent ||
-      shell.activeProfile ||
-      loading.current ||
-      !state.current.items.length
-    )
+    if (!active || shell.activeContent || shell.activeProfile) {
+      revalidated.current = null;
       return;
+    }
+    if (author.checking) return;
+    if (!state.current.items.length) revalidated.current = revalidationKey;
+    if (loading.current || revalidated.current === revalidationKey) return;
     const run = epoch.current;
     let cancelled = false;
     const revalidate = async () => {
@@ -401,22 +404,23 @@ const ScopedDiscoveryFeed = ({ kind, active, children }: FeedProps) => {
             if (item && inCategory(item))
               cards.set(`${item.target.type}:${item.target.id}`, item);
         }
-        if (!cancelled && run === epoch.current)
-          setSnapshot((old) => ({
-            ...old,
-            items: old.items.flatMap((item) => {
-              const key = `${item.target.type}:${item.target.id}`;
-              return original.some(
-                (i) =>
-                  i.target.type === item.target.type &&
-                  i.target.id === item.target.id,
-              )
-                ? cards.has(key)
-                  ? [cards.get(key)!]
-                  : []
-                : [item];
-            }),
-          }));
+        if (cancelled || run !== epoch.current) return;
+        revalidated.current = revalidationKey;
+        setSnapshot((old) => ({
+          ...old,
+          items: old.items.flatMap((item) => {
+            const key = `${item.target.type}:${item.target.id}`;
+            return original.some(
+              (i) =>
+                i.target.type === item.target.type &&
+                i.target.id === item.target.id,
+            )
+              ? cards.has(key)
+                ? [cards.get(key)!]
+                : []
+              : [item];
+          }),
+        }));
       } catch {
         /* Uncertain network state never withdraws cached content. */
       }
@@ -428,7 +432,7 @@ const ScopedDiscoveryFeed = ({ kind, active, children }: FeedProps) => {
   }, [
     active,
     author.checking,
-    author.revision,
+    revalidationKey,
     shell.activeContent,
     shell.activeProfile,
   ]);

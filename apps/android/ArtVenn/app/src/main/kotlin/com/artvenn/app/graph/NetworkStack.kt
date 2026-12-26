@@ -28,7 +28,7 @@ class NetworkConfig(
 }
 
 /**
- * The app's only network stack: one [OkHttpClient] (one connection pool, no automatic retry,
+ * The shared API and fallback image stack: one [OkHttpClient] (one connection pool, no automatic retry,
  * no logging interceptor, no redirect followed at the OkHttp level) behind two Ktor clients that
  * reuse it through the OkHttp engine's `preconfigured` client. Every member is created on first
  * use (P5). Redirects are Ktor's to follow: the Public API client follows none, so Bearer never

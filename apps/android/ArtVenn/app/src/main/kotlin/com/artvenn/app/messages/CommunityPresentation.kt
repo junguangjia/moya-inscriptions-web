@@ -16,10 +16,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artvenn.app.R
 import com.artvenn.app.data.LocalPostReads
 import com.artvenn.app.data.PostAuthor
 import com.artvenn.app.media.ImageMedia
@@ -68,6 +72,13 @@ internal fun CommunityComposerButton(
 }
 
 @Composable
+internal fun Modifier.communityProfile(name: String, id: String?, open: (String) -> Unit): Modifier {
+    if (id == null) return this
+    val label = stringResource(R.string.community_open_profile, name)
+    return clickable(role = Role.Button) { open(id) }.semantics { contentDescription = label }
+}
+
+@Composable
 internal fun CommunityPersonAvatar(
     name: String,
     authorId: String? = null,
@@ -75,6 +86,7 @@ internal fun CommunityPersonAvatar(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
     size: Dp = if (compact) 32.dp else 48.dp,
+    renditionSize: Dp = size,
 ) {
     val palette = ArtVennDesign.colors
     val reads = LocalPostReads.current
@@ -88,6 +100,7 @@ internal fun CommunityPersonAvatar(
         media = resolved,
         letter = firstLetter(name),
         size = size,
+        renditionSize = renditionSize,
         background = palette.getValue("background-muted"),
         letterStyle = ArtVennDesign.type(if (compact) "body-small" else "section-title", editorial = true)
             .copy(color = palette.getValue("text-secondary")),

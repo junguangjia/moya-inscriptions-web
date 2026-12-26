@@ -5,6 +5,8 @@ import com.artvenn.model.ContentTarget
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -64,6 +66,34 @@ public object CardRevalidation {
             return null
         }
         return RevalidatedCards(original.mapTo(HashSet()) { it.target.identityKey }, fresh)
+    }
+
+    /**
+     * Revalidate the viewport before starting the rest of a long scrollback. Commit its
+     * answer independently so later failures cannot delay or undo a confirmed withdrawal.
+     * Each group retains the existing all-or-nothing rule on uncertain network errors.
+     */
+    internal suspend fun readVisibleFirst(
+        original: List<ContentCard>,
+        visibleKeys: Set<String>,
+        reader: ContentCardReader,
+        stillCurrent: () -> Boolean,
+        accept: (RevalidatedCards) -> Unit,
+    ) {
+        val groups = if (visibleKeys.isEmpty() || original.size <= BATCH_SIZE) {
+            listOf(original)
+        } else {
+            val (visible, rest) = original.partition { it.target.identityKey in visibleKeys }
+            listOf(visible, rest)
+        }
+        for (group in groups) {
+            if (group.isEmpty()) continue
+            currentCoroutineContext().ensureActive()
+            val result = read(group, reader, stillCurrent) ?: return
+            currentCoroutineContext().ensureActive()
+            if (!stillCurrent()) return
+            accept(result)
+        }
     }
 
     /**

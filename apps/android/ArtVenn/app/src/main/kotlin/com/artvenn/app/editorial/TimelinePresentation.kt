@@ -1,5 +1,6 @@
 package com.artvenn.app.editorial
 
+import com.artvenn.model.Timeline
 import com.artvenn.model.TimelineEntry
 import java.time.Year
 
@@ -60,6 +61,7 @@ internal sealed interface TimelineRow {
         val years: List<String>,
         val mark: TimelineAxisMark,
         val inGroup: Boolean = false,
+        val projectedPortrait: Boolean? = null,
     ) : TimelineRow {
         override val key: String get() = "entry:${entry.id}"
     }
@@ -112,41 +114,66 @@ private fun TimelineEntry.mark(): TimelineAxisMark = when {
 private fun elapsedTimelineYears(previous: Int, next: Int): Int =
     next - previous - if (previous < 0 && next > 0) 1 else 0
 
+/** Keep the expensive chapter and date grouping once per loaded directory. */
+internal class TimelineIndex(val timeline: Timeline, val projectedMedia: Map<String, Boolean>? = null) {
+    val projected = projectedMedia != null
+    val folded = timelinePhoneRows(timeline.entries, emptySet(), projectedMedia = projectedMedia.orEmpty())
+    val rail = timelineRailCells(folded)
+    val entryCounts = timeline.entries.groupingBy(TimelineEntry::chapter).eachCount()
+}
+
+internal fun expandTimelineGroups(folded: List<TimelineRow>, expanded: Set<String>): List<TimelineRow> {
+    if (expanded.isEmpty()) return folded
+    return buildList {
+        for (row in folded) {
+            if (row is TimelineRow.Group && row.key in expanded) {
+                add(row.copy(open = true))
+                for (member in row.members) {
+                    add(TimelineRow.Entry(row.chapter, member, emptyList(), TimelineAxisMark.NONE, inGroup = true))
+                }
+            } else add(row)
+        }
+    }
+}
+
 internal fun timelinePhoneRows(
     entries: List<TimelineEntry>,
     expanded: Set<String>,
     currentYear: Int = Year.now().value,
+    projectedMedia: Map<String, Boolean> = emptyMap(),
 ): List<TimelineRow> {
     val byChapter = entries.sortedBy(TimelineEntry::startYear).groupBy(TimelineEntry::chapter)
     val extra = byChapter.filterKeys { it !in timelineChapterById }.map { (id, items) ->
         TimelineChapter(id, items.first().startYear, items.maxOf(TimelineEntry::endYear))
     }
-    return buildList {
+    val folded = buildList<TimelineRow> {
         for (chapter in timelineChapters + extra) {
             val members = byChapter[chapter.id].orEmpty()
             add(TimelineRow.Chapter(chapter, members.size))
             val (axis, undated) = members.partition(TimelineEntry::onAxis)
-            appendTimelineEntries(chapter, axis, "axis", expanded, dated = true)
+            appendTimelineEntries(chapter, axis, "axis", true, projectedMedia)
             if (undated.isNotEmpty()) {
                 add(TimelineRow.Undated(chapter))
-                appendTimelineEntries(chapter, undated, "undated", expanded, dated = false)
+                appendTimelineEntries(chapter, undated, "undated", false, projectedMedia)
             }
             if (chapter.id == "当代") add(TimelineRow.Today(chapter, currentYear))
         }
     }
+    return expandTimelineGroups(folded, expanded)
 }
 
 private data class TimelineClusterItem(val group: String?, val entries: List<TimelineEntry>) {
     val year: Int get() = entries.first().startYear
-    val rank: Int get() = if (group != null) 1 else if (entries.first().media != null) 0 else 2
+    fun rank(projectedMedia: Map<String, Boolean>): Int =
+        if (group != null) 1 else if (entries.first().media != null || entries.first().id in projectedMedia) 0 else 2
 }
 
 private fun MutableList<TimelineRow>.appendTimelineEntries(
     chapter: TimelineChapter,
     entries: List<TimelineEntry>,
     scope: String,
-    expanded: Set<String>,
     dated: Boolean,
+    projectedMedia: Map<String, Boolean>,
 ) {
     val groups = entries.filter { it.groupId != null }.groupBy(TimelineEntry::groupId).filterValues { it.size >= 3 }
     val emitted = HashSet<String>()
@@ -167,25 +194,21 @@ private fun MutableList<TimelineRow>.appendTimelineEntries(
             previous = year
         }
         val printed = HashSet<List<String>>()
-        for (item in if (dated) cluster.sortedBy(TimelineClusterItem::rank) else cluster) {
+        for (item in if (dated) cluster.sortedBy { it.rank(projectedMedia) } else cluster) {
             val first = item.entries.first()
             val lastYear = item.entries.maxOf(TimelineEntry::endYear)
             val lines = if (dated) yearLines(first.startYear, lastYear).takeIf { printed.add(it) }.orEmpty() else emptyList()
             if (item.group == null) {
                 val mark = if (!dated || (lines.isEmpty() && !first.disputed)) TimelineAxisMark.NONE else first.mark()
-                add(TimelineRow.Entry(chapter, first, lines, mark))
+                add(TimelineRow.Entry(chapter, first, lines, mark, projectedPortrait = projectedMedia[first.id]))
                 continue
             }
-            val open = item.group in expanded
             val mark = when {
                 lines.isEmpty() -> TimelineAxisMark.NONE
                 first.startYear == lastYear -> TimelineAxisMark.YEAR
                 else -> TimelineAxisMark.RANGE
             }
-            add(TimelineRow.Group(chapter, item.group, item.entries, lines, mark, open))
-            if (open) for (member in item.entries) {
-                add(TimelineRow.Entry(chapter, member, emptyList(), TimelineAxisMark.NONE, inGroup = true))
-            }
+            add(TimelineRow.Group(chapter, item.group, item.entries, lines, mark, open = false))
         }
     }
 }
@@ -194,13 +217,14 @@ internal fun timelineRailCells(rows: List<TimelineRow>): List<TimelineRailCell> 
     val glyphs = listOf("商", "周", "春", "战", "秦", "汉", "三", "晋", "南", "隋", "唐", "五", "宋", "元", "明", "清", "民", "今")
     val groups = timelineChapters.map(::listOf).toMutableList()
     groups[5] = groups[5] + groups.removeAt(6)
-    return glyphs.zip(groups) { glyph, chapters ->
-        val ids = chapters.mapTo(HashSet(), TimelineChapter::id)
-        val indices = rows.indices.filter { at ->
-            val row = rows[at]
-            row.chapter.id in ids && (row is TimelineRow.Entry || row is TimelineRow.Group)
+    val indices = HashMap<String, MutableList<Int>>()
+    rows.forEachIndexed { at, row ->
+        if (row is TimelineRow.Entry || row is TimelineRow.Group) {
+            indices.getOrPut(row.chapter.id) { mutableListOf() }.add(at)
         }
-        TimelineRailCell(glyph, chapters, indices)
+    }
+    return glyphs.zip(groups) { glyph, chapters ->
+        TimelineRailCell(glyph, chapters, chapters.flatMap { indices[it.id].orEmpty() })
     }
 }
 

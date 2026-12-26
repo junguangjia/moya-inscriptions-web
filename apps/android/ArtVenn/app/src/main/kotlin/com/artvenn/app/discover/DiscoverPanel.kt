@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,50 +16,47 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
-import androidx.lifecycle.ViewModelStoreOwner
-import com.artvenn.app.media.ImageMedia
-import com.artvenn.app.media.LocalDiscoverGalleryLookAhead
-import com.artvenn.app.media.LocalCoordinatedInlineImages
-import com.artvenn.app.media.HomeImageProgressive
-import com.artvenn.app.media.LocalHomeImageProgressive
-import com.artvenn.app.media.LocalHomeImageUpgradeAllowed
-import com.artvenn.app.media.LocalImagePipeline
-import com.artvenn.app.viewer.ViewerContent
-import com.artvenn.app.viewer.ViewerImage
-import com.artvenn.app.viewer.ViewerResolution
-import com.artvenn.reading.FeedPostMedia
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artvenn.app.R
+import com.artvenn.app.shell.HomeReselect
 import com.artvenn.app.catalog.CatalogMasonry
-import com.artvenn.app.catalog.FooterButton
 import com.artvenn.app.catalog.InscriptionCard
-import com.artvenn.app.catalog.NearEndEffect
 import com.artvenn.app.catalog.ReaderPositionEffect
 import com.artvenn.app.catalog.inscriptionsFailureMessage
 import com.artvenn.app.data.DiscoverSources
-import com.artvenn.app.discussion.LocalFeedColophonVisitStore
 import com.artvenn.app.discussion.LocalFeedColophonStageReveal
+import com.artvenn.app.discussion.LocalFeedColophonVisitStore
+import com.artvenn.app.media.ImageMedia
+import com.artvenn.app.media.LocalCoordinatedInlineImages
+import com.artvenn.app.media.LocalDiscoverGalleryLookAhead
+import com.artvenn.app.media.LocalDiscoverPost
+import com.artvenn.app.viewer.ViewerContent
+import com.artvenn.app.viewer.ViewerImage
+import com.artvenn.app.viewer.ViewerResolution
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.designsystem.ArtVennEmptyLine
 import com.artvenn.designsystem.ArtVennErrorLine
@@ -69,9 +65,11 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.reading.CardText
 import com.artvenn.reading.DiscoverEntry
+import com.artvenn.reading.DiscoverFailure
 import com.artvenn.reading.DiscoverFeedState
 import com.artvenn.reading.DiscoverRow
 import com.artvenn.reading.FeedLayout
+import com.artvenn.reading.FeedPostMedia
 import com.artvenn.reading.FeedPostParts
 import com.artvenn.reading.PostStage
 
@@ -111,6 +109,7 @@ data class ViewingImage(val target: ContentTarget, val mediaId: String)
  * The activity is reported fully drawn in the frame that first shows the restored cards, or the
  * loading state when there are none (M01, P1).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverPanel(
     active: Boolean,
@@ -124,6 +123,7 @@ fun DiscoverPanel(
     onOpenComments: (ContentTarget) -> Unit = {},
     onSignInForColophon: () -> Unit = {},
     onReportColophon: ((String) -> Unit)? = null,
+    onReportLiveWork: ((String) -> Unit)? = null,
 ) {
     val sources = LocalDiscoverSources.current
     if (sources == null) {
@@ -133,30 +133,52 @@ fun DiscoverPanel(
     }
     val factory = remember(sources) { viewModelFactory { initializer { DiscoverViewModel(sources.value) } } }
     val viewModel: DiscoverViewModel = viewModel(factory = factory)
-    LaunchedEffect(viewModel, active) { viewModel.setActive(active) }
-    DisposableEffect(viewModel) { onDispose { viewModel.setActive(false) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val listState = key(state.feed.resetCount) { rememberLazyListState() }
+    val gridState = key(state.feed.resetCount) { rememberLazyStaggeredGridState() }
+    VisibleCardTracking(active, viewModel, { on, resumed -> viewModel.setActive(on, resumed) }, viewModel::reportVisibleKeys) {
+        when (state.layout) {
+            FeedLayout.SINGLE -> if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.map { it.key }
+            FeedLayout.DOUBLE -> if (gridState.isScrollInProgress) null else gridState.layoutInfo.visibleItemsInfo.map { it.key }
+        }
+    }
+    val width = remember { mutableIntStateOf(0) }
+    val refresh: () -> Unit = { if (active) viewModel.refresh() }
+    when (state.layout) {
+        FeedLayout.SINGLE -> HomeReselect(active, listState, refresh)
+        FeedLayout.DOUBLE -> HomeReselect(active, gridState, refresh)
+    }
+    if (active && viewing == null) DiscoverLeadImage(viewModel, listState, width, contentPadding)
     ReportDrawnWhen { state.restored }
     CompositionLocalProvider(
         LocalFeedColophonVisitStore provides viewModel.colophonVisits,
         LocalCoordinatedInlineImages provides active,
     ) {
-        DiscoverContent(
-            state = state,
-            active = active,
-            contentPadding = contentPadding,
-            policyUrl = sources.value.privacyPolicyUrl,
-            intents = viewModel,
-            onOpenDetail = onOpenDetail,
-            onOpenViewer = onOpenViewer,
-            modifier = modifier,
-            viewing = viewing,
-            onOpenWorkDetail = onOpenWorkDetail,
-            onOpenProfile = onOpenProfile,
-            onOpenComments = onOpenComments,
-            onSignInForColophon = onSignInForColophon,
-            onReportColophon = onReportColophon,
-        )
+        PullToRefreshBox(
+            isRefreshing = state.feed.refreshing,
+            onRefresh = refresh,
+            modifier = modifier.fillMaxSize(),
+        ) {
+            DiscoverContent(
+                state = state,
+                active = active,
+                contentPadding = contentPadding,
+                policyUrl = sources.value.privacyPolicyUrl,
+                intents = viewModel,
+                onOpenDetail = onOpenDetail,
+                onOpenViewer = onOpenViewer,
+                modifier = Modifier.onSizeChanged { width.intValue = it.width },
+                listState = listState,
+                gridState = gridState,
+                viewing = viewing,
+                onOpenWorkDetail = onOpenWorkDetail,
+                onOpenProfile = onOpenProfile,
+                onOpenComments = onOpenComments,
+                onSignInForColophon = onSignInForColophon,
+                onReportColophon = onReportColophon,
+                onReportLiveWork = onReportLiveWork,
+            )
+        }
     }
 }
 
@@ -175,7 +197,7 @@ internal fun feedViewerResolution(target: ContentTarget, owner: ViewModelStoreOw
     val state by model.state.collectAsStateWithLifecycle()
     val untitled = stringResource(R.string.card_untitled_work)
     return remember(state.restored, state.feed, target, untitled) {
-        val card = state.feed.entries.firstOrNull { it.card.target == target }?.card
+        val card = state.feed.entries.lastOrNull { it.card.target == target }?.card
         val images = card?.let(FeedPostMedia::images).orEmpty()
         when {
             !state.restored -> ViewerResolution.Pending
@@ -217,6 +239,7 @@ internal fun DiscoverContent(
     onOpenComments: (ContentTarget) -> Unit = {},
     onSignInForColophon: () -> Unit = {},
     onReportColophon: ((String) -> Unit)? = null,
+    onReportLiveWork: ((String) -> Unit)? = null,
 ) {
     // The stored cards are restored within milliseconds of the first frame (their file and the
     // queue record were read while the splash showed); until then the panel stays blank rather
@@ -227,10 +250,10 @@ internal fun DiscoverContent(
     }
     val feed = state.feed
     // The restored cards can warm public image variants while the queue refreshes.
-    val canLookAhead = active && feed.entries.isNotEmpty() && feed.failure == null
+    val canLookAhead = active && feed.entries.isNotEmpty() && (feed.failure == null || feed.refreshFailed)
     val rows = remember(feed.entries, state.interestCard != null) { state.rows }
     val label = stringResource(R.string.discover_list_label)
-    val footer: @Composable () -> Unit = { DiscoverFooter(feed, intents) }
+    val footer: @Composable () -> Unit = { DiscoverFooter(feed) }
     // A Catalog record opens its Detail, a work its work Detail (A2a, N05 and N08).
     val openContent = { entry: DiscoverEntry ->
         val target = entry.card.target
@@ -240,86 +263,100 @@ internal fun DiscoverContent(
             ContentTargetType.UNKNOWN -> null
         }
     }
-    when (state.layout) {
-        FeedLayout.SINGLE -> {
-            KeepTopOnNewRows(rows, listState::restsAtTop) { listState.requestScrollToItem(0) }
-            ListPositionEffect(listState, intents::reportPosition)
-            ListNearEndEffect(listState, itemCount = rows.size + 1, armed = active && feed.canLoadMore, onNearEnd = intents::loadMore)
-            PassedTrackingEffect(active, rows, feed.cursor, listState::passedFrame, intents::reportPassed)
-            InterestPositionEffect(active, { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, intents::reportInterestPositionNear)
-            val postWindow = rememberDiscoverPostWindow(listState, rows, contentPadding)
-            val imageHandle = LocalImagePipeline.current
-            val homeImages = remember(imageHandle) { HomeImageProgressive() }
-            DiscoverPostLookAhead(canLookAhead, postWindow, homeImages)
-            val viewportTop = remember { mutableFloatStateOf(Float.NaN) }
-            val revealStage: suspend (Float) -> Unit = remember(listState) {
-                { top ->
-                    val delta = top - viewportTop.floatValue
-                    if (delta.isFinite()) listState.scrollBy(delta)
+    Column(modifier.fillMaxSize()) {
+        // A retry inserted into the last lazy item can land under the floating dock.
+        // Keep failures actionable above either layout, even when scrolled to its end.
+        feed.failure?.let { DiscoverReadError(it, intents::retry) }
+        when (state.layout) {
+            FeedLayout.SINGLE -> {
+                KeepTopOnNewRows(rows, listState::restsAtTop) { listState.requestScrollToItem(0) }
+                ListPositionEffect(listState, intents::reportPosition)
+                DiscoverLoadAhead(active, rows, feed, intents) {
+                    val info = listState.layoutInfo
+                    val last = info.visibleItemsInfo.lastOrNull { it.index < rows.size }
+                    info.totalItemsCount == rows.size + 1 && last != null && last.index >= rows.size - 3 &&
+                        last.key == "card:${discoverRowKey(rows[last.index])}" &&
+                        (feed.canLoadMore || listState.canScrollBackward || !listState.canScrollForward)
                 }
-            }
-            LazyColumn(
-                state = listState,
-                // A native stretch adds a fullscreen render layer to the reading feed.
-                overscrollEffect = null,
-                contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(ArtVennCardDefaults.FeedGap),
-                modifier = modifier
-                    .fillMaxSize()
-                    .testTag(DISCOVER_POSTS_TAG)
-                    .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
-                    .semantics { contentDescription = label },
-            ) {
-                items(rows, key = { "card:${discoverRowKey(it)}" }, contentType = ::postContentType) { row ->
-                    when (row) {
-                        is DiscoverRow.Card -> CompositionLocalProvider(
-                            LocalFeedColophonStageReveal provides revealStage,
-                            LocalDiscoverGalleryLookAhead provides (canLookAhead && postWindow.value?.primaryKey == row.item.key),
-                            LocalHomeImageProgressive provides homeImages.takeIf { homePreviewAllowed(row.item.card) },
-                            LocalHomeImageUpgradeAllowed provides
-                                (canLookAhead && postWindow.value?.primaryKey == row.item.key && !listState.isScrollInProgress),
-                        ) {
-                            DiscoverPost(
-                                card = row.item.card,
-                                onOpenContent = openContent(row.item) ?: {},
-                                onOpenProfile = onOpenProfile,
-                                onOpenViewer = { _, mediaId -> onOpenViewer(row.item.card.target, mediaId) },
-                                viewerMediaId = viewing?.takeIf { it.target == row.item.card.target }?.mediaId,
-                                active = active,
-                                onOpenComments = { onOpenComments(row.item.card.target) },
-                                onSignInForColophon = onSignInForColophon,
-                                onReportColophon = onReportColophon,
-                            )
-                        }
-                        DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }
+                PassedTrackingEffect(active, rows, feed.cursor, listState::passedFrame, intents::reportPassed)
+                InterestPositionEffect(active, { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, intents::reportInterestPositionNear)
+                val postWindow = rememberDiscoverPostWindow(listState, rows, contentPadding)
+                DiscoverPostLookAhead(canLookAhead, postWindow)
+                val viewportTop = remember { mutableFloatStateOf(Float.NaN) }
+                val revealStage: suspend (Float) -> Unit = remember(listState) {
+                    { top ->
+                        val delta = top - viewportTop.floatValue
+                        if (delta.isFinite()) listState.scrollBy(delta)
                     }
                 }
-                item(key = FOOTER_KEY, contentType = FOOTER_KEY) { footer() }
+                LazyColumn(
+                    state = listState,
+                    // A native stretch adds a fullscreen render layer to the reading feed.
+                    overscrollEffect = null,
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(ArtVennCardDefaults.FeedGap),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(DISCOVER_POSTS_TAG)
+                        .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
+                        .semantics { contentDescription = label },
+                ) {
+                    items(rows, key = { "card:${discoverRowKey(it)}" }, contentType = ::postContentType) { row ->
+                        when (row) {
+                            is DiscoverRow.Card -> CompositionLocalProvider(
+                                LocalFeedColophonStageReveal provides revealStage,
+                                LocalDiscoverGalleryLookAhead provides (canLookAhead && postWindow.value?.primaryKey == row.item.key),
+                                LocalDiscoverPost provides true,
+                            ) {
+                                DiscoverPost(
+                                    card = row.item.card,
+                                    onOpenContent = openContent(row.item) ?: {},
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenViewer = { _, mediaId -> onOpenViewer(row.item.card.target, mediaId) },
+                                    viewerMediaId = viewing?.takeIf { it.target == row.item.card.target }?.mediaId,
+                                    active = active,
+                                    onOpenComments = { onOpenComments(row.item.card.target) },
+                                    onSignInForColophon = onSignInForColophon,
+                                    onReportColophon = onReportColophon,
+                                    onReportLiveWork = onReportLiveWork,
+                                )
+                            }
+                            DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }
+                        }
+                    }
+                    item(key = FOOTER_KEY, contentType = FOOTER_KEY) { footer() }
+                }
             }
-        }
-        FeedLayout.DOUBLE -> {
-            KeepTopOnNewRows(rows, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
-            ReaderPositionEffect(gridState, intents::reportPosition)
-            NearEndEffect(gridState, armed = active && feed.canLoadMore, onNearEnd = intents::loadMore, itemCount = rows.size + 1)
-            PassedTrackingEffect(active, rows, feed.cursor, gridState::passedFrame, intents::reportPassed)
-            InterestPositionEffect(active, { gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } }, intents::reportInterestPositionNear)
-            CatalogMasonry(
-                items = rows,
-                key = ::discoverRowKey,
-                contentType = ::cardContentType,
-                wantsSpan = { it is DiscoverRow.InterestCard },
-                state = gridState,
-                contentPadding = contentPadding,
-                label = label,
-                modifier = modifier.fillMaxSize().testTag(DISCOVER_CARDS_TAG),
-                spanAtAlignedRows = true,
-                footer = footer,
-                lookAhead = { slot -> DiscoverCardLookAhead(canLookAhead, gridState, rows, slot) },
-            ) { row, slotWidthPx, span ->
-                when (row) {
-                    // A Catalog card opens its Detail, a work card its work Detail (N05).
-                    is DiscoverRow.Card -> InscriptionCard(row.item.card, slotWidthPx, span, openContent(row.item))
-                    DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }
+            FeedLayout.DOUBLE -> {
+                KeepTopOnNewRows(rows, gridState::restsAtTop) { gridState.requestScrollToItem(0) }
+                ReaderPositionEffect(gridState, intents::reportPosition)
+                DiscoverLoadAhead(active, rows, feed, intents) {
+                    val info = gridState.layoutInfo
+                    val last = info.visibleItemsInfo.filter { it.index < rows.size }.maxByOrNull { it.index }
+                    info.totalItemsCount == rows.size + 1 && last != null && last.index >= rows.size - 5 &&
+                        last.key == "card:${discoverRowKey(rows[last.index])}" &&
+                        (feed.canLoadMore || gridState.canScrollBackward || !gridState.canScrollForward)
+                }
+                PassedTrackingEffect(active, rows, feed.cursor, gridState::passedFrame, intents::reportPassed)
+                InterestPositionEffect(active, { gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } }, intents::reportInterestPositionNear)
+                CatalogMasonry(
+                    items = rows,
+                    key = ::discoverRowKey,
+                    contentType = ::cardContentType,
+                    wantsSpan = { it is DiscoverRow.InterestCard },
+                    state = gridState,
+                    contentPadding = contentPadding,
+                    label = label,
+                    modifier = Modifier.fillMaxSize().testTag(DISCOVER_CARDS_TAG),
+                    spanAtAlignedRows = true,
+                    footer = footer,
+                    lookAhead = { slot -> DiscoverCardLookAhead(canLookAhead, gridState, rows, slot) },
+                ) { row, slotWidthPx, span ->
+                    when (row) {
+                        // A Catalog card opens its Detail, a work card its work Detail (N05).
+                        is DiscoverRow.Card -> InscriptionCard(row.item.card, slotWidthPx, span, openContent(row.item))
+                        DiscoverRow.InterestCard -> state.interestCard?.let { InterestCard(it, policyUrl, intents) }
+                    }
                 }
             }
         }
@@ -340,43 +377,22 @@ private fun cardContentType(row: DiscoverRow<DiscoverEntry>): String = when (row
     is DiscoverRow.Card -> if (CardText.textOnly(row.item.card)) "discover-text" else "discover-card"
 }
 
-/**
- * The states below the cards (discovery-feed.tsx): 没有符合条件的内容 once a loaded list is empty;
- * the error line with 重试, or 重新加载内容（顺序将更新） after a refusal in the session (a new queue);
- * then the footer: 加载更多 while more exist (disabled while loading), 已看完全部内容 with 再看一轮 at
- * the end, and 正在加载… while a load runs.
- */
+/** The stable footer slot also serves as an anchor for empty and error states. */
 @Composable
-internal fun DiscoverFooter(feed: DiscoverFeedState, intents: DiscoverIntents, modifier: Modifier = Modifier) {
+private fun DiscoverFooter(feed: DiscoverFeedState, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (feed.empty) ArtVennEmptyLine(stringResource(R.string.inscriptions_empty))
-        val failure = feed.failure
-        if (failure != null) {
-            ArtVennErrorLine(
-                message = stringResource(inscriptionsFailureMessage(failure.kind)),
-                retryLabel = stringResource(if (failure.restart) R.string.inscriptions_restart else R.string.retry),
-                onRetry = intents::retry,
-            )
-        }
-        val more = feed.cursor?.hasMore == true
-        // Before the first answer (nothing restored), the loading state shows (M01, M11).
-        val loading = feed.loading || (feed.firstLoadDue && feed.entries.isEmpty())
-        if (more || feed.ended || loading) {
-            Column(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = FooterMinHeight),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                if (more) FooterButton(stringResource(R.string.inscriptions_load_more), enabled = !feed.loading, onClick = intents::loadMore)
-                if (feed.ended) {
-                    ArtVennEmptyLine(stringResource(R.string.discover_ended))
-                    FooterButton(stringResource(R.string.discover_round), enabled = !feed.loading, onClick = intents::restartRound)
-                }
-                if (loading) ArtVennLoadingLine(stringResource(R.string.loading))
-            }
+        if (feed.empty && !feed.canLoadMore) ArtVennEmptyLine(stringResource(R.string.inscriptions_empty))
+        if (feed.entries.isEmpty() && !feed.refreshing && (feed.loading || feed.firstLoadDue)) {
+            ArtVennLoadingLine(stringResource(R.string.loading))
         }
     }
 }
 
-// author-styles.css .phase4-load: min-height 60 px.
-private val FooterMinHeight = 60.dp
+@Composable
+private fun DiscoverReadError(failure: DiscoverFailure, onRetry: () -> Unit) {
+    ArtVennErrorLine(
+        message = stringResource(inscriptionsFailureMessage(failure.kind)),
+        retryLabel = stringResource(if (failure.restart) R.string.inscriptions_restart else R.string.retry),
+        onRetry = onRetry,
+    )
+}

@@ -14,6 +14,10 @@ export const quickActionContentKey = (content: QuickActionContent): string =>
 export interface ContentQuickActionEnvironment {
   readonly likedIds: readonly string[];
   readonly favoriteIds: readonly string[];
+  /** Prepare hidden controls only after a deliberate menu opening. */
+  readonly onIntent?: () => false | void;
+  /** A session change cancels a gesture begun for the previous reader. */
+  readonly scope?: string;
   readonly onAction: (
     action: QuickActionName,
     content: QuickActionContent,

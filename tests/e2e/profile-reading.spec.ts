@@ -1,3 +1,5 @@
+import { fixtureWorkCard } from "./support/author-views";
+import type { UserWork } from "@moya/contracts";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { addSessionCookie } from "./support/session-cookie";
@@ -24,7 +26,7 @@ const title = (n: number) => {
 };
 const dimensions = (n: number): readonly [number, number] =>
   n % 3 === 1 ? [900, 1600] : n % 3 === 2 ? [2400, 600] : [1200, 1200];
-const work = (n: number) => {
+const work = (n: number): UserWork => {
   const [width, height] = dimensions(n);
   return {
     id: id(n),
@@ -61,7 +63,7 @@ const work = (n: number) => {
                     src: `/api/community/publishing/media/${mediaId(30)}/display/base`,
                     width,
                     height,
-                    kind: "static",
+                    kind: "static" as const,
                   },
                 ]
               : []),
@@ -153,9 +155,12 @@ async function prepare(
       const p = Number(url.searchParams.get("page") || 1);
       return route.fulfill({
         json: {
-          items: Array.from({ length: 12 }, (_, i) =>
-            work((p - 1) * 12 + i + 1),
-          ),
+          items: Array.from({ length: 12 }, (_, i) => {
+            const entry = work((p - 1) * 12 + i + 1);
+            return url.searchParams.get("view") === "cards"
+              ? fixtureWorkCard(entry)
+              : entry;
+          }),
           total: 24,
           page: p,
           pageSize: 12,
@@ -199,21 +204,10 @@ async function prepare(
     const detail = path.match(/\/works\/work-(\d+)$/);
     if (detail) return route.fulfill({ json: work(Number(detail[1])) });
     const card = path.match(/\/content\/work\/work-(\d+)\/card$/);
-    if (card) {
-      const entry = work(Number(card[1]));
+    if (card)
       return route.fulfill({
-        json: {
-          target: { type: "work", id: entry.id },
-          title: entry.title,
-          excerpt: entry.text,
-          aliases: [],
-          kind: null,
-          authorId: owner,
-          firstPublishedAt: entry.firstPublishedAt,
-          media: entry.media[0] ?? null,
-        },
+        json: fixtureWorkCard(work(Number(card[1]))).card,
       });
-    }
     if (path.includes("/comments"))
       return route.fulfill({
         json: { items: [], total: 0, page: 1, pageSize: 12 },
@@ -611,25 +605,29 @@ async function prepareOther(page: Page, guest = false) {
   await prepare(page);
   const other = `user-${"8".repeat(32)}`;
   await page.route(`**/api/community/authors/${other}**`, async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/works"))
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/works")) {
+      const entry = {
+        ...work(2),
+        authorId: other,
+        authorName: "另一位合成作者",
+        canEdit: false,
+        visibility: undefined,
+        publiclyVisible: undefined,
+      };
       return route.fulfill({
         json: {
           items: [
-            {
-              ...work(2),
-              authorId: other,
-              authorName: "另一位合成作者",
-              canEdit: false,
-              visibility: undefined,
-              publiclyVisible: undefined,
-            },
+            url.searchParams.get("view") === "cards"
+              ? fixtureWorkCard(entry)
+              : entry,
           ],
           total: 1,
           page: 1,
           pageSize: 12,
         },
       });
+    }
     return route.fulfill({
       json: {
         id: other,
@@ -657,6 +655,9 @@ async function prepareOther(page: Page, guest = false) {
     });
   });
   if (guest) {
+    // Retire the signed-in document before its cookie-change handler can
+    // redirect the guest fixture back to Home during WebKit navigation.
+    await page.goto("about:blank");
     await page.context().clearCookies();
     await page.route("**/api/community/me", (route) =>
       route.fulfill({ status: 401, json: { error: "not_signed_in" } }),
@@ -826,11 +827,23 @@ test("long reading titles end on whole columns and leave room for the text excer
 test("the reading opener shows hold feedback and suppresses native touch selection", async ({
   page,
 }) => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      path.startsWith("/api/community/content/work/") &&
+      path.endsWith("/state")
+    )
+      reads.push(path);
+  });
   const root = await prepare(page);
-  const opener = root
-    .locator("[data-profile-reading-card]")
-    .first()
-    .getByRole("button", { name: `打开${title(1)}`, exact: true });
+  const cards = root.locator("[data-profile-reading-card]");
+  await expect(
+    cards.first().getByRole("button", { name: `打开${title(1)}`, exact: true }),
+  ).not.toHaveAttribute("data-quick-actions");
+  const opener = cards
+    .nth(1)
+    .getByRole("button", { name: `打开${title(2)}`, exact: true });
   await expect(opener).toHaveCSS(
     test.info().project.name.includes("webkit")
       ? "-webkit-user-select"
@@ -878,9 +891,13 @@ test("the reading opener shows hold feedback and suppresses native touch selecti
   const pointerId = Number(recordedPointer);
   await page.clock.fastForward(250);
   await expect(opener).toHaveAttribute("data-quick-action-phase", "holding");
+  expect(reads).toEqual([]);
   await expect(opener).not.toHaveCSS("box-shadow", "none");
   await page.clock.fastForward(200);
   await expect(opener).toHaveAttribute("data-quick-action-phase", "menu-open");
+  await expect
+    .poll(() => reads)
+    .toEqual([`/api/community/content/work/${id(2)}/state`]);
   await expect(opener).not.toHaveCSS("box-shadow", "none");
   await opener.dispatchEvent("pointercancel", { pointerId });
   await page.mouse.up();

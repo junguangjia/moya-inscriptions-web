@@ -23,12 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -80,20 +82,23 @@ private val TimeAxisRail = 36.dp
 
 @Composable
 internal fun TimelinePhoneSurface(
-    entries: List<TimelineEntry>,
+    index: TimelineIndex,
     counts: Map<String, Long>,
     active: Boolean,
     linkedYear: Int?,
     padding: PaddingValues,
-    onOpen: (String) -> Unit,
+    list: LazyListState,
+    opening: TimelineRowOpen.Probe?,
+    onCancel: (TimelineRowOpen.Probe?) -> Unit,
+    onOpen: (TimelineEntry) -> Unit,
 ) {
     val spacing = ArtVennDesign.spacing
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val rows = remember(entries, expanded) { timelinePhoneRows(entries, expanded.toSet()) }
-    val rail = remember(rows) { timelineRailCells(rows) }
-    val entryCounts = remember(entries) { entries.groupingBy(TimelineEntry::chapter).eachCount() }
+    val entries = index.timeline.entries
+    val rows = remember(index, expanded) { expandTimelineGroups(index.folded, expanded.toSet()) }
+    val rail = remember(index, expanded) { if (rows === index.folded) index.rail else timelineRailCells(rows) }
+    val entryCounts = index.entryCounts
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var linkedApplied by rememberSaveable(linkedYear) { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
@@ -107,7 +112,7 @@ internal fun TimelinePhoneSurface(
         scope.launch { list.scrollToItem(index.coerceIn(rows.indices)) }
     }
 
-    LaunchedEffect(entries, linkedYear, active) {
+    LaunchedEffect(index, linkedYear, active) {
         if (active && entries.isNotEmpty() && linkedYear != null && !linkedApplied) {
             timelineNearestRow(rows, linkedYear)?.let { list.scrollToItem(it) }
             linkedApplied = true
@@ -129,7 +134,10 @@ internal fun TimelinePhoneSurface(
     }
 
     Column(Modifier.fillMaxSize().testTag("timeline-feed")) {
-        TimelinePositionBar(position?.label.orEmpty(), { sheetOpen = true })
+        TimelinePositionBar(position?.label.orEmpty()) {
+            onCancel(opening)
+            sheetOpen = true
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val room = maxHeight - padding.calculateBottomPadding() - 15.dp
             val railCellHeight = (room / rail.size.coerceAtLeast(1)).coerceIn(18.dp, 32.dp)
@@ -139,8 +147,13 @@ internal fun TimelinePhoneSurface(
                 contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
             ) {
                 items(rows, key = TimelineRow::key, contentType = { it.javaClass }) { row ->
+                    val busy = opening?.takeIf { row is TimelineRow.Entry && row.entry.id == it.entry.id }
+                    if (busy != null) DisposableEffect(busy) {
+                        // A folded group or a scrolled-off row must not open a late sheet.
+                        onDispose { onCancel(busy) }
+                    }
                     TimelineListRow(
-                        row, counts, !mediaHeld && active,
+                        row, counts, !mediaHeld && active, opening = busy != null,
                         onOpen = onOpen,
                         onToggle = { group ->
                             expanded = if (group.key in expanded) expanded - group.key else expanded + group.key
@@ -293,7 +306,8 @@ private fun TimelineListRow(
     row: TimelineRow,
     counts: Map<String, Long>,
     allowImages: Boolean,
-    onOpen: (String) -> Unit,
+    opening: Boolean,
+    onOpen: (TimelineEntry) -> Unit,
     onToggle: (TimelineRow.Group) -> Unit,
 ) {
     val colors = ArtVennDesign.colors
@@ -351,8 +365,12 @@ private fun TimelineListRow(
                     color = colors.getValue("text-tertiary"), style = ArtVennDesign.type("label"))
                 is TimelineRow.Group -> TimelineGroupCard(row, onClick = { onToggle(row) })
                 is TimelineRow.Entry -> {
-                    if (grouped) TimelineGroupMember(row.entry) { onOpen(row.entry.id) }
-                    else TimelineEntryRow(row.entry, counts.getOrDefault(row.entry.id, 0L), allowImages) { onOpen(row.entry.id) }
+                    val modifier = if (opening) {
+                        val label = stringResource(R.string.web_timeline_loading_posts)
+                        Modifier.background(colors.getValue("background-muted")).semantics { stateDescription = label }
+                    } else Modifier
+                    if (grouped) TimelineGroupMember(row.entry, modifier) { onOpen(row.entry) }
+                    else TimelineEntryRow(row.entry, row.projectedPortrait, counts.getOrDefault(row.entry.id, 0L), allowImages, modifier) { onOpen(row.entry) }
                 }
             }
         }
@@ -418,10 +436,10 @@ private fun TimelineGroupCard(row: TimelineRow.Group, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TimelineGroupMember(entry: TimelineEntry, onClick: () -> Unit) {
+private fun TimelineGroupMember(entry: TimelineEntry, modifier: Modifier, onClick: () -> Unit) {
     val colors = ArtVennDesign.colors
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(role = Role.Button, onClick = onClick)
+        modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = ArtVennDesign.spacing.getValue(4), vertical = ArtVennDesign.spacing.getValue(2)),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -432,7 +450,14 @@ private fun TimelineGroupMember(entry: TimelineEntry, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TimelineEntryRow(entry: TimelineEntry, posts: Long, newMedia: Boolean, onClick: () -> Unit) {
+private fun TimelineEntryRow(
+    entry: TimelineEntry,
+    projectedPortrait: Boolean?,
+    posts: Long,
+    newMedia: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
     val colors = ArtVennDesign.colors
     val spacing = ArtVennDesign.spacing
     val postLabel = if (posts > 0) stringResource(R.string.a5_timeline_post_count, posts) else entry.holder
@@ -443,28 +468,32 @@ private fun TimelineEntryRow(entry: TimelineEntry, posts: Long, newMedia: Boolea
         else -> null
     }
     Column(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(spacing.getValue(3)),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(spacing.getValue(1))) {
             Text(entry.title, style = ArtVennDesign.type("list-title", editorial = true), color = colors.getValue("text-primary"),
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (tag != null || meta.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Counts arrive separately and can replace a holder, wrap or fill an empty caption.
+            // Reserve the same space for the local preview and the confirmed row.
+            val captionLines = if (tag == null) 1 else 2
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (tag != null) Text(tag, style = ArtVennDesign.type("metadata"),
                     color = colors.getValue(if (entry.disputed) "seal-red" else "text-secondary"))
-                if (meta.isNotEmpty()) Text(meta, style = ArtVennDesign.type("metadata"), color = colors.getValue("text-tertiary"),
-                    maxLines = if (tag == null) 1 else 2, overflow = TextOverflow.Ellipsis)
+                Text(meta, style = ArtVennDesign.type("metadata"), color = colors.getValue("text-tertiary"),
+                    minLines = captionLines, maxLines = captionLines, overflow = TextOverflow.Ellipsis)
             }
         }
         val media = entry.media
-        if (media != null) {
+        val portrait = media?.let { it.height > it.width } ?: projectedPortrait
+        if (portrait != null) {
             val imageShape = RoundedCornerShape(ArtVennDesign.radii.getValue("lg"))
             var armed by remember(entry.id) { mutableStateOf(newMedia) }
             LaunchedEffect(newMedia) { if (newMedia) armed = true }
-            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(if (media.height > media.width) 268f / 357 else 268f / 179)
+            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(if (portrait) 268f / 357 else 268f / 179)
                 .clip(imageShape).background(colors.getValue("background-surface"))) {
-                if (armed) {
+                if (armed && media != null) {
                     val demand = with(LocalDensity.current) { maxWidth.toPx().toDouble() }
                     ArtVennImage(ImageMedia.of(media), demand, ImageFraming.Cover(), media.alt, Modifier.fillMaxSize())
                 }

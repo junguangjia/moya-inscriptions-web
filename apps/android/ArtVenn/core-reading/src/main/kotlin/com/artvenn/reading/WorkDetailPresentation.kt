@@ -82,10 +82,14 @@ public data class WorkDetailPresentation(
     public val media: List<WorkDetailMedia>,
     /** Shown from a work already received, until the Detail's own read confirms it (never recorded in history). */
     public val provisional: Boolean = false,
+    /** Null for a reader. An author's edit may differ from a still visible earlier version. */
+    public val ownerPublic: Boolean? = null,
 ) {
+    public val interactive: Boolean get() = available && ownerPublic != false
+
     public val heading: WorkHeading get() = if (title.isEmpty()) WorkHeading.Untitled else WorkHeading.Titled(title)
 
-    /** True when the label (each image's alt and the share title) is 未命名作品 rather than the title. */
+    /** True when the label (each image's alt and the public reader's share title) is 未命名作品 rather than the title. */
     public val untitled: Boolean get() = title.isEmpty()
 
     /** The publication line in [zone] (the device time zone), or null when there is none. */
@@ -111,6 +115,8 @@ public object WorkDetailPresenter {
         authorship = work.authorship?.let(::authorship),
         media = work.media.map(::media),
         provisional = provisional,
+        ownerPublic = if (work.canEdit) work.publiclyVisible == true &&
+            work.visibility == com.artvenn.model.PublishingVisibility.PUBLIC else null,
     )
 
     /**

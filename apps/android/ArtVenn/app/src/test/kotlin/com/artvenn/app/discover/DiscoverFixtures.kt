@@ -128,6 +128,11 @@ internal class FakeDiscoverSources(
 
     override val revalidations: Flow<Long> get() = revalidationSource ?: revalidationFlow
 
+    /** The works refused or withdrawn for the reader (a real [com.artvenn.app.data.RevisionBus]'s). */
+    var refusalSource: Flow<String> = kotlinx.coroutines.flow.emptyFlow()
+
+    override val refusedWorks: Flow<String> get() = refusalSource
+
     override val progressStore: DiscoverProgressStore get() = store
 
     override val guestRestart: StateFlow<Boolean> get() = restartFlow

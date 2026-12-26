@@ -2,18 +2,14 @@ package com.artvenn.app.article
 
 import android.app.KeyguardManager
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.artvenn.app.data.KeystoreCredentialCipher
 import com.artvenn.app.messages.DraftBudget
 import com.artvenn.app.messages.DraftWrite
+import com.artvenn.app.messages.LocalInbox
 import com.artvenn.reading.account.CredentialCipher
 import java.io.File
-import java.security.KeyStore
 import java.security.MessageDigest
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -130,28 +126,12 @@ internal class ArticleDraftFiles(
 
         fun create(context: Context, origin: String, session: suspend (String) -> String?): ArticleDraftFiles {
             val app = context.applicationContext
-            val input by lazy { secret("artvenn.unsent.v1") }
+            val input by lazy { LocalInbox.secret("artvenn.unsent.v1") }
             return ArticleDraftFiles(
                 app.noBackupFilesDir, origin, session,
                 { app.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false },
                 KeystoreCredentialCipher { input },
             )
-        }
-
-        private fun secret(alias: String): SecretKey {
-            val provider = "AndroidKeyStore"
-            val existing = KeyStore.getInstance(provider).apply { load(null) }.getKey(alias, null)
-            if (existing is SecretKey) return existing
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, provider)
-            generator.init(
-                KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .setRandomizedEncryptionRequired(true)
-                    .build(),
-            )
-            return generator.generateKey()
         }
     }
 }

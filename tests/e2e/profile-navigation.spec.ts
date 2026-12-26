@@ -1,3 +1,4 @@
+import { fixtureWorkCard } from "./support/author-views";
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 import type { Page } from "@playwright/test";
@@ -42,7 +43,8 @@ async function fixture(
   });
   if (!delayed) resolveProfile();
   await page.route("**/api/community/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     if (path === "/api/community/me") return route.fulfill({ json: identity });
     if (path === `/api/community/authors/${ownerId}`) {
       await ready;
@@ -94,7 +96,11 @@ async function fixture(
             version: 1,
             canEdit: true,
             available: true,
-          })),
+          })).map((entry) =>
+            url.searchParams.get("view") === "cards"
+              ? fixtureWorkCard(entry)
+              : entry,
+          ),
           total: 12,
           page: 1,
           pageSize: 12,

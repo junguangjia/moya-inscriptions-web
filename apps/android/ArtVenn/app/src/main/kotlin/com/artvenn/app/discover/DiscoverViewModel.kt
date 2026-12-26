@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.artvenn.app.data.DiscoverSources
 import com.artvenn.app.data.ReaderSnapshotStore
 import com.artvenn.app.discussion.FeedColophonVisitStore
+import com.artvenn.model.ContentTarget
+import com.artvenn.model.ContentTargetType
 import com.artvenn.model.DiscoverInterestOption
 import com.artvenn.model.InterestDimension
 import com.artvenn.reading.DevicePreferences
+import com.artvenn.reading.DiscoverCursor
 import com.artvenn.reading.DiscoverEntry
 import com.artvenn.reading.DiscoverFeed
 import com.artvenn.reading.DiscoverFeedState
@@ -66,10 +69,10 @@ interface DiscoverIntents {
 
     fun retry() {}
 
-    fun restartRound() {}
+    fun refresh() {}
 
     /** Ordinals of cards that newly count as passed while 发现 is active and visible. */
-    fun reportPassed(ordinals: List<Long>) {}
+    fun reportPassed(ordinals: List<Long>, cursor: DiscoverCursor?) {}
 
     /** Whether the reader has left the list untouched at its top (A1 ruling 6). */
     fun reportPosition(untouchedAtTop: Boolean) {}
@@ -111,11 +114,26 @@ class DiscoverViewModel(
 
     @Volatile
     private var untouchedAtTop = true
+    // Returning from a viewer or resuming on a later slide must not restart page one.
+    private var launchImageClaimed = false
+
+    internal fun claimLaunchImage(): Boolean {
+        if (launchImageClaimed) return false
+        launchImageClaimed = true
+        return true
+    }
+
     private var started = false
     private var active = false
 
     /** A revalidation came due while the panel was not active (a Detail or a profile above it). */
     private var revalidationDue = false
+    private var validation: Job? = null
+    private var visibleKeys: Set<String> = emptySet()
+
+    internal fun reportVisibleKeys(keys: Set<String>) {
+        if (active && keys.isNotEmpty()) visibleKeys = keys
+    }
 
     private val devicePreferences = MutableStateFlow(sources.latestPreferences)
     private val options = MutableStateFlow<List<DiscoverInterestOption>>(emptyList())
@@ -190,6 +208,7 @@ class DiscoverViewModel(
         work.launch { storeChanges() }
         work.launch { restartAsGuest() }
         work.launch { revalidateWhenDue() }
+        work.launch { sources.refusedWorks.collect { feed.remove(ContentTarget(ContentTargetType.WORK, it)) } }
     }
 
     override fun onCleared() {
@@ -199,12 +218,20 @@ class DiscoverViewModel(
 
     /**
      * The panel's activity: selected feed of the visible 首页 with no layer above. Returns the
-     * started work, if any.
+     * started work, if any. A [resumed] start only follows the app's stop: it re-reads the cards
+     * only if a revalidation came due meanwhile (the Web never revalidates on focus alone).
      */
-    fun setActive(value: Boolean): Job? {
+    fun setActive(value: Boolean, resumed: Boolean = false): Job? {
         if (value == active) return null
         active = value
-        if (!value) return null
+        if (!value) {
+            if (validation?.isActive == true) revalidationDue = true
+            validation?.cancel()
+            validation = null
+            // The reader has its own job in the ViewModel scope, independent of the waiter.
+            feed.cancelRevalidation()
+            return null
+        }
         everActive.value = true
         if (!started) {
             started = true
@@ -213,26 +240,31 @@ class DiscoverViewModel(
                 // The first request carries the stored interests or the switch's state.
                 devicePreferences.filterNotNull().first()
                 feed.loadInitial()?.join()
+                if (active && revalidationDue) validateVisibleCards()
             }
         }
+        val due = revalidationDue
         revalidationDue = false
-        return if (feed.state.value.firstLoadDue) feed.loadInitial() else feed.revalidate()
+        if (feed.state.value.firstLoadDue) return feed.loadInitial()
+        return if (resumed && !due) null else validateVisibleCards()
     }
 
     override fun loadMore() {
-        feed.loadMore()
+        if (active) feed.continueReading()
     }
 
     override fun retry() {
         feed.retry()
     }
 
-    override fun restartRound() {
-        feed.restartRound()
+    override fun refresh() {
+        if (active && started && restored.value && devicePreferences.value != null) feed.refresh()
     }
 
-    override fun reportPassed(ordinals: List<Long>) {
-        if (active) feed.reportPassed(ordinals)
+    fun reportPassed(ordinals: List<Long>) = reportPassed(ordinals, feed.state.value.cursor)
+
+    override fun reportPassed(ordinals: List<Long>, cursor: DiscoverCursor?) {
+        if (active && cursor == feed.state.value.cursor) feed.reportPassed(ordinals)
     }
 
     override fun reportPosition(untouchedAtTop: Boolean) {
@@ -288,8 +320,25 @@ class DiscoverViewModel(
             val previous = seen
             seen = count
             if (previous == null || count == previous) return@collect
-            if (active && started && !feed.state.value.firstLoadDue) feed.revalidate() else revalidationDue = true
+            if (active && started && !feed.state.value.firstLoadDue) validateVisibleCards() else revalidationDue = true
         }
+    }
+
+    /** A new page cancels old reads. Never lose an account or block change to pagination. */
+    private fun validateVisibleCards(): Job {
+        revalidationDue = false
+        validation?.cancel()
+        feed.cancelRevalidation()
+        return work.launch {
+            while (active) {
+                feed.state.first { !it.loading }
+                if (!active) break
+                val read = feed.revalidate(visibleKeys) ?: return@launch
+                read.join()
+                if (!read.isCancelled) return@launch
+            }
+            revalidationDue = true
+        }.also { validation = it }
     }
 
     /** Whether a revalidation waits for the panel to become active (tests read it). */
@@ -297,7 +346,7 @@ class DiscoverViewModel(
 
     /**
      * B20: once a load failed because the current account was refused, a new guest queue replaces
-     * the list (再看一轮's reset: no record, no passed state, the first page). The restart waits one
+     * the list (an explicit reset: no record, no passed state, the first page). The restart waits one
      * dispatch so the failed load has finished; a load the reader started meanwhile is the restart.
      */
     private suspend fun restartAsGuest() {

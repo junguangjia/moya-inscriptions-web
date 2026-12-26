@@ -52,9 +52,110 @@ class PostReadsTest {
         gate.complete(Unit)
         runCurrent()
         assertEquals(PostAuthor.Unreadable, reads.authorNow(missing))
-        // Not read again in the process (nothing retries by itself).
+        // A second binding inside the retry window does not launch another read.
         reads.readAuthor(missing)
         assertEquals(listOf(missing), sources.authorRequests)
+    }
+
+    @Test
+    fun authorFailureRetriesOnlyOnRebindAfterCooldown() = runTest(UnconfinedTestDispatcher()) {
+        var now = 0L
+        val reads = PostReads(sources, backgroundScope, elapsedMs = { now })
+        val one = authorId('2')
+        reads.readAuthor(one)
+        runCurrent()
+        now = 14_999
+        reads.readAuthor(one)
+        now++
+        runCurrent()
+        assertEquals(listOf(one), sources.authorRequests)
+        sources.profiles[one] = profile(one)
+        reads.readAuthor(one)
+        reads.readAuthor(one)
+        runCurrent()
+        assertEquals(listOf(one, one), sources.authorRequests)
+        assertEquals(PostAuthor.Known("墨池拾遗", null, null), reads.authorNow(one))
+    }
+
+    @Test
+    fun boundsCompletedAuthorsAndRetainsInFlightClaims() = runTest(UnconfinedTestDispatcher()) {
+        val reads = reads()
+        val ids = (0..128).map { "user-" + it.toString(16).padStart(32, '0') }
+        val held = authorId('f')
+        val gate = CompletableDeferred<Unit>()
+        sources.authorGate = gate
+        reads.readAuthor(held)
+        runCurrent()
+        sources.authorGate = null
+        ids.forEach { sources.profiles[it] = profile(it) }
+        ids.forEach(reads::readAuthor)
+        runCurrent()
+        assertEquals(PostAuthor.Pending, reads.authorNow(ids.first()))
+        assertEquals(PostAuthor.Known("墨池拾遗", null, null), reads.authorNow(ids[1]))
+        reads.readAuthor(held)
+        assertEquals(1, sources.authorRequests.count { it == held })
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(PostAuthor.Unreadable, reads.authorNow(held))
+    }
+
+    @Test
+    fun staleAuthorAndBodyCannotOverwriteTheNewReadersAnswersOrKnownWorks() = runTest(UnconfinedTestDispatcher()) {
+        val known = KnownWorks()
+        val reads = PostReads(sources, backgroundScope, known)
+        val one = authorId('1')
+        val work = workId('a')
+        val gate = CompletableDeferred<Unit>()
+        sources.authorGate = gate
+        sources.workGate = gate
+        reads.readAuthor(one)
+        reads.readBody(work)
+        runCurrent()
+        reads.clear()
+        sources.authorGate = null
+        sources.workGate = null
+        sources.profiles[one] = profile(one, name = "新")
+        sources.works[work] = userWork(work, "新")
+        reads.readAuthor(one)
+        reads.readBody(work)
+        runCurrent()
+        sources.profiles[one] = profile(one, name = "旧")
+        sources.works[work] = userWork(work, "旧")
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(PostAuthor.Known("新", null, null), reads.authorNow(one))
+        assertEquals(PostBodyRead.Loaded("新"), reads.bodyNow(work))
+        assertEquals("新", known.get(work)?.text)
+    }
+
+    @Test
+    fun forgettingOnlyOneBodyInvalidatesItsPendingReadAndKeepsTheNewClaim() = runTest(UnconfinedTestDispatcher()) {
+        val known = KnownWorks()
+        val reads = PostReads(sources, backgroundScope, known)
+        val work = workId('a')
+        val other = workId('b')
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        sources.works[work] = userWork(work, "旧")
+        sources.works[other] = userWork(other, "保留")
+        sources.workGate = first
+        reads.readBody(work)
+        reads.readBody(other)
+        runCurrent()
+        reads.forgetBodies(listOf(work))
+        sources.workGate = second
+        reads.readBody(work)
+        runCurrent()
+        first.complete(Unit)
+        runCurrent()
+        assertEquals(PostBodyRead.Loading, reads.bodyNow(work))
+        assertNull(known.get(work))
+        assertEquals(PostBodyRead.Loaded("保留"), reads.bodyNow(other))
+        sources.works[work] = userWork(work, "新")
+        second.complete(Unit)
+        runCurrent()
+        assertEquals(PostBodyRead.Loaded("新"), reads.bodyNow(work))
+        assertEquals("新", known.get(work)?.text)
     }
 
     @Test

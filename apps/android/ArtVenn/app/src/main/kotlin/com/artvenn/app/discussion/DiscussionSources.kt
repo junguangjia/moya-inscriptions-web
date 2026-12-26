@@ -34,6 +34,7 @@ internal fun IdentityState.discussionReader(): DiscussionReader = DiscussionRead
 
 internal interface DiscussionSources {
     val identity: StateFlow<IdentityState>
+    val drafts: DiscussionDraftStore? get() = null
 
     suspend fun lookupMentions(reader: DiscussionReader, query: String): List<PublicUserProfile> =
         throw UnsupportedOperationException()
@@ -72,6 +73,7 @@ internal class PublicDiscussionSources(
     private val api: PublicApiAccess,
     private val transport: () -> SessionTransport,
     private val io: CoroutineDispatcher,
+    override val drafts: DiscussionDraftStore? = null,
 ) : DiscussionSources {
     override val identity: StateFlow<IdentityState> get() = transport().identity
 

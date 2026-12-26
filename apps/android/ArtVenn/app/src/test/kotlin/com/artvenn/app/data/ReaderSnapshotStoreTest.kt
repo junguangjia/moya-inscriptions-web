@@ -88,6 +88,60 @@ class ReaderSnapshotStoreTest {
     private val inscriptions = DiscoveryPage(items = listOf(card(1), card(2)), hasMore = true, nextAfter = 2, sequence = "sequence-1")
 
     @Test
+    fun publicDetailsSeedHistoryAcrossRestartWithoutRenewingTheConfirmationTime() = runTest {
+        val catalog = ContentTarget(ContentTargetType.CATALOG, "catalog-1")
+        val work = ContentTarget(ContentTargetType.WORK, workId('a'))
+        val limit = 24L * 60 * 60 * 1000
+        val started = System.currentTimeMillis()
+        assertTrue(store.writeDetail(detail(catalog.id)))
+        assertTrue(store.writeWork(userWork(work.id, "正文")))
+        val fresh = ReaderSnapshotStore({ root }, Dispatchers.Unconfined)
+        assertEquals("石门颂", fresh.historyCard(catalog)?.title)
+        assertEquals("正文", fresh.historyCard(work)?.excerpt)
+        assertNull(fresh.historyCard(work, started - 1000L))
+        fresh.readWork(work.id)
+        assertNull(fresh.historyCard(work, System.currentTimeMillis() + limit))
+        val other = ReaderSnapshotStore({ root }, Dispatchers.Unconfined, { "other" })
+        assertNull(other.historyCard(catalog))
+        fresh.removeWork(work.id)
+        assertNull(store.historyCard(work))
+        assertFalse(store.writeWork(userWork(work.id, "仅作者").copy(canEdit = true)))
+        assertNull(fresh.historyCard(work))
+    }
+
+    @Test
+    fun articleDiskProjectionNeedsMatchingPublicationAndOmitsAllLinkedMedia() = runTest {
+        val time = "2026-12-01T00:00:00Z"
+        val article = com.artvenn.model.PublishedArticleDetail(
+            "article-" + "a".repeat(32), com.artvenn.model.ArticlePresentation.NEWS, "合成文章",
+            null, null, null, null, "署名", null, time, time, time, null,
+            listOf(com.artvenn.model.PublishedArticleSection("章", listOf("合成正文"), null, null)),
+            listOf(com.artvenn.model.PublishedArticleCitation("资料", "https://example.test/path")),
+        )
+        assertTrue(store.saveArticleText(article, "guest") { true })
+        val fresh = ReaderSnapshotStore({ root }, Dispatchers.Unconfined)
+        val restored = checkNotNull(fresh.articleText(article.id, time, "guest"))
+        assertEquals("合成正文", restored.sections.single().paragraphs.single())
+        assertTrue(restored.citations.isEmpty())
+        assertNull(fresh.articleText(article.id, time, "other"))
+        assertNull(fresh.articleText(article.id, "different-version", "guest"))
+        assertFalse(fresh.saveArticleText(article, "guest") { false })
+        fresh.removeArticleText(article.id)
+        assertNull(store.articleText(article.id, time, "guest"))
+    }
+
+    @Test
+    fun aRefusedDiscoverRewriteEvictsThePreviousAuthorSnapshot() = runTest {
+        val author = authorId('a')
+        val page = snapshot(1)
+        val row = page.entries.single()
+        store.writeDiscover(page.copy(entries = listOf(row.copy(card = row.card.copy(authorId = author)))))
+        val noSpace = ReaderSnapshotStore({ root }, Dispatchers.Unconfined, { "other" })
+        noSpace.forgetAuthor(author)
+        assertNull(store.readDiscover())
+    }
+
+    @Test
     fun everySnapshotRoundTrips() = runTest {
         assertNull(store.readDiscover())
         assertTrue(store.writeDiscover(snapshot(5)))

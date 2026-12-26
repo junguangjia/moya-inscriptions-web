@@ -212,6 +212,10 @@ internal fun SettingsLayer(layer: ShellLayer.Settings, onAction: (ShellAction) -
     }
     SettingsScreen(
         child = child,
+        storageActive = top,
+        onDrafts = if (account?.access?.ownProfile == true && com.artvenn.app.publishing.LocalPublishingSources.current != null) {
+            { onAction(ShellAction.OpenPublishing()) }
+        } else null,
         state = state,
         intents = model ?: NoSettingsIntents,
         onBack = requestBack,
@@ -314,9 +318,12 @@ internal fun SettingsScreen(
     editorIntents: ProfileEditorIntents = NoEditorIntents,
     onOpenSupport: ((SupportDestination) -> Unit)? = null,
     onArticleConnections: (() -> Unit)? = null,
+    onDrafts: (() -> Unit)? = null,
+    storageActive: Boolean = true,
 ) {
     val title = when (child) {
         null -> stringResource(R.string.settings_title)
+        SettingsChild.STORAGE -> stringResource(R.string.space_title)
         SettingsChild.DISPLAY -> stringResource(R.string.settings_display)
         SettingsChild.ACCOUNTS -> stringResource(R.string.settings_accounts)
         SettingsChild.PRIVACY -> stringResource(R.string.settings_privacy)
@@ -361,6 +368,7 @@ internal fun SettingsScreen(
                                     onOpenSupport = onOpenSupport,
                                     rowFocus = rowFocus,
                                 )
+                                SettingsChild.STORAGE -> StoragePage(onDrafts, storageActive)
                                 SettingsChild.DISPLAY -> DisplaySettings(state.preferences, intents)
                                 SettingsChild.ACCOUNTS -> if (account != null) AccountSwitcherPage(account, accountIntents, accountActions.onAdd)
                                 SettingsChild.PRIVACY -> PrivatePage(account, accountActions, accountIntents) { PrivacyPage(it, accountIntents) }

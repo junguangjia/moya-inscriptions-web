@@ -70,20 +70,22 @@ afterEach(async () => {
 interface Ports {
   readonly posts?: Partial<TimelinePostsPort>;
   readonly publishing?: Partial<WorkPublishingPort>;
-  readonly readWork?: AuthorCommunityPort["readWork"];
+  readonly readWorkAccess?: AuthorCommunityPort["readWorkAccess"];
   readonly isPublished?: (id: string) => Promise<boolean>;
 }
 const backend = async ({
   posts,
   publishing,
-  readWork = async () => work,
+  readWorkAccess = async () => work,
   isPublished = async () => true,
 }: Ports = {}) => {
   const server = createBackendServer(
     createBackendApplication({
       nodeEnv: "development",
       communityIdentityPort: new InMemoryCommunityIdentityPort(),
-      authorCommunityPort: { readWork } as unknown as AuthorCommunityPort,
+      authorCommunityPort: {
+        readWorkAccess,
+      } as unknown as AuthorCommunityPort,
       catalogPublicationPort: {
         isPublished: async (id) => isPublished(id),
         readTitle: async () => "Test catalog",
@@ -247,7 +249,7 @@ describe("GET /v1/community/content/{type}/{id}/timeline-entry", () => {
     const timelineEntryOf = vi.fn();
     const { base } = await backend({
       posts: { timelineEntryOf },
-      readWork: async () => {
+      readWorkAccess: async () => {
         throw new CommunityNotFoundError();
       },
       isPublished: async () => false,
@@ -279,7 +281,7 @@ describe("GET /v1/community/content/{type}/{id}/timeline-entry", () => {
     let read: UserWork = { ...work, canEdit: true, available: false };
     const { base, signIn } = await backend({
       posts: { timelineEntryOf },
-      readWork: async () => read,
+      readWorkAccess: async () => read,
     });
     const token = await signIn();
     const path = `${base}/v1/community/content/work/${workId}/timeline-entry`;

@@ -23,6 +23,7 @@ vi.mock("../shell/request-identity", () => ({
   requestIdentity: () => "11111111-1111-4111-8111-111111111111",
 }));
 import { DirectMessagePanel } from "./direct-message-panel";
+import { resetAuthorBadges } from "../authors/author-badges";
 import type { DirectMessageTitle } from "./direct-message-panel";
 import { authorClient } from "./message-data";
 import previewStyles from "../authors/message-preview.module.css";
@@ -33,7 +34,7 @@ const other = `user-${"2".repeat(32)}`;
 const conversationId = `dm-${"c".repeat(32)}`;
 const avatarId = `user-media-${"a".repeat(32)}`;
 const avatarPath = `/api/community/media/${avatarId}`;
-const profilePath = `/api/community/authors/${other}`;
+const profilePath = `/api/community/authors/${other}?view=badge`;
 const conversation = (over: Record<string, unknown> = {}) => ({
   id: conversationId,
   participant: {
@@ -81,20 +82,10 @@ const respond = (url: string, method: string, body: unknown) => {
       id: other,
       handle: "apprentice",
       displayName: "书法学徒",
-      bio: "",
       avatar: profileHasPhoto
         ? { id: avatarId, src: avatarPath, width: 128, height: 128 }
         : null,
-      isOwner: false,
       following: false,
-      privacy: {
-        following: "public",
-        followers: "public",
-        favorites: "public",
-        likes: "public",
-      },
-      totals: { works: 0, following: 0, followers: 0, favorites: 0, likes: 0 },
-      nextAvatarChangeAt: null,
     };
   if (url.endsWith("/api/community/messages/unread"))
     return { unreadConversations: 0 };
@@ -178,6 +169,7 @@ beforeEach(() => {
   offline = false;
   refuseSendWith = null;
   delayed.clear();
+  resetAuthorBadges();
   author.viewer = null;
   author.checking = false;
   author.sessionError = false;

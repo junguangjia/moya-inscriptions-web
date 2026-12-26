@@ -1,5 +1,7 @@
 package com.artvenn.app.profile
 
+import com.artvenn.app.data.ListSlot
+import com.artvenn.app.data.recentList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -82,6 +84,8 @@ internal fun OwnPeopleListScreen(
     val title = stringResource(if (following) R.string.people_title_following else R.string.people_title_followers)
     val sectionLabel = stringResource(if (following) R.string.people_label_following else R.string.people_label_followers)
     val action = stringResource(if (following) R.string.people_action_following else R.string.people_action_followers)
+    val preview = recentList(if (following) ListSlot.FOLLOWING else ListSlot.FOLLOWERS,
+        allowed && state.page == 0L && state.loading && state.items.isEmpty() && state.failure == null)
     var confirming by remember { mutableStateOf<List<AuthorPerson>?>(null) }
     ListNearEndEffect(
         listState,
@@ -132,6 +136,9 @@ internal fun OwnPeopleListScreen(
                     )
                 }
                 if (state.empty) ArtVennEmptyLine(stringResource(if (following) R.string.people_empty_following else R.string.people_empty_followers))
+            }
+            items(preview?.people.orEmpty(), key = { "saved:${it.id}" }) { person ->
+                PersonRow(person, onOpen = {}, enabled = false)
             }
             items(state.items, key = { "person:${it.id}" }, contentType = { "person" }) { person ->
                 Row(

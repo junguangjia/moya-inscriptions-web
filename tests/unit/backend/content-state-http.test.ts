@@ -20,7 +20,7 @@ import type { Server } from "node:http";
 
 const servers = new Set<Server>();
 
-const fixture = async () => {
+const fixture = async (authors: Partial<AuthorCommunityPort> = {}) => {
   const isPublished = vi.fn(async () => true);
   const state = vi.fn(async () => ({
     favorite: false,
@@ -33,7 +33,7 @@ const fixture = async () => {
     createBackendApplication({
       nodeEnv: "development",
       communityIdentityPort: new InMemoryCommunityIdentityPort(),
-      authorCommunityPort: {} as AuthorCommunityPort,
+      authorCommunityPort: authors as AuthorCommunityPort,
       catalogPublicationPort: {
         isPublished,
         readTitle: async () => "Test catalog",
@@ -59,6 +59,74 @@ afterEach(async () => {
       servers.delete(server);
     }),
   );
+});
+
+describe("Profile read projections", () => {
+  it("keeps full reads by default and validates the opt-in view before querying", async () => {
+    const id = "user-" + "a".repeat(32);
+    const badge = {
+      id,
+      displayName: "公开作者",
+      handle: "test-author",
+      avatar: null,
+      following: false,
+    };
+    const page = { items: [], page: 1, pageSize: 12, total: 0 };
+    const readAuthorBadge = vi.fn(async () => badge);
+    const listWorkCards = vi.fn(async () => page);
+    const listWorks = vi.fn(async () => page);
+    const f = await fixture({ readAuthorBadge, listWorkCards, listWorks });
+    const path = f.baseUrl + "/v1/community/authors/" + id;
+    const request = await fetch(path + "?view=badge");
+    expect(request.status).toBe(200);
+    expect(request.headers.get("cache-control")).toBe("private, no-store");
+    expect(await request.json()).toEqual(badge);
+    expect(readAuthorBadge).toHaveBeenCalledWith(id, null);
+    const cards = await fetch(path + "/works?page=1&pageSize=12&view=cards");
+    expect(await cards.json()).toEqual(page);
+    expect(listWorkCards).toHaveBeenCalledWith(
+      id,
+      null,
+      expect.objectContaining({ page: 1, pageSize: 12 }),
+    );
+    expect(listWorks).not.toHaveBeenCalled();
+    expect((await fetch(path + "/works?page=1&pageSize=12")).status).toBe(200);
+    for (const suffix of [
+      "?view=cards",
+      "?view=badge&page=1",
+      "?view=badge&view=badge",
+      "/works?view=badge",
+      "/works?view=cards&view=cards",
+      "/works?view=cards&search=abc",
+      "/works?view=cards&page=1&page=2",
+      "/works?view=cards&pageSize=55",
+      "/followers?view=cards",
+    ]) {
+      expect((await fetch(path + suffix)).status, suffix).toBe(422);
+    }
+    expect(readAuthorBadge).toHaveBeenCalledTimes(1);
+    expect(listWorkCards).toHaveBeenCalledTimes(1);
+    expect(listWorks).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks only work access before counting an interaction, without assembling a work", async () => {
+    const id = "work-" + "a".repeat(32);
+    const readWorkAccess = vi.fn(async () => ({
+      available: true,
+      canEdit: false,
+    }));
+    const readWork = vi.fn(async (): Promise<never> => {
+      throw new Error("Unexpected full read");
+    });
+    const f = await fixture({ readWork, readWorkAccess });
+    const path = f.baseUrl + "/v1/community/content/work/" + id + "/state";
+    expect((await fetch(path)).status).toBe(200);
+    expect(readWorkAccess).toHaveBeenCalledWith(id, null);
+    readWorkAccess.mockResolvedValueOnce({ available: false, canEdit: true });
+    expect((await fetch(path)).status).toBe(404);
+    expect(f.state).toHaveBeenCalledTimes(1);
+    expect(readWork).not.toHaveBeenCalled();
+  });
 });
 
 describe("Content state reads", () => {

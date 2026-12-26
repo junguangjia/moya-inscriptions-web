@@ -53,6 +53,8 @@ afterEach(() => {
 describe("Production community route relays", () => {
   it.each([
     `authors/${account}`,
+    `authors/${account}?view=badge`,
+    `authors/${account}/works?page=2&pageSize=12&view=cards`,
     `authors/${account}/following`,
     `authors/${account}/followers`,
     "me/blocks",

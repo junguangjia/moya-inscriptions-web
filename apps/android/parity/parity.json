@@ -409,7 +409,7 @@
     "summary": "Read Author",
     "status": "native",
     "increment": "A2",
-    "evidence": "#460; CommunityReadsTest, WorkPostTest, ProfileViewModelTest, PublicApiContractTest"
+    "evidence": "#460; CommunityReadsTest, WorkPostTest, ProfileViewModelTest, PublicApiContractTest; r11: optional badge view with legacy fallback; CommunityReadsTest and DisplayProfilesTest"
   },
   {
     "id": "readAuthorFavorites",
@@ -454,7 +454,7 @@
     "summary": "Read Author Works",
     "status": "native",
     "increment": "A2",
-    "evidence": "#460; ProfileViewModelTest, ProfilePagingTest, PublicApiContractTest"
+    "evidence": "#460; ProfileViewModelTest, ProfilePagingTest, PublicApiContractTest; r11: optional cards view, owner scope and bounded page reconciliation; CommunityReadsTest, OwnUserPageViewModelTest, ProfilePagingTest"
   },
   {
     "id": "readContentCard",
@@ -472,7 +472,7 @@
     "summary": "Read Own Content State",
     "status": "native",
     "increment": "A2",
-    "evidence": "#460; ContentActionsTest, ContentActionsScreenTest, PublicApiContractTest"
+    "evidence": "#460; ContentActionsTest, ContentActionsScreenTest, PublicApiContractTest; r11: read passive cards on held intent, reconcile the changed target; QuickActionsScreenTest and ContentStateStoreTest"
   },
   {
     "id": "readContentTimelineEntry",
@@ -1297,7 +1297,7 @@
     "summary": "Read Timeline Manifest",
     "status": "pending",
     "increment": "A5",
-    "reason": "The app reads the whole list, which stays. Reading it in parts is a later Android task."
+    "reason": "Android conditionally revalidates the manifest and reuses verified local parts on 304."
   },
   {
     "id": "readTimelinePart",
@@ -1306,7 +1306,7 @@
     "summary": "Read Timeline Part",
     "status": "pending",
     "increment": "A5",
-    "reason": "The app reads the whole list, which stays. Reading it in parts is a later Android task."
+    "reason": "Android verifies each changed part and installs the complete timeline atomically."
   },
   {
     "id": "readTimelineEntryPosts",

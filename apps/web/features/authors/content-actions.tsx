@@ -9,6 +9,9 @@ import { useAuthors, shareContent, contentKey } from "./author-context";
 import { authorClient } from "./author-data";
 import {
   commentCountRevision,
+  confirmReaction,
+  rejectReactionAccess,
+  subscribeReactions,
   publishCommentCount,
   usePublishedCommentCount,
 } from "./content-state-bus";
@@ -32,8 +35,10 @@ const unknownState = (key: string) => ({
 export const useContentActions = (
   target: ContentIdentity,
   title: string,
-  includeGuestCounts = false,
+  surface: "row" | "detail" | "menu" = "row",
 ) => {
+  const includeGuestCounts = surface === "detail";
+  const onDemand = surface === "menu";
   const author = useAuthors(),
     key = `${author.viewer?.id ?? "guest"}:${contentKey(target)}`;
   const [snapshot, setSnapshot] = useState(() => unknownState(key)),
@@ -41,8 +46,20 @@ export const useContentActions = (
     [pendingAction, setPendingAction] = useState<QuickActionName | null>(null),
     scope = useRef(key),
     inFlight = useRef(false),
-    readEpoch = useRef(0);
+    awaitingIntent = useRef(false),
+    readEpoch = useRef(0),
+    confirmationAt = useRef<number | null>(null),
+    // The state last read; a session check alone never reads again.
+    answered = useRef<string | null>(null),
+    // A confirmation this copy waited for was dropped by a session check.
+    missed = useRef(false),
+    [retry, setRetry] = useState(0);
   scope.current = key;
+  // A feed row reads again only for a list change (an account, a merge, a
+  // mutation); a passive focus check would fan out one read per loaded post.
+  const stateRevision =
+    surface === "row" ? author.listRevision : author.revision;
+  const answerKey = `${key}:${stateRevision}`;
   const viewerId = author.viewer?.id ?? null;
   // The newest comment total this reader received, from a state read or a
   // discussion read of the same content.
@@ -52,61 +69,122 @@ export const useContentActions = (
     ...known,
     commentCount: publishedComments ?? known.commentCount,
   };
+  const suspended = author.checking || author.sessionError;
+  const guestFavorite =
+    !author.viewer &&
+    author.guestFavorites.some((x) => contentKey(x) === contentKey(target));
   useEffect(() => {
-    let current = true;
-    if (author.checking) return;
+    if (suspended || viewerId !== null) return;
+    setSnapshot((old) => ({
+      ...(old.key === key ? old : unknownState(key)),
+      favorite: guestFavorite,
+      liked: false,
+      known: true,
+    }));
+  }, [key, suspended, viewerId, guestFavorite]);
+  const readState = (): false | void => {
+    if (suspended || inFlight.current) return false;
+    if (!author.viewer && !includeGuestCounts) return;
     const read = ++readEpoch.current;
-    const guestFavorite = author.guestFavorites.some(
-      (x) => contentKey(x) === contentKey(target),
-    );
-    if (!author.viewer) {
-      setSnapshot((old) => ({
-        ...(old.key === key ? old : unknownState(key)),
-        favorite: guestFavorite,
-        liked: false,
-        known: true,
-      }));
-      if (!includeGuestCounts) return;
+    if (onDemand) {
+      // A release can precede React committing the disabled menu.
+      awaitingIntent.current = true;
+      setSnapshot(unknownState(key));
     }
     const countRevision = commentCountRevision(viewerId, target);
+    const answer = answerKey;
     void authorClient
       .state(target)
       .then((value) => {
-        if (current && scope.current === key && read === readEpoch.current) {
-          setSnapshot({
-            key,
-            ...value,
-            favorite: author.viewer ? value.favorite : guestFavorite,
-            known: true,
-          });
-          publishCommentCount(
-            viewerId,
-            target,
-            value.commentCount,
-            countRevision,
-          );
-        }
+        if (scope.current !== key || read !== readEpoch.current) return;
+        if (!onDemand) answered.current = answer;
+        awaitingIntent.current = false;
+        setSnapshot((old) => ({
+          key,
+          ...value,
+          favorite:
+            viewerId !== null
+              ? value.favorite
+              : old.key === key && old.favorite,
+          liked: viewerId !== null && value.liked,
+          known: true,
+        }));
+        publishCommentCount(
+          viewerId,
+          target,
+          value.commentCount,
+          countRevision,
+        );
       })
-      .catch(() => {
-        /* Same-scope failures preserve known state; another account starts unknown. */
+      .catch((error) => {
+        if (scope.current !== key || read !== readEpoch.current) return;
+        if (viewerId !== null) rejectReactionAccess(viewerId, target, error);
+        // A menu must never toggle on the basis of a previous opening.
+        if (onDemand) author.notify("暂时无法确认内容状态，请重新打开快捷操作");
       });
+  };
+  useEffect(() => {
+    awaitingIntent.current = false;
+    if (!onDemand) {
+      // A previous reader's write may still block this reader's initial read.
+      if (answered.current !== answerKey)
+        missed.current = readState() === false && inFlight.current;
+    } else if (viewerId !== null)
+      setSnapshot((old) =>
+        old.key === key && !old.known ? old : unknownState(key),
+      );
+    const unsubscribe =
+      viewerId === null || suspended
+        ? undefined
+        : subscribeReactions(viewerId, target, (event) => {
+            if (event.kind === "denied") {
+              answered.current = null;
+              readEpoch.current++;
+              confirmationAt.current = null;
+              setSnapshot(unknownState(key));
+            } else if (event.kind === "confirmed") {
+              // Another menu opening or later read belongs to a newer epoch.
+              if (confirmationAt.current !== readEpoch.current) return;
+              confirmationAt.current = null;
+              awaitingIntent.current = false;
+              setSnapshot({ key, ...event.state, known: true });
+            } else {
+              confirmationAt.current = ++readEpoch.current;
+              setSnapshot((old) =>
+                old.key === key
+                  ? {
+                      ...old,
+                      [event.action === "like" ? "liked" : "favorite"]:
+                        event.enabled,
+                      [event.action === "like" ? "likeCount" : "favoriteCount"]:
+                        null,
+                    }
+                  : old,
+              );
+            }
+          });
     return () => {
-      current = false;
+      unsubscribe?.();
+      readEpoch.current++;
+      // The pending confirmation can no longer reach this copy: read once
+      // more when a later run can (a row never reads for a passive check).
+      if (!onDemand && confirmationAt.current !== null) {
+        confirmationAt.current = null;
+        answered.current = null;
+        missed.current = true;
+      }
     };
-  }, [
-    key,
-    author.checking,
-    author.revision,
-    author.guestFavorites,
-    includeGuestCounts,
-  ]);
+  }, [answerKey, suspended, includeGuestCounts, onDemand, retry]);
   // `explicit` sets a value instead of toggling (a double tap only likes).
   const apply = async (
     action: QuickActionName,
     explicit?: boolean,
   ): Promise<boolean> => {
     if (inFlight.current) return false;
-    if (action !== "share" && !state.known) {
+    if (
+      (onDemand || action !== "share") &&
+      (!state.known || suspended || awaitingIntent.current)
+    ) {
       author.notify("内容状态尚未确认，请稍后重试");
       return false;
     }
@@ -129,37 +207,13 @@ export const useContentActions = (
         : author.like(target, value));
       if (saved && value && scope.current === run)
         trackContentAction(action, target);
-      if (saved && scope.current === run)
-        setSnapshot((old) =>
-          old.key === run ? { ...old, [field]: value } : old,
-        );
-      if (saved && author.viewer && scope.current === run) {
-        const read = ++readEpoch.current;
-        const countRevision = commentCountRevision(viewerId, target);
-        try {
-          const confirmed = await authorClient.state(target);
-          if (scope.current === run && read === readEpoch.current) {
-            setSnapshot({ key: run, ...confirmed, known: true });
-            publishCommentCount(
-              viewerId,
-              target,
-              confirmed.commentCount,
-              countRevision,
-            );
-          }
-        } catch {
-          // The toggle is committed, but an unknown aggregate is not a guessed +1.
-          if (scope.current === run && read === readEpoch.current)
-            setSnapshot((old) =>
-              old.key === run
-                ? {
-                    ...old,
-                    [action === "favorite" ? "favoriteCount" : "likeCount"]:
-                      null,
-                  }
-                : old,
-            );
-        }
+      if (saved && scope.current === run) {
+        if (viewerId !== null)
+          await confirmReaction(viewerId, target, action, value);
+        else
+          setSnapshot((old) =>
+            old.key === run ? { ...old, [field]: value } : old,
+          );
       }
       return saved && scope.current === run;
     } catch (error) {
@@ -170,6 +224,8 @@ export const useContentActions = (
       inFlight.current = false;
       setBusy(false);
       setPendingAction(null);
+      // A read the dropped confirmation needs waited for this action.
+      if (missed.current) setRetry((n) => n + 1);
     }
   };
   const execute: ContentQuickActionEnvironment["onAction"] = (action) =>
@@ -189,15 +245,18 @@ export const useContentActions = (
     execute,
     ensureLiked,
     /** A signed-in reader whose state is confirmed and no toggle is running. */
-    canLike: author.viewer !== null && state.known && !busy && !author.checking,
+    canLike: author.viewer !== null && state.known && !busy && !suspended,
     environment: {
       onAction: execute,
+      ...(onDemand
+        ? { onIntent: readState, scope: `${key}:${suspended}` }
+        : {}),
       likedIds: state.liked ? [actionKey] : [],
       favoriteIds: state.favorite ? [actionKey] : [],
       likeCount: state.likeCount,
       favoriteCount: state.favoriteCount,
       commentCount: state.commentCount,
-      ready: state.known && !busy && !author.checking,
+      ready: state.known && !busy && !suspended,
     } satisfies ContentQuickActionEnvironment,
   };
 };
@@ -292,7 +351,7 @@ export const ContentActions = ({
   target: ContentIdentity;
   title: string;
 }) => {
-  const actions = useContentActions(target, title, true);
+  const actions = useContentActions(target, title, "detail");
   const { viewer, signInHref } = useAuthors();
   const enterAuth = useAuthEntry();
   const interactions = useDetailInteractions();

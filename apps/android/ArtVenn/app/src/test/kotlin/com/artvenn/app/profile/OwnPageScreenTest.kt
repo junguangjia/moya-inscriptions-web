@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -68,6 +69,10 @@ class OwnPageScreenTest {
     private val intents = object : UserPageIntents {
         override fun activate(tab: UserTab) {
             calls += "activate:$tab"
+        }
+
+        override suspend fun pullToRefresh(tab: UserTab) {
+            calls += "pull:$tab"
         }
 
         override fun loadMore(tab: UserTab) = Unit
@@ -132,6 +137,43 @@ class OwnPageScreenTest {
     }
 
     @Test
+    fun theDraftSlotDoesNotCountAsAWorkOnReturnOrPreventPaging() {
+        var active by mutableStateOf(true)
+        val anchors = mutableListOf<Int>()
+        val listening = object : UserPageIntents by intents {
+            override fun activate(tab: UserTab, firstVisibleIndex: Int) { anchors += firstVisibleIndex }
+            override fun loadMore(tab: UserTab) { calls += "more:$tab" }
+        }
+        val cards = (1..36).map { workCardOf(it) }
+        val works = ProfileListState(12, cards, page = 3, total = 37)
+        rule.setContent {
+            ArtVennTheme(ArtVennAppearance.LIGHT) {
+                OwnPage(
+                    owner, ProfileHeader.Loaded(authorProfile().copy(isOwner = true)), FeedLayout.SINGLE,
+                    mapOf(UserTab.WORKS to works), active, listening, PaddingValues(),
+                    onOpenContent = {}, onOpenPeople = { _, _ -> }, onOpenArticleDrafts = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(0, anchors.single())
+        val grid = rule.onNodeWithTag(PROFILE_GRID_TAG)
+        grid.performScrollToIndex(12)
+        rule.waitForIdle()
+        val card = rule.onNodeWithContentDescription("打开临《兰亭序》12")
+        val before = card.assertIsDisplayed().getUnclippedBoundsInRoot()
+        rule.runOnIdle { active = false }
+        rule.waitForIdle()
+        rule.runOnIdle { active = true }
+        rule.waitForIdle()
+        assertEquals(before, card.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertEquals(11, anchors.last())
+        grid.performScrollToIndex(36)
+        rule.waitForIdle()
+        assertEquals(listOf("more:WORKS"), calls)
+    }
+
+    @Test
     fun theStoredProfileShowsUntilTheOwnReadAnswers() {
         show()
         rule.onNodeWithText("作者").assertIsDisplayed()
@@ -169,6 +211,8 @@ class OwnPageScreenTest {
         media: OwnMediaEntries,
         coverBottomInset: Dp = 0.dp,
         works: List<ContentCard> = emptyList(),
+        layout: FeedLayout = FeedLayout.DEFAULT,
+        onWork: () -> Unit = {},
     ) {
         val loaded = ProfileListState(ProfilePageSizes.CONTENT, items = works, page = 1)
         header = ProfileHeader.Loaded(profile)
@@ -178,12 +222,12 @@ class OwnPageScreenTest {
                     OwnPage(
                         owner = owner,
                         header = header,
-                        layout = FeedLayout.DEFAULT,
+                        layout = layout,
                         lists = UserTab.entries.associateWith { if (it == UserTab.WORKS) loaded else loaded.copy(items = emptyList()) },
                         active = true,
                         intents = intents,
                         contentPadding = PaddingValues(),
-                        onOpenContent = {},
+                        onOpenContent = { onWork() },
                         onOpenPeople = { _, _ -> },
                         media = media,
                         topBar = UserPageHeader(52.dp) { overPhoto, passed, _ ->
@@ -195,6 +239,31 @@ class OwnPageScreenTest {
             }
         }
         rule.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h852dp-xhdpi")
+    fun normalCoverStopsTheAvatarBelowTheHeaderWhileTheGridPassesTheDockPadding() {
+        var opens = 0
+        showOwn(
+            mediaProfile(background = background(MEDIA_ONE)), OwnHeaderBoxes(), OwnMediaEntries(false, {}, {}),
+            coverBottomInset = artVennBottomBarClearance(24.dp),
+            works = (1..12).map { workCardOf(it) },
+            layout = FeedLayout.DOUBLE, onWork = { opens++ },
+        )
+        val page = rule.onNodeWithTag(USER_PAGE_TAG)
+        page.performTouchInput { swipeUp(startY = height * .56f, endY = height * .43f, durationMillis = 90) }
+        rule.waitForIdle()
+        val avatar = rule.onNodeWithTag(PROFILE_AVATAR_ENTRY_TAG).getUnclippedBoundsInRoot()
+        val barTop = page.getUnclippedBoundsInRoot().top
+        assertEquals(64f, (avatar.top - barTop).value, 1f)
+        val tabs = rule.onNodeWithContentDescription("用户内容分类").getUnclippedBoundsInRoot()
+        val followers = rule.onNodeWithText("粉丝 0").getUnclippedBoundsInRoot()
+        assertTrue(avatar.bottom <= followers.top && followers.bottom < tabs.top)
+        val grid = rule.onNodeWithTag(PROFILE_GRID_TAG).getUnclippedBoundsInRoot()
+        assertEquals(tabs.bottom.value, grid.top.value, 1f)
+        rule.onNodeWithContentDescription("打开临《兰亭序》1").assertIsDisplayed().performClick()
+        assertEquals(1, opens)
     }
 
     @Test
@@ -219,6 +288,11 @@ class OwnPageScreenTest {
         page.performTouchInput { swipeDown(startY = height * .36f, endY = height * .49f, durationMillis = 90) }
         rule.onNodeWithText("设置（照片上）").assertIsDisplayed()
         assertEquals(top, rule.onNodeWithText("作品").getUnclippedBoundsInRoot().top)
+        assertTrue(calls.none { it.startsWith("pull:") })
+
+        page.performTouchInput { swipeDown(startY = height * .18f, endY = height * .80f) }
+        rule.waitForIdle()
+        assertEquals(listOf("pull:WORKS"), calls.filter { it.startsWith("pull:") })
     }
 
     @Test

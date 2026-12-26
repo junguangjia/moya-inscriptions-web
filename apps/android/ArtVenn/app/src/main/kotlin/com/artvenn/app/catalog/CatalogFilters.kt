@@ -177,13 +177,14 @@ internal fun CatalogFilterPanel(
             LaunchedEffect(active) {
                 if (active) current.onVisible()
             }
-            InscriptionsContent(
+            RefreshableInscriptions(
                 state = state,
                 active = active && !model.editing,
                 contentPadding = contentPadding,
                 onOpenDetail = onOpenDetail,
                 onLoadMore = { current.list.loadMore() },
                 onRetry = { current.list.retry() },
+                onRefresh = { current.list.load(reset = true) },
                 onPosition = {},
                 kind = kind,
             )

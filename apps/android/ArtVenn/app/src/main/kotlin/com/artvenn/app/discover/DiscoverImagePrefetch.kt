@@ -5,30 +5,97 @@ import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.artvenn.app.catalog.MasonrySlot
 import com.artvenn.app.catalog.cardCoverFrame
 import com.artvenn.app.media.DISCOVER_LOOK_AHEAD_COUNT
 import com.artvenn.app.media.DiscoverImageLookAhead
 import com.artvenn.app.media.DiscoverImageLookAheadEffect
-import com.artvenn.app.media.HomeImageProgressive
 import com.artvenn.app.media.ImageMedia
 import com.artvenn.app.media.InlineImageFrame
 import com.artvenn.app.media.InlinePrefetchTarget
+import com.artvenn.app.media.LocalImagePipeline
+import com.artvenn.app.media.LocalOwnerWorkImageReader
 import com.artvenn.designsystem.ArtVennCardDefaults
 import com.artvenn.model.ContentCard
 import com.artvenn.reading.DiscoverEntry
 import com.artvenn.reading.DiscoverRow
+import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.FeedPostMedia
 import com.artvenn.reading.FeedSlides
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+@Composable
+private fun postWidthOffset(padding: PaddingValues): Int {
+    val direction = LocalLayoutDirection.current
+    return with(LocalDensity.current) {
+        ArtVennCardDefaults.PostBleed.roundToPx() * 2 -
+            padding.calculateLeftPadding(direction).roundToPx() - padding.calculateRightPadding(direction).roundToPx()
+    }
+}
+
+/** Every page uses the first slide's stage size and its own crop, just like PostImageStage. */
+internal fun discoverPostTarget(card: ContentCard, width: Int, page: Int = 0): InlinePrefetchTarget? {
+    if (width <= 0) return null
+    val images = FeedPostMedia.images(card)
+    val image = images.getOrNull(page) ?: return null
+    val media = ImageMedia(image.id, image.responsive, image.placeholderColor)
+    val first = images.first().responsive
+    val ratio = FeedSlides.stageAspect(first.width.toDouble(), first.height.toDouble())
+    val height = (width / (1.0 / ratio).toFloat()).roundToInt()
+    return InlinePrefetchTarget(media, InlineImageFrame(width, height, postFraming(image, ratio), discoverPost = true))
+}
+
+/**
+ * Start from the feed's accepted cards, before the nested rows have finished composing.
+ * Do not read a raw snapshot, advance the queue or guess the screen width.
+ */
+@Composable
+internal fun DiscoverLeadImage(
+    model: DiscoverViewModel,
+    list: LazyListState,
+    width: State<Int>,
+    padding: PaddingValues,
+) {
+    val handle = LocalImagePipeline.current ?: return
+    val offset = postWidthOffset(padding)
+    val ownerIds = LocalOwnerWorkImageReader.current?.mediaIds.orEmpty()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, list, handle, offset, ownerIds, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val registration = Any()
+            var priming = false
+            try {
+                val viewport = snapshotFlow { if (list.restsAtTop() && width.value > 0) width.value + offset else 0 }
+                combine(viewport, model.state) { pixels, state ->
+                    if (pixels == 0 || !state.restored || state.layout != FeedLayout.SINGLE || state.feed.failure != null) null
+                    else state.feed.entries.firstOrNull()?.card?.let { discoverPostTarget(it, pixels) }
+                        ?.takeUnless { it.media.id in ownerIds }
+                }.distinctUntilChanged().collect { target ->
+                    if (!priming && (target == null || !model.claimLaunchImage())) return@collect
+                    priming = target != null
+                    handle.value.setLookAhead(DiscoverImageLookAhead.LEAD, registration, listOfNotNull(target))
+                }
+            } finally {
+                if (handle.isInitialized()) handle.value.setLookAhead(DiscoverImageLookAhead.LEAD, registration, emptyList())
+            }
+        }
+    }
+}
 
 /** The leading gallery and upcoming posts are determined from measured viewport overlap. */
 internal data class DiscoverPostWindow(val primaryKey: String?, val nextCards: List<ContentCard>, val stageWidth: Int)
@@ -39,11 +106,7 @@ internal fun rememberDiscoverPostWindow(
     rows: List<DiscoverRow<DiscoverEntry>>,
     padding: PaddingValues,
 ): State<DiscoverPostWindow?> {
-    val direction = LocalLayoutDirection.current
-    val widthOffset = with(LocalDensity.current) {
-        ArtVennCardDefaults.PostBleed.roundToPx() * 2 -
-            padding.calculateLeftPadding(direction).roundToPx() - padding.calculateRightPadding(direction).roundToPx()
-    }
+    val widthOffset = postWidthOffset(padding)
     return remember(state, rows, widthOffset) {
         derivedStateOf(structuralEqualityPolicy()) {
             val layout = state.layoutInfo
@@ -51,7 +114,6 @@ internal fun rememberDiscoverPostWindow(
             if (layout.totalItemsCount != rows.size + 1 || stageWidth <= 0) return@derivedStateOf null
             var primary: LazyListItemInfo? = null
             var primaryHeight = 0
-            var last: LazyListItemInfo? = null
             for (item in layout.visibleItemsInfo) {
                 val overlap = visibleHeight(item.offset, item.size, layout.viewportStartOffset, layout.viewportEndOffset)
                 if (overlap <= 0) continue
@@ -59,38 +121,37 @@ internal fun rememberDiscoverPostWindow(
                     primary = item
                     primaryHeight = overlap
                 }
-                if (last == null || item.index > last.index) last = item
             }
-            val lastVisible = last ?: return@derivedStateOf null
-            val primaryRow = primary?.let { rows.getOrNull(it.index) } as? DiscoverRow.Card
-            val primaryKey = primaryRow?.item?.key?.takeIf { primary.key == "card:$it" }
-            val next = nextDiscoverCards(rows, lastVisible.index, lastVisible.key)
+            // A sliver of the following author header does not mean its photo is on screen.
+            val lead = primary ?: return@derivedStateOf null
+            val primaryRow = rows.getOrNull(lead.index) as? DiscoverRow.Card
+            val primaryKey = primaryRow?.item?.key?.takeIf { lead.key == "card:$it" }
+            val next = nextDiscoverCards(rows, lead.index, lead.key)
             DiscoverPostWindow(primaryKey, next.map { it.value }, stageWidth)
         }
     }
 }
 
 @Composable
-internal fun DiscoverPostLookAhead(active: Boolean, window: State<DiscoverPostWindow?>, home: HomeImageProgressive) {
+internal fun DiscoverPostLookAhead(active: Boolean, window: State<DiscoverPostWindow?>) {
     if (!active) return
     val next = window.value
     val targets = remember(next?.nextCards, next?.stageWidth) {
         if (next == null) return@remember emptyList()
-        buildList {
+        buildList<InlinePrefetchTarget> {
             for (card in next.nextCards) {
-                val image = FeedPostMedia.images(card).firstOrNull() ?: break
-                val media = ImageMedia(image.id, image.responsive, image.placeholderColor)
-                val ratio = FeedSlides.stageAspect(media.responsive.width.toDouble(), media.responsive.height.toDouble())
-                // Match the stage's AspectRatioModifier, including its Float ratio and pixel rounding.
-                val height = (next.stageWidth / (1.0 / ratio).toFloat()).roundToInt()
-                add(InlinePrefetchTarget(media, InlineImageFrame(next.stageWidth, height, postFraming(image, ratio)), homeStill = homePreviewAllowed(card)))
+                add(discoverPostTarget(card, next.stageWidth) ?: break)
+            }
+            // A vertical swipe can turn into a horizontal one before the next gallery
+            // becomes primary. Only the very next post gets this idle-time slot.
+            val cover = firstOrNull() ?: return@buildList
+            discoverPostTarget(next.nextCards.first(), next.stageWidth, page = 1)?.let {
+                add(it.copy(afterCoverId = cover.media.id))
             }
         }
     }
-    DiscoverImageLookAheadEffect(DiscoverImageLookAhead.FEED, targets, home)
+    DiscoverImageLookAheadEffect(DiscoverImageLookAhead.FEED, targets)
 }
-
-internal fun homePreviewAllowed(card: ContentCard): Boolean = card.live != true && card.gallery.orEmpty().none { it.live == true }
 
 @Composable
 internal fun DiscoverCardLookAhead(

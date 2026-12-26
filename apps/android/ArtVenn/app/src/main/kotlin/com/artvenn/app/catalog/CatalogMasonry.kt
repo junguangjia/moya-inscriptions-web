@@ -89,6 +89,8 @@ internal fun <T> CatalogMasonry(
         val heights = remember(contentWidthPx) { HashMap<String, Int>() }
         val currentItems by rememberUpdatedState(items)
         val spans = remember(items, heights, spanAtAlignedRows) {
+            // Discover is a rolling window. Release measurements for rows no longer retained.
+            if (spanAtAlignedRows && heights.isNotEmpty()) heights.keys.retainAll(items.mapTo(HashSet(), key))
             SpanOracle(items, key, wantsSpan, heights, gapPx.toDouble(), spanAtAlignedRows)
         }
         LazyVerticalStaggeredGrid(

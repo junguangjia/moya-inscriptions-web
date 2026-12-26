@@ -177,6 +177,11 @@ public object PublicApiDtoCodec {
 
     public fun decodeAuthor(body: String): AuthorProfile = decode(body, AuthorProfile.serializer())
 
+    public fun decodeAuthorBadge(body: String): AuthorBadge = decode(body, AuthorBadge.serializer())
+
+    public fun decodeAuthorWorkCards(body: String): AuthorWorkCardPage =
+        decode(body, AuthorWorkCardPage.serializer())
+
     public fun decodeAuthorWorks(body: String): WorkPage = decode(body, WorkPage.serializer())
 
     public fun decodeContentCollection(body: String): ContentCollectionPage =
@@ -431,6 +436,7 @@ public object PublicApiDtoCodec {
     }
 
 
+    public fun decodeTimelineManifest(body: String): TimelineManifest = decode(body, TimelineManifest.serializer())
     public fun decodeTimeline(body: String): Timeline = decode(body, Timeline.serializer())
     public fun decodeTimelinePostCounts(body: String): TimelinePostCounts =
         decode(body, TimelinePostCounts.serializer())

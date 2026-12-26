@@ -225,6 +225,7 @@ internal fun ProfileFrame(
                 tabsHeight = tabsHeight.toFloat(),
                 viewport = height.toFloat(),
                 footGap = metrics.footGap.toPx(),
+                density = density,
             ),
         )
         val dockedCover = metrics.photo && metrics.coverBottomInset > 0.dp
@@ -244,8 +245,10 @@ internal fun ProfileFrame(
             val offset = top.roundToInt()
             val shift = ProfileCover.photoShift(layout, top).roundToInt()
             covers.forEach { it.place(0, -shift) }
+            val identityShift = ProfileCover.identityShift(layout, top).roundToInt()
+            panels.forEach { it.place(0, panelTop - identityShift) }
+            // The dock padding below the pinned identity must not intercept grid touches.
             pagers.forEach { it.place(0, section - offset + tabsHeight) }
-            panels.forEach { it.place(0, panelTop - offset) }
             val hintEdge = if (dockedCover) minOf(height, section - offset) else section - offset
             hints.forEach { it.place((width - it.width) / 2, hintEdge - hintBottom - it.height) }
             tabPlaceables.forEach { it.place(0, section - offset) }

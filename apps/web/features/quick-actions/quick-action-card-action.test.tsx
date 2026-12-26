@@ -41,12 +41,13 @@ const send = (
   });
   return event;
 };
-const render = (likedIds: readonly string[] = []) => {
+const render = (likedIds: readonly string[] = [], ready = true) => {
   const container = document.createElement("article");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
   const onAction = vi.fn();
+  const onIntent = vi.fn();
   const onOpen = vi.fn();
   act(() =>
     root.render(
@@ -58,6 +59,8 @@ const render = (likedIds: readonly string[] = []) => {
             quickActionContentKey({ kind: "catalog", id, title: "" }),
           ),
           favoriteIds: [],
+          onIntent,
+          ready,
           onAction,
         }}
         onActivate={onOpen}
@@ -76,7 +79,7 @@ const render = (likedIds: readonly string[] = []) => {
     Object.defineProperty(event, "pointerId", { value: 1 });
     button.dispatchEvent(event);
   });
-  return { root, button, container, onAction, onOpen };
+  return { root, button, container, onAction, onOpen, onIntent };
 };
 const menu = () => document.querySelector("[data-quick-action-menu]");
 const wait = (ms = 400) => act(() => vi.advanceTimersByTime(ms));
@@ -432,4 +435,87 @@ describe("bounded QA gesture", () => {
       expect(v.onOpen).toHaveBeenCalledExactlyOnceWith(v.button);
     },
   );
+});
+
+it("prepares only after a deliberate hold and never commits an unknown reaction", () => {
+  const v = render([], false);
+  send(v.button, "pointerdown");
+  wait(250);
+  send(window, "pointerup");
+  expect(v.onIntent).not.toHaveBeenCalled();
+  send(v.button, "pointerdown");
+  wait();
+  expect(v.onIntent).toHaveBeenCalledOnce();
+  expect(
+    document
+      .querySelector('[data-quick-action="like"]')
+      ?.getAttribute("aria-disabled"),
+  ).toBe("true");
+  send(window, "pointerup", position("like"));
+  expect(v.onAction).not.toHaveBeenCalled();
+});
+
+it("opens from the keyboard, moves the choice, and commits once without opening Detail", () => {
+  const v = render();
+  send(v.button, "keydown", { key: "F10", shiftKey: true });
+  expect(v.onIntent).toHaveBeenCalledOnce();
+  expect(menu()).not.toBeNull();
+  send(v.button, "keydown", { key: "ArrowRight" });
+  send(v.button, "keydown", { key: "Enter" });
+  expect(v.onAction).toHaveBeenCalledExactlyOnceWith("favorite", {
+    kind: "catalog",
+    id: item.id,
+    title: item.title,
+  });
+  expect(v.onOpen).not.toHaveBeenCalled();
+  expect(menu()).toBeNull();
+  send(v.button, "keydown", { key: "ContextMenu" });
+  send(v.button, "keydown", { key: "Escape" });
+  expect(v.onAction).toHaveBeenCalledOnce();
+  expect(menu()).toBeNull();
+});
+
+it("speaks the keyboard choice and why Enter did nothing on an unconfirmed state", () => {
+  const announcement = () =>
+    document.querySelector("[data-quick-action-announcement]");
+  const v = render([item.id], false);
+  send(v.button, "keydown", { key: "ContextMenu" });
+  expect(announcement()?.getAttribute("role")).toBe("status");
+  expect(announcement()?.getAttribute("aria-live")).toBe("polite");
+  // The region mounts empty and is filled on the next frame, so it is read.
+  expect(announcement()?.textContent).toBe("");
+  act(() => {
+    vi.advanceTimersByTime(20);
+  });
+  expect(announcement()?.textContent).toBe("取消喜欢，暂不可用");
+  send(v.button, "keydown", { key: "ArrowRight" });
+  expect(announcement()?.textContent).toBe("收藏，暂不可用");
+  send(v.button, "keydown", { key: "Enter" });
+  expect(v.onAction).not.toHaveBeenCalled();
+  expect(menu()).not.toBeNull();
+  expect(announcement()?.textContent).toBe("内容状态尚未确认，请稍后重试");
+  send(v.button, "keydown", { key: "ArrowRight" });
+  expect(announcement()?.textContent).toBe("分享，暂不可用");
+  send(v.button, "keydown", { key: "Escape" });
+  expect(menu()).toBeNull();
+  // A pointer menu has no keyboard choice to speak.
+  send(v.button, "pointerdown");
+  wait();
+  expect(menu()).not.toBeNull();
+  expect(announcement()).toBeNull();
+});
+
+it("cancels a refused opening for both pointer and keyboard", () => {
+  const v = render();
+  v.onIntent.mockReturnValue(false);
+  send(v.button, "pointerdown");
+  wait();
+  expect(menu()).toBeNull();
+  send(window, "pointerup");
+  click(v.button);
+  send(v.button, "keydown", { key: "ContextMenu" });
+  expect(menu()).toBeNull();
+  expect(v.onIntent).toHaveBeenCalledTimes(2);
+  expect(v.onAction).not.toHaveBeenCalled();
+  expect(v.onOpen).not.toHaveBeenCalled();
 });

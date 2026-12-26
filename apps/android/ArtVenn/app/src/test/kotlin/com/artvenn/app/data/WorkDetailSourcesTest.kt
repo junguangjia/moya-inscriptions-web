@@ -1,12 +1,18 @@
 package com.artvenn.app.data
 
 import com.artvenn.app.detail.WORK_ID
+import com.artvenn.reading.ReadingFailure
 import com.artvenn.reading.ReadingRequestException
+import com.artvenn.reading.account.IdentityStatus
 import com.artvenn.reading.account.AccountProfile
 import com.artvenn.reading.account.SessionCredential
 import com.artvenn.reading.account.SessionGrant
 import com.artvenn.reading.account.SignInKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,6 +48,28 @@ class WorkDetailSourcesTest {
         assertNull(sources.known(WORK_ID))
         assertNull(sources.stored(WORK_ID))
         assertNull(KnownWorks().apply { record(owner.work) }.get(WORK_ID))
+    }
+
+    @Test
+    fun aRecheckDuringTheOwnerReadIsAnUnsettledFailureNotAMissingWork() = runBlocking {
+        signIn(READER_ID, SYNTHETIC_SESSION_VALUE)
+        val transport = graph.sessionTransportHandle.value
+        transport.checkIdentity().await()
+        backend.answer(workPath, 200, privateWork())
+        val work = backend.holdNextResponse(workPath)
+        val me = backend.holdNextResponse(ME)
+        val read = async(Dispatchers.IO) { runCatching { sources.readOwner(WORK_ID) } }
+        withTimeout(10_000) { while (backend.calls(workPath).isEmpty()) delay(5) }
+        val check = transport.checkIdentity()
+        withTimeout(10_000) { while (transport.identity.value.status != IdentityStatus.CHECKING) delay(5) }
+        work.countDown()
+        val result = read.await()
+        me.countDown()
+        check.await()
+
+        val error = result.exceptionOrNull() as? ReadingRequestException
+        assertEquals(ReadingFailure.UNAVAILABLE, error?.failure)
+        assertNull(error?.status)
     }
 
     @Test

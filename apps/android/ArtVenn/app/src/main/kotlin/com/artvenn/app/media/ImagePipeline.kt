@@ -6,31 +6,36 @@ import coil3.ImageLoader
 import coil3.Uri
 import coil3.decode.Decoder
 import coil3.fetch.Fetcher
-import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
-import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.network.HttpException
+import coil3.network.NetworkFetcher
+import coil3.network.ktor3.asNetworkClient
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.serviceLoaderEnabled
-import coil3.size.Dimension
+import coil3.size.Precision
 import coil3.size.Scale
-import coil3.size.Size
 import com.artvenn.app.graph.RenditionTag
 import com.artvenn.app.graph.RequestObservation
+import com.artvenn.model.MediaSources
+import com.artvenn.model.PublicApiOperation
+import com.artvenn.model.PublishedLivePhoto
 import com.artvenn.reading.RenditionCandidate
 import com.artvenn.reading.RenditionSelection
 import io.ktor.client.HttpClient
-import com.artvenn.model.PublishedLivePhoto
-import java.io.FileDescriptor
 import java.io.File
+import java.io.FileDescriptor
+import java.io.IOException
 import java.net.URI
-import kotlinx.coroutines.CompletableDeferred
-import okio.Path.Companion.toOkioPath
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
+import com.artvenn.app.storage.CachePressure
+import com.artvenn.app.storage.ImageDisks
+import com.artvenn.app.storage.SizedImageClient
 
 /**
- * The image pipeline of one reader identity (M27, M28, P4): one Coil [ImageLoader] on the shared
- * image Ktor client, a bounded memory cache and a bounded disk cache under
+ * The image pipeline of one reader identity (M27, M28, P4): one Coil [ImageLoader] with a bounded memory cache and a bounded disk cache under
  * `cacheDir/images/<identity>/`. Memory and disk entries are keyed by the stable cache identity
  * ([com.artvenn.reading.MediaCacheIdentity]), never by the volatile URL; every fetch uses the
  * resolved URL exactly. Decoding runs on Coil's background dispatchers. [decoders] and [fetchers]
@@ -47,40 +52,51 @@ class ImagePipeline(
     decoders: List<Decoder.Factory> = emptyList(),
     fetchers: List<Fetcher.Factory<Uri>> = emptyList(),
     private val livePhotoRemote: LivePhotoRemote? = null,
+    private val platformDisplay: Boolean = false,
     ownerWorkImageFetcher: Fetcher.Factory<OwnerWorkImage>? = null,
+    private val activeReader: () -> String = { readerIdentity },
 ) {
     private val appContext = context.applicationContext
+    internal var pressure: CachePressure? = null
 
     /** `cacheDir/images/<identity>/`, resolved on Coil's disk thread at first use. */
     val diskDirectory: File get() = imageCacheDirectory(appContext, readerIdentity)
 
+    @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
-        // No other network stack: Coil's service loader would add a fetcher with its own client.
+        // Only the explicitly configured client can fetch images.
         .serviceLoaderEnabled(false)
         .components {
             // Fetchers given here are asked before the network fetcher.
             fetchers.forEach { add(it) }
             ownerWorkImageFetcher?.let { add(it) }
-            add(KtorNetworkFetcherFactory(httpClient = httpClient, concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }))
+            add(NetworkFetcher.Factory(
+                networkClient = {
+                    val shared = httpClient().asNetworkClient()
+                    SizedImageClient(DiscoverNetworkClient(if (platformDisplay) withPublicDisplayHttp3(appContext, shared) else shared))
+                },
+                concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
+            ))
             decoders.forEach { add(it) }
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(appContext, MEMORY_CACHE_PERCENT).build() }
         .diskCache {
-            DiskCache.Builder()
-                .directory(diskDirectory.toOkioPath())
-                .maxSizeBytes(DISK_CACHE_BYTES)
-                .build()
+            ImageDisks.attach(diskDirectory, pressure, activeReader)
         }
         .build()
 
     private val discoverPrefetch = DiscoverImagePrefetchQueue { work, complete ->
-        var decoded: Image? = null
-        val capture: ((Image?) -> Unit)? = work.onDecoded?.let { { image -> decoded = image } }
-        val request = imageLoader.enqueue(inlineRequest(work.source, work.frame, onDecoded = capture))
-        request.job.invokeOnCompletion { failure ->
-            complete()
-            if (failure == null) work.onDecoded?.invoke(decoded)
-        }
+        val failed = AtomicBoolean()
+        val model = inlineRequest(work.source, work.frame).newBuilder()
+            // Only a missing image or one that cannot be decoded is final for the visible slot.
+            // After a transient failure it issues its own single request.
+            .listener(onError = { _, result ->
+                val error = result.throwable
+                failed.set(if (error is HttpException) error.response.code.let { it == 404 || it == 410 } else error !is IOException)
+            })
+            .build()
+        val request = imageLoader.enqueue(model)
+        request.job.invokeOnCompletion { cause -> complete(cause == null && failed.get()) }
         request::dispose
     }
 
@@ -101,71 +117,72 @@ class ImagePipeline(
         }
     }
 
-    /** The request a slot issues for [source]; [sizePx] bounds the decode for prefetches. */
-    fun request(source: ImageSource, sizePx: Int? = null, preview: Image? = null): ImageRequest =
-        requestBuilder(source, preview)
-            .apply { if (sizePx != null) size(Size(Dimension(sizePx), Dimension.Undefined)) }
-            .build()
+    /** The request a slot issues for [source]. */
+    fun request(source: ImageSource, preview: Image? = null, retry: Boolean = false): ImageRequest =
+        requestBuilder(source, preview).apply {
+            // An explicit retry must reach the server even if the last HTTP error was cached.
+            // Owner-only images still bypass both caches, including on retries.
+            if (retry && source.ownerRequest == null) diskCachePolicy(CachePolicy.WRITE_ONLY)
+        }.build()
 
-    internal fun inlineRequest(source: ImageSource, frame: InlineImageFrame, preview: Image? = null, onDecoded: ((Image?) -> Unit)? = null): ImageRequest =
+    internal fun inlineRequest(source: ImageSource, frame: InlineImageFrame, preview: Image? = null): ImageRequest =
         requestBuilder(source, preview)
             .size(frame.width, frame.height)
             .scale(if (frame.framing is ImageFraming.Cover) Scale.FILL else Scale.FIT)
             .apply {
-                if (onDecoded != null) listener(onSuccess = { _, result -> onDecoded(result.image) }, onError = { _, _ -> onDecoded(null) })
+                if (frame.discoverPost) {
+                    precision(Precision.INEXACT)
+                    if (canLookAhead(source, allowCleartext, backendOrigin)) {
+                        val work = DiscoverImagePrefetchQueue.Request(source, frame)
+                        extras[DiscoverTransferKey] = DiscoverTransfer(source.url) { discoverPrefetch.capacity(work, it) }
+                    }
+                }
             }
             .build()
 
     internal fun setLookAhead(lane: DiscoverImageLookAhead, registration: Any, targets: List<InlinePrefetchTarget>) {
-        updateLookAhead(lane, registration, lookAheadRequests(targets, null))
+        updateLookAhead(lane, registration, lookAheadRequests(targets))
     }
 
-    internal fun lookAheadRequests(targets: List<InlinePrefetchTarget>, homeSlow: Boolean?): List<DiscoverImagePrefetchQueue.Request> =
-        targets.take(DISCOVER_LOOK_AHEAD_COUNT).mapNotNull { (media, frame, homeStill) ->
-            if (frame.width <= 0 || frame.height <= 0) return@mapNotNull null
-            val regular = inlineSource(media, frame.demandPx(media.responsive)) ?: return@mapNotNull null
-            val preview = if (homeStill && homeSlow != null && !inlineMemoryReady(regular)) homePreviewSource(media, regular) else null
-            val source = preview?.takeIf { homeSlow == true || (hasDiskBytes(it) && !hasDiskBytes(regular)) } ?: regular
-            if (!canLookAhead(source, allowCleartext, backendOrigin)) return@mapNotNull null
-            DiscoverImagePrefetchQueue.Request(source, frame, homePreview = source != regular)
+    internal fun lookAheadRequests(targets: List<InlinePrefetchTarget>): List<DiscoverImagePrefetchQueue.Request> =
+        buildList {
+            var firstCoverId: String? = null
+            for ((media, frame, afterCoverId) in targets) {
+                if (frame.width <= 0 || frame.height <= 0) continue
+                // Owner and non-public filtering can remove the parent cover independently.
+                if (afterCoverId != null && afterCoverId != firstCoverId) continue
+                val regular = inlineSource(media, frame.demandPx(media.responsive)) ?: continue
+                if (!canLookAhead(regular, allowCleartext, backendOrigin)) continue
+                if (firstCoverId == null) firstCoverId = media.id
+                add(DiscoverImagePrefetchQueue.Request(regular, frame, afterCover = afterCoverId != null))
+            }
         }
 
     internal fun updateLookAhead(
         lane: DiscoverImageLookAhead,
         registration: Any,
         requests: List<DiscoverImagePrefetchQueue.Request>,
-        homeWindow: Boolean = false,
     ) {
-        discoverPrefetch.update(lane, registration, requests, homeWindow)
+        discoverPrefetch.update(lane, registration, requests)
     }
 
-    internal fun homePreviewSource(media: ImageMedia, regular: ImageSource): ImageSource? {
-        if (media.owner != null || !canLookAhead(regular, allowCleartext, backendOrigin)) return null
-        val candidate = homePreviewCandidate(media.responsive, regular.candidate) ?: return null
-        return ImageSources.resolve(media, candidate, readerIdentity, backendOrigin, allowCleartext)
-            ?.takeIf { canLookAhead(it, allowCleartext, backendOrigin) }
+    /** Match CommunityPersonAvatar's 48 dp list slot. Never speculate on an original or owner URL. */
+    internal suspend fun prepareInboxAvatar(media: ImageMedia) {
+        if (media.owner != null || media.responsive.renditions.isNullOrEmpty()) return
+        val demand = 48f * appContext.resources.displayMetrics.density
+        val source = inlineSource(media, demand.toDouble()) ?: return
+        val raw = source.candidate.src
+        if (MediaSources.resolve(raw, backendOrigin, allowCleartext)?.operation != PublicApiOperation.READ_PROFILE_MEDIA_RENDITION ||
+            raw.substringAfterLast('/') !in setOf("avatar-128", "avatar-512") || inlineMemoryReady(source)
+        ) return
+        val px = demand.roundToInt().coerceAtLeast(1)
+        imageLoader.execute(requestBuilder(source, null).size(px, px).scale(Scale.FILL).precision(Precision.INEXACT).build())
     }
+
+    internal fun canPrepareReading(large: Boolean): Boolean = discoverPrefetch.idle(large)
 
     internal fun inlineMemoryReady(source: ImageSource): Boolean =
         imageLoader.memoryCache?.get(MemoryCache.Key(source.cacheIdentity)) != null
-
-    private fun hasDiskBytes(source: ImageSource): Boolean =
-        imageLoader.diskCache?.openSnapshot(source.cacheIdentity)?.use { true } == true
-
-    internal fun refreshHomeLookAhead() = discoverPrefetch.refreshHomeWindows()
-
-    internal suspend fun upgradeHomeImage(source: ImageSource, frame: InlineImageFrame): Image? {
-        val completed = CompletableDeferred<Image?>()
-        val lane = DiscoverImageLookAhead.UPGRADE
-        val registration = Any()
-        val request = DiscoverImagePrefetchQueue.Request(source, frame) { completed.complete(it) }
-        try {
-            updateLookAhead(lane, registration, listOf(request))
-            return completed.await()
-        } finally {
-            updateLookAhead(lane, registration, emptyList())
-        }
-    }
 
     internal fun showInlineImage(source: ImageSource, frame: InlineImageFrame): DiscoverImagePrefetchQueue.Visible =
         discoverPrefetch.show(DiscoverImagePrefetchQueue.Request(source, frame))
@@ -201,18 +218,6 @@ class ImagePipeline(
     }
 
     /**
-     * Prefetch the card renditions of a next page: each entry is a card's cover media and its
-     * slot demand in physical pixels. Only inline renditions are requested (never `full`), at
-     * most [MAX_PREFETCH] of them; the decoded images land in the same caches the slots read.
-     */
-    fun prefetchCards(cards: List<Pair<ImageMedia, Double>>) {
-        for ((media, demandPx) in cards.take(MAX_PREFETCH)) {
-            val source = inlineSource(media, demandPx) ?: continue
-            imageLoader.enqueue(request(source, sizePx = demandPx.toInt().coerceAtLeast(1)))
-        }
-    }
-
-    /**
      * The Viewer's request for any listed candidate, zoom levels included. This is the only way
      * to request a rendition wider than the anchor (`full`), and only the Viewer calls it.
      */
@@ -237,12 +242,6 @@ class ImagePipeline(
     companion object {
         /** The memory cache: 20 % of the app's memory class (Coil's own default is 20 to 25 %). */
         const val MEMORY_CACHE_PERCENT: Double = 0.20
-
-        /** The disk cache of one identity: 128 MiB. */
-        const val DISK_CACHE_BYTES: Long = 128L * 1024 * 1024
-
-        /** Prefetch covers at most one next page of cards (the Catalog list's 24). */
-        const val MAX_PREFETCH: Int = 24
 
         fun imageCacheDirectory(context: Context, readerIdentity: String): File =
             File(context.cacheDir, "images/$readerIdentity")

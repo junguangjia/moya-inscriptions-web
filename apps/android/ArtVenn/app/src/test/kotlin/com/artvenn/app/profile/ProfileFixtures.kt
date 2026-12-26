@@ -14,7 +14,10 @@ import com.artvenn.model.ContentTarget
 import com.artvenn.model.ContentTargetType
 import com.artvenn.model.ListPrivacy
 import com.artvenn.model.UserWork
-import com.artvenn.model.WorkPage
+import com.artvenn.model.AuthorWorkCard
+import com.artvenn.model.AuthorWorkCardPage
+import com.artvenn.model.PublishingVisibility
+import com.artvenn.reading.WorkCards
 import com.artvenn.reading.FeedLayout
 import com.artvenn.reading.ReadingRequestException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -63,6 +66,19 @@ internal fun profileWork(n: Int, available: Boolean = true, title: String = "作
     available = available,
 )
 
+internal fun gridFixture(works: List<UserWork>, total: Int = works.size, page: Long = 1) = AuthorWorkCardPage(
+    works.map { work ->
+        AuthorWorkCard(
+            card = WorkCards.card(work).copy(gallery = null, mediaCount = null),
+            mediaCount = work.media.size.toLong(),
+            available = work.available,
+            ownerVersion = work.canEdit && (work.visibility == PublishingVisibility.SELF || work.publiclyVisible == false),
+            visibility = work.visibility,
+            publiclyVisible = work.publiclyVisible,
+        )
+    }, total, page, 12,
+)
+
 internal fun workCardOf(n: Int, title: String = "临《兰亭序》$n", live: Boolean = false, count: Long? = null) = ContentCard(
     target = ContentTarget(ContentTargetType.WORK, "work-" + n.toString().padStart(32, '0')),
     title = title,
@@ -105,13 +121,12 @@ internal sealed interface Scripted<out T> {
  */
 internal class FakeProfileSources(cached: AuthorProfile? = null) : ProfileSources {
     val authors = ArrayDeque<Scripted<AuthorProfile>>()
-    val works = ArrayDeque<Scripted<WorkPage>>()
+    val works = ArrayDeque<Scripted<AuthorWorkCardPage>>()
     val favorites = ArrayDeque<Scripted<ContentCollectionPage>>()
     val likes = ArrayDeque<Scripted<ContentCollectionPage>>()
     val followers = ArrayDeque<Scripted<AuthorPeoplePage>>()
     val following = ArrayDeque<Scripted<AuthorPeoplePage>>()
     val requests = CopyOnWriteArrayList<String>()
-    val recorded = CopyOnWriteArrayList<String>()
     val remembered = CopyOnWriteArrayList<String>()
     val forgotten = CopyOnWriteArrayList<String>()
     var gate: CompletableDeferred<Unit>? = null
@@ -132,7 +147,7 @@ internal class FakeProfileSources(cached: AuthorProfile? = null) : ProfileSource
 
     override suspend fun author(authorId: String): AuthorProfile = answer(authors, "author:$authorId")
 
-    override suspend fun works(authorId: String, page: Long): WorkPage = answer(works, "works:$page")
+    override suspend fun works(authorId: String, page: Long): AuthorWorkCardPage = answer(works, "works:$page")
 
     override suspend fun favorites(authorId: String, page: Long): ContentCollectionPage = answer(favorites, "favorites:$page")
 
@@ -152,10 +167,6 @@ internal class FakeProfileSources(cached: AuthorProfile? = null) : ProfileSource
     override fun forgetAuthor(authorId: String) {
         forgotten += authorId
         cache = null
-    }
-
-    override fun recordWorks(works: List<UserWork>) {
-        works.forEach { recorded += it.id }
     }
 
     override val currentFeedLayout: FeedLayout get() = layoutFlow.value

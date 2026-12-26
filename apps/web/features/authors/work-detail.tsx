@@ -37,7 +37,7 @@ import { ContentActions } from "./content-actions";
 import { UNTITLED_WORK_LABEL } from "./content-card";
 import { useProductShell } from "../product-shell/product-shell";
 import { useBrowseOnly } from "../shell/browse-only-context";
-import { avatarThumbSrc } from "../media/profile-image";
+import { useAuthorBadge } from "./author-badges";
 import { recordLocalHistory } from "./local-library";
 import {
   ownWorkAudienceNote,
@@ -47,8 +47,9 @@ import {
   useOwnWorkAudience,
 } from "./own-work-audience";
 import {
+  dropWorkSeed,
   forgetWorkSnapshot,
-  readWorkSnapshot,
+  readWorkSeed,
   recordWorkSnapshots,
   workSnapshotToken,
 } from "./work-snapshots";
@@ -102,12 +103,13 @@ export const loadWorkDetail: CatalogDetailPresentationLoader = async (
     return { state: "loaded", detail: toWorkDetailPresentation(work) };
   } catch (e) {
     // The account may not read the work (any more): what was kept for it is
-    // never shown again. A transport failure keeps it.
+    // never shown again. A transport failure keeps a complete record only.
     if (
       e instanceof AuthorRequestError &&
       (e.status === 401 || e.status === 403 || e.status === 404)
     )
       forgetWorkSnapshot(id);
+    else if (!signal?.aborted) dropWorkSeed(id);
     return {
       state:
         e instanceof AuthorRequestError && e.status === 404
@@ -118,12 +120,12 @@ export const loadWorkDetail: CatalogDetailPresentationLoader = async (
 };
 
 /**
- * The work as this account last received it, marked provisional until the
- * Detail's own read confirms it; null when nothing is known. Never reads or
- * records.
+ * The work as this account last received it (or only its Works card),
+ * marked provisional until the Detail's own read confirms or completes it;
+ * null when nothing is known. Never reads or records.
  */
 export const peekWorkDetail: CatalogDetailPresentationPeek = (id) => {
-  const work = readWorkSnapshot(id);
+  const work = readWorkSeed(id);
   return work === null
     ? null
     : { ...toWorkDetailPresentation(work), provisional: true };
@@ -533,44 +535,13 @@ const WorkAuthor = ({
 }) => {
   const author = useAuthors();
   const shell = useProductShell();
-  const scope = `${author.viewer?.id ?? "guest"}:${author.revision}:${detail.authorId}`;
-  const [avatar, setAvatar] = useState<{
-    scope: string;
-    src: string | null;
-  } | null>(null);
-  useEffect(() => {
-    if (
-      author.checking ||
-      author.sessionError ||
-      author.viewer?.id === detail.authorId
-    )
-      return;
-    const controller = new AbortController();
-    void authorClient
-      .profile(detail.authorId, controller.signal)
-      .then((profile) => {
-        if (!controller.signal.aborted)
-          setAvatar({ scope, src: avatarThumbSrc(profile.avatar) });
-      })
-      .catch(() => {
-        /* An unavailable profile uses the initial fallback. */
-      });
-    return () => controller.abort();
-  }, [
-    scope,
-    author.checking,
-    author.sessionError,
-    author.viewer?.id,
-    detail.authorId,
-  ]);
-  const src =
-    author.checking || author.sessionError
-      ? null
-      : author.viewer?.id === detail.authorId
-        ? author.avatarSrc
-        : avatar?.scope === scope
-          ? avatar.src
-          : null;
+  const self = author.viewer?.id === detail.authorId;
+  const badge = useAuthorBadge(self ? null : detail.authorId);
+  const src = author.sessionError
+    ? null
+    : self
+      ? author.avatarSrc
+      : (badge?.avatarSrc ?? null);
   const identity = (
     <>
       {/* The plain line reads as the name alone, without the initial. */}
@@ -799,7 +770,14 @@ export const DetailActions = ({
       {interactive && (
         <ContentActions
           target={target}
-          title={detail.title === "" ? UNTITLED_WORK_LABEL : detail.title}
+          // An author's current title may not belong to the public revision.
+          title={
+            detail.canEdit
+              ? "作品"
+              : detail.title === ""
+                ? UNTITLED_WORK_LABEL
+                : detail.title
+          }
         />
       )}{" "}
     </div>

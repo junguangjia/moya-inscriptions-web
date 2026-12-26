@@ -50,6 +50,12 @@ internal fun AccountSwitcherPage(account: AccountSettingsState, intents: Account
         if (page.unavailable && !page.loading) {
             SettingsRetry(stringResource(R.string.accounts_unavailable), intents::retryAccounts)
         } else {
+            // A saved public label has no account actions until the full listing has returned.
+            page.checkingName?.let { name ->
+                SettingsGroup(stringResource(R.string.accounts_current)) {
+                    RowsCard { RowLabel(name, Modifier.padding(ArtVennDesign.spacing.getValue(4))) }
+                }
+            }
             SettingsStatus(stringResource(R.string.accounts_loading))
         }
         return
