@@ -631,15 +631,20 @@ export struct BlockNoteReaderView {
                 .fontColor(this.palette.inkSecond)
                 .width('100%')
               if (cite.url !== null) {
-                Text('查看外部出处 ↗')
-                  .fontSize(12)
-                  .fontColor(this.palette.seal)
-                  .onClick(() => {
-                    if (cite.url !== null) {
-                      ArtVennHaptics.trigger('selection_tick');
-                      this.onOpenUrl(cite.url);
-                    }
-                  })
+                Row({ space: 4 }) {
+                  Text('查看外部出处')
+                    .fontSize(12)
+                    .fontColor(this.palette.seal)
+                  SymbolGlyph($r('sys.symbol.arrow_up_right'))
+                    .fontSize(12)
+                    .fontColor([this.palette.seal])
+                }
+                .onClick(() => {
+                  if (cite.url !== null) {
+                    ArtVennHaptics.trigger('selection_tick');
+                    this.onOpenUrl(cite.url);
+                  }
+                })
               }
             }
             .width('100%')

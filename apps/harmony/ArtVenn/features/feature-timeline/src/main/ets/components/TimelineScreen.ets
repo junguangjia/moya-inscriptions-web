@@ -45,6 +45,7 @@ export struct TimelineScreen {
   @Param isDark: boolean = false;
   @Param highContrast: boolean = false;
   @Param reduceMotion: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
   @Param onOpenWork: (workId: string, titleHint: string) => void = () => {};
@@ -198,7 +199,8 @@ export struct TimelineScreen {
                   mediaId: row.entry.id,
                   title: row.entry.title,
                   subtitle: timelineEraInfo(row.era).name,
-                  isDark: this.isDark
+                  isDark: this.isDark,
+                  allowQaShowcase: this.qaShowcaseEnabled
                 })
               }
               .width('100%')
@@ -627,6 +629,7 @@ export struct TimelineScreen {
         TimelineCardDeck({
           store: this.store,
           isDark: this.isDark,
+          qaShowcaseEnabled: this.qaShowcaseEnabled,
           resolveMediaUrl: this.resolveMediaUrl,
           onOpenCatalog: this.onOpenCatalog,
           onOpenWork: this.onOpenWork,

@@ -68,6 +68,7 @@ export struct WorkPageScreen {
   @Param isSignedIn: boolean = false;
   @Param isDark: boolean = false;
   @Param highContrast: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param isHalfFolded: boolean = false;
   @Param reduceMotion: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
@@ -474,7 +475,8 @@ export struct WorkPageScreen {
                     mediaId: media.id,
                     title: media.alt.length > 0 ? media.alt : (this.store.detail?.title ?? this.store.titleHint),
                     subtitle: this.resolvePlateSubtitle(),
-                    isDark: this.isDark
+                    isDark: this.isDark,
+                    allowQaShowcase: this.qaShowcaseEnabled
                   })
                 }
                 .width('92%')

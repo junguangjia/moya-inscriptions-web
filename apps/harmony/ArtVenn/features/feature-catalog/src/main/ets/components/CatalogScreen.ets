@@ -65,6 +65,7 @@ export struct CatalogScreen {
   @Param isDark: boolean = false;
   @Param highContrast: boolean = false;
   @Param reduceMotion: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param viewportWidthVp: number = 390;
   @Param initialScrollIndex: number = 0;
   @Param onScrollIndexChanged: (index: number) => void = () => {};
@@ -446,7 +447,8 @@ export struct CatalogScreen {
             mediaId: cell.item.representativeMedia?.id ?? '',
             title: cell.item.title,
             subtitle: cell.item.periodLabel ?? '',
-            isDark: this.isDark
+            isDark: this.isDark,
+            allowQaShowcase: this.qaShowcaseEnabled
           })
             .width(cell.widthVp)
             .height(cell.heightVp)
@@ -508,7 +510,8 @@ export struct CatalogScreen {
                   mediaId: item.representativeMedia?.id ?? '',
                   title: item.title,
                   subtitle: item.periodLabel ?? '',
-                  isDark: this.isDark
+                  isDark: this.isDark,
+                  allowQaShowcase: this.qaShowcaseEnabled
                 })
                   .width('100%')
                   .height(176)

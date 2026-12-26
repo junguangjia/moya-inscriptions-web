@@ -1044,18 +1044,20 @@ export struct ArticleEditorScreen {
                   }
 
                   if (!this.mediaPickForCover) {
-                    Text(this.isGalleryItemSelected(item.id) ? '✓' : '+')
-                      .fontSize(11)
-                      .fontColor(this.isGalleryItemSelected(item.id) ? this.palette.onSeal : this.palette.ink)
-                      .width(20)
-                      .height(20)
-                      .textAlign(TextAlign.Center)
-                      .borderRadius(10)
-                      .backgroundColor(this.isGalleryItemSelected(item.id) ? this.palette.seal : this.palette.paper)
-                      .margin(3)
-                      .onClick(() => {
-                        this.toggleGallerySelection(item.id);
-                      })
+                    Row() {
+                      SymbolGlyph(this.isGalleryItemSelected(item.id) ? $r('sys.symbol.checkmark') : $r('sys.symbol.plus'))
+                        .fontSize(11)
+                        .fontColor([this.isGalleryItemSelected(item.id) ? this.palette.onSeal : this.palette.ink])
+                    }
+                    .width(20)
+                    .height(20)
+                    .justifyContent(FlexAlign.Center)
+                    .borderRadius(10)
+                    .backgroundColor(this.isGalleryItemSelected(item.id) ? this.palette.seal : this.palette.paper)
+                    .margin(3)
+                    .onClick(() => {
+                      this.toggleGallerySelection(item.id);
+                    })
                   }
                 }
                 .onClick(() => {
@@ -1266,9 +1268,21 @@ export struct ArticleEditorScreen {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
 
-              Text(draft.id === this.store.articleId ? '当前' : '打开 →')
-                .fontSize(12)
-                .fontColor(draft.id === this.store.articleId ? this.palette.seal : this.palette.inkSecond)
+              if (draft.id === this.store.articleId) {
+                Text('当前')
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.seal)
+              } else {
+                Row({ space: 2 }) {
+                  Text('打开')
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecond)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(12)
+                    .fontColor([this.palette.inkSecond])
+                }
+              }
             }
             .width('100%')
             .padding({ top: 10, bottom: 10 })

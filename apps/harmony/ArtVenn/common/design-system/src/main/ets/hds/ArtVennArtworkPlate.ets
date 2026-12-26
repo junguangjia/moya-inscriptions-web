@@ -5,14 +5,43 @@ import {
 } from '../tokens/GeneratedHarmonyTokens';
 import { ArtVennFontRegistry } from '../typography/ArtVennFontRegistry';
 
+export type ArtworkPlateStyle = 'rubbing_cliff' | 'scroll_ink' | 'rubbing_obsidian' | 'no_media';
+
 /**
- * Museum-grade procedural artwork plate rendered via `LengthMetricsUnit.PX` Canvas
- * for Debug QA synthetic samples (`qa-synthetic-*`) and graceful no-media states.
- * - `shimen` / `caocuan`: authentic Han cliff & obsidian stone rubbing texture with
- *   vertical classical text and vermilion collector seals.
- * - `lanting`: antique Tang-traced silk/Xuan-paper scroll with vertical columns,
- *   silk mounting borders, and imperial `神龍` vermilion seal.
- * - Generic empty record: quiet Xuan-paper placeholder with seal-framed title.
+ * Resolves the procedural plate style strictly behind Debug QA showcase mode AND
+ * exact synthetic `qa-synthetic-` / `qa-m-` IDs. In Release builds (`allowQaShowcase = false`)
+ * or for any real Catalog/Timeline record lacking media, ALWAYS returns `'no_media'` so
+ * fabricated demonstration rubbings/scrolls can never appear on a real record.
+ */
+export function resolveArtworkPlateStyle(
+  allowQaShowcase: boolean,
+  itemId: string,
+  mediaId: string
+): ArtworkPlateStyle {
+  if (!allowQaShowcase) {
+    return 'no_media';
+  }
+  const hasQaPrefix = itemId.startsWith('qa-synthetic-') || mediaId.startsWith('qa-m-');
+  if (!hasQaPrefix) {
+    return 'no_media';
+  }
+  if (itemId === 'qa-synthetic-shimen' || mediaId.startsWith('qa-m-shimen-')) {
+    return 'rubbing_cliff';
+  }
+  if (itemId === 'qa-synthetic-lanting' || mediaId.startsWith('qa-m-lanting-')) {
+    return 'scroll_ink';
+  }
+  if (itemId === 'qa-synthetic-caocuan' || mediaId.startsWith('qa-m-cao-')) {
+    return 'rubbing_obsidian';
+  }
+  return 'no_media';
+}
+
+/**
+ * Museum-grade procedural artwork plate rendered via `LengthMetricsUnit.PX` Canvas:
+ * - Strictly behind `allowQaShowcase` (Debug QA only) + exact `qa-synthetic-` / `qa-m-` IDs:
+ *   authentic Han cliff/obsidian stone rubbings and antique Tang silk/Xuan-paper scrolls.
+ * - Release builds and all real records missing media: quiet Xuan-paper `暂无公开图像` plate.
  */
 @ComponentV2
 export struct ArtVennArtworkPlate {
@@ -21,6 +50,7 @@ export struct ArtVennArtworkPlate {
   @Param title: string = '';
   @Param subtitle: string = '';
   @Param isDark: boolean = false;
+  @Param allowQaShowcase: boolean = false;
 
   private readonly settings: RenderingContextSettings = new RenderingContextSettings(true);
   private readonly ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings, LengthMetricsUnit.PX);
@@ -30,17 +60,13 @@ export struct ArtVennArtworkPlate {
     return resolveHarmonyPalette(this.isDark);
   }
 
-  private plateStyle(): 'rubbing_cliff' | 'scroll_ink' | 'rubbing_obsidian' | 'no_media' {
-    if (this.itemId.includes('shimen') || this.mediaId.includes('shimen')) {
-      return 'rubbing_cliff';
-    }
-    if (this.itemId.includes('lanting') || this.mediaId.includes('lanting')) {
-      return 'scroll_ink';
-    }
-    if (this.itemId.includes('caocuan') || this.mediaId.includes('cao')) {
-      return 'rubbing_obsidian';
-    }
-    return 'no_media';
+  @Monitor('itemId', 'mediaId', 'title', 'subtitle', 'isDark', 'allowQaShowcase')
+  onPlateInputsChanged(): void {
+    this.drawPlate();
+  }
+
+  private plateStyle(): ArtworkPlateStyle {
+    return resolveArtworkPlateStyle(this.allowQaShowcase, this.itemId, this.mediaId);
   }
 
   private drawPlate(): void {
@@ -256,7 +282,7 @@ export struct ArtVennArtworkPlate {
 
     c.fillStyle = this.isDark ? '#8E867B' : '#7B7368';
     c.font = `${Math.round(Math.min(w, h) * 0.045)}px sans-serif`;
-    c.fillText(this.subtitle.length > 0 ? this.subtitle : '诚实无图展陈态', w * 0.5, h * 0.58);
+    c.fillText(this.subtitle.length > 0 ? this.subtitle : '暂无公开图像', w * 0.5, h * 0.58);
   }
 
   private drawSealStamp(x: number, y: number, size: number, text: string): void {

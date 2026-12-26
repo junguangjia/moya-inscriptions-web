@@ -35,6 +35,7 @@ export const TIMELINE_DECK_FAN_DEGREES: number = 9;
 export struct TimelineCardDeck {
   @Param @Require store: TimelineStore;
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
   @Param onOpenWork: (workId: string, titleHint: string) => void = () => {};
@@ -166,7 +167,8 @@ export struct TimelineCardDeck {
                 mediaId: entry.id,
                 title: entry.fullTitle,
                 subtitle: timelineEraInfo(timelineEraOf(entry.chapter, entry.polity)).name,
-                isDark: this.isDark
+                isDark: this.isDark,
+                allowQaShowcase: this.qaShowcaseEnabled
               })
             }
             .width('100%')

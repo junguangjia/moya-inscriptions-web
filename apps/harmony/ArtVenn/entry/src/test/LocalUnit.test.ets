@@ -564,5 +564,35 @@ export default function localUnitTest() {
       PerfTraceMeter.end(PerfTraceMeter.HP1_COLD_START, tid);
       expect(tid >= 100).assertTrue();
     });
+
+    it('preserves_deep_linked_article_history_and_reconciles_non_tail_removals', 0, () => {
+      const mock = new InMemoryMockTransport();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mock,
+        new MemoryCredentialVault()
+      );
+      const artId = 'article-0123456789abcdef0123456789abcdef';
+      shell.handleDeepLink(`artvenn://articles/${artId}`);
+      expect(shell.activeTab).assertEqual('news');
+      expect(shell.newsStore.articleReaderOpen).assertTrue();
+      expect(shell.navHistory.depth()).assertEqual(1);
+      expect(shell.navHistory.peek()?.kind).assertEqual('article_reader');
+      expect(shell.navHistory.peek()?.targetId).assertEqual(artId);
+
+      // Simulate nested stack: WorkPage(A) -> AuthorProfile(U) -> WorkPage(B), then removeKind('work_page')
+      shell.navHistory.clear();
+      const revBefore = shell.navHistory.revision;
+      shell.navHistory.push({ kind: 'work_page', targetId: 'work-a', openerTab: 'discover', openerFocusKey: 'work-a' });
+      shell.navHistory.push({ kind: 'author_profile', targetId: 'user-u', openerTab: 'discover', openerFocusKey: 'user-u' });
+      shell.navHistory.push({ kind: 'work_page', targetId: 'work-b', openerTab: 'discover', openerFocusKey: 'work-b' });
+      expect(shell.navHistory.depth()).assertEqual(3);
+      shell.navHistory.removeKind('work_page');
+      expect(shell.navHistory.depth()).assertEqual(1);
+      expect(shell.navHistory.peek()?.kind).assertEqual('author_profile');
+      expect(shell.navHistory.peek()?.targetId).assertEqual('user-u');
+      expect(shell.navHistory.revision > revBefore).assertTrue();
+    });
   });
 }

@@ -86,5 +86,7 @@ export {
 } from './src/main/ets/hds/HdsHarmonyPrimitives';
 
 export {
+  ArtworkPlateStyle,
+  resolveArtworkPlateStyle,
   ArtVennArtworkPlate
 } from './src/main/ets/hds/ArtVennArtworkPlate';

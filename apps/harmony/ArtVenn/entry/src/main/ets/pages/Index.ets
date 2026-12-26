@@ -207,6 +207,11 @@ struct Index {
   }
 
   @Computed
+  get isDebugQaShowcase(): boolean {
+    return this.shell.isDebugBuild && this.shell.qaScenario !== 'live_backend';
+  }
+
+  @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
   }
@@ -245,23 +250,23 @@ struct Index {
       }
       return;
     }
-    if (target.length > currentSize) {
-      for (let i = currentSize; i < target.length; i++) {
-        this.navPathStack.pushPathByName(target[i].kind, target[i].targetId, animated);
+    const allNames: string[] = this.navPathStack.getAllPathName();
+    let commonLen = 0;
+    const limit = Math.min(allNames.length, target.length);
+    while (commonLen < limit) {
+      const existingParam: Object | undefined = this.navPathStack.getParamByIndex(commonLen) as Object | undefined;
+      const existingTargetId: string = typeof existingParam === 'string' ? existingParam : '';
+      if (allNames[commonLen] !== target[commonLen].kind || existingTargetId !== target[commonLen].targetId) {
+        break;
       }
-      return;
+      commonLen++;
     }
-    if (target.length < currentSize) {
-      for (let i = currentSize; i > target.length; i--) {
-        this.navPathStack.pop(animated);
-      }
-      return;
+    const popsNeeded = allNames.length - commonLen;
+    for (let i = 0; i < popsNeeded; i++) {
+      this.navPathStack.pop(animated && i === popsNeeded - 1);
     }
-    // Same length: check if top entry changed
-    const top = target[target.length - 1];
-    const allNames = this.navPathStack.getAllPathName();
-    if (allNames.length === 0 || allNames[allNames.length - 1] !== top.kind) {
-      this.navPathStack.replacePathByName(top.kind, top.targetId, animated);
+    for (let i = commonLen; i < target.length; i++) {
+      this.navPathStack.pushPathByName(target[i].kind, target[i].targetId, animated && i === target.length - 1);
     }
   }
 
@@ -299,8 +304,12 @@ struct Index {
       }
     }
     // Let HdsNavDestination execute the native HarmonyOS interactive pop transition while syncing AppShellState!
+    const beforeRev = this.shell.navHistory.revision;
     this.suppressNextStackSync = true;
     this.shell.popTopSurface();
+    if (this.shell.navHistory.revision === beforeRev) {
+      this.suppressNextStackSync = false;
+    }
     return false;
   }
 
@@ -448,6 +457,9 @@ struct Index {
     if (index < 0 || index >= PRIMARY_TABS.length) {
       return;
     }
+    if (PRIMARY_TABS[index].id === this.shell.activeTab) {
+      return;
+    }
     const next = this.tabBounceCounters.slice();
     next[index] = next[index] + 1;
     this.tabBounceCounters = next;
@@ -465,10 +477,7 @@ struct Index {
         itemId: `side_${tab.id}`,
         label: tab.label,
         symbol: new SymbolGlyphModifier(selected ? tab.activeSymbol : tab.symbol)
-          .fontColor([selected ? this.palette.seal : this.palette.inkSecond]),
-        action: () => {
-          this.selectTabByIndex(idx);
-        }
+          .fontColor([selected ? this.palette.seal : this.palette.inkSecond])
       }));
     }
     return items;
@@ -654,6 +663,7 @@ struct Index {
       isDark: this.isDark,
       highContrast: this.shell.highContrast,
       reduceMotion: this.shell.reduceMotion,
+      qaShowcaseEnabled: this.isDebugQaShowcase,
       resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
       onOpenCatalog: (catalogId: string, titleHint: string) => {
         this.shell.openCatalogWorkPage(catalogId, titleHint);
@@ -910,6 +920,7 @@ struct Index {
       isDark: this.isDark,
       highContrast: this.shell.highContrast,
       reduceMotion: this.shell.reduceMotion,
+      qaShowcaseEnabled: this.isDebugQaShowcase,
       stageWidthVp: Math.min(
         HARMONY_SPACING.readingContainerMaxVp,
         Math.max(280, this.contentPaneWidthVp - HARMONY_SPACING.sideMarginVp * 2)
@@ -954,6 +965,7 @@ struct Index {
       isDark: this.isDark,
       highContrast: this.shell.highContrast,
       reduceMotion: this.shell.reduceMotion,
+      qaShowcaseEnabled: this.isDebugQaShowcase,
       viewportWidthVp: this.contentPaneWidthVp,
       initialScrollIndex: this.shell.readTabScrollIndex('catalog'),
       onScrollIndexChanged: (idx: number) => {
@@ -1883,6 +1895,7 @@ struct Index {
           isSignedIn: this.shell.isSignedIn(),
           isDark: this.isDark,
           highContrast: this.shell.highContrast,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
           isHalfFolded: this.shell.isHalfFolded(),
           reduceMotion: this.shell.reduceMotion,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),

@@ -51,6 +51,7 @@ export struct DiscoverScreen {
   @Param isDark: boolean = false;
   @Param highContrast: boolean = false;
   @Param reduceMotion: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param stageWidthVp: number = 358;
   @Param initialScrollIndex: number = 0;
   @Param onScrollIndexChanged: (index: number) => void = () => {};
@@ -140,7 +141,8 @@ export struct DiscoverScreen {
           mediaId: media.id,
           title: item.title,
           subtitle: media.alt,
-          isDark: this.isDark
+          isDark: this.isDark,
+          allowQaShowcase: this.qaShowcaseEnabled
         })
           .width('100%')
           .height(heightVp)
@@ -311,8 +313,9 @@ export struct DiscoverScreen {
         ArtVennArtworkPlate({
           itemId: item.target.id,
           title: item.title,
-          subtitle: '暂无展陈图像',
-          isDark: this.isDark
+          subtitle: '暂无公开图像',
+          isDark: this.isDark,
+          allowQaShowcase: this.qaShowcaseEnabled
         })
           .width('100%')
           .height(176)
@@ -585,8 +588,9 @@ export struct DiscoverScreen {
               ArtVennArtworkPlate({
                 itemId: item.target.id,
                 title: item.title,
-                subtitle: '无图',
-                isDark: this.isDark
+                subtitle: '暂无公开图像',
+                isDark: this.isDark,
+                allowQaShowcase: this.qaShowcaseEnabled
               })
                 .width('100%')
                 .height(140)
@@ -667,7 +671,7 @@ export struct DiscoverScreen {
           HdsEmptyStateView({
             symbol: $r('sys.symbol.exclamationmark_circle'),
             headline: '暂时无法载入发现内容',
-            body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '请检查本地开发后端连接，或在设置中开启 QA 样例体验。',
+            body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '暂时无法载入发现内容，请检查网络后重试。',
             primaryActionLabel: '重试',
             secondaryActionLabel: '打开设置',
             isDark: this.isDark,
