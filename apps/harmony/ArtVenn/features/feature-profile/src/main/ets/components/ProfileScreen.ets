@@ -1,10 +1,21 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
+  ArtVennWoodenPlaque,
   HARMONY_RADII,
   HARMONY_SPACING,
+  HDS_CARD_RADIUS_VP,
+  HDS_FLOATING_TAB_CLEARANCE_VP,
   HarmonyPalette,
-  resolveHarmonyPalette
+  HdsCircularIconButton,
+  HdsEmptyStateView,
+  HdsSegmentOption,
+  HdsStretchingTabStrip,
+  formatProvinceStageBadge,
+  formatQuietFeedDate,
+  resolveHarmonyPalette,
+  resolveHdsSpringCurve
 } from '@artvenn/design-system';
 import {
   AuthorProfile,
@@ -15,18 +26,37 @@ import {
 import { ProfileShelfTab, ProfileStore } from '../state/ProfileStore';
 
 /**
- * Pure Two-Screen Profile (HD2 / HM08):
- * - Page 0: Full-screen cover photo with ONE compact identity group at lower-left
- *   (NO frosted card, NO oversized display name).
- * - Page 1: Shelves (`作品 · 收藏 · 喜欢`) with 3 vp seal-red indicator.
- *   Pulling down from the top of a shelf brings the whole page back to Page 0.
+ * Pure HarmonyOS 6 HDS Two-Screen Profile fused with iOS v0.3 core ArtVenn interaction design:
+ * - Visitor profile opens on Page 0 (Full-Screen Cover Photo, `stageProgress = 0.0`);
+ *   Own `我` tab opens on Page 1 (Artwork Shelves, `stageProgress = 1.0`) with Page 0 pre-mounted
+ *   behind it at 30% vertical parallax so pulling down at shelf top reveals the cover instantaneously!
+ * - Page 0: Full-bleed cover photo + top/bottom legibility shades (NO frosted card, NO giant centered name) +
+ *   lower-left `16vp`-aligned compact identity group (`72vp` Avatar, `22fp` Name, `ArtVennWoodenPlaque`,
+ *   `@handle · IP 属地`, 2-line tappable Bio -> `关于某某` sheet, monospaced `关注/粉丝`, `编辑主页` menu
+ *   or `私信` + seal-red `关注`, and bottom `⌃` chevron cue).
+ * - Page 1: Cross-faded top profile bar (`22vp` Avatar + `Name ▾` menu + `消息` badge + `设置` + `+`) +
+ *   `HdsStretchingTabStrip` (`作品 · 收藏 · 喜欢`) + **2-Column `3:4` Full-Bleed `WorkTile` Artwork Grid**
+ *   (4-column on wide `>= 720vp`, plus `草稿箱` tile on own `作品` shelf — NEVER tiny 54vp list rows!).
+ * - True 1:1 Two-Stage Vertical Pull-Down Physics: `onScrollFrameBegin` hands off downward pull (`offset < 0`)
+ *   the instant the shelf scroll reaches `yOffset <= 0.5`, dragging the entire `ShelvesPage` 1:1 with the
+ *   finger over the 30%-parallax cover photo and snapping with a zero-bounce spring.
  */
 @ComponentV2
 export struct ProfileScreen {
   @Param @Require store: ProfileStore;
   @Param isDark: boolean = false;
+  @Param reduceMotion: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
+  @Param viewportWidthVp: number = 390;
+  @Param unreadMessageCount: number = 0;
+  @Param draftCount: number = 0;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenSettings: () => void = () => {};
+  @Param onOpenMessages: (() => void) | undefined = undefined;
+  @Param onOpenComposer: (() => void) | undefined = undefined;
+  @Param onOpenArticleEditor: (() => void) | undefined = undefined;
+  @Param onOpenAccountSwitcher: (() => void) | undefined = undefined;
+  @Param onOpenDirectMessageToAuthor: ((author: AuthorProfile) => void) | undefined = undefined;
   @Param onOpenAvatarEditor: () => void = () => {};
   @Param onOpenCoverEditor: () => void = () => {};
   @Param onOpenWork: (workId: string, titleHint: string) => void = () => {};
@@ -34,11 +64,57 @@ export struct ProfileScreen {
   @Param onOpenAuthor: (authorId: string) => void = () => {};
   @Param onBack: (() => void) | undefined = undefined;
 
-  private readonly pageSwiper: SwiperController = new SwiperController();
+  @Local private modalSheetPresented: boolean = false;
+  @Local private aboutSheetOpen: boolean = false;
+  @Local private stageProgress: number = 1.0;
+  @Local private containerHeightVp: number = 820;
+  @Local private isDraggingStage: boolean = false;
+  private dragStartProgress: number = 0;
+  private readonly shelfScroller: Scroller = new Scroller();
+
+  @Computed
+  get activeProfileSheetKind(): string {
+    if (this.aboutSheetOpen) {
+      return 'about';
+    }
+    if (this.store.editSheetOpen) {
+      return 'edit';
+    }
+    if (this.store.relationshipMode !== 'none') {
+      return 'rel_' + this.store.relationshipMode;
+    }
+    return '';
+  }
+
+  @Monitor('activeProfileSheetKind')
+  onActiveProfileSheetKindChanged(): void {
+    this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
+  }
+
+  aboutToAppear(): void {
+    // Visitor profile (`onBack !== undefined`) starts on Page 0 (Full-Screen Photo);
+    // Own `我` tab (`onBack === undefined`) starts on Page 1 (Shelves) with Page 0 ready above!
+    this.stageProgress = this.onBack !== undefined ? 0.0 : 1.0;
+    this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
+  }
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get gridColumnsTemplate(): string {
+    return this.viewportWidthVp >= 720 ? '1fr 1fr 1fr 1fr' : '1fr 1fr';
+  }
+
+  private snapToStage(target: number): void {
+    const clamped = target >= 0.5 ? 1.0 : 0.0;
+    if (Math.abs(this.stageProgress - clamped) > 0.01) {
+      ArtVennHaptics.trigger('selection_tick');
+    }
+    this.isDraggingStage = false;
+    this.stageProgress = clamped;
   }
 
   private coverImageUrl(profile: AuthorProfile): string {
@@ -48,6 +124,13 @@ export struct ProfileScreen {
     return this.resolveMediaUrl(profile.background.src);
   }
 
+  private hasDarkCoverBackdrop(profile: AuthorProfile): boolean {
+    if (this.coverImageUrl(profile).length > 0) {
+      return true;
+    }
+    return this.qaShowcaseEnabled && profile.background !== undefined && profile.background.id.startsWith('qa-m-');
+  }
+
   private avatarImageUrl(profile: AuthorProfile): string {
     if (profile.avatar === undefined) {
       return '';
@@ -55,304 +138,859 @@ export struct ProfileScreen {
     return this.resolveMediaUrl(profile.avatar.src);
   }
 
+  private shelfTabs(profile: AuthorProfile): ReadonlyArray<HdsSegmentOption> {
+    return [
+      {
+        id: 'works',
+        label: `作品 ${profile.totals.works}`,
+        symbol: $r('sys.symbol.paintbrush_pointed')
+      },
+      {
+        id: 'favorites',
+        label: profile.totals.favorites !== undefined ? `收藏 ${profile.totals.favorites}` : '收藏',
+        symbol: $r('sys.symbol.star')
+      },
+      {
+        id: 'likes',
+        label: profile.totals.likes !== undefined ? `喜欢 ${profile.totals.likes}` : '喜欢',
+        symbol: $r('sys.symbol.heart')
+      }
+    ];
+  }
+
   @Builder
-  ShelfTabPill(tab: ProfileShelfTab, label: string, count: number | undefined) {
-    Column({ space: 5 }) {
-      Text(count !== undefined ? `${label} ${count}` : label)
-        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(17)
-        .fontColor(this.store.activeShelf === tab ? this.palette.seal : this.palette.inkSecond)
-      Row()
-        .width(this.store.activeShelf === tab ? 22 : 0)
-        .height(HARMONY_SPACING.tabIndicatorWidthVp)
-        .borderRadius(2)
-        .backgroundColor(this.palette.seal)
-        .animation({ duration: 250, curve: Curve.FastOutSlowIn })
+  AvatarCircleView(profile: AuthorProfile, sizeVp: number, fontFp: number, tappableEdit: boolean) {
+    if (this.avatarImageUrl(profile).length > 0) {
+      Image(this.avatarImageUrl(profile))
+        .width(sizeVp)
+        .height(sizeVp)
+        .borderRadius(sizeVp / 2)
+        .objectFit(ImageFit.Cover)
+        .onClick(() => {
+          if (tappableEdit && profile.isOwner) {
+            this.onOpenAvatarEditor();
+          } else if (tappableEdit) {
+            this.aboutSheetOpen = true;
+          }
+        })
+    } else if (this.qaShowcaseEnabled && profile.avatar !== undefined && profile.avatar.id.startsWith('qa-m-')) {
+      Stack() {
+        ArtVennArtworkPlate({
+          allowQaShowcase: true,
+          itemId: 'qa-synthetic-work-avatar',
+          mediaId: profile.avatar.id,
+          title: profile.displayName,
+          isDark: this.isDark
+        })
+      }
+      .width(sizeVp)
+      .height(sizeVp)
+      .borderRadius(sizeVp / 2)
+      .clip(true)
+      .border({ width: 1.2, color: this.palette.seal })
+      .onClick(() => {
+        if (tappableEdit && profile.isOwner) {
+          this.onOpenAvatarEditor();
+        } else if (tappableEdit) {
+          this.aboutSheetOpen = true;
+        }
+      })
+    } else {
+      Column() {
+        Text(profile.displayName.slice(0, 1))
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(fontFp)
+          .fontColor(this.palette.ink)
+      }
+      .width(sizeVp)
+      .height(sizeVp)
+      .borderRadius(sizeVp / 2)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.palette.raised)
+      .border({ width: 0.8, color: this.palette.borderRule })
+      .onClick(() => {
+        if (tappableEdit && profile.isOwner) {
+          this.onOpenAvatarEditor();
+        } else if (tappableEdit) {
+          this.aboutSheetOpen = true;
+        }
+      })
     }
-    .onClick(() => {
-      ArtVennHaptics.trigger('selection_tick');
-      this.store.selectShelf(tab);
-    })
   }
 
   @Builder
   CoverPage(profile: AuthorProfile) {
     Stack({ alignContent: Alignment.BottomStart }) {
-      // Full-bleed cover ground (zero frosted card overlays!)
+      // Full-viewport cover photo or museum calligraphy plate
       if (this.coverImageUrl(profile).length > 0) {
         Image(this.coverImageUrl(profile))
           .width('100%')
           .height('100%')
           .objectFit(ImageFit.Cover)
+          .onClick(() => {
+            this.snapToStage(1.0);
+          })
+      } else if (this.hasDarkCoverBackdrop(profile) && profile.background !== undefined) {
+        ArtVennArtworkPlate({
+          itemId: profile.id,
+          mediaId: profile.background.id,
+          title: profile.studioName ?? profile.displayName,
+          subtitle: '',
+          isDark: this.isDark,
+          allowQaShowcase: this.qaShowcaseEnabled
+        })
+          .width('100%')
+          .height('100%')
+          .onClick(() => {
+            this.snapToStage(1.0);
+          })
       } else {
         Column()
           .width('100%')
           .height('100%')
           .linearGradient({
             direction: GradientDirection.Bottom,
-            colors: this.isDark
-              ? [[this.palette.mat, 0.0], [this.palette.paper, 1.0]]
-              : [[this.palette.mat, 0.0], [this.palette.paper, 1.0]]
+            colors: [[this.palette.mat, 0.0], [this.palette.paper, 1.0]]
+          })
+          .onClick(() => {
+            this.snapToStage(1.0);
           })
       }
 
-      // Subtle bottom ink-veil gradient ONLY for text legibility when cover exists
-      if (this.coverImageUrl(profile).length > 0) {
+      // Top & bottom legibility shades (`PhotoShade`: NO frosted glass card, NO oversized centered name!)
+      if (this.hasDarkCoverBackdrop(profile)) {
         Column()
           .width('100%')
-          .height('46%')
+          .height(116)
           .linearGradient({
             direction: GradientDirection.Bottom,
-            colors: [['#00000000', 0.0], ['#B31B1A17', 1.0]]
+            colors: [['#941A1917', 0.0], ['#001A1917', 1.0]]
           })
+          .position({ x: 0, y: 0 })
+          .hitTestBehavior(HitTestMode.None)
+
+        Column()
+          .width('100%')
+          .height('52%')
+          .linearGradient({
+            direction: GradientDirection.Bottom,
+            colors: [['#001A1917', 0.0], ['#6E1A1917', 0.42], ['#D61A1917', 1.0]]
+          })
+          .hitTestBehavior(HitTestMode.None)
       }
 
-      // Top corner quiet action pills
-      Row() {
+      // Top corner actions over cover
+      Row({ space: 10 }) {
         if (this.onBack !== undefined) {
-          Text('←')
-            .fontSize(20)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.ink)
-            .width(44)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.chevron_left'),
+            label: '返回',
+            isDark: this.isDark,
+            onDarkMedia: this.hasDarkCoverBackdrop(profile),
+            onTap: () => {
               if (this.onBack !== undefined) {
                 this.onBack();
               }
-            })
+            }
+          })
         }
         Blank()
         if (profile.isOwner) {
-          Row({ space: 10 }) {
-            Text('封面')
-              .fontSize(13)
-              .fontColor(this.palette.ink)
-              .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-              .borderRadius(HARMONY_RADII.capsuleVp)
-              .backgroundColor(this.palette.raised)
-              .opacity(0.9)
-              .onClick(() => {
-                ArtVennHaptics.trigger('selection_tick');
-                this.onOpenCoverEditor();
+          if (this.onOpenMessages !== undefined) {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              HdsCircularIconButton({
+                symbol: $r('sys.symbol.bell'),
+                label: '消息中心',
+                isDark: this.isDark,
+                onDarkMedia: this.hasDarkCoverBackdrop(profile),
+                onTap: () => {
+                  if (this.onOpenMessages !== undefined) {
+                    this.onOpenMessages();
+                  }
+                }
               })
-
-            Text('设置')
-              .fontSize(13)
-              .fontColor(this.palette.ink)
-              .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-              .borderRadius(HARMONY_RADII.capsuleVp)
-              .backgroundColor(this.palette.raised)
-              .opacity(0.9)
-              .onClick(() => {
-                ArtVennHaptics.trigger('selection_tick');
-                this.onOpenSettings();
-              })
+              if (this.unreadMessageCount > 0) {
+                Row()
+                  .width(9)
+                  .height(9)
+                  .borderRadius(4.5)
+                  .backgroundColor(this.palette.seal)
+                  .margin({ top: 3, right: 3 })
+              }
+            }
           }
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.gearshape'),
+            label: '设置',
+            isDark: this.isDark,
+            onDarkMedia: this.hasDarkCoverBackdrop(profile),
+            onTap: () => {
+              this.onOpenSettings();
+            }
+          })
+        } else {
+          Row() {
+            HdsCircularIconButton({
+              symbol: $r('sys.symbol.ellipsis_circle'),
+              label: '更多操作',
+              isDark: this.isDark,
+              onDarkMedia: this.hasDarkCoverBackdrop(profile),
+              onTap: () => {}
+            })
+          }
+          .bindMenu([
+            {
+              value: '关于此作者',
+              action: () => {
+                this.aboutSheetOpen = true;
+              }
+            },
+            {
+              value: '屏蔽此账户',
+              action: () => {
+                this.store.setBlockState(profile.id, true);
+              }
+            }
+          ])
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 14 })
+      .padding({ left: 16, right: 16, top: 48 })
       .position({ x: 0, y: 0 })
 
-      // ONE compact identity group at lower-left (HD2: no frosted card, no oversized name)
-      Column({ space: 10 }) {
-        Row({ space: 12 }) {
-          if (this.avatarImageUrl(profile).length > 0) {
-            Image(this.avatarImageUrl(profile))
-              .width(56)
-              .height(56)
-              .borderRadius(28)
-              .objectFit(ImageFit.Cover)
-              .onClick(() => {
-                if (profile.isOwner) {
-                  this.onOpenAvatarEditor();
-                }
-              })
-          } else {
-            Column() {
-              Text(profile.displayName.slice(0, 1))
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(22)
-                .fontColor(this.palette.ink)
-            }
-            .width(56)
-            .height(56)
-            .borderRadius(28)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(this.palette.raised)
-            .border({ width: 0.7, color: this.palette.borderRule })
-            .onClick(() => {
-              if (profile.isOwner) {
-                this.onOpenAvatarEditor();
-              }
-            })
-          }
+      // Lower-Left Compact Identity Group (`PersonGroup`: single 16vp left axis, 72vp Avatar + WoodenPlaque)
+      Column({ space: 12 }) {
+        Column({ space: 10 }) {
+          Row({ space: 14 }) {
+            this.AvatarCircleView(profile, 72, 26, true)
 
-          Column({ space: 3 }) {
-            Row({ space: 8 }) {
-              Text(profile.displayName)
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(20)
-                .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.ink)
-              if (profile.studioName !== undefined && profile.studioName.length > 0) {
-                Text(profile.studioName)
+            Column({ space: 5 }) {
+              Row({ space: 8 }) {
+                Text(profile.displayName)
                   .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(11)
-                  .fontColor(this.palette.seal)
-                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                  .borderRadius(HARMONY_RADII.sealStampVp)
-                  .backgroundColor(this.palette.paper)
-                  .border({ width: 0.6, color: this.palette.seal })
+                  .fontSize(22)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+
+                if (profile.studioName !== undefined && profile.studioName.length > 0) {
+                  ArtVennWoodenPlaque({
+                    studioName: profile.studioName,
+                    isDark: this.isDark,
+                    vertical: false,
+                    fontSizeFp: 11
+                  })
+                }
               }
+
+              Text(
+                `@${profile.handle}${profile.ipLocation !== undefined && profile.ipLocation.length > 0 ? ' · IP 属地：' + profile.ipLocation : ''}`
+              )
+                .fontSize(12)
+                .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
             }
-            Text(
-              `@${profile.handle}${profile.ipLocation !== undefined && profile.ipLocation.length > 0 ? ' · ' + profile.ipLocation : ''}`
-            )
-              .fontSize(12)
-              .fontColor(this.coverImageUrl(profile).length > 0 ? '#DED7CA' : this.palette.inkThird)
+            .alignItems(HorizontalAlign.Start)
           }
-          .alignItems(HorizontalAlign.Start)
-        }
 
-        if (profile.bio.length > 0) {
-          Text(profile.bio)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(14)
-            .lineHeight(22)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#EAE4D8' : this.palette.inkSecond)
-            .maxLines(3)
-        }
-
-        // Compact relationship metrics & single primary action
-        Row({ space: 14 }) {
-          Text(`作品 ${profile.totals.works}`)
-            .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
-          Text(`关注 ${profile.totals.following ?? '仅自己可见'}`)
-            .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
-            .onClick(() => {
-              this.store.openRelationshipList('following');
-            })
-          Text(`粉丝 ${profile.totals.followers ?? '仅自己可见'}`)
-            .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
-            .onClick(() => {
-              this.store.openRelationshipList('followers');
-            })
-        }
-
-        Row({ space: 10 }) {
-          if (profile.isOwner) {
-            Button('编辑资料')
-              .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.raised)
-              .fontColor(this.palette.ink)
-              .fontSize(13)
-              .height(36)
-              .onClick(() => {
-                this.store.editSheetOpen = true;
-              })
-
-            Button('更换头像')
-              .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.raised)
-              .fontColor(this.palette.inkSecond)
-              .fontSize(13)
-              .height(36)
-              .onClick(() => {
-                this.onOpenAvatarEditor();
-              })
-          } else {
-            Button(profile.following ? '已关注' : '关注')
-              .type(ButtonType.Capsule)
-              .backgroundColor(profile.following ? this.palette.slot : this.palette.seal)
-              .fontColor(profile.following ? this.palette.ink : this.palette.onSeal)
-              .fontSize(13)
-              .height(36)
-              .onClick(() => {
-                ArtVennHaptics.trigger('toggle_on');
-                this.store.toggleFollow();
-              })
-
-            Button('屏蔽')
-              .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.slot)
-              .fontColor(this.palette.inkThird)
-              .fontSize(12)
-              .height(36)
-              .onClick(() => {
-                this.store.setBlockState(profile.id, true);
-              })
+          if (profile.bio.length > 0) {
+            Text(profile.bio)
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(14.5)
+              .lineHeight(22)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.inkSecond)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
+        }
+        .alignItems(HorizontalAlign.Start)
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.aboutSheetOpen = true;
+        })
+
+        // Counts & Actions Row
+        Row({ space: 18 }) {
+          Row({ space: 4 }) {
+            Text(`${profile.totals.following ?? '—'}`)
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+            Text('关注')
+              .fontSize(12)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
+          }
+          .onClick(() => {
+            this.store.openRelationshipList('following');
+          })
+
+          Row({ space: 4 }) {
+            Text(`${profile.totals.followers ?? '—'}`)
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+            Text('粉丝')
+              .fontSize(12)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
+          }
+          .onClick(() => {
+            this.store.openRelationshipList('followers');
+          })
 
           Blank()
 
-          Text('书架 ↓')
-            .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#DED7CA' : this.palette.inkThird)
-            .padding({ left: 8, right: 8, top: 8, bottom: 8 })
-            .onClick(() => {
-              this.pageSwiper.changeIndex(1, true);
-            })
+          if (profile.isOwner) {
+            Button('编辑主页')
+              .type(ButtonType.Capsule)
+              .height(38)
+              .fontSize(13)
+              .backgroundColor(this.hasDarkCoverBackdrop(profile) ? '#591A1917' : this.palette.raised)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+              .border({
+                width: 0.7,
+                color: this.hasDarkCoverBackdrop(profile) ? '#66F4F0E6' : this.palette.borderRule
+              })
+              .bindMenu([
+                {
+                  value: '编辑资料（昵称 / 斋号 / 简介）',
+                  action: () => {
+                    this.store.editSheetOpen = true;
+                  }
+                },
+                {
+                  value: '更换头像',
+                  action: () => {
+                    this.onOpenAvatarEditor();
+                  }
+                },
+                {
+                  value: '更换主页照片',
+                  action: () => {
+                    this.onOpenCoverEditor();
+                  }
+                }
+              ])
+          } else {
+            Row({ space: 8 }) {
+              if (this.onOpenDirectMessageToAuthor !== undefined) {
+                Button('私信')
+                  .type(ButtonType.Capsule)
+                  .height(38)
+                  .fontSize(13)
+                  .backgroundColor(this.hasDarkCoverBackdrop(profile) ? '#591A1917' : this.palette.raised)
+                  .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+                  .border({
+                    width: 0.7,
+                    color: this.hasDarkCoverBackdrop(profile) ? '#66F4F0E6' : this.palette.borderRule
+                  })
+                  .onClick(() => {
+                    if (this.onOpenDirectMessageToAuthor !== undefined) {
+                      this.onOpenDirectMessageToAuthor(profile);
+                    }
+                  })
+              }
+
+              Button(profile.following ? '已关注' : '关注')
+                .type(ButtonType.Capsule)
+                .height(38)
+                .fontSize(13)
+                .backgroundColor(
+                  profile.following
+                    ? (this.hasDarkCoverBackdrop(profile) ? '#591A1917' : this.palette.slot)
+                    : this.palette.seal
+                )
+                .fontColor(
+                  profile.following
+                    ? (this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+                    : this.palette.onSeal
+                )
+                .onClick(() => {
+                  ArtVennHaptics.trigger('toggle_on');
+                  this.store.toggleFollow();
+                })
+            }
+          }
         }
         .width('100%')
 
-        if (this.store.errorMessage.length > 0) {
-          Text(this.store.errorMessage)
-            .fontSize(12)
-            .fontColor(this.palette.seal)
-            .width('100%')
-        } else if (this.store.statusMessage.length > 0) {
-          Text(this.store.statusMessage)
-            .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
-            .width('100%')
+        // Bottom `⌃` upward cue to raise Artwork Shelves
+        Row() {
+          SymbolGlyph($r('sys.symbol.chevron_up'))
+            .fontSize(20)
+            .fontColor([this.hasDarkCoverBackdrop(profile) ? '#BFF4F0E6' : this.palette.inkThird])
         }
+        .width('100%')
+        .height(34)
+        .justifyContent(FlexAlign.Center)
+        .onClick(() => {
+          this.snapToStage(1.0);
+        })
       }
       .width('100%')
+      .constraintSize({ maxWidth: 520 })
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 26 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        bottom: this.onBack !== undefined ? 20 : HDS_FLOATING_TAB_CLEARANCE_VP - 14
+      })
     }
     .width('100%')
     .height('100%')
+    .gesture(
+      PanGesture({ direction: PanDirection.Vertical, distance: 6 })
+        .onActionStart(() => {
+          this.isDraggingStage = true;
+          this.dragStartProgress = this.stageProgress;
+        })
+        .onActionUpdate((event: GestureEvent) => {
+          if (event.offsetY < 0) {
+            const delta = (-event.offsetY) / Math.max(320, this.containerHeightVp);
+            this.stageProgress = Math.max(0, Math.min(1, this.dragStartProgress + delta));
+          }
+        })
+        .onActionEnd((event: GestureEvent) => {
+          if (event.offsetY < -52 || event.velocityY < -360) {
+            this.snapToStage(1.0);
+          } else {
+            this.snapToStage(this.stageProgress >= 0.45 ? 1.0 : 0.0);
+          }
+        })
+    )
+  }
+
+  @Builder
+  PublishedWorkTileCard(work: PublishedWorkItem) {
+    // 3:4 Full-Bleed `ShelfCard` (`Corner.tile = 16vp`, `Color.raised`, light-mode warm shadow)
+    Column({ space: 0 }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        if (work.coverSrc !== undefined && this.resolveMediaUrl(work.coverSrc).length > 0) {
+          Image(this.resolveMediaUrl(work.coverSrc))
+            .width('100%')
+            .aspectRatio(0.75)
+            .objectFit(ImageFit.Cover)
+            .backgroundColor(this.palette.slot)
+        } else {
+          ArtVennArtworkPlate({
+            itemId: work.id,
+            mediaId: work.coverMediaId ?? '',
+            title: work.title.length > 0 ? work.title : '无题作品',
+            subtitle: work.text.slice(0, 14),
+            isDark: this.isDark,
+            allowQaShowcase: this.qaShowcaseEnabled
+          })
+            .width('100%')
+            .aspectRatio(0.75)
+        }
+
+        if (work.visibility === 'self') {
+          Row({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.lock_fill'))
+              .fontSize(10)
+              .fontColor(['#F4F0E6'])
+            Text('私密')
+              .fontSize(10)
+              .fontColor('#F4F0E6')
+          }
+          .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+          .borderRadius(10)
+          .backgroundColor('#A81A1917')
+          .margin({ top: 8, right: 8 })
+        }
+      }
+      .width('100%')
+      .clip(true)
+
+      Column({ space: 4 }) {
+        Text(work.title.length > 0 ? work.title : '无题作品')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(16)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        Text(formatQuietFeedDate(work.firstPublishedAt ?? ''))
+          .fontSize(11.5)
+          .fontColor(this.palette.inkSecond)
+          .maxLines(1)
+          .width('100%')
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 9, bottom: 12 })
+    }
+    .width('100%')
+    .borderRadius(16)
+    .clip(true)
+    .backgroundColor(this.palette.raised)
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      this.onOpenWork(work.id, work.title);
+    })
+  }
+
+  @Builder
+  DiscoverItemTileCard(item: DiscoverItem) {
+    // 3:4 Full-Bleed `ShelfCard` for `收藏` and `喜欢` shelves
+    Column({ space: 0 }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        if (item.media !== undefined && this.resolveMediaUrl(item.media.src).length > 0) {
+          Image(this.resolveMediaUrl(item.media.src))
+            .width('100%')
+            .aspectRatio(0.75)
+            .objectFit(ImageFit.Cover)
+            .backgroundColor(this.palette.slot)
+        } else {
+          ArtVennArtworkPlate({
+            itemId: item.target.id,
+            mediaId: item.media?.id ?? '',
+            title: item.title,
+            subtitle: item.periodLabel ?? '',
+            isDark: this.isDark,
+            allowQaShowcase: this.qaShowcaseEnabled
+          })
+            .width('100%')
+            .aspectRatio(0.75)
+        }
+
+        if (item.target.type === 'catalog' && formatProvinceStageBadge(item.province).length > 0) {
+          Text(formatProvinceStageBadge(item.province))
+            .fontSize(10.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#F4F0E6')
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(10)
+            .backgroundColor('#A81A1917')
+            .margin({ top: 8, right: 8 })
+        }
+      }
+      .width('100%')
+      .clip(true)
+
+      Column({ space: 4 }) {
+        Text(item.title)
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(16)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        Text(
+          item.target.type === 'work'
+            ? (item.contributors.length > 0 ? item.contributors[0].name : '书友')
+            : ([item.periodLabel ?? '', item.scriptStyle ?? ''].filter((s: string) => s.length > 0).join(' · '))
+        )
+          .fontSize(11.5)
+          .fontColor(this.palette.inkSecond)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 9, bottom: 12 })
+    }
+    .width('100%')
+    .borderRadius(16)
+    .clip(true)
+    .backgroundColor(this.palette.raised)
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      if (item.target.type === 'catalog') {
+        this.onOpenCatalog(item.target.id, item.title);
+      } else {
+        this.onOpenWork(item.target.id, item.title);
+      }
+    })
+  }
+
+  @Builder
+  DraftBoxTileCard() {
+    Column({ space: 0 }) {
+      Column({ space: 10 }) {
+        SymbolGlyph($r('sys.symbol.doc_text'))
+          .fontSize(30)
+          .fontColor([this.palette.seal])
+        Text('草稿箱')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(19)
+          .fontColor(this.palette.ink)
+        Text(`${this.draftCount} 件待续草稿`)
+          .fontSize(12)
+          .fontColor(this.palette.inkThird)
+      }
+      .width('100%')
+      .aspectRatio(0.75)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.palette.grouped)
+
+      Column({ space: 4 }) {
+        Text('本地与云端草稿')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(16)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+        Text('轻点继续创作')
+          .fontSize(11.5)
+          .fontColor(this.palette.seal)
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 9, bottom: 12 })
+    }
+    .width('100%')
+    .borderRadius(16)
+    .clip(true)
+    .backgroundColor(this.palette.raised)
+    .border({ width: 0.6, color: this.palette.borderRule })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+    .onClick(() => {
+      if (this.onOpenComposer !== undefined) {
+        ArtVennHaptics.trigger('selection_tick');
+        this.onOpenComposer();
+      }
+    })
+  }
+
+  @Builder
+  ShelvesTopBarAndTabs(profile: AuthorProfile) {
+    Column({ space: 6 }) {
+      // Pull-down hint bar + Cross-faded Profile Header (`22vp` Avatar + `Name ▾` menu + `消息` + `设置` + `+`)
+      Column() {
+        Row()
+          .width(34)
+          .height(4)
+          .borderRadius(2)
+          .backgroundColor(this.palette.borderRule)
+      }
+      .width('100%')
+      .padding({ top: 6, bottom: 2 })
+      .alignItems(HorizontalAlign.Center)
+      .onClick(() => {
+        this.snapToStage(0.0);
+      })
+
+      Row({ space: 8 }) {
+        if (this.onBack !== undefined) {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.chevron_left'),
+            label: '返回',
+            isDark: this.isDark,
+            buttonSizeVp: 36,
+            iconSizeFp: 18,
+            onTap: () => {
+              if (this.onBack !== undefined) {
+                this.onBack();
+              }
+            }
+          })
+        }
+
+        Row({ space: 8 }) {
+          this.AvatarCircleView(profile, 24, 12, false)
+          Text(profile.displayName)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(18)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(12)
+            .fontColor([this.palette.inkSecond])
+        }
+        .padding({ left: 6, right: 10, top: 6, bottom: 6 })
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .bindMenu(
+          profile.isOwner
+            ? [
+                {
+                  value: '查看主页封面照片',
+                  action: () => {
+                    this.snapToStage(0.0);
+                  }
+                },
+                {
+                  value: '切换账户 / 账户与安全',
+                  action: () => {
+                    if (this.onOpenAccountSwitcher !== undefined) {
+                      this.onOpenAccountSwitcher();
+                    } else {
+                      this.onOpenSettings();
+                    }
+                  }
+                },
+                {
+                  value: '编辑个人资料',
+                  action: () => {
+                    this.store.editSheetOpen = true;
+                  }
+                },
+                {
+                  value: '更换头像',
+                  action: () => {
+                    this.onOpenAvatarEditor();
+                  }
+                },
+                {
+                  value: '更换主页照片',
+                  action: () => {
+                    this.onOpenCoverEditor();
+                  }
+                }
+              ]
+            : [
+                {
+                  value: '查看主页封面照片',
+                  action: () => {
+                    this.snapToStage(0.0);
+                  }
+                },
+                {
+                  value: '关于此作者',
+                  action: () => {
+                    this.aboutSheetOpen = true;
+                  }
+                }
+              ]
+        )
+
+        Blank()
+
+        if (profile.isOwner) {
+          if (this.onOpenMessages !== undefined) {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              HdsCircularIconButton({
+                symbol: $r('sys.symbol.bell'),
+                label: '消息中心',
+                isDark: this.isDark,
+                buttonSizeVp: 38,
+                iconSizeFp: 18,
+                onTap: () => {
+                  if (this.onOpenMessages !== undefined) {
+                    this.onOpenMessages();
+                  }
+                }
+              })
+              if (this.unreadMessageCount > 0) {
+                Row()
+                  .width(8)
+                  .height(8)
+                  .borderRadius(4)
+                  .backgroundColor(this.palette.seal)
+                  .margin({ top: 3, right: 3 })
+              }
+            }
+          }
+
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.gearshape'),
+            label: '设置',
+            isDark: this.isDark,
+            buttonSizeVp: 38,
+            iconSizeFp: 18,
+            onTap: () => {
+              this.onOpenSettings();
+            }
+          })
+
+          if (this.onOpenComposer !== undefined) {
+            Row() {
+              HdsCircularIconButton({
+                symbol: $r('sys.symbol.plus'),
+                label: '发布创作',
+                isDark: this.isDark,
+                prominent: true,
+                buttonSizeVp: 38,
+                iconSizeFp: 18,
+                onTap: () => {}
+              })
+            }
+            .bindMenu([
+              {
+                value: '发布书法 / 碑拓作品',
+                action: () => {
+                  if (this.onOpenComposer !== undefined) {
+                    this.onOpenComposer();
+                  }
+                }
+              },
+              {
+                value: '撰写专题 / 研究长文',
+                action: () => {
+                  if (this.onOpenArticleEditor !== undefined) {
+                    this.onOpenArticleEditor();
+                  }
+                }
+              }
+            ])
+          }
+        }
+      }
+      .width('100%')
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
+
+      // Stretching seal-red inline shelf tabs (`作品 · 收藏 · 喜欢`)
+      Row() {
+        HdsStretchingTabStrip({
+          options: this.shelfTabs(profile),
+          selectedId: this.store.activeShelf,
+          isDark: this.isDark,
+          reduceMotion: this.reduceMotion,
+          itemWidthVp: 102,
+          onSelect: (id: string) => {
+            this.store.selectShelf(id as ProfileShelfTab);
+            this.shelfScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+          }
+        })
+      }
+      .width('100%')
+      .padding({ left: HARMONY_SPACING.sideMarginVp - 6, right: HARMONY_SPACING.sideMarginVp })
+      .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+    }
+    .width('100%')
+    .padding({ top: 42 })
+    .backgroundColor(this.palette.paper)
+    .gesture(
+      PanGesture({ direction: PanDirection.Vertical, distance: 6 })
+        .onActionStart(() => {
+          this.isDraggingStage = true;
+          this.dragStartProgress = this.stageProgress;
+        })
+        .onActionUpdate((event: GestureEvent) => {
+          if (event.offsetY > 0) {
+            const delta = event.offsetY / Math.max(320, this.containerHeightVp);
+            this.stageProgress = Math.max(0, Math.min(1, this.dragStartProgress - delta));
+          }
+        })
+        .onActionEnd((event: GestureEvent) => {
+          if (event.offsetY > 56 || event.velocityY > 360) {
+            this.snapToStage(0.0);
+          } else {
+            this.snapToStage(this.stageProgress >= 0.82 ? 1.0 : 0.0);
+          }
+        })
+    )
   }
 
   @Builder
   ShelvesPage(profile: AuthorProfile) {
     Column() {
-      Row() {
-        Row({ space: 20 }) {
-          this.ShelfTabPill('works', '作品', profile.totals.works)
-          this.ShelfTabPill('favorites', '收藏', profile.totals.favorites)
-          this.ShelfTabPill('likes', '喜欢', profile.totals.likes)
-        }
-        .layoutWeight(1)
-
-        Text('封面 ↑')
-          .fontSize(12)
-          .fontColor(this.palette.inkThird)
-          .padding({ left: 8, right: 4, top: 6, bottom: 6 })
-          .onClick(() => {
-            this.pageSwiper.changeIndex(0, true);
-          })
-      }
-      .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 12 })
+      this.ShelvesTopBarAndTabs(profile)
 
       if (this.store.errorMessage.length > 0) {
         Text(this.store.errorMessage)
           .fontSize(12)
           .fontColor(this.palette.seal)
           .width('100%')
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 8 })
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 6 })
       } else if (this.store.statusMessage.length > 0) {
         Text(this.store.statusMessage)
           .fontSize(12)
           .fontColor(this.palette.inkSecond)
           .width('100%')
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 8 })
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 6 })
       }
 
       if (this.store.shelfLoading) {
@@ -364,89 +1002,201 @@ export struct ProfileScreen {
         .justifyContent(FlexAlign.Center)
       } else if (this.store.shelfNotice.length > 0) {
         Column() {
-          Text(this.store.shelfNotice).fontSize(14).fontColor(this.palette.inkThird)
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.lock'),
+            headline: this.store.shelfNotice,
+            isDark: this.isDark
+          })
         }
+        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
-      } else if (this.store.activeShelf === 'works') {
-        if (this.store.works.length === 0) {
-          Column() {
-            Text('暂无公开作品').fontFamily(ArtVennFontRegistry.resolveFamily('editorial')).fontSize(16).fontColor(this.palette.inkThird)
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-        } else {
-          List({ space: 18 }) {
-            ForEach(this.store.works, (work: PublishedWorkItem) => {
-              ListItem() {
-                Column({ space: 6 }) {
-                  Text(work.title.length > 0 ? work.title : '无题作品')
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(18)
-                    .fontColor(this.palette.ink)
-                  if (work.text.length > 0) {
-                    Text(work.text)
-                      .fontSize(14)
-                      .fontColor(this.palette.inkSecond)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                }
-                .width('100%')
-                .alignItems(HorizontalAlign.Start)
-                .padding({ top: 10, bottom: 10 })
-                .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
-                .onClick(() => {
-                  this.onOpenWork(work.id, work.title);
-                })
+        .gesture(
+          PanGesture({ direction: PanDirection.Down, distance: 8 })
+            .onActionUpdate((e: GestureEvent) => {
+              if (e.offsetY > 0) {
+                this.isDraggingStage = true;
+                this.stageProgress = Math.max(0, 1 - e.offsetY / Math.max(320, this.containerHeightVp));
               }
-            }, (work: PublishedWorkItem) => `pw_${work.id}`)
-          }
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 32 })
-          .width('100%')
-          .layoutWeight(1)
+            })
+            .onActionEnd((e: GestureEvent) => {
+              this.snapToStage(e.offsetY > 56 ? 0.0 : 1.0);
+            })
+        )
+      } else if (
+        this.store.activeShelf === 'works' &&
+        this.store.works.length === 0 &&
+        !(profile.isOwner && this.draftCount > 0)
+      ) {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.paintbrush_pointed'),
+            headline: '暂无公开作品',
+            body: '发布的书法与碑帖临习将以 3:4 画册陈列于此。下拉可回到主页封面。',
+            isDark: this.isDark
+          })
         }
-      } else {
-        List({ space: 16 }) {
-          ForEach(
-            this.store.activeShelf === 'favorites' ? this.store.favorites : this.store.likes,
-            (item: DiscoverItem, idx: number) => {
-              ListItem() {
-                Row() {
-                  Column({ space: 4 }) {
-                    Text(item.title)
-                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                      .fontSize(17)
-                      .fontColor(this.palette.ink)
-                    if (item.periodLabel !== undefined) {
-                      Text(item.periodLabel).fontSize(12).fontColor(this.palette.inkThird)
-                    }
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1)
-                  Text('展阅 →').fontSize(12).fontColor(this.palette.seal)
-                }
-                .width('100%')
-                .padding({ top: 10, bottom: 10 })
-                .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
-                .onClick(() => {
-                  if (item.target.type === 'catalog') {
-                    this.onOpenCatalog(item.target.id, item.title);
-                  } else {
-                    this.onOpenWork(item.target.id, item.title);
-                  }
-                })
-              }
-            },
-            (item: DiscoverItem, idx: number) => `ps_${this.store.activeShelf}_${item.target.id}_${idx}`
-          )
-        }
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 32 })
+        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .width('100%')
         .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .gesture(
+          PanGesture({ direction: PanDirection.Down, distance: 8 })
+            .onActionUpdate((e: GestureEvent) => {
+              if (e.offsetY > 0) {
+                this.isDraggingStage = true;
+                this.stageProgress = Math.max(0, 1 - e.offsetY / Math.max(320, this.containerHeightVp));
+              }
+            })
+            .onActionEnd((e: GestureEvent) => {
+              this.snapToStage(e.offsetY > 56 ? 0.0 : 1.0);
+            })
+        )
+      } else if (
+        this.store.activeShelf !== 'works' &&
+        (this.store.activeShelf === 'favorites' ? this.store.favorites : this.store.likes).length === 0
+      ) {
+        Column() {
+          HdsEmptyStateView({
+            symbol: this.store.activeShelf === 'favorites' ? $r('sys.symbol.star') : $r('sys.symbol.heart'),
+            headline: this.store.activeShelf === 'favorites' ? '暂无收藏作品' : '暂无喜欢作品',
+            body: '浏览碑帖或书友佳作时点按星标与红心即可收入书架。下拉可回到主页封面。',
+            isDark: this.isDark
+          })
+        }
+        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .gesture(
+          PanGesture({ direction: PanDirection.Down, distance: 8 })
+            .onActionUpdate((e: GestureEvent) => {
+              if (e.offsetY > 0) {
+                this.isDraggingStage = true;
+                this.stageProgress = Math.max(0, 1 - e.offsetY / Math.max(320, this.containerHeightVp));
+              }
+            })
+            .onActionEnd((e: GestureEvent) => {
+              this.snapToStage(e.offsetY > 56 ? 0.0 : 1.0);
+            })
+        )
+      } else {
+        // 2-Column `3:4` Full-Bleed Artwork Grid with 1:1 Two-Stage Pull-Down Handoff at Top!
+        WaterFlow({ scroller: this.shelfScroller }) {
+          if (this.store.activeShelf === 'works') {
+            if (profile.isOwner && this.draftCount > 0) {
+              FlowItem() {
+                this.DraftBoxTileCard()
+              }
+            }
+            ForEach(this.store.works, (work: PublishedWorkItem) => {
+              FlowItem() {
+                this.PublishedWorkTileCard(work)
+              }
+            }, (work: PublishedWorkItem) => `pw_tile_${work.id}_${work.visibility}`)
+          } else {
+            ForEach(
+              this.store.activeShelf === 'favorites' ? this.store.favorites : this.store.likes,
+              (item: DiscoverItem, idx: number) => {
+                FlowItem() {
+                  this.DiscoverItemTileCard(item)
+                }
+              },
+              (item: DiscoverItem, idx: number) => `ps_tile_${this.store.activeShelf}_${item.target.id}_${idx}`
+            )
+          }
+        }
+        .columnsTemplate(this.gridColumnsTemplate)
+        .columnsGap(12)
+        .rowsGap(12)
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          top: 12,
+          bottom: HDS_FLOATING_TAB_CLEARANCE_VP + 16
+        })
+        .scrollBar(BarState.Off)
+        .width('100%')
+        .layoutWeight(1)
+        .onScrollFrameBegin((offset: number, _state: ScrollState) => {
+          const curY = this.shelfScroller.currentOffset()?.yOffset ?? 0;
+          // At top of shelf (`curY <= 0.5`) AND pulling downward (`offset < 0`), OR mid-stage pull:
+          // consume scroll and drive 1:1 vertical drag of `ShelvesPage` down to `CoverPage`!
+          if ((curY <= 0.5 && offset < 0) || this.stageProgress < 0.998) {
+            this.isDraggingStage = true;
+            const h = Math.max(320, this.containerHeightVp);
+            const nextProg = Math.max(0, Math.min(1, this.stageProgress + offset / h));
+            this.stageProgress = nextProg;
+            return { offsetRemain: 0 };
+          }
+          return { offsetRemain: offset };
+        })
+        .onTouch((event: TouchEvent) => {
+          if (
+            (event.type === TouchType.Up || event.type === TouchType.Cancel) &&
+            this.stageProgress < 0.998
+          ) {
+            // Settle immediately (`松手即定`): pulling down > 15% of viewport snaps cleanly back to Cover Photo!
+            this.snapToStage(this.stageProgress < 0.85 ? 0.0 : 1.0);
+          }
+        })
       }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.paper)
+  }
+
+  @Builder
+  AboutAuthorSheet(profile: AuthorProfile) {
+    Scroll() {
+      Column({ space: 18 }) {
+        Column({ space: 10 }) {
+          this.AvatarCircleView(profile, 96, 34, false)
+          Row({ space: 8 }) {
+            Text(profile.displayName)
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(22)
+              .fontColor(this.palette.ink)
+            if (profile.studioName !== undefined && profile.studioName.length > 0) {
+              ArtVennWoodenPlaque({
+                studioName: profile.studioName,
+                isDark: this.isDark,
+                vertical: false,
+                fontSizeFp: 11.5
+              })
+            }
+          }
+          Text(
+            `@${profile.handle}${profile.ipLocation !== undefined && profile.ipLocation.length > 0 ? ' · IP 属地：' + profile.ipLocation : ''}`
+          )
+            .fontSize(13)
+            .fontColor(this.palette.inkThird)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Center)
+        .padding({ top: 10 })
+
+        Column({ space: 8 }) {
+          Text('书斋简介')
+            .fontSize(12)
+            .fontColor(this.palette.inkThird)
+            .width('100%')
+          Text(profile.bio.length > 0 ? profile.bio : '这位书友尚未留下简介。')
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(16)
+            .lineHeight(26)
+            .fontColor(this.palette.ink)
+            .copyOption(CopyOptions.LocalDevice)
+            .width('100%')
+        }
+        .width('100%')
+        .padding(16)
+        .borderRadius(HDS_CARD_RADIUS_VP)
+        .backgroundColor(this.palette.grouped)
+      }
+      .padding({ left: 16, right: 16, top: 8, bottom: 32 })
     }
     .width('100%')
     .height('100%')
@@ -457,28 +1207,59 @@ export struct ProfileScreen {
   EditProfileSheet() {
     Scroll() {
       Column({ space: 16 }) {
+        // Live SignaturePreview (`60vp` Avatar + Nickname + WoodenPlaque) updating as you type!
+        if (this.store.profile !== undefined) {
+          Row({ space: 12 }) {
+            this.AvatarCircleView(this.store.profile, 56, 20, false)
+            Column({ space: 4 }) {
+              Row({ space: 8 }) {
+                Text(this.store.editDisplayName.trim().length > 0 ? this.store.editDisplayName.trim() : this.store.profile.displayName)
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(19)
+                  .fontColor(this.palette.ink)
+                if (this.store.editStudioBase.trim().length > 0) {
+                  ArtVennWoodenPlaque({
+                    studioName: `${this.store.editStudioBase.trim()}${this.store.editStudioSuffix.trim()}`,
+                    isDark: this.isDark,
+                    vertical: false,
+                    fontSizeFp: 11
+                  })
+                }
+              }
+              Text('落款名章实时预览')
+                .fontSize(11)
+                .fontColor(this.palette.inkThird)
+            }
+            .alignItems(HorizontalAlign.Start)
+          }
+          .width('100%')
+          .padding(14)
+          .borderRadius(18)
+          .backgroundColor(this.palette.grouped)
+        }
+
         TextInput({ placeholder: '昵称', text: this.store.editDisplayName })
-          .height(44)
-          .borderRadius(HARMONY_RADII.inputFieldVp)
-          .backgroundColor(this.palette.slot)
+          .height(46)
+          .borderRadius(16)
+          .backgroundColor(this.palette.grouped)
           .onChange((v: string) => {
             this.store.editDisplayName = v;
           })
 
         Row({ space: 10 }) {
           TextInput({ placeholder: '斋号主体（1-5字）', text: this.store.editStudioBase })
-            .height(44)
+            .height(46)
             .layoutWeight(2)
-            .borderRadius(HARMONY_RADII.inputFieldVp)
-            .backgroundColor(this.palette.slot)
+            .borderRadius(16)
+            .backgroundColor(this.palette.grouped)
             .onChange((v: string) => {
               this.store.editStudioBase = v;
             })
-          TextInput({ placeholder: '后缀（如 斋/阁）', text: this.store.editStudioSuffix })
-            .height(44)
+          TextInput({ placeholder: '称谓（斋/阁/堂/轩）', text: this.store.editStudioSuffix })
+            .height(46)
             .layoutWeight(1)
-            .borderRadius(HARMONY_RADII.inputFieldVp)
-            .backgroundColor(this.palette.slot)
+            .borderRadius(16)
+            .backgroundColor(this.palette.grouped)
             .onChange((v: string) => {
               this.store.editStudioSuffix = v;
             })
@@ -486,9 +1267,9 @@ export struct ProfileScreen {
         .width('100%')
 
         TextArea({ placeholder: '简介', text: this.store.editBio })
-          .height(100)
-          .borderRadius(HARMONY_RADII.filterCellVp)
-          .backgroundColor(this.palette.slot)
+          .height(104)
+          .borderRadius(16)
+          .backgroundColor(this.palette.grouped)
           .onChange((v: string) => {
             this.store.editBio = v;
           })
@@ -502,13 +1283,14 @@ export struct ProfileScreen {
           .backgroundColor(this.palette.seal)
           .fontColor(this.palette.onSeal)
           .width('100%')
-          .height(44)
+          .height(46)
           .onClick(async () => {
             await this.store.saveOwnProfileEdits();
           })
       }
       .padding({ left: 16, right: 16, top: 10, bottom: 32 })
     }
+    .edgeEffect(EdgeEffect.Spring)
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
@@ -526,22 +1308,48 @@ export struct ProfileScreen {
         .justifyContent(FlexAlign.Center)
       } else if (this.store.relationshipItems.length === 0) {
         Column() {
-          Text('暂无记录').fontSize(14).fontColor(this.palette.inkThird)
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.person'),
+            headline: '暂无记录',
+            isDark: this.isDark
+          })
         }
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List({ space: 12 }) {
+        List({ space: 10 }) {
           ForEach(this.store.relationshipItems, (rel: AuthorRelationshipItem) => {
             ListItem() {
-              Row() {
-                Column({ space: 2 }) {
-                  Text(rel.displayName)
+              Row({ space: 10 }) {
+                Column() {
+                  Text(rel.displayName.slice(0, 1))
                     .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(16)
+                    .fontSize(15)
                     .fontColor(this.palette.ink)
-                  Text(`@${rel.handle}${rel.studioName !== undefined ? ' · ' + rel.studioName : ''}`)
+                }
+                .width(40)
+                .height(40)
+                .borderRadius(20)
+                .justifyContent(FlexAlign.Center)
+                .backgroundColor(this.palette.slot)
+
+                Column({ space: 3 }) {
+                  Row({ space: 6 }) {
+                    Text(rel.displayName)
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(16)
+                      .fontColor(this.palette.ink)
+                    if (rel.studioName !== undefined && rel.studioName.length > 0) {
+                      ArtVennWoodenPlaque({
+                        studioName: rel.studioName,
+                        isDark: this.isDark,
+                        vertical: false,
+                        fontSizeFp: 10
+                      })
+                    }
+                  }
+                  Text(`@${rel.handle}`)
                     .fontSize(12)
                     .fontColor(this.palette.inkThird)
                 }
@@ -555,19 +1363,26 @@ export struct ProfileScreen {
                 if (this.store.relationshipMode === 'blocks') {
                   Text('解除屏蔽')
                     .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.seal)
                     .onClick(() => {
                       this.store.setBlockState(rel.id, false);
                     })
+                } else {
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([this.palette.inkThird])
                 }
               }
               .width('100%')
-              .padding({ top: 10, bottom: 10 })
-              .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+              .padding(14)
+              .borderRadius(HDS_CARD_RADIUS_VP)
+              .backgroundColor(this.palette.raised)
             }
           }, (rel: AuthorRelationshipItem) => `rel_${rel.id}`)
         }
-        .padding({ left: 16, right: 16, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 8, bottom: 32 })
+        .edgeEffect(EdgeEffect.Spring)
         .width('100%')
         .layoutWeight(1)
       }
@@ -575,6 +1390,36 @@ export struct ProfileScreen {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
+  }
+
+  @Builder
+  ActiveProfileSheetBuilder() {
+    if (this.aboutSheetOpen && this.store.profile !== undefined) {
+      this.AboutAuthorSheet(this.store.profile)
+    } else if (this.store.editSheetOpen) {
+      this.EditProfileSheet()
+    } else if (this.store.relationshipMode !== 'none') {
+      this.RelationshipsSheet()
+    }
+  }
+
+  private activeProfileSheetTitle(): string {
+    if (this.aboutSheetOpen && this.store.profile !== undefined) {
+      return `关于 ${this.store.profile.displayName}`;
+    }
+    if (this.store.editSheetOpen) {
+      return '编辑资料';
+    }
+    if (this.store.relationshipMode === 'followers') {
+      return '粉丝';
+    }
+    if (this.store.relationshipMode === 'following') {
+      return '关注';
+    }
+    if (this.store.relationshipMode === 'blocks') {
+      return '已屏蔽账户';
+    }
+    return '';
   }
 
   build() {
@@ -587,30 +1432,55 @@ export struct ProfileScreen {
         .height('100%')
         .justifyContent(FlexAlign.Center)
       } else if (this.store.profile !== undefined) {
-        // Vertical 2-page Swiper: Page 0 full-screen cover, Page 1 shelves (pulling down returns to photo!)
-        Swiper(this.pageSwiper) {
-          this.CoverPage(this.store.profile)
-          this.ShelvesPage(this.store.profile)
+        // Two-Stage 30% Parallax Stack (`stageProgress = 0` Cover Photo <-> `stageProgress = 1` Shelves)
+        Stack({ alignContent: Alignment.TopStart }) {
+          Column() {
+            this.CoverPage(this.store.profile)
+          }
+          .width('100%')
+          .height('100%')
+          .translate({ y: -this.stageProgress * this.containerHeightVp * 0.30 })
+          .animation(
+            this.isDraggingStage
+              ? { duration: 0 }
+              : { duration: this.reduceMotion ? 120 : 360, curve: resolveHdsSpringCurve(this.reduceMotion) }
+          )
+
+          Column() {
+            this.ShelvesPage(this.store.profile)
+          }
+          .width('100%')
+          .height('100%')
+          .translate({ y: (1 - this.stageProgress) * this.containerHeightVp })
+          .shadow(this.stageProgress > 0.01 && !this.isDark ? ShadowStyle.OUTER_DEFAULT_MD : undefined)
+          .animation(
+            this.isDraggingStage
+              ? { duration: 0 }
+              : { duration: this.reduceMotion ? 120 : 360, curve: resolveHdsSpringCurve(this.reduceMotion) }
+          )
         }
-        .vertical(true)
-        .loop(false)
-        .indicator(false)
         .width('100%')
         .height('100%')
+        .clip(true)
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          const h = Number(newArea.height);
+          if (Number.isFinite(h) && h > 240) {
+            this.containerHeightVp = h;
+          }
+        })
       } else {
-        Column({ space: 12 }) {
-          Text(this.store.errorMessage.length > 0 ? this.store.errorMessage : '无法载入主页')
-            .fontSize(14)
-            .fontColor(this.palette.inkSecond)
-          Button('重试')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.seal)
-            .fontColor(this.palette.onSeal)
-            .height(38)
-            .onClick(() => {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.person_crop_circle_fill_1'),
+            headline: this.store.errorMessage.length > 0 ? this.store.errorMessage : '无法载入主页',
+            primaryActionLabel: '重试',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
               this.store.openAuthor(this.store.targetAuthorId);
-            })
+            }
+          })
         }
+        .padding(24)
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
@@ -618,28 +1488,21 @@ export struct ProfileScreen {
     }
     .width('100%')
     .height('100%')
-    .bindSheet(this.store.editSheetOpen, this.EditProfileSheet(), {
+    .bindSheet($$this.modalSheetPresented, this.ActiveProfileSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '编辑资料' },
+      title: { title: this.activeProfileSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.store.editSheetOpen = false;
-      }
-    })
-    .bindSheet(this.store.relationshipMode !== 'none', this.RelationshipsSheet(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: {
-        title: this.store.relationshipMode === 'followers'
-          ? '粉丝'
-          : this.store.relationshipMode === 'following'
-            ? '关注'
-            : '已屏蔽账户'
-      },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.store.relationshipMode = 'none';
+        if (!this.modalSheetPresented) {
+          if (this.aboutSheetOpen) {
+            this.aboutSheetOpen = false;
+          } else if (this.store.editSheetOpen) {
+            this.store.editSheetOpen = false;
+          } else {
+            this.store.relationshipMode = 'none';
+          }
+        }
       }
     })
   }

@@ -1,4 +1,5 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -181,6 +182,7 @@ export function flattenArticleBlocks(
 export struct BlockNoteReaderView {
   @Param @Require article: ArticleDetail;
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenUrl: (url: string) => void = () => {};
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
@@ -284,6 +286,26 @@ export struct BlockNoteReaderView {
     return ref !== undefined && ref.type === 'catalog' ? ref.catalogId : undefined;
   }
 
+  private resolveRefMediaId(
+    refId: string | undefined,
+    resolvedRefs: Record<string, ArticleResolvedReference> | undefined
+  ): string {
+    if (refId === undefined || resolvedRefs === undefined) {
+      return '';
+    }
+    const entry = resolvedRefs[refId];
+    if (entry === undefined) {
+      return '';
+    }
+    if (entry.type === 'managed' && entry.workMedia !== undefined) {
+      return entry.workMedia.id;
+    }
+    if (entry.type === 'catalog' && entry.catalogMedia !== undefined) {
+      return entry.catalogMedia.id;
+    }
+    return '';
+  }
+
   private isRefUnavailable(
     refId: string | undefined,
     resolvedRefs: Record<string, ArticleResolvedReference> | undefined
@@ -333,6 +355,7 @@ export struct BlockNoteReaderView {
   @Builder
   CroppedManagedImageFrame(
     src: string,
+    mediaId: string,
     widthPercent: number,
     placement: ArticleCropPlacement,
     catId: string | undefined,
@@ -340,7 +363,18 @@ export struct BlockNoteReaderView {
   ) {
     Column() {
       Stack({ alignContent: Alignment.TopStart }) {
-        if (placement.hasCrop) {
+        if (src.length === 0 && this.qaShowcaseEnabled) {
+          ArtVennArtworkPlate({
+            itemId: catId ?? this.article.id,
+            mediaId: mediaId,
+            title: caption,
+            subtitle: '',
+            isDark: this.isDark,
+            allowQaShowcase: this.qaShowcaseEnabled
+          })
+            .width('100%')
+            .height('100%')
+        } else if (placement.hasCrop) {
           Image(src)
             .width(`${placement.imageWidthPercent.toFixed(3)}%`)
             .height(`${placement.imageHeightPercent.toFixed(3)}%`)
@@ -386,6 +420,7 @@ export struct BlockNoteReaderView {
       } else {
         this.CroppedManagedImageFrame(
           this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences),
+          this.resolveRefMediaId(block.props.refId, this.article.resolvedReferences),
           Math.round(Math.max(15, Math.min(100, (block.props.displayWidth ?? 1) * 100))),
           computeArticleCropPlacement(
             this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
@@ -419,11 +454,34 @@ export struct BlockNoteReaderView {
         Row({ space: 10 }) {
           ForEach(doc.galleries[block.props.groupId].referenceIds.slice(), (refId: string) => {
             if (!this.isRefUnavailable(refId, this.article.resolvedReferences)) {
-              Image(this.resolveRefMediaSrc(refId, this.article.resolvedReferences))
+              if (this.resolveRefMediaSrc(refId, this.article.resolvedReferences).length > 0) {
+                Image(this.resolveRefMediaSrc(refId, this.article.resolvedReferences))
+                  .width(240)
+                  .height(176)
+                  .objectFit(ImageFit.Contain)
+                  .backgroundColor(this.palette.mat)
+                  .onClick(() => {
+                    const catId = this.refCatalogId(doc, refId);
+                    if (catId !== undefined) {
+                      ArtVennHaptics.trigger('selection_tick');
+                      this.onOpenCatalog(catId, '');
+                    }
+                  })
+              } else if (this.qaShowcaseEnabled) {
+                Column() {
+                  ArtVennArtworkPlate({
+                    itemId: this.refCatalogId(doc, refId) ?? this.article.id,
+                    mediaId: this.resolveRefMediaId(refId, this.article.resolvedReferences),
+                    title: '',
+                    subtitle: '',
+                    isDark: this.isDark,
+                    allowQaShowcase: this.qaShowcaseEnabled
+                  })
+                }
                 .width(240)
                 .height(176)
-                .objectFit(ImageFit.Contain)
-                .backgroundColor(this.palette.mat)
+                .borderRadius(12)
+                .clip(true)
                 .onClick(() => {
                   const catId = this.refCatalogId(doc, refId);
                   if (catId !== undefined) {
@@ -431,6 +489,7 @@ export struct BlockNoteReaderView {
                     this.onOpenCatalog(catId, '');
                   }
                 })
+              }
             } else {
               Column() {
                 Text('图片暂不可见').fontSize(12).fontColor(this.palette.inkThird)
@@ -531,15 +590,21 @@ export struct BlockNoteReaderView {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Text('展阅档案 →')
-          .fontSize(13)
-          .fontColor(this.palette.seal)
+        Row({ space: 3 }) {
+          Text('展阅档案')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(13)
+            .fontColor([this.palette.seal])
+        }
       }
       .width('100%')
-      .padding(14)
-      .backgroundColor(this.palette.grouped)
-      .border({ width: 0.7, color: this.palette.borderRule })
-      .borderRadius(HARMONY_RADII.filterCellVp)
+      .padding(16)
+      .backgroundColor(this.palette.raised)
+      .border({ width: 0.6, color: this.palette.borderRule })
+      .borderRadius(20)
       .onClick(() => {
         const catId = row.block.props.catalogId;
         if (catId !== undefined) {
@@ -625,15 +690,20 @@ export struct BlockNoteReaderView {
                 .fontColor(this.palette.inkSecond)
                 .width('100%')
               if (cite.url !== null) {
-                Text('查看外部出处 ↗')
-                  .fontSize(12)
-                  .fontColor(this.palette.seal)
-                  .onClick(() => {
-                    if (cite.url !== null) {
-                      ArtVennHaptics.trigger('selection_tick');
-                      this.onOpenUrl(cite.url);
-                    }
-                  })
+                Row({ space: 4 }) {
+                  Text('查看外部出处')
+                    .fontSize(12)
+                    .fontColor(this.palette.seal)
+                  SymbolGlyph($r('sys.symbol.arrow_up_right'))
+                    .fontSize(12)
+                    .fontColor([this.palette.seal])
+                }
+                .onClick(() => {
+                  if (cite.url !== null) {
+                    ArtVennHaptics.trigger('selection_tick');
+                    this.onOpenUrl(cite.url);
+                  }
+                })
               }
             }
             .width('100%')

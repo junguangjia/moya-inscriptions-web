@@ -1,13 +1,22 @@
 import {
+  ContentTargetRef,
   DiscoverInterestOption,
   DiscoverInterestSelection,
   DiscoverItem,
   DiscoverQueueResponse,
+  DiscoverTargetType,
+  DiscussionComment,
   EMPTY_INTEREST_SELECTION,
   InterestDimension,
-  countDiscoverInterests
+  PublishedWorkItem,
+  countDiscoverInterests,
+  generateRequestUuid
 } from '@artvenn/core-model';
-import { PublicApiClient } from '@artvenn/core-network';
+import {
+  CommunityAuthProfileClient,
+  CommunityInteractionClient,
+  PublicApiClient
+} from '@artvenn/core-network';
 import {
   CachedDiscoverSnapshot,
   DevicePreferencesStore,
@@ -61,6 +70,7 @@ export class DiscoverFeedStore {
   @Trace selectedInterests: DiscoverInterestSelection = EMPTY_INTEREST_SELECTION;
   @Trace interestCardVisible: boolean = false;
   @Trace qaScenario: QaScenarioId = 'live_backend';
+  @Trace previewRevision: number = 0;
 
   private queueId: string | undefined = undefined;
   private resumeToken: string | undefined = undefined;
@@ -68,6 +78,17 @@ export class DiscoverFeedStore {
   private readonly prefs: DevicePreferencesStore;
   private readonly cache: ReadingCacheStore;
   private readonly onSessionUnauthorized: (() => boolean) | undefined;
+  private qaCommunityWorksProvider: (() => ReadonlyArray<PublishedWorkItem>) | undefined = undefined;
+  private interactionClient: CommunityInteractionClient | undefined = undefined;
+  private communityClient: CommunityAuthProfileClient | undefined = undefined;
+  private activeAccountProvider: (() => string | undefined) | undefined = undefined;
+  private readonly previewColophonsMap: Map<string, DiscussionComment[]> = new Map<string, DiscussionComment[]>();
+  private readonly previewColophonTotals: Map<string, number> = new Map<string, number>();
+  private readonly likedByKey: Map<string, boolean> = new Map<string, boolean>();
+  private readonly likeCountByKey: Map<string, number> = new Map<string, number>();
+  private readonly favoritedByKey: Map<string, boolean> = new Map<string, boolean>();
+  private readonly followedAuthors: Map<string, boolean> = new Map<string, boolean>();
+  private readonly loadedPreviewKeys: Set<string> = new Set<string>();
 
   constructor(
     api: PublicApiClient,
@@ -80,6 +101,163 @@ export class DiscoverFeedStore {
     this.cache = cache;
     this.onSessionUnauthorized = onSessionUnauthorized;
     this.selectedInterests = prefs.getDiscoverInterests();
+  }
+
+  attachQaCommunityWorksProvider(provider: (() => ReadonlyArray<PublishedWorkItem>) | undefined): void {
+    this.qaCommunityWorksProvider = provider;
+  }
+
+  attachSocialPreviewClients(
+    interactionClient: CommunityInteractionClient,
+    communityClient: CommunityAuthProfileClient,
+    activeAccountProvider: () => string | undefined
+  ): void {
+    this.interactionClient = interactionClient;
+    this.communityClient = communityClient;
+    this.activeAccountProvider = activeAccountProvider;
+  }
+
+  private itemContentKey(item: DiscoverItem): string {
+    return `${item.target.type}:${item.target.id}`;
+  }
+
+  clearSocialPreviewCaches(): void {
+    this.previewColophonsMap.clear();
+    this.previewColophonTotals.clear();
+    this.likedByKey.clear();
+    this.likeCountByKey.clear();
+    this.favoritedByKey.clear();
+    this.followedAuthors.clear();
+    this.loadedPreviewKeys.clear();
+    this.previewRevision += 1;
+  }
+
+  refreshItemPreview(type: DiscoverTargetType, id: string): void {
+    const key = `${type}:${id}`;
+    this.loadedPreviewKeys.delete(key);
+    this.previewRevision += 1;
+  }
+
+  ensureItemPreviewLoaded(item: DiscoverItem): void {
+    const key = this.itemContentKey(item);
+    if (this.loadedPreviewKeys.has(key)) {
+      return;
+    }
+    this.loadedPreviewKeys.add(key);
+    const inter = this.interactionClient;
+    const comm = this.communityClient;
+    if (inter !== undefined) {
+      inter.readDiscussion(item.target.type, item.target.id, { page: 1, pageSize: 3 }).then((res) => {
+        if (res.ok && res.data !== undefined) {
+          this.previewColophonsMap.set(key, res.data.items.slice(0, 3));
+          this.previewColophonTotals.set(key, res.data.visibleTotal);
+          this.previewRevision += 1;
+        }
+      });
+    }
+    if (comm !== undefined) {
+      const acctId = this.activeAccountProvider !== undefined ? this.activeAccountProvider() : undefined;
+      if (acctId !== undefined && acctId.length > 0) {
+        comm.readOwnContentState(item.target.type, item.target.id).then((res) => {
+          if (res.ok && res.data !== undefined) {
+            this.likedByKey.set(key, res.data.liked);
+            this.likeCountByKey.set(key, res.data.likeCount);
+            this.favoritedByKey.set(key, res.data.favorite);
+            if (!this.previewColophonTotals.has(key)) {
+              this.previewColophonTotals.set(key, res.data.commentCount);
+            }
+            this.previewRevision += 1;
+          }
+        });
+      }
+    }
+  }
+
+  previewColophonsFor(item: DiscoverItem): ReadonlyArray<DiscussionComment> {
+    const _rev = this.previewRevision;
+    return this.previewColophonsMap.get(this.itemContentKey(item)) ?? [];
+  }
+
+  previewColophonTotalFor(item: DiscoverItem): number {
+    const _rev = this.previewRevision;
+    const key = this.itemContentKey(item);
+    return this.previewColophonTotals.get(key) ?? (this.previewColophonsMap.get(key)?.length ?? 0);
+  }
+
+  isItemLiked(item: DiscoverItem): boolean {
+    const _rev = this.previewRevision;
+    return this.likedByKey.get(this.itemContentKey(item)) ?? false;
+  }
+
+  likeCountFor(item: DiscoverItem): number {
+    const _rev = this.previewRevision;
+    return this.likeCountByKey.get(this.itemContentKey(item)) ?? 0;
+  }
+
+  isItemFavorited(item: DiscoverItem): boolean {
+    const _rev = this.previewRevision;
+    const key = this.itemContentKey(item);
+    if (this.prefs.isGuestFavorite(key)) {
+      return true;
+    }
+    return this.favoritedByKey.get(key) ?? false;
+  }
+
+  markOptimisticFavoriteToggle(item: DiscoverItem): void {
+    const key = this.itemContentKey(item);
+    const next = !(this.favoritedByKey.get(key) ?? false);
+    this.favoritedByKey.set(key, next);
+    this.previewRevision += 1;
+  }
+
+  async toggleItemLike(item: DiscoverItem): Promise<boolean> {
+    const acctId = this.activeAccountProvider !== undefined ? this.activeAccountProvider() : undefined;
+    if (acctId === undefined || acctId.length === 0 || this.communityClient === undefined) {
+      return false;
+    }
+    const key = this.itemContentKey(item);
+    const prevLiked = this.likedByKey.get(key) ?? false;
+    const prevCount = this.likeCountByKey.get(key) ?? 0;
+    const nextLiked = !prevLiked;
+    this.likedByKey.set(key, nextLiked);
+    this.likeCountByKey.set(key, Math.max(0, prevCount + (nextLiked ? 1 : -1)));
+    this.previewRevision += 1;
+
+    const targetRef: ContentTargetRef = { type: item.target.type, id: item.target.id };
+    const res = await this.communityClient.setContentLike(targetRef, nextLiked, generateRequestUuid());
+    if (!res.ok) {
+      this.likedByKey.set(key, prevLiked);
+      this.likeCountByKey.set(key, prevCount);
+      this.previewRevision += 1;
+      return false;
+    }
+    return true;
+  }
+
+  isAuthorFollowed(authorId: string | undefined): boolean {
+    const _rev = this.previewRevision;
+    if (authorId === undefined || authorId.length === 0) {
+      return false;
+    }
+    return this.followedAuthors.get(authorId) ?? false;
+  }
+
+  async toggleAuthorFollow(authorId: string): Promise<boolean> {
+    const acctId = this.activeAccountProvider !== undefined ? this.activeAccountProvider() : undefined;
+    if (acctId === undefined || acctId.length === 0 || this.communityClient === undefined) {
+      return false;
+    }
+    const prev = this.followedAuthors.get(authorId) ?? false;
+    const next = !prev;
+    this.followedAuthors.set(authorId, next);
+    this.previewRevision += 1;
+    const res = await this.communityClient.setFollowing(authorId, next, generateRequestUuid());
+    if (!res.ok) {
+      this.followedAuthors.set(authorId, prev);
+      this.previewRevision += 1;
+      return false;
+    }
+    return true;
   }
 
   /** Synchronous cache-first startup read (HP5: zero network, zero QA). */
@@ -148,6 +326,7 @@ export class DiscoverFeedStore {
     this.ordinals = [];
     this.loadState = 'idle';
     this.errorMessage = '';
+    this.clearSocialPreviewCaches();
     this.resetQueueStateForFreshStart();
   }
 
@@ -163,6 +342,9 @@ export class DiscoverFeedStore {
   }
 
   async loadInitial(forceRefresh: boolean = false): Promise<void> {
+    if (forceRefresh) {
+      this.clearSocialPreviewCaches();
+    }
     if (this.qaScenario !== 'live_backend' && isQaEnabledForEnvironment(this.api.getConfig().environment)) {
       this.applyQaScenario();
       return;
@@ -457,7 +639,8 @@ export class DiscoverFeedStore {
       this.hasMore = false;
       return;
     }
-    const synthetic = buildQaDiscoverItems(this.qaScenario);
+    const extraWorks = this.qaCommunityWorksProvider !== undefined ? this.qaCommunityWorksProvider() : [];
+    const synthetic = buildQaDiscoverItems(this.qaScenario, undefined, extraWorks);
     this.items = synthetic;
     this.ordinals = synthetic.map((_item: DiscoverItem, idx: number) => idx + 1);
     this.hasMore = false;

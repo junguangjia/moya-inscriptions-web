@@ -1503,9 +1503,9 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#5-frozen-behavior-matrix-hm01hm15",
     "summary": "Restore destination scroll, WorkPage scroll, and opener focus via HarmonyOS Navigation stack and predictive back.",
-    "status": "pending",
+    "status": "native",
     "increment": "H1",
-    "reason": "H1 (#533) delivered scroll anchor persistence and back handling; full pushed-stack Navigation restoration across social/profile routes completes in H2/H7."
+    "evidence": "Issue #547 · NavigationHistoryStack.ets + AppShellState.popTopSurface + ReadingCacheStore scroll anchors (LIFO pushed-surface restoration & per-tab scroll persistence across Discover/Catalog/Author/WorkPage/Article/Collection)"
   },
   {
     "id": "behavior-shell-modal-focus",
@@ -2526,32 +2526,36 @@
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#2-layered-modular-architecture-products---features---engines---common",
     "summary": "Adapt continuously across Phone, Foldable (including half-fold hover FolderStack/FoldSplitContainer), Tablet, and Freeform windows using official WidthBreakpoint without losing reading position.",
-    "status": "pending",
-    "increment": "H7"
+    "status": "native",
+    "increment": "H7",
+    "evidence": "Issue #547 · LayoutMetrics.ets + Index.ets (Phone sm / Foldable md rail / Tablet lg-xl wide rail + ArtVennBrandMark) + FolderStack half-fold hover in WorkPageScreen & ArticleReaderScreen + 720 vp centered reading measure"
   },
   {
     "id": "behavior-accessibility-pass",
     "kind": "behavior",
     "source": "docs/design-system/motion-and-accessibility.md#无障碍约定",
     "summary": "Validate the platform equivalents of the Web's accessibility and motion conventions.",
-    "status": "pending",
-    "increment": "H7"
+    "status": "native",
+    "increment": "H7",
+    "evidence": "Issue #547 · AccessibilityRuntime.ets + universal HarmonyOS 6 SymbolGlyph & HdsNavigation/HdsTabs/HdsSideBar/HdsActionBar/HdsListItemCard + ArtVennIcon.ets (Canvas+Path2D) + reduceMotion/highContrast toggles + EntryAbility fontSizeScale & AccessibilityKit sync + >=44 vp targets & semantic accessibilityText"
   },
   {
     "id": "behavior-verified-link-association",
     "kind": "behavior",
     "source": "#531",
     "summary": "Support verified links where the system verifies them and an explicit open-in-app action otherwise.",
-    "status": "pending",
-    "increment": "H7"
+    "status": "native",
+    "increment": "H7",
+    "evidence": "Issue #547 · entry/src/main/module.json5 (artvenn:// & artvenn-dev:// viewData skills) + AppLinkAssociationHelper.ets + explicit browser fallback banner (Production HTTPS host intentionally held for separate Shared task S4)"
   },
   {
     "id": "behavior-release-baseline-profiles",
     "kind": "behavior",
     "source": "docs/development/harmony-native-client-v1.md#4-performance-gates-hp1hp6",
     "summary": "Verify HP1-HP6 budgets via DevEco Profiler Launch/Frame/Allocation, hiTraceMeter, and release build hardening.",
-    "status": "pending",
-    "increment": "H7"
+    "status": "native",
+    "increment": "H7",
+    "evidence": "Issue #547 · PerfTraceMeter.ets (hiTraceMeter HP1-HP6 spans) + BuildProfile.DEBUG compile-time release QA lockout (zero QA UI or synthetic fixtures enabled in buildMode=release across feature-qa, AppShellState, and Index) + Release HAP build verified alongside 23-module full Hypium suite"
   },
   {
     "id": "behavior-native-analytics-admission",

@@ -23,16 +23,21 @@ Tablet from the same source via HarmonyOS `WidthBreakpoint` (`xs` / `sm` /
 
 - **Stack (HD1)**: ArkTS, ArkUI State Management V2 (`@ComponentV2`,
   `@ObservedV2`, `@Trace`, `AppStorageV2`, `PersistenceV2`), Stage model,
-  HarmonyOS 6 HDS (`@kit.UIDesignKit`), Remote Communication Kit (`rcp`),
-  ImageKit, ArkGraphics2D (`drawing`, `effectKit`), AssetStoreKit + HUKS, RDB.
-  Do not use Flutter, React Native, ArkUI-X, or a WebView primary shell.
+  HarmonyOS 6 HDS (`@kit.UIDesignKit`: `HdsNavigation`, `HdsNavDestination`,
+  floating optical-material `HdsTabs`, foldable/tablet `HdsSideBar` +
+  `HdsSideMenu`, `HdsActionBar`, `HdsListItemCard`, and universal
+  `SymbolGlyph`), Remote Communication Kit (`rcp`), ImageKit, ArkGraphics2D
+  (`drawing`, `effectKit`), AssetStoreKit + HUKS, RDB. Do not use Flutter,
+  React Native, ArkUI-X, or a WebView primary shell.
 - **Aesthetic & IA (HD2)**: Business contracts, limits, and rules follow the
   159 published Public API operations (`apps/harmony/parity/parity.json`); UI
-  aesthetics follow the Owner's iOS 0.2 design translated natively into
-  HarmonyOS 6 HDS (5 fixed bottom tabs `发现 · 近闻 · 碑帖 · 时间轴 · 我`,
-  4-in-1 WorkPage, 「界栏」 vertical colophons, 2-screen Profile, single-page
-  seal-stamped Composer with full native `photo-edit`, pure-native `BlockNote v1`
-  `article-editor`, and 22-dynasty Timeline + 9° mounted fan card deck).
+  and interactions are built natively in HarmonyOS 6 HDS while preserving
+  ArtVenn's Xuan-paper (`paper` / `raised`) + vermilion-seal (`seal`) +
+  editorial serif visual grammar (5 primary destinations `发现 · 近闻 · 碑帖 ·
+  时间轴 · 我`, 4-in-1 WorkPage with `HdsActionBar`, 「界栏」 vertical
+  colophons, 2-screen Profile, single-page seal-stamped Composer with full
+  native `photo-edit`, pure-native `BlockNote v1` `article-editor`, and
+  22-dynasty Timeline + 9° mounted fan card deck).
 - **Zero-drift sources**: Tokens, opaque paper tiles, icons, and API parity are
   generated and drift-checked by `scripts/harmony-{tokens,assets,parity}.mjs`.
   Never hand-copy design token hex values in `apps/harmony/`.

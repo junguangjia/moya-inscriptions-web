@@ -80,6 +80,37 @@ export class ResumableUploadCoordinator {
       ? existing.attemptUuid
       : generateRequestUuid();
 
+    // Short-circuit retry when a prior direct upload checkpoint already committed on server
+    if (existing !== undefined && existing.directTaskId !== undefined && existing.directTaskId.length > 0) {
+      const checkRes = await this.client.readMediaItem(itemId, cancelToken);
+      if (checkRes.ok && checkRes.data !== undefined) {
+        const comp = checkRes.data.components.find(c => c.id === componentId);
+        if (
+          checkRes.data.state === 'ready' ||
+          checkRes.data.state === 'processing' ||
+          comp?.state === 'verified' ||
+          comp?.state === 'received'
+        ) {
+          this.recoveryStore.removeUploadCheckpoint(accountId, componentId);
+          return {
+            ok: true,
+            recoveredWithoutResend: true,
+            usedDirectMultipart: true,
+            directTaskOpened: true,
+            result: {
+              componentId,
+              sha256,
+              receivedBytes: bytes.byteLength,
+              item: checkRes.data
+            },
+            item: checkRes.data,
+            errorCode: undefined,
+            errorMessage: ''
+          };
+        }
+      }
+    }
+
     // 1. Check whether direct multipart upload is available and desired
     let useDirect = false;
     let preferredPartBytes: number | undefined = undefined;

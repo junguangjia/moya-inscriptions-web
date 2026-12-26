@@ -1,9 +1,13 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
   HarmonyPalette,
+  HdsCircularIconButton,
+  HdsSegmentControl,
+  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -93,11 +97,17 @@ function resolveBgHighlightHex(color: ArticleInlineColor | undefined, palette: H
  *   body-image resize (15%-100%) & crop sheet, cloud drafts drawer,
  *   and validate -> preview -> publish -> withdraw modal sheet.
  */
+const COVER_PREVIEW_SEGMENTS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'news', label: '近闻封面' },
+  { id: 'academic', label: '专论封面' }
+];
+
 @ComponentV2
 export struct ArticleEditorScreen {
   @Param @Require store: ArticleAuthoringStore;
   @Param authorDisplayName: string = '作者';
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onClose: () => void = () => {};
 
@@ -116,6 +126,16 @@ export struct ArticleEditorScreen {
   @Local private editCropY: number = 0;
   @Local private editCropW: number = 1;
   @Local private editCropH: number = 1;
+  @Local private modalSheetPresented: boolean = false;
+
+  @Monitor('activeEditorSheetKind')
+  onActiveEditorSheetKindChanged(): void {
+    this.modalSheetPresented = this.activeEditorSheetKind.length > 0;
+  }
+
+  aboutToAppear(): void {
+    this.modalSheetPresented = this.activeEditorSheetKind.length > 0;
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -128,6 +148,17 @@ export struct ArticleEditorScreen {
       return '';
     }
     return this.resolveMediaUrl(raw);
+  }
+
+  private resolveRefSyntheticMediaId(refId: string | null | undefined): string {
+    if (refId === null || refId === undefined || refId.length === 0) {
+      return '';
+    }
+    const ref = this.store.document.references[refId];
+    if (ref === undefined) {
+      return '';
+    }
+    return ref.type === 'managed' ? (ref.itemId ?? '') : (ref.mediaId ?? '');
   }
 
   private togglePanel(panel: EditorToolbarPanel): void {
@@ -315,21 +346,19 @@ export struct ArticleEditorScreen {
   @Builder
   TopBar() {
     Row({ space: 8 }) {
-      Text('✕')
-        .fontSize(18)
-        .fontColor(this.palette.ink)
-        .width(36)
-        .height(36)
-        .textAlign(TextAlign.Center)
-        .onClick(async () => {
-          ArtVennHaptics.trigger('selection_tick');
+      HdsCircularIconButton({
+        symbol: $r('sys.symbol.xmark'),
+        label: '关闭专题编辑器',
+        isDark: this.isDark,
+        onTap: async () => {
           if (this.store.dirty) {
             await this.store.persistLocalEncryptedDraft();
           }
           this.onClose();
-        })
+        }
+      })
 
-      Row({ space: 6 }) {
+      Row({ space: 5 }) {
         Text(
           this.store.articleId !== null
             ? `${statusLabel(this.store.status)} · v${this.store.version}`
@@ -338,9 +367,13 @@ export struct ArticleEditorScreen {
           .fontSize(12)
           .fontColor(this.palette.inkSecond)
           .maxLines(1)
-        Text('草稿箱 ▾')
+        Text('草稿箱')
           .fontSize(12)
+          .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.seal)
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(11)
+          .fontColor([this.palette.seal])
       }
       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
       .borderRadius(HARMONY_RADII.capsuleVp)
@@ -390,27 +423,18 @@ export struct ArticleEditorScreen {
   @Builder
   DualCoverPreviewSection() {
     Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Text('近闻封面')
-          .fontSize(12)
-          .fontColor(this.store.coverPreviewMode === 'news' ? this.palette.seal : this.palette.inkThird)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.store.coverPreviewMode === 'news' ? this.palette.sealWash : this.palette.slot)
-          .onClick(() => {
-            this.store.coverPreviewMode = 'news';
+      Row({ space: 10 }) {
+        Column() {
+          HdsSegmentControl({
+            options: COVER_PREVIEW_SEGMENTS,
+            selectedId: this.store.coverPreviewMode,
+            isDark: this.isDark,
+            onSelect: (id: string) => {
+              this.store.coverPreviewMode = id === 'academic' ? 'academic' : 'news';
+            }
           })
-        Text('专论封面')
-          .fontSize(12)
-          .fontColor(this.store.coverPreviewMode === 'academic' ? this.palette.seal : this.palette.inkThird)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.store.coverPreviewMode === 'academic' ? this.palette.sealWash : this.palette.slot)
-          .onClick(() => {
-            this.store.coverPreviewMode = 'academic';
-          })
-
-        Blank()
+        }
+        .layoutWeight(1)
 
         Text('选封面')
           .fontSize(12)
@@ -442,6 +466,17 @@ export struct ArticleEditorScreen {
             .aspectRatio(this.store.coverPreviewMode === 'news' ? 1.6 : 1.33)
             .objectFit(ImageFit.Cover)
             .backgroundColor(this.palette.mat)
+        } else if (this.qaShowcaseEnabled && this.resolveRefSyntheticMediaId(this.store.coverRefId).startsWith('qa-m-')) {
+          ArtVennArtworkPlate({
+            itemId: '',
+            mediaId: this.resolveRefSyntheticMediaId(this.store.coverRefId),
+            title: this.store.title,
+            subtitle: '',
+            isDark: this.isDark,
+            allowQaShowcase: this.qaShowcaseEnabled
+          })
+            .width('100%')
+            .aspectRatio(this.store.coverPreviewMode === 'news' ? 1.6 : 1.33)
         } else {
           Column({ space: 4 }) {
             Text(this.store.coverPreviewMode === 'news' ? '近闻横幅预览（16 : 10）' : '专论函套预览（4 : 3）')
@@ -538,6 +573,25 @@ export struct ArticleEditorScreen {
                 )
                 .objectFit(ImageFit.Cover)
                 .backgroundColor(this.palette.mat)
+            } else if (this.qaShowcaseEnabled && this.resolveRefSyntheticMediaId(row.block.props.refId).startsWith('qa-m-')) {
+              Column() {
+                ArtVennArtworkPlate({
+                  itemId: '',
+                  mediaId: this.resolveRefSyntheticMediaId(row.block.props.refId),
+                  title: row.block.props.caption ?? '',
+                  subtitle: '',
+                  isDark: this.isDark,
+                  allowQaShowcase: this.qaShowcaseEnabled
+                })
+              }
+              .width(`${Math.round((row.block.props.displayWidth ?? 1) * 100)}%`)
+              .aspectRatio(
+                row.block.props.cropWidth !== undefined && row.block.props.cropHeight !== undefined
+                  ? Math.max(0.35, Math.min(3.0, row.block.props.cropWidth / row.block.props.cropHeight))
+                  : 1.5
+              )
+              .borderRadius(12)
+              .clip(true)
             } else {
               Column({ space: 4 }) {
                 Text(`插图引用 · ${row.block.props.refId ?? ''}`)
@@ -617,6 +671,21 @@ export struct ArticleEditorScreen {
                       .height(88)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(this.palette.mat)
+                  } else if (this.qaShowcaseEnabled && this.resolveRefSyntheticMediaId(refId).startsWith('qa-m-')) {
+                    Column() {
+                      ArtVennArtworkPlate({
+                        itemId: '',
+                        mediaId: this.resolveRefSyntheticMediaId(refId),
+                        title: '',
+                        subtitle: '',
+                        isDark: this.isDark,
+                        allowQaShowcase: this.qaShowcaseEnabled
+                      })
+                    }
+                    .width(88)
+                    .height(88)
+                    .borderRadius(8)
+                    .clip(true)
                   } else {
                     Column() {
                       Text(refId).fontSize(10).fontColor(this.palette.inkThird).maxLines(1)
@@ -695,13 +764,18 @@ export struct ArticleEditorScreen {
         if (this.extractInlineLinks(row.block).length > 0) {
           Flex({ wrap: FlexWrap.Wrap }) {
             ForEach(this.extractInlineLinks(row.block), (linkDesc: string, idx: number) => {
-              Text(`🔗 ${linkDesc}`)
-                .fontSize(11)
-                .fontColor(this.palette.seal)
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .margin({ right: 6, top: 4 })
-                .borderRadius(HARMONY_RADII.capsuleVp)
-                .backgroundColor(this.palette.sealWash)
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.link'))
+                  .fontSize(11)
+                  .fontColor([this.palette.seal])
+                Text(linkDesc)
+                  .fontSize(11)
+                  .fontColor(this.palette.seal)
+              }
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .margin({ right: 6, top: 4 })
+              .borderRadius(HARMONY_RADII.capsuleVp)
+              .backgroundColor(this.palette.sealWash)
             }, (linkDesc: string, idx: number) => `lnk_${row.block.id}_${idx}_${linkDesc}`)
           }
           .width('100%')
@@ -711,24 +785,41 @@ export struct ArticleEditorScreen {
 
       if (this.store.activeBlockId === row.block.id) {
         Row({ space: 12 }) {
-          Text('↑ 上移')
-            .fontSize(11)
-            .fontColor(this.palette.inkThird)
-            .onClick(() => {
-              this.store.moveBlock(row.block.id, -1);
-            })
-          Text('↓ 下移')
-            .fontSize(11)
-            .fontColor(this.palette.inkThird)
-            .onClick(() => {
-              this.store.moveBlock(row.block.id, 1);
-            })
-          Text('+ 续段')
-            .fontSize(11)
-            .fontColor(this.palette.seal)
-            .onClick(() => {
-              this.store.insertNewParagraphAfterActive();
-            })
+          Row({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.chevron_up'))
+              .fontSize(11)
+              .fontColor([this.palette.inkThird])
+            Text('上移')
+              .fontSize(11)
+              .fontColor(this.palette.inkThird)
+          }
+          .onClick(() => {
+            this.store.moveBlock(row.block.id, -1);
+          })
+
+          Row({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(11)
+              .fontColor([this.palette.inkThird])
+            Text('下移')
+              .fontSize(11)
+              .fontColor(this.palette.inkThird)
+          }
+          .onClick(() => {
+            this.store.moveBlock(row.block.id, 1);
+          })
+
+          Row({ space: 3 }) {
+            SymbolGlyph($r('sys.symbol.plus'))
+              .fontSize(11)
+              .fontColor([this.palette.seal])
+            Text('续段')
+              .fontSize(11)
+              .fontColor(this.palette.seal)
+          }
+          .onClick(() => {
+            this.store.insertNewParagraphAfterActive();
+          })
           if (this.store.flattenedBlocks.length > 1) {
             Text('删块')
               .fontSize(11)
@@ -1000,6 +1091,21 @@ export struct ArticleEditorScreen {
                       .height(76)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(this.palette.mat)
+                  } else if (this.qaShowcaseEnabled && item.id.startsWith('qa-m-')) {
+                    Column() {
+                      ArtVennArtworkPlate({
+                        itemId: '',
+                        mediaId: item.id,
+                        title: '',
+                        subtitle: '',
+                        isDark: this.isDark,
+                        allowQaShowcase: this.qaShowcaseEnabled
+                      })
+                    }
+                    .width(76)
+                    .height(76)
+                    .borderRadius(8)
+                    .clip(true)
                   } else {
                     Column() {
                       Text(item.id.slice(-6)).fontSize(10).fontColor(this.palette.inkThird)
@@ -1011,18 +1117,20 @@ export struct ArticleEditorScreen {
                   }
 
                   if (!this.mediaPickForCover) {
-                    Text(this.isGalleryItemSelected(item.id) ? '✓' : '+')
-                      .fontSize(11)
-                      .fontColor(this.isGalleryItemSelected(item.id) ? this.palette.onSeal : this.palette.ink)
-                      .width(20)
-                      .height(20)
-                      .textAlign(TextAlign.Center)
-                      .borderRadius(10)
-                      .backgroundColor(this.isGalleryItemSelected(item.id) ? this.palette.seal : this.palette.paper)
-                      .margin(3)
-                      .onClick(() => {
-                        this.toggleGallerySelection(item.id);
-                      })
+                    Row() {
+                      SymbolGlyph(this.isGalleryItemSelected(item.id) ? $r('sys.symbol.checkmark') : $r('sys.symbol.plus'))
+                        .fontSize(11)
+                        .fontColor([this.isGalleryItemSelected(item.id) ? this.palette.onSeal : this.palette.ink])
+                    }
+                    .width(20)
+                    .height(20)
+                    .justifyContent(FlexAlign.Center)
+                    .borderRadius(10)
+                    .backgroundColor(this.isGalleryItemSelected(item.id) ? this.palette.seal : this.palette.paper)
+                    .margin(3)
+                    .onClick(() => {
+                      this.toggleGallerySelection(item.id);
+                    })
                   }
                 }
                 .onClick(() => {
@@ -1057,36 +1165,73 @@ export struct ArticleEditorScreen {
 
   @Builder
   ReferenceToolbarPanel() {
-    Row({ space: 8 }) {
-      TextInput({ text: this.catalogIdInput, placeholder: '输入碑帖档案 ID…' })
-        .fontSize(12)
-        .height(34)
-        .layoutWeight(1)
-        .onChange((v: string) => {
-          this.catalogIdInput = v;
-        })
-      Button('引碑帖')
-        .type(ButtonType.Capsule)
-        .height(32)
-        .fontSize(12)
-        .backgroundColor(this.palette.seal)
-        .fontColor(this.palette.onSeal)
-        .onClick(() => {
-          if (this.store.insertCatalogReferenceAfterActive(this.catalogIdInput)) {
-            this.catalogIdInput = '';
+    Column({ space: 8 }) {
+      if (this.qaShowcaseEnabled) {
+        Row({ space: 6 }) {
+          Text('快捷样例：').fontSize(11).fontColor(this.palette.inkThird)
+          Text('石门颂')
+            .fontSize(11)
+            .fontColor(this.palette.seal)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(12)
+            .backgroundColor(this.palette.sealWash)
+            .onClick(() => {
+              this.catalogIdInput = 'qa-synthetic-shimen';
+            })
+          Text('兰亭序')
+            .fontSize(11)
+            .fontColor(this.palette.seal)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(12)
+            .backgroundColor(this.palette.sealWash)
+            .onClick(() => {
+              this.catalogIdInput = 'qa-synthetic-lanting';
+            })
+          Text('颜勤礼碑')
+            .fontSize(11)
+            .fontColor(this.palette.seal)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(12)
+            .backgroundColor(this.palette.sealWash)
+            .onClick(() => {
+              this.catalogIdInput = 'qa-synthetic-yanqinli';
+            })
+        }
+        .width('100%')
+      }
+
+      Row({ space: 8 }) {
+        TextInput({ text: this.catalogIdInput, placeholder: '输入碑帖档案 ID…' })
+          .fontSize(12)
+          .height(34)
+          .layoutWeight(1)
+          .onChange((v: string) => {
+            this.catalogIdInput = v;
+          })
+        Button('引碑帖')
+          .type(ButtonType.Capsule)
+          .height(32)
+          .fontSize(12)
+          .backgroundColor(this.palette.seal)
+          .fontColor(this.palette.onSeal)
+          .onClick(() => {
+            if (this.store.insertCatalogReferenceAfterActive(this.catalogIdInput)) {
+              this.catalogIdInput = '';
+              this.store.activeToolbarPanel = 'none';
+            }
+          })
+        Button('分隔线')
+          .type(ButtonType.Capsule)
+          .height(32)
+          .fontSize(12)
+          .backgroundColor(this.palette.slot)
+          .fontColor(this.palette.ink)
+          .onClick(() => {
+            this.store.insertDividerAfterActive();
             this.store.activeToolbarPanel = 'none';
-          }
-        })
-      Button('分隔线')
-        .type(ButtonType.Capsule)
-        .height(32)
-        .fontSize(12)
-        .backgroundColor(this.palette.slot)
-        .fontColor(this.palette.ink)
-        .onClick(() => {
-          this.store.insertDividerAfterActive();
-          this.store.activeToolbarPanel = 'none';
-        })
+          })
+      }
+      .width('100%')
     }
     .width('100%')
     .padding(12)
@@ -1233,9 +1378,21 @@ export struct ArticleEditorScreen {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
 
-              Text(draft.id === this.store.articleId ? '当前' : '打开 →')
-                .fontSize(12)
-                .fontColor(draft.id === this.store.articleId ? this.palette.seal : this.palette.inkSecond)
+              if (draft.id === this.store.articleId) {
+                Text('当前')
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.seal)
+              } else {
+                Row({ space: 2 }) {
+                  Text('打开')
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecond)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(12)
+                    .fontColor([this.palette.inkSecond])
+                }
+              }
             }
             .width('100%')
             .padding({ top: 10, bottom: 10 })
@@ -1440,6 +1597,44 @@ export struct ArticleEditorScreen {
       .onClick(action)
   }
 
+  @Computed
+  get activeEditorSheetKind(): string {
+    if (this.store.imageEditBlockId.length > 0) {
+      return 'image_edit';
+    }
+    if (this.store.publishSheetOpen) {
+      return 'publish';
+    }
+    if (this.store.draftsDrawerOpen) {
+      return 'drafts';
+    }
+    return '';
+  }
+
+  private activeEditorSheetTitle(): string {
+    if (this.activeEditorSheetKind === 'image_edit') {
+      return '插图尺寸与裁剪';
+    }
+    if (this.activeEditorSheetKind === 'publish') {
+      return '校验、预览与发布';
+    }
+    if (this.activeEditorSheetKind === 'drafts') {
+      return '专题草稿箱';
+    }
+    return '';
+  }
+
+  @Builder
+  ActiveEditorSheetBuilder() {
+    if (this.activeEditorSheetKind === 'image_edit') {
+      this.ImageEditSheetBuilder()
+    } else if (this.activeEditorSheetKind === 'publish') {
+      this.PublishPreviewSheetBuilder()
+    } else if (this.activeEditorSheetKind === 'drafts') {
+      this.DraftsDrawerSheetBuilder()
+    }
+  }
+
   build() {
     Column() {
       this.TopBar()
@@ -1536,31 +1731,21 @@ export struct ArticleEditorScreen {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
-    .bindSheet(this.store.draftsDrawerOpen, this.DraftsDrawerSheetBuilder(), {
+    .bindSheet($$this.modalSheetPresented, this.ActiveEditorSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '专题草稿箱' },
+      title: { title: this.activeEditorSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
       onDisappear: () => {
-        this.store.draftsDrawerOpen = false;
-      }
-    })
-    .bindSheet(this.store.publishSheetOpen, this.PublishPreviewSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '校验、预览与发布' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.store.publishSheetOpen = false;
-      }
-    })
-    .bindSheet(this.store.imageEditBlockId.length > 0, this.ImageEditSheetBuilder(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: '插图尺寸与裁剪' },
-      backgroundColor: this.palette.paper,
-      dragBar: true,
-      onDisappear: () => {
-        this.store.imageEditBlockId = '';
+        if (!this.modalSheetPresented) {
+          if (this.activeEditorSheetKind === 'image_edit') {
+            this.store.imageEditBlockId = '';
+          } else if (this.activeEditorSheetKind === 'publish') {
+            this.store.publishSheetOpen = false;
+          } else if (this.activeEditorSheetKind === 'drafts') {
+            this.store.draftsDrawerOpen = false;
+          }
+        }
       }
     })
   }

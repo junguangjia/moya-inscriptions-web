@@ -167,6 +167,16 @@ export class TimelinePartCacheStore {
     return removed;
   }
 
+  /** Clears all cached timeline manifest and part records (used when leaving QA scenarios). */
+  clearAll(): void {
+    const idx = this.readPartIndex();
+    for (let i = 0; i < idx.length; i++) {
+      this.driver.deleteKey(`${KEY_PART_PREFIX}${idx[i].partId}`);
+    }
+    this.driver.deleteKey(KEY_PART_INDEX);
+    this.driver.deleteKey(KEY_MANIFEST);
+  }
+
   private readPartIndex(): PartIndexEntry[] {
     const raw = this.driver.getString(KEY_PART_INDEX);
     if (raw === undefined || raw.length === 0) {

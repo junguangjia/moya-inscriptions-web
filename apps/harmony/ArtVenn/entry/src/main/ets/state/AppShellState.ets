@@ -1,4 +1,5 @@
 import { AppStorageV2 } from '@kit.ArkUI';
+import BuildProfile from 'BuildProfile';
 import {
   AccountSessionSlot,
   AppDeepLinkRoute,
@@ -7,11 +8,12 @@ import {
   ContentTargetRef,
   DiscoverItem,
   DiscussionTargetType,
+  IncomingLinkDecision,
   ReportTargetType,
   ThreadSummary,
   WorkVisibility,
-  generateRequestUuid,
-  parseAppDeepLink
+  classifyIncomingLink,
+  generateRequestUuid
 } from '@artvenn/core-model';
 import {
   ArticleAuthoringClient,
@@ -43,7 +45,10 @@ import {
 } from '@artvenn/core-storage';
 import {
   QaScenarioId,
-  isQaEnabledForEnvironment
+  QaSimulatedBackend,
+  buildQaDemoAccountSessions,
+  isQaEnabledForEnvironment,
+  isQaSyntheticAccountId
 } from '@artvenn/feature-qa';
 import { DiscoverFeedStore } from '@artvenn/feature-discover';
 import { CatalogBrowseStore } from '@artvenn/feature-catalog';
@@ -73,12 +78,40 @@ import {
   AgentOAuthStore,
   ArticleAuthoringStore
 } from '@artvenn/feature-article-editor';
+import { clampReadableFontScale } from '@artvenn/design-system';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
+import { NavigationHistoryStack } from './NavigationHistoryStack';
+import { QaSwitchableHttpTransport } from './QaSwitchableHttpTransport';
+import { PerfTraceMeter } from '../runtime/PerfTraceMeter';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
 export type DiscussionSubTab = 'news' | 'threads' | 'articles';
 
 export const APP_SHELL_STORAGE_KEY: string = 'artvenn_harmony_shell_state_v1';
+const DEBUG_QA_SCENARIO_PREF_KEY: string = 'artvenn.debug.qa_scenario_v1';
+
+const VALID_QA_SCENARIOS: ReadonlyArray<QaScenarioId> = [
+  'live_backend',
+  'visual',
+  'small_populated',
+  'empty',
+  'unavailable',
+  'unexpected_error',
+  'calligraphy_ink_empty',
+  'calligraphy_rubbing_empty'
+];
+
+function parsePersistedQaScenario(raw: string | undefined): QaScenarioId | undefined {
+  if (raw === undefined || raw.length === 0) {
+    return undefined;
+  }
+  for (let i = 0; i < VALID_QA_SCENARIOS.length; i++) {
+    if (VALID_QA_SCENARIOS[i] === raw) {
+      return VALID_QA_SCENARIOS[i];
+    }
+  }
+  return undefined;
+}
 
 /**
  * Root AppStorageV2 shell controller (H1 + H2, HM01–HM10, HM15, HP5):
@@ -100,8 +133,13 @@ export class AppShellState {
   @Trace themePreference: ThemePreference = 'light';
   @Trace feedLayout: FeedLayoutPreference = 'calligraphy';
   @Trace personalizationOff: boolean = false;
+  @Trace reduceMotion: boolean = false;
+  @Trace highContrast: boolean = false;
+  @Trace screenReaderEnabled: boolean = false;
+  @Trace fontSizeScale: number = 1.0;
   @Trace guestFavoriteKeys: string[] = [];
   @Trace qaScenario: QaScenarioId = 'live_backend';
+  @Trace pendingExternalLinkFallbackUrl: string = '';
 
   // Active account & overlay states (H2)
   @Trace activeAccount: AccountSessionSlot | undefined = undefined;
@@ -125,6 +163,7 @@ export class AppShellState {
   @Trace statusBanner: string = '';
 
   readonly config: NetworkConfig;
+  readonly isDebugBuild: boolean;
   readonly api: PublicApiClient;
   readonly communityClient: CommunityAuthProfileClient;
   readonly interactionClient: CommunityInteractionClient;
@@ -159,7 +198,10 @@ export class AppShellState {
   readonly newsStore: NewsStore;
   readonly articleAuthoringStore: ArticleAuthoringStore;
   readonly agentOAuthStore: AgentOAuthStore;
+  @Trace navHistory: NavigationHistoryStack = new NavigationHistoryStack();
 
+  private readonly rawDriver: KeyValueDriver;
+  private readonly qaBackend: QaSimulatedBackend | undefined;
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
   private threadsLoadedOnce: boolean = false;
@@ -173,9 +215,12 @@ export class AppShellState {
     driver: KeyValueDriver = new MemoryKeyValueDriver(),
     transport: HttpTransport = new RcpHttpTransport(),
     vault: SecureCredentialVault = new MemoryCredentialVault(),
-    draftCipher: DraftCipherDriver = new TestDraftCipherDriver()
+    draftCipher: DraftCipherDriver = new TestDraftCipherDriver(),
+    isDebugBuild: boolean = BuildProfile.DEBUG
   ) {
     this.config = config;
+    this.isDebugBuild = isDebugBuild;
+    this.rawDriver = driver;
     this.prefs = new DevicePreferencesStore(driver);
     this.cache = new ReadingCacheStore(driver);
     this.timelineCache = new TimelinePartCacheStore(driver);
@@ -183,13 +228,24 @@ export class AppShellState {
     this.articleDraftCryptoStore = new ArticleDraftCryptoStore(driver, draftCipher);
     this.sessionStore = new MultiAccountSessionStore(driver, vault);
 
+    const qaAllowed = isDebugBuild && isQaEnabledForEnvironment(config.environment, isDebugBuild);
+    this.qaBackend = qaAllowed ? new QaSimulatedBackend() : undefined;
+    const effectiveTransport: HttpTransport = qaAllowed && this.qaBackend !== undefined
+      ? new QaSwitchableHttpTransport(
+          transport,
+          this.qaBackend,
+          () => (this.isQaAvailable() ? this.qaScenario : 'live_backend'),
+          isDebugBuild
+        )
+      : transport;
+
     const sessionProvider = () => this.sessionStore.activeSessionCredential();
-    this.api = new PublicApiClient(config, transport, sessionProvider);
-    this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
-    this.interactionClient = new CommunityInteractionClient(config, transport, sessionProvider);
-    this.publishingClient = new PublishingClient(config, transport, sessionProvider);
-    this.timelineEditorialClient = new TimelineEditorialClient(config, transport, sessionProvider);
-    this.articleAuthoringClient = new ArticleAuthoringClient(config, transport, sessionProvider);
+    this.api = new PublicApiClient(config, effectiveTransport, sessionProvider);
+    this.communityClient = new CommunityAuthProfileClient(config, effectiveTransport, sessionProvider);
+    this.interactionClient = new CommunityInteractionClient(config, effectiveTransport, sessionProvider);
+    this.publishingClient = new PublishingClient(config, effectiveTransport, sessionProvider);
+    this.timelineEditorialClient = new TimelineEditorialClient(config, effectiveTransport, sessionProvider);
+    this.articleAuthoringClient = new ArticleAuthoringClient(config, effectiveTransport, sessionProvider);
 
     this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
       const activeId = this.sessionStore.activeAccountId();
@@ -200,6 +256,15 @@ export class AppShellState {
       }
       return false;
     });
+    if (qaAllowed && this.qaBackend !== undefined) {
+      const backendRef = this.qaBackend;
+      this.discoverStore.attachQaCommunityWorksProvider(() => backendRef.listPublicCommunityWorks(this.isDebugBuild));
+    }
+    this.discoverStore.attachSocialPreviewClients(
+      this.interactionClient,
+      this.communityClient,
+      () => this.sessionStore.activeAccountId()
+    );
     this.catalogStore = new CatalogBrowseStore(this.api);
     this.workPageStore = new WorkPageStateStore(
       this.api,
@@ -236,6 +301,7 @@ export class AppShellState {
     this.coverEditorStore = new CoverEditorStore(this.communityClient);
     this.colophonStore = new ColophonStore(this.interactionClient);
     this.threadsStore = new ThreadsStore(this.interactionClient);
+    this.threadsStore.attachSocialClient(this.communityClient);
     this.inboxStore = new InboxStore(this.interactionClient);
     this.dmStore = new DirectMessagesStore(this.interactionClient);
     this.feedbackStore = new FeedbackStore(this.interactionClient);
@@ -258,8 +324,10 @@ export class AppShellState {
         this.articleEditorOpen = false;
         this.agentOAuthSheetOpen = false;
         this.closeEditorialOverlays();
+        this.navHistory.clear();
         this.cache.clearAllAccountScopedCaches();
-        this.discoverStore.clearItemsAndResetForAccountChange();
+        this.discoverStore.clearSocialPreviewCaches();
+    this.discoverStore.clearItemsAndResetForAccountChange();
         this.syncAccountHeaderState();
         this.ownProfileLoadedForAccount = '';
         this.discoverStore.loadInitial(true);
@@ -287,10 +355,35 @@ export class AppShellState {
     this.themePreference = this.prefs.getTheme();
     this.feedLayout = this.prefs.getFeedLayout();
     this.personalizationOff = this.prefs.isPersonalizationOff();
+    this.reduceMotion = this.prefs.isReduceMotionEnabled();
+    this.highContrast = this.prefs.isHighContrastEnabled();
     this.guestFavoriteKeys = this.prefs.getGuestFavorites();
     this.syncAccountHeaderState();
     this.discoverStore.hydrateFromCache();
     this.timelineStore.hydrateFromCache();
+  }
+
+  setReduceMotion(enabled: boolean): void {
+    this.reduceMotion = enabled;
+    this.prefs.setReduceMotionEnabled(enabled);
+  }
+
+  setHighContrast(enabled: boolean): void {
+    this.highContrast = enabled;
+    this.prefs.setHighContrastEnabled(enabled);
+  }
+
+  updateSystemAccessibility(fontScale: number, screenReader: boolean): void {
+    this.fontSizeScale = clampReadableFontScale(fontScale);
+    this.screenReaderEnabled = screenReader;
+  }
+
+  saveTabScrollIndex(tabKey: string, index: number): void {
+    this.cache.saveScrollAnchor(`tab:${tabKey}`, Math.max(0, Math.floor(index)));
+  }
+
+  readTabScrollIndex(tabKey: string): number {
+    return Math.floor(this.cache.readScrollAnchor(`tab:${tabKey}`));
   }
 
   syncAccountHeaderState(): void {
@@ -306,8 +399,33 @@ export class AppShellState {
       return;
     }
     this.postFirstFrameStarted = true;
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP5_POST_FIRST_FRAME);
+    if (this.isQaAvailable() && this.qaScenario === 'live_backend') {
+      const savedQa = parsePersistedQaScenario(this.rawDriver.getString(DEBUG_QA_SCENARIO_PREF_KEY));
+      if (savedQa !== undefined && savedQa !== 'live_backend') {
+        this.applyQaScenario(savedQa);
+        PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
+        return;
+      }
+      if (savedQa === undefined && this.config.backendOrigin.includes('127.0.0.1')) {
+        this.discoverStore.loadInitial(false).then(() => {
+          if (
+            this.isQaAvailable() &&
+            this.qaScenario === 'live_backend' &&
+            this.discoverStore.loadState === 'error' &&
+            this.discoverStore.items.length === 0
+          ) {
+            this.applyQaScenario('visual');
+          }
+        });
+        this.discoverStore.ensureInterestOptionsLoaded();
+        PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
+        return;
+      }
+    }
     this.discoverStore.loadInitial(false);
     this.discoverStore.ensureInterestOptionsLoaded();
+    PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
   }
 
   /** Resumes any pending background avatar save and pending sign-out revocations on foreground (HM09 / HD4). */
@@ -410,11 +528,13 @@ export class AppShellState {
     this.workPageOpen = false;
     this.ownProfileLoadedForAccount = '';
     this.viewingAuthorProfileId = '';
+    this.navHistory.clear();
     if (reason === 'reauth') {
       // Recover Discover as guest when active session expires.
       this.sessionStore.enterGuestMode();
       this.syncAccountHeaderState();
     }
+    this.discoverStore.clearSocialPreviewCaches();
     this.discoverStore.clearItemsAndResetForAccountChange();
     this.discoverStore.loadInitial(true);
     this.timelineStore.refreshPostCounts();
@@ -448,8 +568,10 @@ export class AppShellState {
   }
 
   selectTab(tab: PrimaryTabId): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP2_TAB_SWITCH);
     this.activeTab = tab;
     this.viewingAuthorProfileId = '';
+    this.navHistory.clear();
     if (tab === 'catalog' && !this.catalogLoadedOnce) {
       this.catalogLoadedOnce = true;
       this.catalogStore.loadCatalog(true);
@@ -476,6 +598,7 @@ export class AppShellState {
         this.ownProfileStore.openAuthor(acct.accountId);
       }
     }
+    PerfTraceMeter.end(PerfTraceMeter.HP2_TAB_SWITCH, traceId);
   }
 
   setTheme(theme: ThemePreference): void {
@@ -538,6 +661,7 @@ export class AppShellState {
     this.closeEditorialOverlays();
     this.activeTab = 'timeline';
     this.viewingAuthorProfileId = '';
+    this.navHistory.clear();
     if (!this.timelineLoadedOnce || this.timelineStore.entries.length === 0 || !this.timelineStore.openCardDeckForEntry(entryId)) {
       this.timelineLoadedOnce = true;
       await this.timelineStore.loadTimeline(false);
@@ -610,6 +734,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.composerStore.openNew(acctId, false);
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: 'new', openerTab: this.activeTab, openerFocusKey: '' });
   }
 
   openComposerForThread(thread: ThreadSummary): void {
@@ -620,6 +745,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.composerStore.openForThread(acctId, thread.id, thread.title);
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: `thread:${thread.id}`, openerTab: this.activeTab, openerFocusKey: thread.id });
   }
 
   openComposerForTimelineEntry(entryId: string, entryTitle: string): void {
@@ -630,6 +756,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.composerStore.openForTimelineEntry(acctId, entryId, entryTitle);
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: `timeline:${entryId}`, openerTab: this.activeTab, openerFocusKey: entryId });
   }
 
   async openComposerToEditWork(workId: string): Promise<void> {
@@ -640,6 +767,7 @@ export class AppShellState {
     const acctId = this.activeAccount?.accountId ?? '';
     this.workPageOpen = false;
     this.composerOpen = true;
+    this.navHistory.push({ kind: 'composer', targetId: `edit:${workId}`, openerTab: this.activeTab, openerFocusKey: workId });
     await this.composerStore.openForEditingWork(acctId, workId, true);
   }
 
@@ -658,6 +786,8 @@ export class AppShellState {
     const ok = await this.composerStore.permanentlyDeleteWork(workId);
     if (ok) {
       this.workPageOpen = false;
+      this.navHistory.removeKind('composer');
+      this.navHistory.removeKind('work_page');
       this.statusBanner = '作品已永久删除';
       this.refreshOwnProfile();
       this.discoverStore.loadInitial(true);
@@ -667,7 +797,7 @@ export class AppShellState {
   }
 
   closeComposer(): void {
-    this.composerOpen = false;
+    this.popTopSurface();
   }
 
   openArticleEditor(): void {
@@ -675,16 +805,125 @@ export class AppShellState {
       this.openAuthFlow();
       return;
     }
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP6_EDITOR_SAVE);
     const acctId = this.activeAccount?.accountId ?? '';
     this.settingsSheetOpen = false;
     this.closeEditorialOverlays();
     this.workPageOpen = false;
     this.articleEditorOpen = true;
+    this.navHistory.push({ kind: 'article_editor', targetId: 'draft', openerTab: this.activeTab, openerFocusKey: '' });
     this.articleAuthoringStore.openNewDraft(acctId);
+    PerfTraceMeter.end(PerfTraceMeter.HP6_EDITOR_SAVE, traceId);
   }
 
   closeArticleEditor(): void {
-    this.articleEditorOpen = false;
+    this.popTopSurface();
+  }
+
+  openArticleReaderWithHistory(articleId: string, openColophon: boolean = false): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP4_ARTICLE_OPEN);
+    this.navHistory.push({ kind: 'article_reader', targetId: articleId, openerTab: this.activeTab, openerFocusKey: articleId });
+    this.newsStore.openArticle(articleId, openColophon);
+    PerfTraceMeter.end(PerfTraceMeter.HP4_ARTICLE_OPEN, traceId);
+  }
+
+  openCollectionWithHistory(collectionId: string): void {
+    this.navHistory.push({ kind: 'collection_detail', targetId: collectionId, openerTab: this.activeTab, openerFocusKey: collectionId });
+    this.newsStore.openCollection(collectionId);
+  }
+
+  private visibleTopSurfaceKind(): string {
+    if (this.articleEditorOpen) {
+      return 'article_editor';
+    }
+    if (this.composerOpen) {
+      return 'composer';
+    }
+    if (this.newsStore.articleReaderOpen) {
+      return 'article_reader';
+    }
+    if (this.newsStore.collectionDetailOpen) {
+      return 'collection_detail';
+    }
+    if (this.workPageOpen) {
+      return 'work_page';
+    }
+    if (this.viewingAuthorProfileId.length > 0) {
+      return 'author_profile';
+    }
+    return '';
+  }
+
+  private dismissSurfaceKind(kind: string): void {
+    if (kind === 'article_editor') {
+      this.articleEditorOpen = false;
+    } else if (kind === 'composer') {
+      this.composerOpen = false;
+    } else if (kind === 'article_reader') {
+      this.newsStore.closeArticleReader();
+    } else if (kind === 'collection_detail') {
+      this.newsStore.closeCollectionDetail();
+    } else if (kind === 'work_page') {
+      this.workPageOpen = false;
+      this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+      if (this.workPageStore.catalogId.length > 0) {
+        this.discoverStore.refreshItemPreview(this.workPageStore.targetType, this.workPageStore.catalogId);
+      }
+    } else if (kind === 'author_profile') {
+      this.viewingAuthorProfileId = '';
+    }
+  }
+
+  /** Pops the top pushed surface in strict LIFO order, restoring prior WorkPage / Author Profile / Collection / Article / Tab cleanly. */
+  popTopSurface(): boolean {
+    const visibleKind = this.visibleTopSurfaceKind();
+    const peeked = this.navHistory.peek();
+    if (peeked === undefined) {
+      if (visibleKind.length === 0) {
+        return false;
+      }
+      this.dismissSurfaceKind(visibleKind);
+      return true;
+    }
+
+    if (visibleKind.length > 0 && visibleKind !== peeked.kind) {
+      // Defensive sync: always dismiss the currently visible top surface on first Back press.
+      this.dismissSurfaceKind(visibleKind);
+    } else {
+      const popped = this.navHistory.pop();
+      if (popped !== undefined) {
+        this.dismissSurfaceKind(popped.kind);
+      }
+    }
+
+    // Re-activate prior surface if one remains on the stack (e.g. WorkPage -> Author Profile -> Back -> WorkPage).
+    const nextTop = this.navHistory.peek();
+    if (nextTop !== undefined) {
+      if (nextTop.kind === 'work_page') {
+        this.workPageOpen = true;
+        if (nextTop.targetId.startsWith('catalog:')) {
+          const catId = nextTop.targetId.slice('catalog:'.length);
+          if (this.workPageStore.targetType !== 'catalog' || this.workPageStore.catalogId !== catId) {
+            this.workPageStore.openCatalog(catId, '');
+          }
+        } else if (nextTop.targetId.startsWith('work:')) {
+          const workId = nextTop.targetId.slice('work:'.length);
+          if (this.workPageStore.targetType !== 'work' || this.workPageStore.catalogId !== workId) {
+            this.workPageStore.openWork(workId, '');
+          }
+        }
+      } else if (nextTop.kind === 'author_profile') {
+        this.viewingAuthorProfileId = nextTop.targetId;
+        if (this.viewedAuthorProfileStore.targetAuthorId !== nextTop.targetId) {
+          this.viewedAuthorProfileStore.openAuthor(nextTop.targetId);
+        }
+      } else if (nextTop.kind === 'collection_detail') {
+        this.newsStore.collectionDetailOpen = true;
+      } else if (nextTop.kind === 'article_reader') {
+        this.newsStore.articleReaderOpen = true;
+      }
+    }
+    return true;
   }
 
   openAgentOAuthConnections(): void {
@@ -728,7 +967,7 @@ export class AppShellState {
     if (type === 'article') {
       this.workPageOpen = false;
       this.newsStore.closeCollectionDetail();
-      this.newsStore.openArticle(id, locating);
+      this.openArticleReaderWithHistory(id, locating);
       if (locating && commentId !== undefined) {
         await this.colophonStore.locateComment('article', id, commentId);
       }
@@ -754,11 +993,12 @@ export class AppShellState {
     }
     this.workPageOpen = false;
     this.viewingAuthorProfileId = authorId;
+    this.navHistory.push({ kind: 'author_profile', targetId: authorId, openerTab: this.activeTab, openerFocusKey: authorId });
     this.viewedAuthorProfileStore.openAuthor(authorId);
   }
 
   closeAuthorProfile(): void {
-    this.viewingAuthorProfileId = '';
+    this.popTopSurface();
   }
 
   setPersonalizationOff(off: boolean): void {
@@ -781,29 +1021,139 @@ export class AppShellState {
 
   dismissStatusBanner(): void {
     this.statusBanner = '';
+    this.pendingExternalLinkFallbackUrl = '';
+  }
+
+  isQaAvailable(): boolean {
+    return this.isDebugBuild && isQaEnabledForEnvironment(this.config.environment, this.isDebugBuild);
+  }
+
+  private seedQaDemoAccountsIfEligible(): void {
+    if (!this.isQaAvailable()) {
+      return;
+    }
+    const existing = this.sessionStore.listAccounts();
+    for (let i = 0; i < existing.length; i++) {
+      if (!isQaSyntheticAccountId(existing[i].accountId)) {
+        // Respect any real non-QA account already signed in on the device.
+        return;
+      }
+    }
+    const demoSessions = buildQaDemoAccountSessions(this.isDebugBuild);
+    for (let i = 0; i < demoSessions.length; i++) {
+      this.sessionStore.upsertSignedInSession(demoSessions[i]);
+    }
+    this.syncAccountHeaderState();
+  }
+
+  private purgeQaDemoAccounts(): void {
+    const existing = this.sessionStore.listAccounts();
+    let removedAny = false;
+    for (let i = 0; i < existing.length; i++) {
+      const acctId = existing[i].accountId;
+      if (isQaSyntheticAccountId(acctId)) {
+        this.sessionStore.removeAccount(acctId);
+        this.publishingRecovery.clearAccountRecovery(acctId);
+        this.articleDraftCryptoStore.clearAccountDrafts(acctId);
+        removedAny = true;
+      }
+    }
+    if (removedAny) {
+      this.ownProfileLoadedForAccount = '';
+      this.syncAccountHeaderState();
+    }
   }
 
   applyQaScenario(scenario: QaScenarioId): void {
-    if (!isQaEnabledForEnvironment(this.config.environment)) {
+    if (!this.isQaAvailable()) {
       return;
     }
+    this.inboxStore.stopForegroundStream();
     this.qaScenario = scenario;
+    if (scenario === 'live_backend') {
+      this.rawDriver.putString(DEBUG_QA_SCENARIO_PREF_KEY, 'live_backend');
+      this.purgeQaDemoAccounts();
+    } else {
+      this.rawDriver.putString(DEBUG_QA_SCENARIO_PREF_KEY, scenario);
+      if (scenario === 'visual' || scenario === 'small_populated') {
+        this.seedQaDemoAccountsIfEligible();
+      }
+    }
+
+    this.cache.clearAllAccountScopedCaches();
+    this.timelineCache.clearAll();
+    this.discoverStore.clearSocialPreviewCaches();
     this.discoverStore.setQaScenario(scenario);
     this.catalogStore.setQaScenario(scenario);
     this.discoverStore.loadInitial(true);
-    if (this.catalogLoadedOnce || this.activeTab === 'catalog') {
-      this.catalogLoadedOnce = true;
-      this.catalogStore.loadCatalog(true);
+    this.discoverStore.ensureInterestOptionsLoaded(true);
+
+    // Preload / refresh all 5 tabs and signed-in hubs so every section is immediately testable!
+    this.catalogLoadedOnce = true;
+    this.catalogStore.loadCatalog(true);
+
+    this.timelineLoadedOnce = true;
+    this.timelineStore.loadTimeline(true);
+
+    this.newsArticlesLoadedOnce = true;
+    this.newsStore.loadArticles(true);
+
+    this.collectionsLoadedOnce = true;
+    this.newsStore.loadCollections(true);
+
+    this.threadsLoadedOnce = true;
+    this.threadsStore.loadThreads(true);
+
+    const activeSlot = this.sessionStore.activeAccountSlot();
+    if (activeSlot !== undefined && activeSlot.status === 'active') {
+      this.ownProfileLoadedForAccount = activeSlot.accountId;
+      this.ownProfileStore.openAuthor(activeSlot.accountId);
+      this.inboxStore.loadNotifications(true);
+      this.dmStore.loadConversations(true);
+      this.dmStore.refreshUnreadCount();
+      this.composerStore.loadDrafts(1);
+    }
+
+    if (scenario === 'visual') {
+      this.statusBanner = '已开启全量模拟内容（含双演示账号、碑帖、时间轴、近闻、话题、消息与创作草稿）';
+    } else if (scenario === 'live_backend') {
+      this.statusBanner = '已切回实时开发后端（127.0.0.1:3001），模拟账号已清理';
     }
   }
 
-  openDiscoverItem(item: DiscoverItem, openColophon: boolean): void {
-    const sheet: WorkPageSheetMode = openColophon ? 'colophon' : 'none';
-    if (item.target.type === 'catalog') {
-      this.openCatalogWorkPage(item.target.id, item.title, sheet);
+  openDiscoverItem(item: DiscoverItem, openColophon: boolean, startInscribe: boolean = false): void {
+    if (startInscribe && !this.isSignedIn()) {
+      this.openAuthFlow();
       return;
     }
-    this.openPublishedWorkPage(item.target.id, item.title, sheet);
+    const sheet: WorkPageSheetMode = (openColophon || startInscribe) ? 'colophon' : 'none';
+    if (item.target.type === 'catalog') {
+      this.openCatalogWorkPage(item.target.id, item.title, sheet);
+    } else {
+      this.openPublishedWorkPage(item.target.id, item.title, sheet);
+    }
+    if (startInscribe) {
+      this.colophonStore.beginInscribe();
+    }
+  }
+
+  openCatalogSearchFromFeed(): void {
+    this.workPageOpen = false;
+    this.closeEditorialOverlays();
+    this.selectTab('catalog');
+    this.catalogStore.searchOpen = true;
+  }
+
+  async openDirectMessageToAuthor(authorId: string): Promise<void> {
+    if (!this.isSignedIn()) {
+      this.openAuthFlow();
+      return;
+    }
+    this.settingsSheetOpen = false;
+    this.messagesSheetOpen = true;
+    this.inboxStore.loadNotifications(true);
+    await this.dmStore.loadConversations(true);
+    await this.dmStore.openConversationWithAuthor(authorId);
   }
 
   async quickToggleFavoriteFromFeed(item: DiscoverItem): Promise<void> {
@@ -839,12 +1189,15 @@ export class AppShellState {
     initialMediaId: string | undefined = undefined,
     skipInitialColophonLoad: boolean = false
   ): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP3_WORKPAGE_OPEN);
     this.closeEditorialOverlays();
     this.workPageOpen = true;
+    this.navHistory.push({ kind: 'work_page', targetId: `catalog:${catalogId}`, openerTab: this.activeTab, openerFocusKey: catalogId });
     this.workPageStore.openCatalog(catalogId, titleHint, initialSheet, initialMediaId);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
       this.colophonStore.openDiscussion('catalog', catalogId, titleHint);
     }
+    PerfTraceMeter.end(PerfTraceMeter.HP3_WORKPAGE_OPEN, traceId);
   }
 
   openPublishedWorkPage(
@@ -853,21 +1206,37 @@ export class AppShellState {
     initialSheet: WorkPageSheetMode = 'none',
     skipInitialColophonLoad: boolean = false
   ): void {
+    const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP3_WORKPAGE_OPEN);
     this.closeEditorialOverlays();
     this.workPageOpen = true;
+    this.navHistory.push({ kind: 'work_page', targetId: `work:${workId}`, openerTab: this.activeTab, openerFocusKey: workId });
     this.workPageStore.openWork(workId, titleHint, initialSheet);
     if (initialSheet === 'colophon' && !skipInitialColophonLoad) {
       this.colophonStore.openDiscussion('work', workId, titleHint);
     }
+    PerfTraceMeter.end(PerfTraceMeter.HP3_WORKPAGE_OPEN, traceId);
   }
 
   closeWorkPage(): void {
-    this.workPageOpen = false;
-    this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+    this.popTopSurface();
   }
 
   handleDeepLink(rawUrl: string): AppDeepLinkRoute {
-    const route: AppDeepLinkRoute = parseAppDeepLink(rawUrl);
+    const decision: IncomingLinkDecision = classifyIncomingLink(rawUrl, this.config.webOrigin, false);
+    const route: AppDeepLinkRoute = decision.route;
+    if (decision.disposition === 'external_browser_fallback') {
+      this.pendingExternalLinkFallbackUrl = decision.normalizedUrl;
+      this.statusBanner = decision.fallbackGuidance;
+      return route;
+    }
+    if (decision.disposition === 'rejected') {
+      this.pendingExternalLinkFallbackUrl = '';
+      if (decision.fallbackGuidance.length > 0) {
+        this.statusBanner = decision.fallbackGuidance;
+      }
+      return route;
+    }
+    this.pendingExternalLinkFallbackUrl = '';
     if (route.kind !== 'unknown') {
       this.closeEditorialOverlays();
     }
@@ -934,9 +1303,9 @@ export class AppShellState {
         this.selectTab('news');
         if (route.targetId !== undefined && route.targetId.length > 0) {
           if (route.targetId.startsWith('collection-')) {
-            this.newsStore.openCollection(route.targetId);
+            this.openCollectionWithHistory(route.targetId);
           } else {
-            this.newsStore.openArticle(route.targetId, false);
+            this.openArticleReaderWithHistory(route.targetId, false);
           }
         }
         break;

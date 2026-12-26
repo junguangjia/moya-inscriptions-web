@@ -62,7 +62,8 @@ function buildBlockRenderSignature(b: ArticleBlock): string {
       const part = b.content[i];
       if (part.type === 'text' && styleTag.length === 0) {
         const s = part.styles;
-        styleTag = `${s.bold ? 'b' : ''}${s.italic ? 'i' : ''}${s.underline ? 'u' : ''}_${s.textColor ?? ''}_${s.backgroundColor ?? ''}`;
+        const rawTag = `${s.bold ? 'b' : ''}${s.italic ? 'i' : ''}${s.underline ? 'u' : ''}_${s.textColor ?? ''}_${s.backgroundColor ?? ''}`;
+        styleTag = rawTag === '__' ? '' : rawTag;
       } else if (part.type === 'link') {
         linkCount += 1;
       }

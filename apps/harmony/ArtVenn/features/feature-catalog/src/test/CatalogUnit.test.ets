@@ -5,7 +5,8 @@ import {
   InMemoryMockTransport,
   PublicApiClient
 } from '@artvenn/core-network';
-import { CatalogBrowseStore, computeSteleWallRows } from '../../Index';
+import { CatalogBrowseStore } from '../main/ets/state/CatalogBrowseStore';
+import { computeSteleWallRows } from '../main/ets/layout/SteleWallLayout';
 
 function makeSummary(id: string, w: number, h: number): CatalogSummaryItem {
   return {

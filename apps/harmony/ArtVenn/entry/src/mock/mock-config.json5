@@ -1,2 +1,32 @@
 {
+  "@kit.UIDesignKit": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.hdsBaseComponent": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.HdsNavigation": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.HdsNavDestination": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.HdsTabs": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.HdsSideBar": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.HdsSideMenu": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.HdsListItemCard": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.HdsActionBar": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  },
+  "@hms.hds.hdsMaterial": {
+    "source": "src/mock/UIDesignKit.mock.ets"
+  }
 }

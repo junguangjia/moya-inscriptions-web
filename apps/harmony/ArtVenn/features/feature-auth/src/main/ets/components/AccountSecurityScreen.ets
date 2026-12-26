@@ -3,15 +3,17 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
+  HDS_CARD_RADIUS_VP,
   HarmonyPalette,
+  HdsSectionHeader,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import { AccountSessionSlot, AuthChannel, MAX_SIGNED_IN_ACCOUNTS } from '@artvenn/core-model';
 import { AccountSecurityStore } from '../state/AccountSecurityStore';
 
 /**
- * Multi-account switcher (up to 3 hardware-encrypted slots) and Email/Phone
- * security factor management view (HM07).
+ * Pure HarmonyOS 6 HDS multi-account switcher (up to 3 hardware-encrypted slots)
+ * and Email/Phone security factor management view inside 20 vp rounded grouped cards.
  */
 @ComponentV2
 export struct AccountSecurityScreen {
@@ -26,47 +28,46 @@ export struct AccountSecurityScreen {
 
   @Builder
   FactorRow(channel: AuthChannel, label: string, masked: string | undefined, state: string, usable: boolean) {
-    Column({ space: 6 }) {
-      Row() {
-        Column({ space: 2 }) {
-          Text(label).fontSize(15).fontColor(this.palette.ink)
-          Text(masked !== undefined ? masked : (state === 'unbound' ? '未绑定' : state))
-            .fontSize(12)
-            .fontColor(this.palette.inkThird)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
+    Row() {
+      Column({ space: 2 }) {
+        Text(label).fontSize(15).fontColor(this.palette.ink)
+        Text(masked !== undefined ? masked : (state === 'unbound' ? '未绑定' : state))
+          .fontSize(12)
+          .fontColor(this.palette.inkThird)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
 
-        if (usable && !this.store.hasReauth) {
-          Text('身份再验证')
+      if (usable && !this.store.hasReauth) {
+        Text('身份再验证')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.seal)
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.palette.sealWash)
+          .onClick(async () => {
+            await this.store.startReauthentication(channel);
+          })
+      } else if (this.store.hasReauth) {
+        Row({ space: 10 }) {
+          Text(state === 'verified' ? '更换' : '绑定')
             .fontSize(12)
+            .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.seal)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.palette.sealWash)
             .onClick(async () => {
-              await this.store.startReauthentication(channel);
+              await this.store.startFactorChange(channel, state === 'verified' ? 'replace' : 'link');
             })
-        } else if (this.store.hasReauth) {
-          Row({ space: 8 }) {
-            Text(state === 'verified' ? '更换' : '绑定')
+          if (state === 'verified') {
+            Text('解绑')
               .fontSize(12)
-              .fontColor(this.palette.seal)
+              .fontColor(this.palette.inkThird)
               .onClick(async () => {
-                await this.store.startFactorChange(channel, state === 'verified' ? 'replace' : 'link');
+                await this.store.unlinkFactor(channel);
               })
-            if (state === 'verified') {
-              Text('解绑')
-                .fontSize(12)
-                .fontColor(this.palette.inkThird)
-                .onClick(async () => {
-                  await this.store.unlinkFactor(channel);
-                })
-            }
           }
         }
       }
-      .width('100%')
     }
     .width('100%')
     .padding({ top: 10, bottom: 10 })
@@ -75,21 +76,19 @@ export struct AccountSecurityScreen {
 
   build() {
     Scroll() {
-      Column({ space: 20 }) {
+      Column({ space: 16 }) {
         if (this.store.errorMessage.length > 0) {
           Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
         } else if (this.store.statusMessage.length > 0) {
           Text(this.store.statusMessage).fontSize(13).fontColor(this.palette.inkSecond).width('100%')
         }
 
-        // 3-Account Device Switcher
+        // 3-Account Device Switcher Card
         Column({ space: 10 }) {
-          Text(`本机账户（${this.store.accounts.length} / ${MAX_SIGNED_IN_ACCOUNTS}）`)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(18)
-            .fontColor(this.palette.ink)
-            .width('100%')
-
+          HdsSectionHeader({
+            title: `本机账户（${this.store.accounts.length} / ${MAX_SIGNED_IN_ACCOUNTS}）`,
+            isDark: this.isDark
+          })
           Text('最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备上，其他设备不受影响。')
             .fontSize(12)
             .lineHeight(18)
@@ -149,7 +148,7 @@ export struct AccountSecurityScreen {
             .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
           }, (slot: AccountSessionSlot) => `${slot.accountId}_${slot.status}`)
 
-          Row({ space: 12 }) {
+          Row({ space: 10 }) {
             Button('添加或登录账户')
               .type(ButtonType.Capsule)
               .backgroundColor(this.store.accounts.length < MAX_SIGNED_IN_ACCOUNTS ? this.palette.seal : this.palette.slot)
@@ -165,7 +164,7 @@ export struct AccountSecurityScreen {
               })
 
             if (this.store.activeAccountId.length > 0) {
-              Button('退出当前账户')
+              Button('退出当前')
                 .type(ButtonType.Capsule)
                 .backgroundColor(this.palette.slot)
                 .fontColor(this.palette.ink)
@@ -187,7 +186,7 @@ export struct AccountSecurityScreen {
             }
           }
           .width('100%')
-          .padding({ top: 6 })
+          .padding({ top: 4 })
 
           if (this.store.pendingSignOutCount > 0) {
             Row({ space: 10 }) {
@@ -197,6 +196,7 @@ export struct AccountSecurityScreen {
                 .layoutWeight(1)
               Text('立即重试')
                 .fontSize(12)
+                .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.seal)
                 .padding({ left: 10, right: 10, top: 4, bottom: 4 })
                 .borderRadius(HARMONY_RADII.capsuleVp)
@@ -209,15 +209,15 @@ export struct AccountSecurityScreen {
           }
         }
         .width('100%')
+        .padding(16)
+        .borderRadius(HDS_CARD_RADIUS_VP)
+        .backgroundColor(this.palette.raised)
+        .border({ width: 0.5, color: this.palette.borderRule })
 
-        // Security Factors (Email & Phone)
+        // Security Factors Card
         if (this.store.security !== undefined) {
           Column({ space: 10 }) {
-            Text('安全验证方式')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(18)
-              .fontColor(this.palette.ink)
-              .width('100%')
+            HdsSectionHeader({ title: '安全验证方式', isDark: this.isDark })
 
             this.FactorRow(
               'email',
@@ -289,10 +289,16 @@ export struct AccountSecurityScreen {
             }
           }
           .width('100%')
+          .padding(16)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.5, color: this.palette.borderRule })
         }
       }
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 36 })
     }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)

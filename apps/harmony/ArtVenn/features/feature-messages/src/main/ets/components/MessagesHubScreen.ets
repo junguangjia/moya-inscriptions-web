@@ -3,7 +3,11 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
+  HDS_CARD_RADIUS_VP,
   HarmonyPalette,
+  HdsEmptyStateView,
+  HdsSegmentControl,
+  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
@@ -19,10 +23,8 @@ import { DirectChatScreen } from './DirectChatScreen';
 export type MessagesTopMode = 'notifications' | 'direct';
 
 /**
- * Restrained Message Center on Xuan paper (H3 `behavior-message-center`):
- * - Notifications with 4 category filters (`全部`, `评论和@`, `赞和收藏` with
- *   canonical `收藏不产生通知`, `@我`) + one-tap observed mark-read.
- * - 1:1 Direct Message conversation list & chat thread.
+ * Pure HarmonyOS 6 HDS Message Center (`HdsSegmentControl`, 20 vp rounded notification
+ * & conversation cards, `HdsEmptyStateView`, `EdgeEffect.Spring`).
  */
 @ComponentV2
 export struct MessagesHubScreen {
@@ -40,14 +42,32 @@ export struct MessagesHubScreen {
     return resolveHarmonyPalette(this.isDark);
   }
 
+  private topSegments(): ReadonlyArray<HdsSegmentOption> {
+    return [
+      {
+        id: 'notifications',
+        label: this.inboxStore.unread.total > 0 ? `通知 (${this.inboxStore.unread.total})` : '通知'
+      },
+      {
+        id: 'direct',
+        label: this.dmStore.unreadConversations > 0 ? `私信 (${this.dmStore.unreadConversations})` : '私信'
+      }
+    ];
+  }
+
   @Builder
   FilterChip(filter: NotificationFilter, label: string, count: number) {
     Text(count > 0 ? `${label} (${count})` : label)
       .fontSize(12)
+      .fontWeight(this.inboxStore.activeFilter === filter ? FontWeight.Medium : FontWeight.Normal)
       .fontColor(this.inboxStore.activeFilter === filter ? this.palette.seal : this.palette.inkSecond)
       .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .borderRadius(HARMONY_RADII.filterCellVp)
-      .backgroundColor(this.inboxStore.activeFilter === filter ? this.palette.sealWash : this.palette.grouped)
+      .borderRadius(HARMONY_RADII.capsuleVp)
+      .backgroundColor(this.inboxStore.activeFilter === filter ? this.palette.sealWash : this.palette.raised)
+      .border({
+        width: 0.6,
+        color: this.inboxStore.activeFilter === filter ? this.palette.seal : this.palette.borderRule
+      })
       .onClick(() => {
         ArtVennHaptics.trigger('selection_tick');
         this.inboxStore.selectFilter(filter);
@@ -66,48 +86,58 @@ export struct MessagesHubScreen {
       })
     } else {
       Column() {
-        // Top mode switch: 通知 · 私信 · 系统通知
-        Row({ space: 18 }) {
-          Text(this.inboxStore.unread.total > 0 ? `通知 (${this.inboxStore.unread.total})` : '通知')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(19)
-            .fontColor(this.topMode === 'notifications' ? this.palette.seal : this.palette.inkSecond)
-            .onClick(() => {
-              this.topMode = 'notifications';
-              this.inboxStore.loadNotifications(true);
+        Row({ space: 10 }) {
+          Column() {
+            HdsSegmentControl({
+              options: this.topSegments(),
+              selectedId: this.topMode,
+              isDark: this.isDark,
+              onSelect: (id: string) => {
+                if (id === 'direct') {
+                  this.topMode = 'direct';
+                  this.dmStore.loadConversations(true);
+                } else {
+                  this.topMode = 'notifications';
+                  this.inboxStore.loadNotifications(true);
+                }
+              }
             })
+          }
+          .layoutWeight(1)
 
-          Text(this.dmStore.unreadConversations > 0 ? `私信 (${this.dmStore.unreadConversations})` : '私信')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(19)
-            .fontColor(this.topMode === 'direct' ? this.palette.seal : this.palette.inkSecond)
-            .onClick(() => {
-              this.topMode = 'direct';
-              this.dmStore.loadConversations(true);
-            })
-
-          Blank()
-
-          Text('系统通知')
-            .fontSize(13)
-            .fontColor(this.palette.inkThird)
-            .onClick(() => {
-              this.onOpenReportingInbox();
-            })
+          Row({ space: 4 }) {
+            SymbolGlyph($r('sys.symbol.person_shield_1'))
+              .fontSize(14)
+              .fontColor([this.palette.inkSecond])
+            Text('系统通知')
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+          }
+          .height(38)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.palette.slot)
+          .onClick(() => {
+            this.onOpenReportingInbox();
+          })
         }
         .width('100%')
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: 10 })
-        .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 10 })
 
         if (this.topMode === 'notifications') {
-          Row({ space: 8 }) {
-            this.FilterChip('all', '全部', this.inboxStore.unread.total)
-            this.FilterChip('comments', '评论和@', this.inboxStore.unread.comments)
-            this.FilterChip('likes', '赞和收藏', this.inboxStore.unread.likes)
-            this.FilterChip('mentions', '@我', this.inboxStore.unread.mentions)
+          Scroll() {
+            Row({ space: 8 }) {
+              this.FilterChip('all', '全部', this.inboxStore.unread.total)
+              this.FilterChip('comments', '评论和@', this.inboxStore.unread.comments)
+              this.FilterChip('likes', '赞和收藏', this.inboxStore.unread.likes)
+              this.FilterChip('mentions', '@我', this.inboxStore.unread.mentions)
+            }
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
           }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
           .width('100%')
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: 6 })
+          .padding({ bottom: 8 })
 
           Row() {
             if (this.inboxStore.activeFilter === 'likes') {
@@ -121,6 +151,7 @@ export struct MessagesHubScreen {
             if (this.inboxStore.latestObservation.length > 0 && this.inboxStore.unreadForActiveFilter() > 0) {
               Text(this.inboxStore.activeFilter === 'all' ? '全部标为已读' : '当前分类标为已读')
                 .fontSize(12)
+                .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.seal)
                 .onClick(() => {
                   this.inboxStore.markObservedRead();
@@ -132,22 +163,29 @@ export struct MessagesHubScreen {
 
           if (this.inboxStore.items.length === 0) {
             Column() {
-              Text('暂无消息通知').fontSize(14).fontColor(this.palette.inkThird)
+              HdsEmptyStateView({
+                symbol: $r('sys.symbol.bell'),
+                headline: '暂无消息通知',
+                body: '收到题跋、回复或点赞后会在此呈现。',
+                isDark: this.isDark
+              })
             }
+            .padding(24)
             .width('100%')
             .layoutWeight(1)
             .justifyContent(FlexAlign.Center)
           } else {
-            List() {
+            List({ space: 10 }) {
               ForEach(this.inboxStore.items.slice(), (item: NotificationItem) => {
                 ListItem() {
-                  Column({ space: 4 }) {
+                  Column({ space: 6 }) {
                     Row({ space: 6 }) {
                       if (item.unread) {
                         Row().width(6).height(6).borderRadius(3).backgroundColor(this.palette.seal)
                       }
                       Text(item.actors.length > 0 ? item.actors[0].displayName : '书友')
                         .fontSize(14)
+                        .fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.ink)
                       Text(
                         item.reason === 'like'
@@ -174,8 +212,10 @@ export struct MessagesHubScreen {
                     }
                   }
                   .width('100%')
-                  .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 12 })
-                  .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+                  .padding(14)
+                  .borderRadius(HDS_CARD_RADIUS_VP)
+                  .backgroundColor(this.palette.raised)
+                  .border({ width: 0.5, color: this.palette.borderRule })
                   .onClick(() => {
                     if (item.available && item.target !== undefined) {
                       this.onOpenNotificationTarget(item.target.type, item.target.id, item.commentId);
@@ -184,20 +224,28 @@ export struct MessagesHubScreen {
                 }
               }, (item: NotificationItem) => `${item.id}_${item.unread ? 'u' : 'r'}`)
             }
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
+            .edgeEffect(EdgeEffect.Spring)
+            .scrollBar(BarState.Off)
             .width('100%')
             .layoutWeight(1)
           }
         } else {
-          // 1:1 Direct Conversations list
           if (this.dmStore.conversations.length === 0) {
             Column() {
-              Text('暂无私信会话').fontSize(14).fontColor(this.palette.inkThird)
+              HdsEmptyStateView({
+                symbol: $r('sys.symbol.envelope'),
+                headline: '暂无私信会话',
+                body: '从书友主页发起私信后，会话会展示在这里。',
+                isDark: this.isDark
+              })
             }
+            .padding(24)
             .width('100%')
             .layoutWeight(1)
             .justifyContent(FlexAlign.Center)
           } else {
-            List() {
+            List({ space: 10 }) {
               ForEach(this.dmStore.conversations.slice(), (conv: DirectConversation) => {
                 ListItem() {
                   Row({ space: 12 }) {
@@ -230,17 +278,26 @@ export struct MessagesHubScreen {
                         .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                         .borderRadius(HARMONY_RADII.capsuleVp)
                         .backgroundColor(this.palette.seal)
+                    } else {
+                      SymbolGlyph($r('sys.symbol.chevron_right'))
+                        .fontSize(14)
+                        .fontColor([this.palette.inkThird])
                     }
                   }
                   .width('100%')
-                  .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 14 })
-                  .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+                  .padding(14)
+                  .borderRadius(HDS_CARD_RADIUS_VP)
+                  .backgroundColor(this.palette.raised)
+                  .border({ width: 0.5, color: this.palette.borderRule })
                   .onClick(() => {
                     this.dmStore.openConversation(conv.id);
                   })
                 }
               }, (conv: DirectConversation) => `${conv.id}_${conv.unreadCount}_${conv.muted ? 'm' : 'n'}`)
             }
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
+            .edgeEffect(EdgeEffect.Spring)
+            .scrollBar(BarState.Off)
             .width('100%')
             .layoutWeight(1)
           }

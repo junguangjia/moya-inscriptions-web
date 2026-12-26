@@ -52,3 +52,52 @@ export {
   resolveHapticSpec,
   ArtVennHaptics
 } from './src/main/ets/haptics/ArtVennHaptics';
+
+export {
+  ArtVennIcon,
+  ArtVennBrandMark
+} from './src/main/ets/icons/ArtVennIcon';
+
+export {
+  MIN_TOUCH_TARGET_VP,
+  MAX_READABLE_FONT_SCALE,
+  AccessibilityPolicy,
+  DEFAULT_ACCESSIBILITY_POLICY,
+  resolveMotionDurationMs,
+  clampReadableFontScale,
+  isAdequateTouchTarget
+} from './src/main/ets/accessibility/AccessibilityRuntime';
+
+export {
+  HDS_CARD_RADIUS_VP,
+  HDS_INNER_RADIUS_VP,
+  HDS_ICON_BUTTON_VP,
+  HDS_FLOATING_TAB_CLEARANCE_VP,
+  HDS_HEADER_CLEARANCE_VP,
+  HdsSegmentOption,
+  resolveHdsSpringCurve,
+  buildHdsTitleBarStyle,
+  HdsCircularIconButton,
+  HdsSectionHeader,
+  HdsSegmentControl,
+  HdsEmptyStateView,
+  hdsCardRadius,
+  hdsCapsuleRadius
+} from './src/main/ets/hds/HdsHarmonyPrimitives';
+
+export {
+  ArtworkPlateStyle,
+  resolveArtworkPlateStyle,
+  ArtVennArtworkPlate
+} from './src/main/ets/hds/ArtVennArtworkPlate';
+
+export {
+  formatChineseCount,
+  formatVerticalChineseDate,
+  formatQuietFeedDate,
+  formatProvinceStageBadge,
+  buildSealCarvingGlyphs,
+  ArtVennWoodenPlaque,
+  ArtVennPersonalSeal,
+  HdsStretchingTabStrip
+} from './src/main/ets/hds/ArtVennSignatureMotifs';

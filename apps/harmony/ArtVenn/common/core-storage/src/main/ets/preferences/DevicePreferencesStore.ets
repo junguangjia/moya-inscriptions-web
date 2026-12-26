@@ -16,6 +16,8 @@ const KEY_PERSONALIZATION_OFF: string = 'artvenn.pref.personalization_off';
 const KEY_INTERESTS: string = 'artvenn.pref.discover_interests';
 const KEY_INTEREST_CARD_DISMISSED: string = 'artvenn.pref.interest_card_dismissed';
 const KEY_GUEST_FAVORITES: string = 'artvenn.guest.favorites';
+const KEY_REDUCE_MOTION: string = 'artvenn.pref.reduce_motion';
+const KEY_HIGH_CONTRAST: string = 'artvenn.pref.high_contrast';
 
 /**
  * Local device preferences store (H1):
@@ -69,6 +71,22 @@ export class DevicePreferencesStore {
 
   setInterestCardDismissed(dismissed: boolean): void {
     this.driver.putString(KEY_INTEREST_CARD_DISMISSED, dismissed ? '1' : '0');
+  }
+
+  isReduceMotionEnabled(): boolean {
+    return this.driver.getString(KEY_REDUCE_MOTION) === '1';
+  }
+
+  setReduceMotionEnabled(enabled: boolean): void {
+    this.driver.putString(KEY_REDUCE_MOTION, enabled ? '1' : '0');
+  }
+
+  isHighContrastEnabled(): boolean {
+    return this.driver.getString(KEY_HIGH_CONTRAST) === '1';
+  }
+
+  setHighContrastEnabled(enabled: boolean): void {
+    this.driver.putString(KEY_HIGH_CONTRAST, enabled ? '1' : '0');
   }
 
   getDiscoverInterests(): DiscoverInterestSelection {

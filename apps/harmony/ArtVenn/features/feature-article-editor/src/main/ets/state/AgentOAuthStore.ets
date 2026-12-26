@@ -66,6 +66,7 @@ export class AgentOAuthStore {
   @Trace consentReview: ArticleConsentReview | undefined = undefined;
   @Trace publishScopeConfirmed: boolean = false;
   private pendingConsentRequestId: string = '';
+  private pendingConsentApprove: boolean | undefined = undefined;
 
   // Candidate approval flow
   @Trace approvalReview: ArticleApprovalReview | undefined = undefined;
@@ -101,6 +102,7 @@ export class AgentOAuthStore {
     this.consentReview = undefined;
     this.publishScopeConfirmed = false;
     this.pendingConsentRequestId = '';
+    this.pendingConsentApprove = undefined;
     this.approvalReview = undefined;
     this.approvalResult = undefined;
     this.ephemeralResumeUrl = '';
@@ -188,6 +190,7 @@ export class AgentOAuthStore {
     this.consentReview = undefined;
     this.publishScopeConfirmed = false;
     this.pendingConsentRequestId = '';
+    this.pendingConsentApprove = undefined;
     this.ephemeralResumeUrl = '';
     this.loading = true;
     this.errorMessage = '';
@@ -212,8 +215,9 @@ export class AgentOAuthStore {
       this.errorMessage = '请先确认允许提交已批准版本发布，或选择拒绝。';
       return false;
     }
-    if (this.pendingConsentRequestId.length === 0) {
+    if (this.pendingConsentRequestId.length === 0 || this.pendingConsentApprove !== approve) {
       this.pendingConsentRequestId = generateRequestUuid();
+      this.pendingConsentApprove = approve;
     }
     // Backend enforces exact requested-scope equality on both approve and deny.
     const scopes: ArticleAuthoringScope[] = this.consentReview.scopes.slice();
@@ -234,6 +238,7 @@ export class AgentOAuthStore {
       return false;
     }
     this.pendingConsentRequestId = '';
+    this.pendingConsentApprove = undefined;
     this.statusMessage = res.data.decision === 'approve' ? '已批准授权，正在完成安全回调。' : '已拒绝此次授权请求。';
     if (isSafeExternalLinkUrl(res.data.resumeUrl)) {
       this.allowedWebOrigins = this.buildAllowedOrigins(res.data.resumeUrl);

@@ -436,6 +436,7 @@ export function decodeDiscoverItemRecord(rec: JsonRecord): DiscoverItem | undefi
     aliases: readStringArray(rec, 'aliases'),
     contributors: decodeContributors(rec['contributors']),
     authorId: readOptionalString(rec, 'authorId'),
+    authorStudioName: readOptionalString(rec, 'authorStudioName'),
     firstPublishedAt: readOptionalString(rec, 'firstPublishedAt'),
     media,
     gallery,

@@ -60,6 +60,7 @@ export interface CatalogContributor {
   readonly name: string;
   readonly role: ContributorRole;
   readonly traditionallyAttributed: boolean;
+  readonly attribution?: 'traditional';
 }
 
 export interface CatalogSourceCitation {
@@ -190,6 +191,7 @@ export interface DiscoverItem {
   readonly aliases: ReadonlyArray<string>;
   readonly contributors: ReadonlyArray<CatalogContributor>;
   readonly authorId: string | undefined;
+  readonly authorStudioName?: string;
   readonly firstPublishedAt: string | undefined;
   readonly media: CatalogMediaItem | undefined;
   readonly gallery: ReadonlyArray<CatalogMediaItem>;

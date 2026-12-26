@@ -14,9 +14,14 @@ import {
   HapticFeedbackSink,
   HapticVibrationSpec,
   INTERFACE_FONT_FAMILY,
+  MIN_TOUCH_TARGET_VP,
+  clampReadableFontScale,
+  isAdequateTouchTarget,
   resolveGlassSurface,
   resolveHarmonyPalette,
-  resolveMaterialTier
+  resolveMaterialTier,
+  resolveMotionDurationMs,
+  resolveArtworkPlateStyle
 } from '../../Index';
 
 class CapturingHapticSink implements HapticFeedbackSink {
@@ -132,6 +137,36 @@ export default function designSystemUnitTest() {
 
       ArtVennHaptics.setEnabled(true);
       ArtVennHaptics.resetSink();
+    });
+
+    it('enforces_accessibility_motion_reduction_font_scale_and_touch_target_bounds', 0, () => {
+      expect(MIN_TOUCH_TARGET_VP).assertEqual(44);
+      expect(isAdequateTouchTarget(44, 44)).assertTrue();
+      expect(isAdequateTouchTarget(36, 44)).assertFalse();
+      expect(resolveMotionDurationMs(250, false)).assertEqual(250);
+      expect(resolveMotionDurationMs(250, true)).assertEqual(0);
+      expect(clampReadableFontScale(undefined)).assertEqual(1.0);
+      expect(clampReadableFontScale(0.8)).assertEqual(1.0);
+      expect(clampReadableFontScale(1.3)).assertEqual(1.3);
+      expect(clampReadableFontScale(2.4)).assertEqual(1.75);
+    });
+
+    it('guards_synthetic_artwork_plates_behind_debug_qa_and_strict_prefix', 0, () => {
+      // Release or live-backend mode MUST always return 'no_media' even for synthetic IDs
+      expect(resolveArtworkPlateStyle(false, 'qa-synthetic-shimen', 'qa-m-shimen-1')).assertEqual('no_media');
+      expect(resolveArtworkPlateStyle(false, 'qa-synthetic-lanting', 'qa-m-lanting-1')).assertEqual('no_media');
+      expect(resolveArtworkPlateStyle(false, 'qa-synthetic-caocuan', 'qa-m-cao-1')).assertEqual('no_media');
+
+      // Real catalog slugs containing shimen/lanting/cao MUST NEVER match synthetic QA plates
+      expect(resolveArtworkPlateStyle(true, 'inscription-shimen', 'media-shimen-1')).assertEqual('no_media');
+      expect(resolveArtworkPlateStyle(true, 'calligraphy-lanting', 'media-lanting-1')).assertEqual('no_media');
+      expect(resolveArtworkPlateStyle(true, 'calligraphy-caoquan', 'media-cao-1')).assertEqual('no_media');
+      expect(resolveArtworkPlateStyle(true, 'qa-synthetic-missing', '')).assertEqual('no_media');
+
+      // Only Debug QA showcase with exact qa-synthetic-* / qa-m-* IDs renders synthetic plates
+      expect(resolveArtworkPlateStyle(true, 'qa-synthetic-shimen', 'qa-m-shimen-1')).assertEqual('rubbing_cliff');
+      expect(resolveArtworkPlateStyle(true, 'qa-synthetic-lanting', 'qa-m-lanting-2')).assertEqual('scroll_ink');
+      expect(resolveArtworkPlateStyle(true, 'qa-synthetic-caocuan', 'qa-m-cao-1')).assertEqual('rubbing_obsidian');
     });
   });
 }
