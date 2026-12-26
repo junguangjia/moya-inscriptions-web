@@ -140,8 +140,8 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
     title: '兰亭序·神龙本（合成样例）',
     aliases: ['兰亭集序', '冯承素摹兰亭'],
     contributors: [
-      { name: '王羲之', role: 'calligrapher', traditionallyAttributed: true },
-      { name: '冯承素', role: 'calligrapher', traditionallyAttributed: true }
+      { name: '王羲之', role: 'calligrapher', traditionallyAttributed: true, attribution: 'traditional' },
+      { name: '冯承素', role: 'calligrapher', traditionallyAttributed: true, attribution: 'traditional' }
     ],
     periodLabel: '东晋 · 永和九年（唐摹）',
     dynasty: '东晋',

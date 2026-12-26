@@ -196,6 +196,26 @@ export struct ProfileScreen {
                   this.onOpenAvatarEditor();
                 }
               })
+          } else if (this.qaShowcaseEnabled && profile.avatar !== undefined && profile.avatar.id.startsWith('qa-m-')) {
+            Stack() {
+              ArtVennArtworkPlate({
+                allowQaShowcase: true,
+                itemId: 'qa-synthetic-work-avatar',
+                mediaId: profile.avatar.id,
+                title: profile.displayName,
+                isDark: this.isDark
+              })
+            }
+            .width(56)
+            .height(56)
+            .borderRadius(28)
+            .clip(true)
+            .border({ width: 1.2, color: this.palette.seal })
+            .onClick(() => {
+              if (profile.isOwner) {
+                this.onOpenAvatarEditor();
+              }
+            })
           } else {
             Column() {
               Text(profile.displayName.slice(0, 1))

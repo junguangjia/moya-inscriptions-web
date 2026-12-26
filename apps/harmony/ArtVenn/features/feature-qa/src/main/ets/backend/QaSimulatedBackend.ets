@@ -11,6 +11,7 @@ import {
   ArticleConsentDecision,
   ArticleConsentReview,
   ArticleDetail,
+  ArticleDocument,
   ArticleDraft,
   ArticleDraftDeletionResult,
   ArticleDraftPage,
@@ -18,6 +19,7 @@ import {
   ArticlePage,
   ArticlePreview,
   ArticlePublishResult,
+  ArticleResolvedReference,
   ArticleValidationIssue,
   ArticleValidationResult,
   AuthorContentPage,
@@ -29,6 +31,7 @@ import {
   AuthorWorksPage,
   CatalogActiveFilters,
   CatalogKind,
+  CatalogMediaItem,
   CatalogPageResult,
   CommentAuthor,
   ContentSocialState,
@@ -558,6 +561,21 @@ export class QaSimulatedBackend {
       return okFlag('ok', true);
     }
 
+    if (segs[1] === 'me' && segs.length === 2 && req.method === 'GET') {
+      const me = this.findAuthor(actorId);
+      const cur: CurrentUserProfile = {
+        id: me.id,
+        handle: me.handle,
+        displayName: me.displayName,
+        studioName: me.studioName
+      };
+      return okTyped(cur);
+    }
+
+    if (segs[1] === 'catalog-search' && segs.length === 2 && req.method === 'GET') {
+      return this.handleCatalogSearch(scenario, isEmptyScenario, parsed.query);
+    }
+
     if (segs[1] === 'catalog') {
       return this.handleCatalogRoutes(scenario, isEmptyScenario, req, segs, parsed.query, actorId);
     }
@@ -654,58 +672,7 @@ export class QaSimulatedBackend {
       return okTyped(page);
     }
     if (segs.length === 3 && segs[2] === 'search' && req.method === 'GET') {
-      const searchRes: WireMap = {};
-      if (isEmpty) {
-        const emptyArr: WireMap[] = [];
-        searchRes['items'] = emptyArr;
-        searchRes['page'] = 1;
-        searchRes['pageSize'] = 20;
-        searchRes['total'] = 0;
-        searchRes['totalPages'] = 1;
-        return okMap(searchRes);
-      }
-      const q = (query.get('q') ?? '').trim();
-      const kindRaw = query.get('kind');
-      const kind: CatalogKind | undefined =
-        kindRaw === 'inscription' || kindRaw === 'calligraphy' ? kindRaw : undefined;
-      const all = buildQaCatalogItems(scenario, kind, true);
-      const matched: WireMap[] = [];
-      for (let i = 0; i < all.length; i++) {
-        const it = all[i];
-        let matchKind = '';
-        if (it.title === q) {
-          matchKind = 'title-exact';
-        } else if (it.title.includes(q)) {
-          matchKind = 'title-alias-partial';
-        } else if ((it.periodLabel ?? '').includes(q) || (it.scriptStyle ?? '').includes(q) || (it.province ?? '').includes(q)) {
-          matchKind = 'structured';
-        } else if ((it.summary ?? '').includes(q)) {
-          matchKind = 'body';
-        }
-        if (matchKind.length > 0) {
-          const row: WireMap = {};
-          row['id'] = it.id;
-          row['kind'] = it.kind;
-          row['title'] = it.title;
-          row['aliases'] = it.aliases;
-          row['contributors'] = it.contributors;
-          row['periodLabel'] = it.periodLabel;
-          row['province'] = it.province;
-          row['scriptStyle'] = it.scriptStyle;
-          row['summary'] = it.summary;
-          row['excerpt'] = it.excerpt;
-          row['excerptSource'] = it.excerptSource;
-          row['representativeMedia'] = it.representativeMedia;
-          row['matchKind'] = matchKind;
-          matched.push(row);
-        }
-      }
-      searchRes['items'] = matched;
-      searchRes['page'] = 1;
-      searchRes['pageSize'] = 20;
-      searchRes['total'] = matched.length;
-      searchRes['totalPages'] = 1;
-      return okMap(searchRes);
+      return this.handleCatalogSearch(scenario, isEmpty, query);
     }
     if (segs.length === 3 && req.method === 'GET') {
       const detail = buildQaCatalogDetail(segs[2], true);
@@ -953,7 +920,7 @@ export class QaSimulatedBackend {
       const artId = segs[4];
       for (let i = 0; i < this.articles.length; i++) {
         if (this.articles[i].id === artId) {
-          return okTyped(this.articles[i]);
+          return okMap(this.serializeArticleDetailWire(this.articles[i]));
         }
       }
       return errJson(404, 'NOT_FOUND', '未找到该文章');
@@ -1017,20 +984,24 @@ export class QaSimulatedBackend {
       const enabled = readOptionalBoolean(body, 'enabled') ?? true;
       const key = `${tType}:${tId}`;
       const cur = this.getOrCreateSocialState(tType, tId);
+      const actorLikes = this.userLikes.get(actorId) ?? [];
+      const actorFavs = this.userFavorites.get(actorId) ?? [];
+      const prevLiked = actorId.length > 0 ? actorLikes.indexOf(key) >= 0 : cur.liked;
+      const prevFav = actorId.length > 0 ? actorFavs.indexOf(key) >= 0 : cur.favorite;
       if (segs[3] === 'like') {
-        const delta = enabled === cur.liked ? 0 : (enabled ? 1 : -1);
+        const delta = enabled === prevLiked ? 0 : (enabled ? 1 : -1);
         this.socialStates.set(key, {
           liked: enabled,
-          favorite: cur.favorite,
+          favorite: prevFav,
           likeCount: Math.max(0, cur.likeCount + delta),
           favoriteCount: cur.favoriteCount,
           commentCount: cur.commentCount
         });
         this.syncUserShelfList(this.userLikes, actorId, key, enabled);
       } else {
-        const delta = enabled === cur.favorite ? 0 : (enabled ? 1 : -1);
+        const delta = enabled === prevFav ? 0 : (enabled ? 1 : -1);
         this.socialStates.set(key, {
-          liked: cur.liked,
+          liked: prevLiked,
           favorite: enabled,
           likeCount: cur.likeCount,
           favoriteCount: Math.max(0, cur.favoriteCount + delta),
@@ -1051,8 +1022,8 @@ export class QaSimulatedBackend {
         const likeList = this.userLikes.get(actorId) ?? [];
         const key = `${cType}:${cId}`;
         const state: ContentSocialState = {
-          liked: likeList.indexOf(key) >= 0 || cur.liked,
-          favorite: favList.indexOf(key) >= 0 || cur.favorite,
+          liked: actorId.length > 0 && likeList.indexOf(key) >= 0,
+          favorite: actorId.length > 0 && favList.indexOf(key) >= 0,
           likeCount: cur.likeCount,
           favoriteCount: cur.favoriteCount,
           commentCount: (this.discussions.get(key) ?? []).length
@@ -3251,7 +3222,7 @@ export class QaSimulatedBackend {
           sections: [],
           citations: [],
           document: cur.document,
-          resolvedReferences: {}
+          resolvedReferences: this.resolveDocumentReferences(cur.document)
         };
         let replaced = false;
         for (let i = 0; i < this.articles.length; i++) {
@@ -3287,5 +3258,175 @@ export class QaSimulatedBackend {
     }
 
     return errJson(404, 'NOT_FOUND', '未找到专题写作接口');
+  }
+
+  private handleCatalogSearch(
+    scenario: QaScenarioId,
+    isEmpty: boolean,
+    query: Map<string, string>
+  ): QaWireResponse {
+    const searchRes: WireMap = {};
+    if (isEmpty) {
+      const emptyArr: WireMap[] = [];
+      searchRes['items'] = emptyArr;
+      searchRes['page'] = 1;
+      searchRes['pageSize'] = 20;
+      searchRes['total'] = 0;
+      searchRes['totalPages'] = 1;
+      return okMap(searchRes);
+    }
+    const q = (query.get('q') ?? '').trim();
+    const kindRaw = query.get('kind');
+    const kind: CatalogKind | undefined =
+      kindRaw === 'inscription' || kindRaw === 'calligraphy' ? kindRaw : undefined;
+    const all = buildQaCatalogItems(scenario, kind, true);
+    const matched: WireMap[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const it = all[i];
+      let matchKind = '';
+      if (it.title === q) {
+        matchKind = 'title-exact';
+      } else if (it.title.includes(q)) {
+        matchKind = 'title-alias-partial';
+      } else {
+        let aliasHit = false;
+        for (let a = 0; a < it.aliases.length; a++) {
+          if (it.aliases[a].includes(q)) {
+            aliasHit = true;
+            break;
+          }
+        }
+        let contribHit = false;
+        for (let c = 0; c < it.contributors.length; c++) {
+          if (it.contributors[c].name.includes(q)) {
+            contribHit = true;
+            break;
+          }
+        }
+        if (aliasHit) {
+          matchKind = 'title-alias-partial';
+        } else if (contribHit || (it.periodLabel ?? '').includes(q) || (it.scriptStyle ?? '').includes(q) || (it.province ?? '').includes(q)) {
+          matchKind = 'structured';
+        } else if ((it.summary ?? '').includes(q)) {
+          matchKind = 'body';
+        }
+      }
+      if (matchKind.length > 0) {
+        const row: WireMap = {};
+        row['id'] = it.id;
+        row['kind'] = it.kind;
+        row['title'] = it.title;
+        row['aliases'] = it.aliases;
+        row['contributors'] = it.contributors;
+        row['periodLabel'] = it.periodLabel;
+        row['province'] = it.province;
+        row['scriptStyle'] = it.scriptStyle;
+        row['summary'] = it.summary;
+        row['excerpt'] = it.excerpt;
+        row['excerptSource'] = it.excerptSource;
+        row['representativeMedia'] = it.representativeMedia;
+        row['matchKind'] = matchKind;
+        matched.push(row);
+      }
+    }
+    searchRes['items'] = matched;
+    searchRes['page'] = 1;
+    searchRes['pageSize'] = 20;
+    searchRes['total'] = matched.length;
+    searchRes['totalPages'] = 1;
+    return okMap(searchRes);
+  }
+
+  private serializeArticleDetailWire(art: ArticleDetail): WireMap {
+    const wire: WireMap = {};
+    wire['id'] = art.id;
+    wire['presentation'] = art.presentation;
+    wire['title'] = art.title;
+    wire['subtitle'] = art.subtitle;
+    wire['summary'] = art.summary;
+    wire['section'] = art.section;
+    wire['issue'] = art.issue;
+    wire['byline'] = art.byline;
+    wire['cover'] = art.cover;
+    wire['managedCover'] = art.managedCover ?? null;
+    wire['firstPublishedAt'] = art.firstPublishedAt;
+    wire['publishedAt'] = art.publishedAt;
+    wire['updatedAt'] = art.updatedAt;
+    wire['intro'] = art.intro;
+    wire['sections'] = art.sections;
+    wire['citations'] = art.citations;
+    if (art.document !== undefined) {
+      wire['document'] = art.document;
+    }
+    if (art.resolvedReferences !== undefined) {
+      const refsWire: Record<string, WireMap> = {};
+      const keys = Object.keys(art.resolvedReferences);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const ref = art.resolvedReferences[k];
+        const entry: WireMap = {};
+        entry['type'] = ref.type;
+        if (ref.type === 'managed' && ref.workMedia !== undefined) {
+          entry['media'] = ref.workMedia;
+        } else if (ref.type === 'catalog' && ref.catalogMedia !== undefined) {
+          entry['media'] = ref.catalogMedia;
+        } else if (ref.type === 'unavailable') {
+          entry['reason'] = ref.reason ?? 'media_unavailable';
+        }
+        refsWire[k] = entry;
+      }
+      wire['resolvedReferences'] = refsWire;
+    }
+    return wire;
+  }
+
+  private resolveDocumentReferences(doc: ArticleDocument): Record<string, ArticleResolvedReference> {
+    const out: Record<string, ArticleResolvedReference> = {};
+    const keys = Object.keys(doc.references);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const ref = doc.references[k];
+      if (ref.type === 'managed') {
+        const itemId = ref.itemId ?? 'qa-m-ready-1';
+        const wm: WorkMediaItem = {
+          id: itemId,
+          kind: 'image',
+          src: '',
+          motionSrc: undefined,
+          width: 1080,
+          height: 1280,
+          hasAudio: false,
+          placeholderColor: '#EFE6D2',
+          renditions: [],
+          feed: undefined
+        };
+        out[k] = { type: 'managed', workMedia: wm };
+      } else if (ref.type === 'catalog') {
+        const catDetail = ref.catalogId !== undefined ? buildQaCatalogDetail(ref.catalogId, true) : undefined;
+        let foundMedia: CatalogMediaItem | undefined = catDetail?.representativeMedia;
+        if (catDetail !== undefined && ref.mediaId !== undefined) {
+          for (let m = 0; m < catDetail.media.length; m++) {
+            if (catDetail.media[m].id === ref.mediaId) {
+              foundMedia = catDetail.media[m];
+              break;
+            }
+          }
+        }
+        const cm: CatalogMediaItem = foundMedia ?? {
+          id: ref.mediaId ?? 'qa-m-shimen-1',
+          src: '',
+          alt: '馆藏碑帖配图',
+          width: 1000,
+          height: 1220,
+          placeholderColor: '#2B2925',
+          renditions: [],
+          zoom: undefined,
+          feed: undefined,
+          live: false
+        };
+        out[k] = { type: 'catalog', catalogMedia: cm };
+      }
+    }
+    return out;
   }
 }

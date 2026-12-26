@@ -60,6 +60,7 @@ export interface CatalogContributor {
   readonly name: string;
   readonly role: ContributorRole;
   readonly traditionallyAttributed: boolean;
+  readonly attribution?: 'traditional';
 }
 
 export interface CatalogSourceCitation {

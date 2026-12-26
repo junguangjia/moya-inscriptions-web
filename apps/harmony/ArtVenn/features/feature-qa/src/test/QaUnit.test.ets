@@ -4,6 +4,10 @@ import {
   decodeArticleDetail,
   decodeArticleDraftPage,
   decodeAuthorProfile,
+  decodeCatalogListResponse,
+  decodeCatalogSearchResponse,
+  decodeContentSocialState,
+  decodeCurrentUser,
   decodeDirectMessagePage,
   decodeDiscussionPage,
   decodeNotificationPage,
@@ -14,6 +18,7 @@ import {
   isQaSyntheticId
 } from '@artvenn/core-model';
 import {
+  QA_USER_GU_ID,
   QA_USER_SHEN_ID,
   QaSimulatedBackend,
   buildQaCatalogDetail,
@@ -91,12 +96,14 @@ export default function qaUnitTest() {
       const partDec = decodeTimelinePart(partRes!.bodyText);
       expect(partDec.ok && (partDec.value?.entries.length ?? 0) >= 8).assertTrue();
 
-      // 2. Editorial BlockNote v1 Article & Collection
+      // 2. Editorial BlockNote v1 Article (including wire resolvedReferences `"media"` decoding) & Collection
       const artRes = backend.handleRequest('visual', {
         method: 'GET', url: 'http://127.0.0.1:3001/v1/community/editorial/articles/qa-synthetic-art-shimen', headers, body: undefined, bodyBytesLength: 0
       }, true);
       const artDec = decodeArticleDetail(artRes!.bodyText);
       expect(artDec.ok && artDec.value?.document !== undefined).assertTrue();
+      expect(artDec.value?.resolvedReferences?.['ref_shimen_1']?.catalogMedia?.id).assertEqual('qa-m-shimen-1');
+      expect(artDec.value?.resolvedReferences?.['ref_shimen_2']?.catalogMedia?.id).assertEqual('qa-m-shimen-2');
 
       const colRes = backend.handleRequest('visual', {
         method: 'GET', url: 'http://127.0.0.1:3001/v1/community/editorial/collections/qa-synthetic-col-han', headers, body: undefined, bodyBytesLength: 0
@@ -147,7 +154,63 @@ export default function qaUnitTest() {
       const artDraftsRes = backend.handleRequest('visual', {
         method: 'GET', url: 'http://127.0.0.1:3001/v1/community/article-authoring?pageSize=20', headers, body: undefined, bodyBytesLength: 0
       }, true);
-      expect((decodeArticleDraftPage(artDraftsRes!.bodyText).value?.items.length ?? 0) >= 1).assertTrue();
+      const draftItems = decodeArticleDraftPage(artDraftsRes!.bodyText).value?.items ?? [];
+      expect(draftItems.length >= 1).assertTrue();
+
+      // Publishing an article draft populates wire resolvedReferences on the newly published article
+      const draftId = draftItems[0].id;
+      const pubArtRes = backend.handleRequest('visual', {
+        method: 'POST',
+        url: `http://127.0.0.1:3001/v1/community/article-authoring/${draftId}/publish`,
+        headers,
+        body: '{"requestId":"req-pub-art-1"}',
+        bodyBytesLength: 0
+      }, true);
+      expect(pubArtRes?.statusCode).assertEqual(200);
+      const newArtGet = backend.handleRequest('visual', {
+        method: 'GET',
+        url: `http://127.0.0.1:3001/v1/community/editorial/articles/qa-synthetic-art-pub-${draftId}`,
+        headers,
+        body: undefined,
+        bodyBytesLength: 0
+      }, true);
+      const newArtDec = decodeArticleDetail(newArtGet!.bodyText);
+      expect(newArtDec.ok && newArtDec.value?.document !== undefined).assertTrue();
+      expect(
+        newArtDec.value?.resolvedReferences !== undefined &&
+        Object.keys(newArtDec.value!.resolvedReferences!).length >= 1
+      ).assertTrue();
+
+      // 5. /v1/me, /v1/catalog-search, attribution: 'traditional', and per-actor social state isolation
+      const meRes = backend.handleRequest('visual', {
+        method: 'GET', url: 'http://127.0.0.1:3001/v1/me', headers, body: undefined, bodyBytesLength: 0
+      }, true);
+      expect(decodeCurrentUser(meRes!.bodyText).value?.id).assertEqual(QA_USER_SHEN_ID);
+
+      const searchRes = backend.handleRequest('visual', {
+        method: 'GET', url: 'http://127.0.0.1:3001/v1/catalog-search?q=%E5%85%B0%E4%BA%AD', headers, body: undefined, bodyBytesLength: 0
+      }, true);
+      const searchDec = decodeCatalogSearchResponse(searchRes!.bodyText);
+      expect(searchDec.ok && (searchDec.value?.items.length ?? 0) >= 1).assertTrue();
+
+      const catListRes = backend.handleRequest('visual', {
+        method: 'GET', url: 'http://127.0.0.1:3001/v1/catalog?kind=calligraphy', headers, body: undefined, bodyBytesLength: 0
+      }, true);
+      const catListDec = decodeCatalogListResponse(catListRes!.bodyText);
+      expect(catListDec.ok && (catListDec.value?.items.length ?? 0) >= 1).assertTrue();
+      expect(catListDec.value?.items[0].contributors[0].traditionallyAttributed).assertTrue();
+
+      const shenStateRes = backend.handleRequest('visual', {
+        method: 'GET', url: 'http://127.0.0.1:3001/v1/community/content/catalog/qa-synthetic-shimen/state', headers, body: undefined, bodyBytesLength: 0
+      }, true);
+      expect(decodeContentSocialState(shenStateRes!.bodyText).value?.liked).assertTrue();
+
+      const guHeaders: Record<string, string> = { 'x-author-account': QA_USER_GU_ID };
+      const guStateRes = backend.handleRequest('visual', {
+        method: 'GET', url: 'http://127.0.0.1:3001/v1/community/content/catalog/qa-synthetic-shimen/state', headers: guHeaders, body: undefined, bodyBytesLength: 0
+      }, true);
+      expect(decodeContentSocialState(guStateRes!.bodyText).value?.liked).assertFalse();
+      expect(decodeContentSocialState(guStateRes!.bodyText).value?.favorite).assertTrue();
     });
   });
 }
