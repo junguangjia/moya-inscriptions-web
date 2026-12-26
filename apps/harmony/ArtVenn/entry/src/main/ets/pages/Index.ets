@@ -328,7 +328,20 @@ struct Index {
         return true;
       }
       this.shell.composerStore.leaveComposerCleanly();
+    } else if (kind === 'work_page') {
+      if (this.shell.colophonStore.composerOpen) {
+        this.shell.colophonStore.cancelComposer();
+        return true;
+      }
+      if (this.shell.workPageStore.sheetMode !== 'none') {
+        this.shell.workPageStore.closeSheet();
+        return true;
+      }
     } else if (kind === 'article_reader') {
+      if (this.shell.colophonStore.composerOpen) {
+        this.shell.colophonStore.cancelComposer();
+        return true;
+      }
       if (this.shell.newsStore.articleColophonOpen) {
         this.shell.newsStore.articleColophonOpen = false;
         return true;
@@ -400,6 +413,16 @@ struct Index {
       }
       this.navPathStack.pop(!this.shell.reduceMotion);
       return true;
+    }
+    if (this.shell.activeTab === 'news' && this.shell.discussionSubTab === 'threads') {
+      if (this.shell.threadsStore.focusedAnswerIndex >= 0) {
+        this.shell.threadsStore.focusedAnswerIndex = -1;
+        return true;
+      }
+      if (this.shell.threadsStore.selectedThread !== undefined) {
+        this.shell.threadsStore.closeThreadDetail();
+        return true;
+      }
     }
     return false;
   }
@@ -601,11 +624,15 @@ struct Index {
               isDark: this.isDark,
               isSignedIn: this.shell.isSignedIn(),
               qaShowcaseEnabled: this.isDebugQaShowcase,
+              resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
               onRequestSignIn: () => {
                 this.shell.openAuthFlow();
               },
               onOpenWork: (workId: string, titleHint: string) => {
                 this.shell.openPublishedWorkPage(workId, titleHint);
+              },
+              onOpenWorkColophon: (workId: string, titleHint: string) => {
+                this.shell.openPublishedWorkPage(workId, titleHint, 'colophon');
               },
               onParticipateThread: (thread: ThreadSummary) => {
                 this.shell.openComposerForThread(thread);

@@ -271,6 +271,8 @@ export class ColophonStore {
     let baseText = this.composerText;
     if (this.mentionQuery.length > 0 && baseText.endsWith(`@${this.mentionQuery}`)) {
       baseText = baseText.slice(0, baseText.length - (this.mentionQuery.length + 1));
+    } else if (baseText.endsWith('@')) {
+      baseText = baseText.slice(0, baseText.length - 1);
     }
     // Backend `validMentionReferences` strictly matches `normalizeMentionText(text).slice(start, end) === '@' + handle`.
     const tokenText = `@${candidate.handle} `;

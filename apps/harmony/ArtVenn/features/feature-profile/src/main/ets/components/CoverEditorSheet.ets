@@ -92,7 +92,7 @@ export struct CoverEditorSheet {
               .scale({ x: this.store.zoom, y: this.store.zoom })
               .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
               .translate({ x: this.store.panX * 90, y: this.store.panY * 68 })
-          } else {
+          } else if (this.qaShowcaseEnabled) {
             Stack({ alignContent: Alignment.Center }) {
               ArtVennArtworkPlate({
                 itemId: 'profile-cover-preview',
@@ -100,7 +100,7 @@ export struct CoverEditorSheet {
                 title: this.previewDisplayName,
                 subtitle: this.previewStudioName,
                 isDark: true,
-                allowQaShowcase: true
+                allowQaShowcase: this.qaShowcaseEnabled
               })
                 .width('100%')
                 .height('100%')
@@ -110,6 +110,20 @@ export struct CoverEditorSheet {
             }
             .width('100%')
             .height('100%')
+          } else {
+            Column({ space: 6 }) {
+              Text('主页背景构图画布')
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(18)
+                .fontColor('#F4F0E6')
+              Text('点击下方「选择照片」装裱主页封面')
+                .fontSize(12)
+                .fontColor('#CCF4F0E6')
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#2A2824')
           }
 
           // Bottom gradient scrim matching Profile Page 0 (`0.00 -> 0.24 -> 0.56`)

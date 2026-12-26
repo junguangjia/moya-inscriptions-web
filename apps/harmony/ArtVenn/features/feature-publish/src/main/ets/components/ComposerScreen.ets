@@ -920,8 +920,10 @@ export struct ComposerScreen {
                   .fontSize(12)
                   .fontColor(this.palette.inkSecond)
                   .onClick(() => {
-                    this.store.bodyInput = `${this.store.bodyInput}@`;
-                    this.store.searchMentions('a');
+                    if (!this.store.bodyInput.endsWith('@')) {
+                      this.store.bodyInput = `${this.store.bodyInput}@`;
+                    }
+                    this.store.mentionQuery = '';
                   })
                 Blank()
                 Text(`${countCodePoints(this.store.bodyInput.trim())} / ${this.store.limits.bodyMax}`)

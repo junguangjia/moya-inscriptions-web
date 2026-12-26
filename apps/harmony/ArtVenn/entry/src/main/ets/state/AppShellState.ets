@@ -301,6 +301,7 @@ export class AppShellState {
     this.coverEditorStore = new CoverEditorStore(this.communityClient);
     this.colophonStore = new ColophonStore(this.interactionClient);
     this.threadsStore = new ThreadsStore(this.interactionClient);
+    this.threadsStore.attachSocialClient(this.communityClient);
     this.inboxStore = new InboxStore(this.interactionClient);
     this.dmStore = new DirectMessagesStore(this.interactionClient);
     this.feedbackStore = new FeedbackStore(this.interactionClient);
@@ -865,6 +866,9 @@ export class AppShellState {
     } else if (kind === 'work_page') {
       this.workPageOpen = false;
       this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+      if (this.workPageStore.catalogId.length > 0) {
+        this.discoverStore.refreshItemPreview(this.workPageStore.targetType, this.workPageStore.catalogId);
+      }
     } else if (kind === 'author_profile') {
       this.viewingAuthorProfileId = '';
     }

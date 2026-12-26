@@ -70,7 +70,6 @@ export struct PhotoEditStudioSheet {
   @Local private comparingOriginal: boolean = false;
   @Local private smartStraightened: boolean = false;
   @Local private selectedLightKey: LightChannelKey = 'exposure';
-  @Local private lookStrengthPct: number = 86;
   @Local private quadModeActive: boolean = true;
   @Local private quadTopInsetPct: number = 0;
   @Local private quadSideSkewPct: number = 0;
@@ -106,7 +105,7 @@ export struct PhotoEditStudioSheet {
   }
 
   private lookOverlayTint(): string {
-    if (this.comparingOriginal || this.lookStrengthPct <= 2) {
+    if (this.comparingOriginal) {
       return '#00000000';
     }
     const look = this.store.recipe.look;
@@ -277,7 +276,6 @@ export struct PhotoEditStudioSheet {
             .width('100%')
             .height('100%')
             .backgroundColor(this.lookOverlayTint())
-            .opacity(this.lookStrengthPct / 100.0)
             .hitTestBehavior(HitTestMode.None)
 
           // 4-Corner Homography Quad Overlay when `四角` tool is active
@@ -544,25 +542,6 @@ export struct PhotoEditStudioSheet {
             .scrollable(ScrollDirection.Horizontal)
             .scrollBar(BarState.Off)
             .width('100%')
-
-            if (this.store.recipe.look !== 'original') {
-              Row({ space: 10 }) {
-                Text('浓度').fontSize(12).fontColor(this.palette.inkSecond).width(38)
-                Slider({ value: this.lookStrengthPct, min: 0, max: 100, step: 1 })
-                  .selectedColor(this.palette.seal)
-                  .trackColor(this.palette.slot)
-                  .layoutWeight(1)
-                  .onChange((v: number) => {
-                    this.lookStrengthPct = Math.round(v);
-                  })
-                Text(`${this.lookStrengthPct}%`)
-                  .fontSize(12)
-                  .fontColor(this.palette.inkThird)
-                  .width(38)
-                  .textAlign(TextAlign.End)
-              }
-              .width('100%')
-            }
           } else {
             // `发现` Stage Framing (`整张` vs `局部`) + Live Dual `发现 + 书架 (3:4)` Cover Preview!
             Row({ space: 14 }) {

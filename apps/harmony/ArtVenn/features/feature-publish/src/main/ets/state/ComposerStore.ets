@@ -513,6 +513,8 @@ export class ComposerStore {
     let base = this.bodyInput;
     if (this.mentionQuery.length > 0 && base.endsWith(`@${this.mentionQuery}`)) {
       base = base.slice(0, base.length - (this.mentionQuery.length + 1));
+    } else if (base.endsWith('@')) {
+      base = base.slice(0, base.length - 1);
     }
     const start = base.length;
     this.bodyInput = `${base}@${candidate.handle} `;

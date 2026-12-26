@@ -99,23 +99,39 @@ export struct WorkPageScreen {
   private panStartX: number = 0;
   private panStartY: number = 0;
 
-  @Monitor('store.sheetMode')
-  onStoreSheetModeChanged(): void {
+  aboutToAppear(): void {
+    this.syncSheetAndColophonPosition();
+  }
+
+  @Monitor('store.sheetMode', 'store.detail', 'store.publishedWork', 'store.loading')
+  onStoreSheetOrContentChanged(): void {
+    this.syncSheetAndColophonPosition();
+  }
+
+  private syncSheetAndColophonPosition(): void {
+    const hasMedia = this.store.mediaList().length > 0;
     if (this.store.sheetMode === 'colophon') {
-      if (this.isCalligraphyMode && this.store.mediaList().length > 0) {
+      if (this.isCalligraphyMode && hasMedia) {
         this.onColophonFinalPage = true;
-        this.swiperController.changeIndex(0, true);
+        this.swiperController.changeIndex(0, false);
       } else {
+        this.onColophonFinalPage = false;
         this.activeRecordPart = 'comments';
+      }
+    } else if (this.onColophonFinalPage) {
+      this.onColophonFinalPage = false;
+      if (hasMedia) {
+        this.swiperController.changeIndex(this.logicalToVisualIndex(this.lastArtworkLogicalIdx), !this.reduceMotion);
       }
     }
   }
 
   @Monitor('store.catalogId')
   onCatalogIdChanged(): void {
-    this.onColophonFinalPage = false;
     this.recordSheetExpanded = false;
-    this.activeRecordPart = 'transcription';
+    this.lastArtworkLogicalIdx = 0;
+    this.activeRecordPart = this.store.sheetMode === 'colophon' ? 'comments' : 'transcription';
+    this.syncSheetAndColophonPosition();
   }
 
   @Computed
@@ -137,10 +153,18 @@ export struct WorkPageScreen {
     if (this.store.sheetMode === 'archive') {
       return true;
     }
-    if (!this.isCalligraphyMode && this.store.sheetMode === 'colophon') {
+    if ((!this.isCalligraphyMode || this.store.mediaList().length === 0) && this.store.sheetMode === 'colophon') {
       return true;
     }
     return false;
+  }
+
+  @Computed
+  get activeSwiperVisualIndex(): number {
+    if (this.isCalligraphyMode && (this.onColophonFinalPage || this.store.sheetMode === 'colophon')) {
+      return 0;
+    }
+    return this.logicalToVisualIndex(this.store.currentMediaIndex);
   }
 
   private logicalToVisualIndex(logicalIdx: number): number {
@@ -175,10 +199,11 @@ export struct WorkPageScreen {
       opts.push({ id: 'transcription', label: '正文' });
       opts.push({ id: 'archive', label: '档案' });
     }
-    if (!this.isCalligraphyMode) {
+    if (!this.isCalligraphyMode || this.store.mediaList().length === 0) {
+      const labelPrefix = this.isCalligraphyMode ? '题跋' : '评论';
       opts.push({
         id: 'comments',
-        label: this.store.commentCount > 0 ? `评论 ${this.store.commentCount}` : '评论'
+        label: this.store.commentCount > 0 ? `${labelPrefix} ${this.store.commentCount}` : labelPrefix
       });
     }
     return opts;
@@ -377,12 +402,16 @@ export struct WorkPageScreen {
             } else {
               this.lastArtworkLogicalIdx = this.store.currentMediaIndex;
               this.onColophonFinalPage = true;
-              this.store.closeSheet();
+              this.store.openSheet('colophon');
               this.swiperController.changeIndex(0, true);
             }
           } else {
-            this.activeRecordPart = 'comments';
-            this.store.openSheet('colophon');
+            if (this.store.sheetMode === 'colophon' && this.activeRecordPart === 'comments') {
+              this.store.closeSheet();
+            } else {
+              this.activeRecordPart = 'comments';
+              this.store.openSheet('colophon');
+            }
           }
         }
       })
@@ -834,20 +863,76 @@ export struct WorkPageScreen {
         }
         .padding(24)
       } else if (this.store.mediaList().length === 0) {
-        Column() {
-          HdsEmptyStateView({
-            symbol: $r('sys.symbol.book_pages'),
-            headline: this.store.detail?.title ?? this.store.publishedWork?.title ?? this.store.titleHint,
-            body: '此条目暂无公开图像，上滑或点击下方朱红按钮即可展读全文档案。',
-            primaryActionLabel: '打开释文档案',
-            isDark: this.isDark,
-            onPrimaryAction: () => {
-              this.recordSheetExpanded = false;
-              this.store.openSheet('archive');
+        if (this.store.publishedWork !== undefined && this.store.publishedWork.text.length > 0) {
+          Scroll() {
+            Column({ space: 18 }) {
+              if (this.store.publishedWork.title.length > 0) {
+                Text(this.store.publishedWork.title)
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(26)
+                  .lineHeight(34)
+                  .fontColor(this.palette.ink)
+                  .width('100%')
+              }
+              Row({ space: 8 }) {
+                Text(this.store.publishedWork.authorName)
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.inkSecond)
+                if (
+                  this.store.publishedWork.authorStudioName !== undefined &&
+                  this.store.publishedWork.authorStudioName.length > 0
+                ) {
+                  ArtVennWoodenPlaque({ studioName: this.store.publishedWork.authorStudioName })
+                }
+              }
+              .width('100%')
+              .onClick(() => {
+                if (this.store.publishedWork !== undefined) {
+                  this.onOpenAuthor(this.store.publishedWork.authorId);
+                }
+              })
+
+              Text(this.store.publishedWork.text)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(18)
+                .lineHeight(31)
+                .fontColor(this.palette.ink)
+                .copyOption(CopyOptions.LocalDevice)
+                .width('100%')
             }
-          })
+            .width('100%')
+            .padding({ left: 20, right: 20, top: 72, bottom: 132 })
+          }
+          .edgeEffect(EdgeEffect.Spring)
+          .scrollBar(BarState.Off)
+          .width('100%')
+          .height('100%')
+          .align(Alignment.Top)
+        } else {
+          Column() {
+            HdsEmptyStateView({
+              symbol: $r('sys.symbol.book_pages'),
+              headline: this.store.detail?.title ?? this.store.publishedWork?.title ?? this.store.titleHint,
+              body: '此条目暂无公开图像，可打开释文档案或直接展阅题跋。',
+              primaryActionLabel: '打开释文档案',
+              secondaryActionLabel: this.isCalligraphyMode ? '展阅题跋' : '查看评论',
+              isDark: this.isDark,
+              onPrimaryAction: () => {
+                this.recordSheetExpanded = false;
+                this.activeRecordPart = 'transcription';
+                this.store.openSheet('archive');
+              },
+              onSecondaryAction: () => {
+                this.recordSheetExpanded = false;
+                this.onOpenColophonSheet();
+                this.activeRecordPart = 'comments';
+                this.store.openSheet('colophon');
+              }
+            })
+          }
+          .padding(24)
         }
-        .padding(24)
       } else {
         Swiper(this.swiperController) {
           // In Calligraphy Mode, Visual Index 0 (Leftmost) is the Full-Screen Vertical ColophonPage!
@@ -862,7 +947,7 @@ export struct WorkPageScreen {
             )
           }, (media: CatalogMediaItem, revIdx: number) => `wp_rtl_${media.id}_${revIdx}`)
         }
-        .index(this.logicalToVisualIndex(this.store.currentMediaIndex))
+        .index(this.activeSwiperVisualIndex)
         .loop(false)
         .indicator(false)
         .disableSwipe(this.store.zoomScale > 1.05)
@@ -875,9 +960,13 @@ export struct WorkPageScreen {
           if (this.isCalligraphyMode) {
             if (visualIdx === 0) {
               this.onColophonFinalPage = true;
+              this.store.openSheet('colophon');
               this.onOpenColophonSheet();
             } else {
               this.onColophonFinalPage = false;
+              if (this.store.sheetMode === 'colophon') {
+                this.store.closeSheet();
+              }
               const logicalIdx = Math.max(0, Math.min(count - 1, count - visualIdx));
               this.lastArtworkLogicalIdx = logicalIdx;
               this.store.jumpToMedia(logicalIdx);
@@ -1021,7 +1110,7 @@ export struct WorkPageScreen {
           if (this.activeRecordPart === 'comments' && this.colophonStore !== undefined) {
             ColophonScrollView({
               store: this.colophonStore,
-              isCalligraphyMode: false,
+              isCalligraphyMode: this.isCalligraphyMode,
               isDark: this.isDark,
               isSignedIn: this.isSignedIn,
               qaShowcaseEnabled: this.qaShowcaseEnabled,

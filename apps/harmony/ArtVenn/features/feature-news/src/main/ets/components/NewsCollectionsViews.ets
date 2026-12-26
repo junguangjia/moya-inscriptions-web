@@ -233,7 +233,7 @@ export struct NewsArticlesListView {
                 title: exh.title,
                 subtitle: exh.venue,
                 isDark: this.isDark,
-                allowQaShowcase: true
+                allowQaShowcase: this.qaShowcaseEnabled
               })
                 .width('100%')
                 .aspectRatio(1.6)
@@ -515,8 +515,8 @@ export struct NewsArticlesListView {
                   this.StoryCardView(item)
                 }
 
-                // Directly below Card 0 sits the horizontal ExhibitionShelf (`展览`)
-                if (idx === 0 && this.store.presentationFilter !== 'academic') {
+                // Directly below Card 0 sits the horizontal QA showcase ExhibitionShelf (`展览`) strictly in Debug QA mode
+                if (this.qaShowcaseEnabled && idx === 0 && this.store.presentationFilter !== 'academic') {
                   this.ExhibitionShelfSection()
                 }
               }
@@ -597,17 +597,36 @@ export struct CollectionsListView {
           .height(heightVp)
           .objectFit(ImageFit.Cover)
           .backgroundColor(this.palette.mat)
-      } else {
+      } else if (this.qaShowcaseEnabled && col.cover !== null) {
         ArtVennArtworkPlate({
           itemId: col.id,
-          mediaId: col.cover?.id ?? col.id,
+          mediaId: col.cover.id,
           title: col.title,
           subtitle: col.category ?? '专题',
           isDark: this.isDark,
-          allowQaShowcase: true
+          allowQaShowcase: this.qaShowcaseEnabled
         })
           .width(widthVp)
           .height(heightVp)
+      } else {
+        Column({ space: 6 }) {
+          Text(col.category ?? '专题')
+            .fontSize(10)
+            .fontColor(this.palette.seal)
+          Text(col.title)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(14)
+            .lineHeight(19)
+            .fontColor(this.palette.ink)
+            .maxLines(4)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width(widthVp)
+        .height(heightVp)
+        .padding({ left: 12, right: 10, top: 14, bottom: 12 })
+        .alignItems(HorizontalAlign.Start)
+        .justifyContent(FlexAlign.SpaceBetween)
+        .backgroundColor(this.palette.grouped)
       }
 
       // Book-binding subtle spine line on left edge

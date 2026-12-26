@@ -759,8 +759,10 @@ export struct ColophonScrollView {
         .backgroundColor(this.palette.grouped)
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
-          this.store.composerText = `${this.store.composerText}@`;
-          this.store.searchMentions('顾');
+          if (!this.store.composerText.endsWith('@')) {
+            this.store.composerText = `${this.store.composerText}@`;
+          }
+          this.store.mentionQuery = '';
         })
 
         Blank()
@@ -849,8 +851,10 @@ export struct ColophonScrollView {
               return;
             }
             this.store.composerOpen = true;
-            this.store.composerText = `${this.store.composerText}@`;
-            this.store.searchMentions('顾');
+            if (!this.store.composerText.endsWith('@')) {
+              this.store.composerText = `${this.store.composerText}@`;
+            }
+            this.store.mentionQuery = '';
           }
         })
 

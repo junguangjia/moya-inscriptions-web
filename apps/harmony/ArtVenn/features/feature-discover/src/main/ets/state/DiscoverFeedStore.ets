@@ -4,6 +4,7 @@ import {
   DiscoverInterestSelection,
   DiscoverItem,
   DiscoverQueueResponse,
+  DiscoverTargetType,
   DiscussionComment,
   EMPTY_INTEREST_SELECTION,
   InterestDimension,
@@ -128,6 +129,12 @@ export class DiscoverFeedStore {
     this.favoritedByKey.clear();
     this.followedAuthors.clear();
     this.loadedPreviewKeys.clear();
+    this.previewRevision += 1;
+  }
+
+  refreshItemPreview(type: DiscoverTargetType, id: string): void {
+    const key = `${type}:${id}`;
+    this.loadedPreviewKeys.delete(key);
     this.previewRevision += 1;
   }
 
@@ -335,6 +342,9 @@ export class DiscoverFeedStore {
   }
 
   async loadInitial(forceRefresh: boolean = false): Promise<void> {
+    if (forceRefresh) {
+      this.clearSocialPreviewCaches();
+    }
     if (this.qaScenario !== 'live_backend' && isQaEnabledForEnvironment(this.api.getConfig().environment)) {
       this.applyQaScenario();
       return;

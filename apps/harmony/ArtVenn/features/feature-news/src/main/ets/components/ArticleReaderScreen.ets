@@ -76,16 +76,16 @@ export struct ArticleReaderScreen {
 
   aboutToAppear(): void {
     if (this.store.articleColophonOpen) {
-      this.store.articleColophonOpen = false;
       this.switchToReaderPage(1);
     }
   }
 
   @Monitor('store.articleColophonOpen')
   onColophonFlagChanged(): void {
-    if (this.store.articleColophonOpen) {
-      this.store.articleColophonOpen = false;
+    if (this.store.articleColophonOpen && this.activeReaderPage !== 1) {
       this.switchToReaderPage(1);
+    } else if (!this.store.articleColophonOpen && this.activeReaderPage !== 0) {
+      this.switchToReaderPage(0);
     }
   }
 
@@ -101,6 +101,7 @@ export struct ArticleReaderScreen {
     const clamped = pageIdx === 1 ? 1 : 0;
     this.activeReaderPage = clamped;
     this.readerSwipeProgress = clamped;
+    this.store.articleColophonOpen = clamped === 1;
     if (clamped === 1) {
       this.ensureArticleCommentsLoaded();
     }
@@ -299,6 +300,7 @@ export struct ArticleReaderScreen {
             isCalligraphyMode: this.isCalligraphyMode,
             isSignedIn: this.isSignedIn,
             isDark: this.isDark,
+            qaShowcaseEnabled: this.qaShowcaseEnabled,
             resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
             onRequestSignIn: this.onRequireSignIn,
             onOpenAuthor: (authorId: string) => {
@@ -460,6 +462,7 @@ export struct ArticleReaderScreen {
             ArtVennHaptics.trigger('selection_tick');
             this.activeReaderPage = idx;
             this.readerSwipeProgress = idx;
+            this.store.articleColophonOpen = idx === 1;
             if (idx === 1) {
               this.ensureArticleCommentsLoaded();
             }
