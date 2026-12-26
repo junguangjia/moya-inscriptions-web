@@ -202,7 +202,7 @@ export struct PhotoEditStudioSheet {
           })
       }
       .width('100%')
-      .padding({ left: 12, right: 16, top: 8, bottom: 4 })
+      .padding({ left: 12, right: 16, top: 40, bottom: 4 })
 
       // Stage Top Row (`44vp`): [向右旋转] | Smart `摆正` | Hold-to-Compare `对比原图`
       Row({ space: 8 }) {

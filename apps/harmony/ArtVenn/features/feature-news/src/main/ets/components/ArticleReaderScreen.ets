@@ -179,6 +179,7 @@ export struct ArticleReaderScreen {
           .fontSize(HARMONY_TYPOGRAPHY.pageTitleFp)
           .lineHeight(38)
           .fontColor(this.palette.ink)
+          .textShadow(ArtVennFontRegistry.computeHairlineShadow(HARMONY_TYPOGRAPHY.pageTitleFp, this.palette.ink))
           .width('100%')
 
         if (article.subtitle !== null && article.subtitle.length > 0) {
@@ -222,7 +223,7 @@ export struct ArticleReaderScreen {
           .padding(16)
           .borderRadius(16)
           .backgroundColor(this.palette.raised)
-          .border({ width: 0.5, color: this.palette.borderRule })
+          .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
         }
 
         BlockNoteReaderView({
@@ -271,7 +272,7 @@ export struct ArticleReaderScreen {
         .padding(16)
         .borderRadius(16)
         .backgroundColor(this.palette.raised)
-        .border({ width: 0.5, color: this.palette.borderRule })
+        .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
@@ -372,7 +373,7 @@ export struct ArticleReaderScreen {
         })
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 10, bottom: 6 })
+      .padding({ left: 14, right: 14, top: 40, bottom: 6 })
 
       if (this.store.articleDetailLoading && this.store.activeArticle === undefined) {
         Column({ space: 10 }) {

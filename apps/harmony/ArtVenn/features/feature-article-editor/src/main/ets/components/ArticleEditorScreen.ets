@@ -415,7 +415,7 @@ export struct ArticleEditorScreen {
     .padding({
       left: 10,
       right: HARMONY_SPACING.sideMarginVp,
-      top: 8,
+      top: 40,
       bottom: 8
     })
   }

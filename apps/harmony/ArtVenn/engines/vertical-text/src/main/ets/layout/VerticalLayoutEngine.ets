@@ -71,7 +71,9 @@ export const DEFAULT_COLOPHON_REPLY_VERTICAL_CONFIG: VerticalLayoutConfig = {
 };
 
 const ROTATED_PUNCTUATION: string = '「」『』《》〈〉（）【】—…－–—~～';
-const CORNER_PUNCTUATION: string = '。，、；：！？｡､,.;:!?';
+const UPPER_RIGHT_PUNCTUATION: string = '。，、｡､,.';
+const COLON_SEMI_PUNCTUATION: string = '；：;:';
+const CENTERED_END_PUNCTUATION: string = '！？!?';
 const LINE_HEAD_FORBIDDEN: string = '。，、；：！？」』》〉）】.,;:!?';
 const LINE_END_FORBIDDEN: string = '「『《〈（【';
 
@@ -153,13 +155,29 @@ export function tokenizeVerticalParagraph(paragraph: string): VerticalGlyphToken
         offsetXRatio: 0,
         offsetYRatio: 0
       });
-    } else if (CORNER_PUNCTUATION.includes(glyph)) {
+    } else if (UPPER_RIGHT_PUNCTUATION.includes(glyph)) {
       tokens.push({
         text: glyph,
         kind: 'punctuation_corner',
         rotateDeg: 0,
-        offsetXRatio: 0.24,
-        offsetYRatio: -0.22
+        offsetXRatio: 0.30,
+        offsetYRatio: -0.26
+      });
+    } else if (COLON_SEMI_PUNCTUATION.includes(glyph)) {
+      tokens.push({
+        text: glyph,
+        kind: 'punctuation_corner',
+        rotateDeg: 0,
+        offsetXRatio: 0.20,
+        offsetYRatio: -0.14
+      });
+    } else if (CENTERED_END_PUNCTUATION.includes(glyph)) {
+      tokens.push({
+        text: glyph,
+        kind: 'punctuation_corner',
+        rotateDeg: 0,
+        offsetXRatio: 0,
+        offsetYRatio: 0
       });
     } else {
       tokens.push({

@@ -13,6 +13,7 @@ import {
   HDS_FLOATING_TAB_CLEARANCE_VP,
   HDS_HEADER_CLEARANCE_VP,
   HarmonyPalette,
+  HdsCircularIconButton,
   HdsEmptyStateView,
   HdsSegmentOption,
   HdsStretchingTabStrip,
@@ -779,7 +780,7 @@ export struct CatalogScreen {
         .padding({
           left: HARMONY_SPACING.sideMarginVp,
           right: HARMONY_SPACING.sideMarginVp,
-          top: 4
+          top: this.store.activeTab === 'calligraphy' ? 136 : 98
         })
         .alignItems(VerticalAlign.Top)
 
@@ -799,42 +800,119 @@ export struct CatalogScreen {
     })
   }
 
-  build() {
-    HdsNavigation(this.tabNavStack) {
-      Column() {
-        Column() {
-          if (this.store.searchOpen) {
-            this.SearchCapsuleBar()
-          } else {
-            Row() {
-              HdsStretchingTabStrip({
-                options: CATALOG_TABS,
-                selectedId: this.store.activeTab,
-                rightToLeft: false,
-                isDark: this.isDark,
-                reduceMotion: this.reduceMotion,
-                onSelect: (id: string) => {
-                  this.store.selectTab(id as CatalogTabMode);
-                }
-              })
-            }
-            .width('100%')
-            .padding({
-              left: HARMONY_SPACING.sideMarginVp,
-              right: HARMONY_SPACING.sideMarginVp,
-              bottom: 6
+  @Builder
+  SingleCatalogTopBar() {
+    Column({ space: 0 }) {
+      Column({ space: 4 }) {
+        if (this.store.searchOpen) {
+          this.SearchCapsuleBar()
+        } else {
+          Row({ space: 6 }) {
+            HdsStretchingTabStrip({
+              options: CATALOG_TABS,
+              selectedId: this.store.activeTab,
+              rightToLeft: false,
+              isDark: this.isDark,
+              reduceMotion: this.reduceMotion,
+              itemWidthVp: 60,
+              onSelect: (id: string) => {
+                this.store.selectTab(id as CatalogTabMode);
+              }
             })
 
-            if (this.store.activeTab === 'calligraphy') {
-              this.CalligraphySubBar()
+            Blank()
+
+            Stack({ alignContent: Alignment.TopEnd }) {
+              HdsCircularIconButton({
+                symbol: $r('sys.symbol.slider_horizontal_2'),
+                label: '筛选',
+                isDark: this.isDark,
+                highContrast: this.highContrast,
+                active: this.store.activeFilterCount() > 0,
+                buttonSizeVp: 36,
+                iconSizeFp: 17,
+                onTap: () => {
+                  this.store.filterSheetOpen = true;
+                  this.store.loadFilterOptions();
+                }
+              })
+              if (this.store.activeFilterCount() > 0) {
+                Row()
+                  .width(8)
+                  .height(8)
+                  .borderRadius(4)
+                  .backgroundColor(this.palette.seal)
+                  .margin({ top: 2, right: 2 })
+              }
             }
+
+            HdsCircularIconButton({
+              symbol: $r('sys.symbol.magnifyingglass'),
+              label: '搜索碑帖',
+              isDark: this.isDark,
+              highContrast: this.highContrast,
+              buttonSizeVp: 36,
+              iconSizeFp: 17,
+              onTap: () => {
+                this.store.searchOpen = true;
+              }
+            })
+
+            HdsCircularIconButton({
+              symbol: this.store.displayMode === 'stele_wall'
+                ? $r('sys.symbol.square_grid_2x2')
+                : $r('sys.symbol.rectangle_split_3x1'),
+              label: this.store.displayMode === 'stele_wall' ? '双列模式' : '碑墙模式',
+              isDark: this.isDark,
+              highContrast: this.highContrast,
+              buttonSizeVp: 36,
+              iconSizeFp: 17,
+              onTap: () => {
+                this.store.toggleDisplayMode();
+              }
+            })
+          }
+          .width('100%')
+          .padding({
+            left: HARMONY_SPACING.sideMarginVp - 4,
+            right: HARMONY_SPACING.sideMarginVp
+          })
+
+          if (this.store.activeTab === 'calligraphy') {
+            this.CalligraphySubBar()
           }
         }
-        .width('100%')
-        .padding({ top: 64 })
+      }
+      .width('100%')
+      .padding({ top: 40, bottom: 4 })
+      .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
+      .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
 
+      Row()
+        .width('100%')
+        .height(12)
+        .linearGradient({
+          angle: 180,
+          colors: [
+            [this.isDark ? '#9924231F' : '#99F4F0E6', 0.0],
+            [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
+          ]
+        })
+        .hitTestBehavior(HitTestMode.None)
+    }
+    .width('100%')
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
         if (this.store.searchOpen) {
-          this.SearchResultsPane()
+          Column() {
+            this.SearchResultsPane()
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ top: 96 })
         } else if (this.store.loading && this.store.items.length === 0) {
           Column({ space: 10 }) {
             LoadingProgress().width(28).height(28).color(this.palette.seal)
@@ -865,7 +943,7 @@ export struct CatalogScreen {
               }
             })
           }
-          .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+          .padding({ left: 20, right: 20, top: 96, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
@@ -887,7 +965,7 @@ export struct CatalogScreen {
               }
             })
           }
-          .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+          .padding({ left: 20, right: 20, top: 96, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
@@ -895,7 +973,7 @@ export struct CatalogScreen {
           this.TwoColumnGrid()
         } else {
           List({ space: 20, scroller: this.steleScroller }) {
-            ForEach(this.steleRows, (row: SteleWallRow) => {
+            ForEach(this.steleRows, (row: SteleWallRow, rowIdx: number) => {
               ListItem() {
                 Row({ space: 12 }) {
                   ForEach(row.cells.slice(), (cell: SteleWallCell) => {
@@ -903,6 +981,7 @@ export struct CatalogScreen {
                   }, (cell: SteleWallCell) => `sw_${cell.item.id}`)
                 }
                 .width('100%')
+                .padding({ top: rowIdx === 0 ? (this.store.activeTab === 'calligraphy' ? 136 : 98) : 0 })
                 .alignItems(VerticalAlign.Bottom)
               }
             }, (row: SteleWallRow) => `sw_row_${row.rowIndex}_${row.cells.length}`)
@@ -913,8 +992,7 @@ export struct CatalogScreen {
           }
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp,
-            top: 4
+            right: HARMONY_SPACING.sideMarginVp
           })
           .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)
@@ -943,60 +1021,9 @@ export struct CatalogScreen {
           this.measuredWidthVp = w;
         }
       })
+
+      this.SingleCatalogTopBar()
     }
-    .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.MINI)
-    .hideBackButton(true)
-    .titleBar({
-      style: buildHdsTitleBarStyle(this.palette, this.isDark, this.highContrast),
-      content: {
-        title: {
-          mainTitle: '碑帖',
-          subTitle: this.store.activeFilterCount() > 0 ? `已选 ${this.store.activeFilterCount()} 项` : undefined
-        },
-        menu: {
-          value: [
-            {
-              content: {
-                label: '筛选',
-                icon: new SymbolGlyphModifier($r('sys.symbol.slider_horizontal_2'))
-                  .fontColor([this.store.activeFilterCount() > 0 ? this.palette.seal : this.palette.ink]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  this.store.filterSheetOpen = true;
-                  this.store.loadFilterOptions();
-                }
-              },
-              badge: this.store.activeFilterCount() > 0 ? { count: this.store.activeFilterCount() } : undefined
-            },
-            {
-              content: {
-                label: '搜索',
-                icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass')).fontColor([this.palette.ink]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  this.store.searchOpen = !this.store.searchOpen;
-                }
-              }
-            },
-            {
-              content: {
-                label: this.store.displayMode === 'stele_wall' ? '双列模式' : '碑墙模式',
-                icon: new SymbolGlyphModifier(
-                  this.store.displayMode === 'stele_wall'
-                    ? $r('sys.symbol.square_grid_2x2')
-                    : $r('sys.symbol.rectangle_split_3x1')
-                ).fontColor([this.palette.ink]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  this.store.toggleDisplayMode();
-                }
-              }
-            }
-          ]
-        }
-      }
-    })
     .width('100%')
     .height('100%')
     .bindSheet($$this.store.filterSheetOpen, this.WordCellFilterSheet(), {

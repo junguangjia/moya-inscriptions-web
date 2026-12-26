@@ -490,11 +490,10 @@ export struct ComposerScreen {
       }
       .width('100%')
     }
-    .width('90%')
-    .padding(24)
-    .borderRadius(HDS_CARD_RADIUS_VP)
-    .backgroundColor(this.palette.raised)
-    .border({ width: 0.8, color: this.palette.borderRule })
+    .width('100%')
+    .padding({ left: 24, right: 24, top: 24, bottom: 34 })
+    .borderRadius({ topLeft: 26, topRight: 26 })
+    .backgroundColor(this.palette.paper)
     .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_MD)
   }
 
@@ -564,7 +563,7 @@ export struct ComposerScreen {
             })
         }
         .width('100%')
-        .padding({ left: 10, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
+        .padding({ left: 10, right: HARMONY_SPACING.sideMarginVp, top: 40, bottom: 8 })
 
         Scroll() {
           Column({ space: 18 }) {
@@ -1111,9 +1110,9 @@ export struct ComposerScreen {
           .height('100%')
       }
 
-      // Vermilion SealSheet modal confirmation overlay
+      // Vermilion SealSheet bottom-anchored confirmation sheet (ArtVenn v0.3 §G.1)
       if (this.store.sealConfirmOpen) {
-        Stack({ alignContent: Alignment.Center }) {
+        Stack({ alignContent: Alignment.Bottom }) {
           Column()
             .width('100%')
             .height('100%')

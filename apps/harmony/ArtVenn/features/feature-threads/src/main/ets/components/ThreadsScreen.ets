@@ -194,7 +194,7 @@ export struct ThreadsScreen {
           })
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 6, bottom: 8 })
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 42, bottom: 8 })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
       Scroll() {
@@ -436,7 +436,7 @@ export struct ThreadsScreen {
     .padding(16)
     .borderRadius(HDS_CARD_RADIUS_VP)
     .backgroundColor(this.palette.raised)
-    .border({ width: 0.5, color: this.palette.borderRule })
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onAppear(() => {
       this.store.ensureWorkPreviewLoaded(post.id, this.isSignedIn);
@@ -566,7 +566,7 @@ export struct ThreadsScreen {
               })
             }
             .width('100%')
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 4, bottom: 6 })
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 42, bottom: 6 })
 
             Scroll() {
               Column({ space: 14 }) {
@@ -705,44 +705,12 @@ export struct ThreadsScreen {
           .height('100%')
         }
       } else {
-        // Threads Feed: Header + Honest `QuestionCard`s
-        Row() {
-          Text('问答与话题')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(18)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          Row({ space: 5 }) {
-            SymbolGlyph($r('sys.symbol.plus'))
-              .fontSize(13)
-              .fontColor([this.palette.onSeal])
-            Text('提出话题')
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.onSeal)
-          }
-          .height(34)
-          .padding({ left: 12, right: 14 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.palette.seal)
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-          .onClick(() => {
-            if (!this.isSignedIn) {
-              this.onRequestSignIn();
-              return;
-            }
-            this.store.errorMessage = '';
-            this.store.proposeSheetOpen = true;
-          })
-        }
-        .width('100%')
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 4, bottom: 10 })
-
+        // Threads Feed: Honest `QuestionCard`s gliding cleanly beneath the single unified `资讯 · 话题 · 专题` top bar
         if (this.store.statusMessage.length > 0) {
           Text(this.store.statusMessage)
             .fontSize(12)
             .fontColor(this.palette.inkSecond)
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 6 })
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 100, bottom: 6 })
             .width('100%')
         }
 
@@ -758,7 +726,7 @@ export struct ThreadsScreen {
             HdsEmptyStateView({
               symbol: $r('sys.symbol.ellipsis_message'),
               headline: this.store.errorMessage.length > 0 ? '话题暂不可用' : '暂无公开话题',
-              body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '可点击右上角「提出话题」发起讨论。',
+              body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '可点击右上角「+」发起讨论。',
               primaryActionLabel: this.store.errorMessage.length > 0 ? '重试' : '',
               secondaryActionLabel: this.store.errorMessage.length > 0 && this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
               isDark: this.isDark,
@@ -772,13 +740,13 @@ export struct ThreadsScreen {
               }
             })
           }
-          .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+          .padding({ left: 20, right: 20, top: 96, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
         } else {
           List({ space: 14 }) {
-            ForEach(this.store.threads.slice(), (thread: ThreadSummary) => {
+            ForEach(this.store.threads.slice(), (thread: ThreadSummary, idx: number) => {
               ListItem() {
                 Column({ space: 10 }) {
                   Row({ space: 8 }) {
@@ -790,6 +758,7 @@ export struct ThreadsScreen {
                       .fontSize(20)
                       .lineHeight(27)
                       .fontColor(this.palette.ink)
+                      .textShadow(ArtVennFontRegistry.computeHairlineShadow(20, this.palette.ink))
                       .maxLines(3)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
@@ -823,9 +792,10 @@ export struct ThreadsScreen {
                 }
                 .width('100%')
                 .padding(16)
+                .margin({ top: idx === 0 && this.store.statusMessage.length === 0 ? 100 : 0 })
                 .borderRadius(HDS_CARD_RADIUS_VP)
                 .backgroundColor(this.palette.raised)
-                .border({ width: 0.5, color: this.palette.borderRule })
+                .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                 .onAppear(() => {
                   this.store.ensureThreadTopAnswerLoaded(thread);

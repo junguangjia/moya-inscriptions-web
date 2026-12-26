@@ -182,6 +182,7 @@ export struct NewsArticlesListView {
         .fontSize(24)
         .lineHeight(32)
         .fontColor(this.palette.ink)
+        .textShadow(ArtVennFontRegistry.computeHairlineShadow(24, this.palette.ink))
         .width('100%')
 
       if (item.summary !== null && item.summary.length > 0) {
@@ -204,7 +205,7 @@ export struct NewsArticlesListView {
     .padding(16)
     .borderRadius(HDS_CARD_RADIUS_VP)
     .backgroundColor(this.palette.raised)
-    .border({ width: 0.5, color: this.palette.borderRule })
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
@@ -280,7 +281,7 @@ export struct NewsArticlesListView {
             .padding(14)
             .borderRadius(18)
             .backgroundColor(this.palette.raised)
-            .border({ width: 0.5, color: this.palette.borderRule })
+            .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
             .alignItems(HorizontalAlign.Start)
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
             .onClick(() => {
@@ -369,7 +370,7 @@ export struct NewsArticlesListView {
     .padding(16)
     .borderRadius(HDS_CARD_RADIUS_VP)
     .backgroundColor(this.palette.raised)
-    .border({ width: 0.5, color: this.palette.borderRule })
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
     .alignItems(VerticalAlign.Center)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onClick(() => {
@@ -460,14 +461,6 @@ export struct NewsArticlesListView {
 
   build() {
     Column() {
-      Row({ space: 8 }) {
-        this.FilterChip('all', '全部')
-        this.FilterChip('news', '资讯')
-        this.FilterChip('academic', '研究')
-      }
-      .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 10 })
-
       if (this.store.articlesLoading && this.store.articles.length === 0) {
         Column({ space: 10 }) {
           LoadingProgress().width(26).height(26).color(this.palette.seal)
@@ -518,9 +511,15 @@ export struct NewsArticlesListView {
             ListItem() {
               Column({ space: 16 }) {
                 if (this.isLeadStory(idx)) {
-                  this.LeadCardView(item)
+                  Column() {
+                    this.LeadCardView(item)
+                  }
+                  .padding({ top: idx === 0 ? 100 : 0 })
                 } else {
-                  this.StoryCardView(item)
+                  Column() {
+                    this.StoryCardView(item)
+                  }
+                  .padding({ top: idx === 0 ? 100 : 0 })
                 }
 
                 // Directly below Card 0 sits the horizontal QA showcase ExhibitionShelf (`展览`) strictly in Debug QA mode
@@ -755,7 +754,8 @@ export struct CollectionsListView {
               .padding(16)
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(this.palette.raised)
-              .border({ width: 0.5, color: this.palette.borderRule })
+              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+              .margin({ top: idx === 0 ? 100 : 0 })
               .alignItems(VerticalAlign.Top)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {

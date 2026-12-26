@@ -74,11 +74,19 @@ export struct ProfileScreen {
   @Local private modalSheetPresented: boolean = false;
   @Local private aboutSheetOpen: boolean = false;
   @Local private stageProgress: number = 1.0;
+  @Local private shelfSwipeProgress: number = 0;
   @Local private measuredWidthVp: number = 0;
   @Local private containerHeightVp: number = 820;
   @Local private isDraggingStage: boolean = false;
-  private dragStartProgress: number = 0;
-  private readonly shelfScroller: Scroller = new Scroller();
+  private touchStartWindowX: number = 0;
+  private touchStartWindowY: number = 0;
+  private touchAnchorWindowY: number = 0;
+  private touchAnchorStageProgress: number = 1.0;
+  private touchAxisLock: 'none' | 'h' | 'v' = 'none';
+  private readonly shelfSwiperController: SwiperController = new SwiperController();
+  private readonly worksScroller: Scroller = new Scroller();
+  private readonly favoritesScroller: Scroller = new Scroller();
+  private readonly likesScroller: Scroller = new Scroller();
 
   @Computed
   get activeProfileSheetKind(): string {
@@ -103,7 +111,42 @@ export struct ProfileScreen {
     // Visitor profile (`onBack !== undefined`) starts on Page 0 (Full-Screen Photo);
     // Own `我` tab (`onBack === undefined`) starts on Page 1 (Shelves) with Page 0 ready above!
     this.stageProgress = this.onBack !== undefined ? 0.0 : 1.0;
+    this.shelfSwipeProgress = this.shelfIndexForTab(this.store.activeShelf);
     this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
+  }
+
+  private shelfIndexForTab(tab: ProfileShelfTab): number {
+    if (tab === 'favorites') {
+      return 1;
+    }
+    if (tab === 'likes') {
+      return 2;
+    }
+    return 0;
+  }
+
+  private shelfTabForIndex(idx: number): ProfileShelfTab {
+    if (idx === 1) {
+      return 'favorites';
+    }
+    if (idx === 2) {
+      return 'likes';
+    }
+    return 'works';
+  }
+
+  private scrollerForShelf(tab: ProfileShelfTab): Scroller {
+    if (tab === 'favorites') {
+      return this.favoritesScroller;
+    }
+    if (tab === 'likes') {
+      return this.likesScroller;
+    }
+    return this.worksScroller;
+  }
+
+  private activeShelfYOffset(): number {
+    return this.scrollerForShelf(this.store.activeShelf).currentOffset()?.yOffset ?? 0;
   }
 
   @Computed
@@ -134,10 +177,10 @@ export struct ProfileScreen {
     return Math.round((colW * 4) / 3);
   }
 
-  private shelfSlotsForColumn(profile: AuthorProfile, colIdx: number): ProfileGridSlot[] {
+  private shelfSlotsForColumn(profile: AuthorProfile, shelfTab: ProfileShelfTab, colIdx: number): ProfileGridSlot[] {
     const cols = this.shelfColumnCount;
     const all: ProfileGridSlot[] = [];
-    if (this.store.activeShelf === 'works') {
+    if (shelfTab === 'works') {
       if (profile.isOwner && this.draftCount > 0) {
         all.push({ kind: 'draft', key: 'draft_box_slot' });
       }
@@ -150,12 +193,12 @@ export struct ProfileScreen {
         });
       }
     } else {
-      const src = this.store.activeShelf === 'favorites' ? this.store.favorites : this.store.likes;
+      const src = shelfTab === 'favorites' ? this.store.favorites : this.store.likes;
       for (let i = 0; i < src.length; i++) {
         const it = src[i];
         all.push({
           kind: 'discover',
-          key: `ps_tile_${this.store.activeShelf}_${it.target.id}_${i}`,
+          key: `ps_tile_${shelfTab}_${it.target.id}_${i}`,
           item: it
         });
       }
@@ -199,21 +242,22 @@ export struct ProfileScreen {
     return this.resolveMediaUrl(profile.avatar.src);
   }
 
-  private shelfTabs(profile: AuthorProfile): ReadonlyArray<HdsSegmentOption> {
+  private shelfTabs(): ReadonlyArray<HdsSegmentOption> {
+    // Clean literary labels without raw counts per ArtVenn v0.3 §C.3 (`作品 · 收藏 · 喜欢`)
     return [
       {
         id: 'works',
-        label: `作品 ${profile.totals.works}`,
+        label: '作品',
         symbol: $r('sys.symbol.paintbrush_pointed')
       },
       {
         id: 'favorites',
-        label: profile.totals.favorites !== undefined ? `收藏 ${profile.totals.favorites}` : '收藏',
+        label: '收藏',
         symbol: $r('sys.symbol.star')
       },
       {
         id: 'likes',
-        label: profile.totals.likes !== undefined ? `喜欢 ${profile.totals.likes}` : '喜欢',
+        label: '喜欢',
         symbol: $r('sys.symbol.heart')
       }
     ];
@@ -596,26 +640,6 @@ export struct ProfileScreen {
     }
     .width('100%')
     .height('100%')
-    .gesture(
-      PanGesture({ direction: PanDirection.Vertical, distance: 6 })
-        .onActionStart(() => {
-          this.isDraggingStage = true;
-          this.dragStartProgress = this.stageProgress;
-        })
-        .onActionUpdate((event: GestureEvent) => {
-          if (event.offsetY < 0) {
-            const delta = (-event.offsetY) / Math.max(320, this.containerHeightVp);
-            this.stageProgress = Math.max(0, Math.min(1, this.dragStartProgress + delta));
-          }
-        })
-        .onActionEnd((event: GestureEvent) => {
-          if (event.offsetY < -52 || event.velocityY < -360) {
-            this.snapToStage(1.0);
-          } else {
-            this.snapToStage(this.stageProgress >= 0.45 ? 1.0 : 0.0);
-          }
-        })
-    )
   }
 
   @Builder
@@ -807,7 +831,7 @@ export struct ProfileScreen {
     .borderRadius(16)
     .clip(true)
     .backgroundColor(this.palette.raised)
-    .border({ width: 0.6, color: this.palette.borderRule })
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
     .onClick(() => {
       if (this.onOpenComposer !== undefined) {
@@ -820,21 +844,8 @@ export struct ProfileScreen {
   @Builder
   ShelvesTopBarAndTabs(profile: AuthorProfile) {
     Column({ space: 6 }) {
-      // Pull-down hint bar + Cross-faded Profile Header (`22vp` Avatar + `Name ▾` menu + `消息` + `设置` + `+`)
-      Column() {
-        Row()
-          .width(34)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.borderRule)
-      }
-      .width('100%')
-      .padding({ top: 6, bottom: 2 })
-      .alignItems(HorizontalAlign.Center)
-      .onClick(() => {
-        this.snapToStage(0.0);
-      })
-
+      // Cross-faded Profile Header (`24vp` Avatar + `Name ▾` menu + `消息` + `设置` + prominent seal-red `+`)
+      // Zero fake modal-sheet gray grabber bar!
       Row({ space: 8 }) {
         if (this.onBack !== undefined) {
           HdsCircularIconButton({
@@ -855,15 +866,15 @@ export struct ProfileScreen {
           this.AvatarCircleView(profile, 24, 12, false)
           Text(profile.displayName)
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(18)
-            .fontWeight(FontWeight.Medium)
+            .fontSize(19)
             .fontColor(this.palette.ink)
+            .textShadow(ArtVennFontRegistry.computeHairlineShadow(19, this.palette.ink))
             .maxLines(1)
           SymbolGlyph($r('sys.symbol.chevron_down'))
             .fontSize(12)
             .fontColor([this.palette.inkSecond])
         }
-        .padding({ left: 6, right: 10, top: 6, bottom: 6 })
+        .padding({ left: 4, right: 10, top: 6, bottom: 6 })
         .borderRadius(HARMONY_RADII.capsuleVp)
         .bindMenu(
           profile.isOwner
@@ -928,8 +939,8 @@ export struct ProfileScreen {
                 symbol: $r('sys.symbol.bell'),
                 label: '消息中心',
                 isDark: this.isDark,
-                buttonSizeVp: 38,
-                iconSizeFp: 18,
+                buttonSizeVp: 36,
+                iconSizeFp: 17,
                 onTap: () => {
                   if (this.onOpenMessages !== undefined) {
                     this.onOpenMessages();
@@ -942,7 +953,7 @@ export struct ProfileScreen {
                   .height(8)
                   .borderRadius(4)
                   .backgroundColor(this.palette.seal)
-                  .margin({ top: 3, right: 3 })
+                  .margin({ top: 2, right: 2 })
               }
             }
           }
@@ -951,8 +962,8 @@ export struct ProfileScreen {
             symbol: $r('sys.symbol.gearshape'),
             label: '设置',
             isDark: this.isDark,
-            buttonSizeVp: 38,
-            iconSizeFp: 18,
+            buttonSizeVp: 36,
+            iconSizeFp: 17,
             onTap: () => {
               this.onOpenSettings();
             }
@@ -965,8 +976,8 @@ export struct ProfileScreen {
                 label: '发布创作',
                 isDark: this.isDark,
                 prominent: true,
-                buttonSizeVp: 38,
-                iconSizeFp: 18,
+                buttonSizeVp: 36,
+                iconSizeFp: 17,
                 onTap: () => {}
               })
             }
@@ -994,17 +1005,19 @@ export struct ProfileScreen {
       .width('100%')
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
 
-      // Stretching seal-red inline shelf tabs (`作品 · 收藏 · 喜欢`)
+      // Stretching seal-red inline shelf tabs (`作品 · 收藏 · 喜欢`) bound 1:1 to horizontal Swiper
       Row() {
         HdsStretchingTabStrip({
-          options: this.shelfTabs(profile),
+          options: this.shelfTabs(),
           selectedId: this.store.activeShelf,
+          progress: this.shelfSwipeProgress,
           isDark: this.isDark,
           reduceMotion: this.reduceMotion,
-          itemWidthVp: 102,
-          onSelect: (id: string) => {
+          itemWidthVp: 74,
+          onSelect: (id: string, logicalIdx: number) => {
+            this.shelfSwipeProgress = logicalIdx;
             this.store.selectShelf(id as ProfileShelfTab);
-            this.shelfScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+            this.shelfSwiperController.changeIndex(logicalIdx, !this.reduceMotion);
           }
         })
       }
@@ -1013,28 +1026,120 @@ export struct ProfileScreen {
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
     }
     .width('100%')
-    .padding({ top: 42 })
+    .padding({ top: 40 })
     .backgroundColor(this.palette.paper)
-    .gesture(
-      PanGesture({ direction: PanDirection.Vertical, distance: 6 })
-        .onActionStart(() => {
-          this.isDraggingStage = true;
-          this.dragStartProgress = this.stageProgress;
+  }
+
+  @Builder
+  SingleShelfPageContent(profile: AuthorProfile, shelfTab: ProfileShelfTab) {
+    if (this.store.shelfLoading && this.store.activeShelf === shelfTab) {
+      Column() {
+        LoadingProgress().width(24).height(24).color(this.palette.seal)
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+    } else if (this.store.shelfNotice.length > 0 && this.store.activeShelf === shelfTab) {
+      Column() {
+        HdsEmptyStateView({
+          symbol: $r('sys.symbol.lock'),
+          headline: this.store.shelfNotice,
+          isDark: this.isDark
         })
-        .onActionUpdate((event: GestureEvent) => {
-          if (event.offsetY > 0) {
-            const delta = event.offsetY / Math.max(320, this.containerHeightVp);
-            this.stageProgress = Math.max(0, Math.min(1, this.dragStartProgress - delta));
+      }
+      .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+    } else if (
+      shelfTab === 'works' &&
+      this.store.works.length === 0 &&
+      !(profile.isOwner && this.draftCount > 0)
+    ) {
+      Column() {
+        HdsEmptyStateView({
+          symbol: $r('sys.symbol.paintbrush_pointed'),
+          headline: '暂无公开作品',
+          body: '发布的书法与碑帖临习将以 3:4 画册陈列于此。下拉可查看主页封面。',
+          isDark: this.isDark
+        })
+      }
+      .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+    } else if (
+      shelfTab !== 'works' &&
+      (shelfTab === 'favorites' ? this.store.favorites : this.store.likes).length === 0
+    ) {
+      Column() {
+        HdsEmptyStateView({
+          symbol: shelfTab === 'favorites' ? $r('sys.symbol.star') : $r('sys.symbol.heart'),
+          headline: shelfTab === 'favorites' ? '暂无收藏作品' : '暂无喜欢作品',
+          body: '浏览碑帖或书友佳作时点按星标与红心即可收入书架。下拉可查看主页封面。',
+          isDark: this.isDark
+        })
+      }
+      .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+    } else {
+      Scroll(this.scrollerForShelf(shelfTab)) {
+        Column({ space: 0 }) {
+          Row({ space: 12 }) {
+            ForEach(
+              this.shelfColumnIndices,
+              (colIdx: number) => {
+                Column({ space: 12 }) {
+                  ForEach(
+                    this.shelfSlotsForColumn(profile, shelfTab, colIdx),
+                    (slot: ProfileGridSlot) => {
+                      if (slot.kind === 'draft') {
+                        this.DraftBoxTileCard()
+                      } else if (slot.kind === 'work' && slot.work !== undefined) {
+                        this.PublishedWorkTileCard(slot.work)
+                      } else if (slot.item !== undefined) {
+                        this.DiscoverItemTileCard(slot.item)
+                      }
+                    },
+                    (slot: ProfileGridSlot) => slot.key
+                  )
+                }
+                .layoutWeight(1)
+                .clip(true)
+              },
+              (colIdx: number) => `shelf_col_${shelfTab}_${this.shelfColumnCount}_${colIdx}`
+            )
           }
-        })
-        .onActionEnd((event: GestureEvent) => {
-          if (event.offsetY > 56 || event.velocityY > 360) {
-            this.snapToStage(0.0);
-          } else {
-            this.snapToStage(this.stageProgress >= 0.82 ? 1.0 : 0.0);
-          }
-        })
-    )
+          .width('100%')
+          .padding({
+            left: HARMONY_SPACING.sideMarginVp,
+            right: HARMONY_SPACING.sideMarginVp,
+            top: 12
+          })
+          .alignItems(VerticalAlign.Top)
+
+          Row()
+            .width('100%')
+            .height(HDS_FLOATING_TAB_CLEARANCE_VP + 16)
+        }
+        .width('100%')
+      }
+      .edgeEffect(EdgeEffect.Spring)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+      .width('100%')
+      .height('100%')
+      .onScrollFrameBegin((offset: number, _state: ScrollState) => {
+        const curY = this.scrollerForShelf(shelfTab).currentOffset()?.yOffset ?? 0;
+        // Freeze inner scroll at top whenever pulling down into CoverPage (`windowY` outer tracker drives stageProgress!)
+        if (this.isDraggingStage || (curY <= 0.5 && offset < 0) || this.stageProgress < 0.998) {
+          return { offsetRemain: 0 };
+        }
+        return { offsetRemain: offset };
+      })
+    }
   }
 
   @Builder
@@ -1056,166 +1161,31 @@ export struct ProfileScreen {
           .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 6 })
       }
 
-      if (this.store.shelfLoading) {
-        Column() {
-          LoadingProgress().width(24).height(24).color(this.palette.seal)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.store.shelfNotice.length > 0) {
-        Column() {
-          HdsEmptyStateView({
-            symbol: $r('sys.symbol.lock'),
-            headline: this.store.shelfNotice,
-            isDark: this.isDark
-          })
-        }
-        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .gesture(
-          PanGesture({ direction: PanDirection.Down, distance: 8 })
-            .onActionUpdate((e: GestureEvent) => {
-              if (e.offsetY > 0) {
-                this.isDraggingStage = true;
-                this.stageProgress = Math.max(0, 1 - e.offsetY / Math.max(320, this.containerHeightVp));
-              }
-            })
-            .onActionEnd((e: GestureEvent) => {
-              this.snapToStage(e.offsetY > 56 ? 0.0 : 1.0);
-            })
-        )
-      } else if (
-        this.store.activeShelf === 'works' &&
-        this.store.works.length === 0 &&
-        !(profile.isOwner && this.draftCount > 0)
-      ) {
-        Column() {
-          HdsEmptyStateView({
-            symbol: $r('sys.symbol.paintbrush_pointed'),
-            headline: '暂无公开作品',
-            body: '发布的书法与碑帖临习将以 3:4 画册陈列于此。下拉可回到主页封面。',
-            isDark: this.isDark
-          })
-        }
-        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .gesture(
-          PanGesture({ direction: PanDirection.Down, distance: 8 })
-            .onActionUpdate((e: GestureEvent) => {
-              if (e.offsetY > 0) {
-                this.isDraggingStage = true;
-                this.stageProgress = Math.max(0, 1 - e.offsetY / Math.max(320, this.containerHeightVp));
-              }
-            })
-            .onActionEnd((e: GestureEvent) => {
-              this.snapToStage(e.offsetY > 56 ? 0.0 : 1.0);
-            })
-        )
-      } else if (
-        this.store.activeShelf !== 'works' &&
-        (this.store.activeShelf === 'favorites' ? this.store.favorites : this.store.likes).length === 0
-      ) {
-        Column() {
-          HdsEmptyStateView({
-            symbol: this.store.activeShelf === 'favorites' ? $r('sys.symbol.star') : $r('sys.symbol.heart'),
-            headline: this.store.activeShelf === 'favorites' ? '暂无收藏作品' : '暂无喜欢作品',
-            body: '浏览碑帖或书友佳作时点按星标与红心即可收入书架。下拉可回到主页封面。',
-            isDark: this.isDark
-          })
-        }
-        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .gesture(
-          PanGesture({ direction: PanDirection.Down, distance: 8 })
-            .onActionUpdate((e: GestureEvent) => {
-              if (e.offsetY > 0) {
-                this.isDraggingStage = true;
-                this.stageProgress = Math.max(0, 1 - e.offsetY / Math.max(320, this.containerHeightVp));
-              }
-            })
-            .onActionEnd((e: GestureEvent) => {
-              this.snapToStage(e.offsetY > 56 ? 0.0 : 1.0);
-            })
-        )
-      } else {
-        // Deterministic 2-Column / 4-Column `3:4` Full-Bleed Artwork Grid inside `Scroll`
-        // (zero WaterFlow FlowItem width overlap + 1:1 Two-Stage Pull-Down Handoff at Top!)
-        Scroll(this.shelfScroller) {
-          Column({ space: 0 }) {
-            Row({ space: 12 }) {
-              ForEach(
-                this.shelfColumnIndices,
-                (colIdx: number) => {
-                  Column({ space: 12 }) {
-                    ForEach(
-                      this.shelfSlotsForColumn(profile, colIdx),
-                      (slot: ProfileGridSlot) => {
-                        if (slot.kind === 'draft') {
-                          this.DraftBoxTileCard()
-                        } else if (slot.kind === 'work' && slot.work !== undefined) {
-                          this.PublishedWorkTileCard(slot.work)
-                        } else if (slot.item !== undefined) {
-                          this.DiscoverItemTileCard(slot.item)
-                        }
-                      },
-                      (slot: ProfileGridSlot) => slot.key
-                    )
-                  }
-                  .layoutWeight(1)
-                  .clip(true)
-                },
-                (colIdx: number) => `shelf_col_${this.shelfColumnCount}_${colIdx}`
-              )
-            }
-            .width('100%')
-            .padding({
-              left: HARMONY_SPACING.sideMarginVp,
-              right: HARMONY_SPACING.sideMarginVp,
-              top: 12
-            })
-            .alignItems(VerticalAlign.Top)
-
-            Row()
-              .width('100%')
-              .height(HDS_FLOATING_TAB_CLEARANCE_VP + 16)
-          }
-          .width('100%')
-        }
-        .edgeEffect(EdgeEffect.Spring)
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
-        .width('100%')
-        .layoutWeight(1)
-        .onScrollFrameBegin((offset: number, _state: ScrollState) => {
-          const curY = this.shelfScroller.currentOffset()?.yOffset ?? 0;
-          // At top of shelf (`curY <= 0.5`) AND pulling downward (`offset < 0`), OR mid-stage pull:
-          // consume scroll and drive 1:1 vertical drag of `ShelvesPage` down to `CoverPage`!
-          if ((curY <= 0.5 && offset < 0) || this.stageProgress < 0.998) {
-            this.isDraggingStage = true;
-            const h = Math.max(320, this.containerHeightVp);
-            const nextProg = Math.max(0, Math.min(1, this.stageProgress + offset / h));
-            this.stageProgress = nextProg;
-            return { offsetRemain: 0 };
-          }
-          return { offsetRemain: offset };
-        })
-        .onTouch((event: TouchEvent) => {
-          if (
-            (event.type === TouchType.Up || event.type === TouchType.Cancel) &&
-            this.stageProgress < 0.998
-          ) {
-            // Settle immediately (`松手即定`): pulling down > 15% of viewport snaps cleanly back to Cover Photo!
-            this.snapToStage(this.stageProgress < 0.85 ? 0.0 : 1.0);
-          }
-        })
+      // 3-page horizontal Swiper across `作品 · 收藏 · 喜欢` driving stretching 3vp vermilion TabMark
+      Swiper(this.shelfSwiperController) {
+        this.SingleShelfPageContent(profile, 'works')
+        this.SingleShelfPageContent(profile, 'favorites')
+        this.SingleShelfPageContent(profile, 'likes')
       }
+      .index(this.shelfIndexForTab(this.store.activeShelf))
+      .loop(false)
+      .indicator(false)
+      .effectMode(EdgeEffect.Spring)
+      .duration(this.reduceMotion ? 0 : 250)
+      .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
+        const w = Math.max(240, this.effectiveWidthVp);
+        this.shelfSwipeProgress = Math.max(0, Math.min(2, index - extraInfo.currentOffset / w));
+      })
+      .onAnimationStart((_index: number, targetIndex: number) => {
+        this.shelfSwipeProgress = targetIndex;
+      })
+      .onChange((idx: number) => {
+        ArtVennHaptics.trigger('selection_tick');
+        this.shelfSwipeProgress = idx;
+        this.store.selectShelf(this.shelfTabForIndex(idx));
+      })
+      .width('100%')
+      .layoutWeight(1)
     }
     .width('100%')
     .height('100%')
@@ -1550,6 +1520,52 @@ export struct ProfileScreen {
         .width('100%')
         .height('100%')
         .clip(true)
+        .onTouch((event: TouchEvent) => {
+          if (event.touches.length === 0) {
+            return;
+          }
+          const t = event.touches[0];
+          const h = Math.max(320, this.containerHeightVp);
+          if (event.type === TouchType.Down) {
+            this.touchStartWindowX = t.windowX;
+            this.touchStartWindowY = t.windowY;
+            this.touchAnchorWindowY = t.windowY;
+            this.touchAnchorStageProgress = this.stageProgress;
+            this.touchAxisLock = 'none';
+          } else if (event.type === TouchType.Move) {
+            const dx = t.windowX - this.touchStartWindowX;
+            const dy = t.windowY - this.touchStartWindowY;
+            if (this.touchAxisLock === 'none' && Math.hypot(dx, dy) > 7) {
+              this.touchAxisLock = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'h' : 'v';
+            }
+            if (this.touchAxisLock === 'v') {
+              if (this.touchAnchorStageProgress < 0.5 && dy < 0) {
+                // On CoverPage pulling UP (`dy < 0`) in fixed window coordinates -> raises ShelvesPage 1:1
+                this.isDraggingStage = true;
+                this.stageProgress = Math.max(0, Math.min(1, this.touchAnchorStageProgress + (-dy) / h));
+              } else if (this.touchAnchorStageProgress >= 0.5) {
+                // On ShelvesPage at scroll top (`yOffset <= 0.5`) pulling DOWN -> lowers ShelvesPage 1:1 with zero coordinate jitter!
+                if (!this.isDraggingStage && this.activeShelfYOffset() <= 0.5 && dy > 6) {
+                  this.isDraggingStage = true;
+                  this.touchAnchorWindowY = t.windowY;
+                }
+                if (this.isDraggingStage) {
+                  const pullVp = Math.max(0, t.windowY - this.touchAnchorWindowY);
+                  this.stageProgress = Math.max(0, Math.min(1, 1 - pullVp / h));
+                }
+              }
+            }
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            if (this.isDraggingStage) {
+              if (this.touchAnchorStageProgress >= 0.5) {
+                this.snapToStage(this.stageProgress < 0.86 ? 0.0 : 1.0);
+              } else {
+                this.snapToStage(this.stageProgress > 0.14 ? 1.0 : 0.0);
+              }
+            }
+            this.touchAxisLock = 'none';
+          }
+        })
         .onAreaChange((_oldArea: Area, newArea: Area) => {
           const w = Number(newArea.width);
           const h = Number(newArea.height);

@@ -242,7 +242,7 @@ export struct ArtVennPersonalSeal {
     const cell = inner / gridN;
     const startOffset = pad * 1.2;
     const fontSize = Math.round(cell * 0.76);
-    const family = ArtVennFontRegistry.resolveFamily('editorial');
+    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
 
     this.ctx.fillStyle = '#FFFDF8';
     this.ctx.font = `600 ${fontSize}vp ${family}`;

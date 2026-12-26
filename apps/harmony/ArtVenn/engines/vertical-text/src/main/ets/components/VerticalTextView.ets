@@ -42,6 +42,12 @@ function drawVerticalGlyphToken(
     const dx = glyph.offsetXRatio * fontSize;
     const dy = glyph.offsetYRatio * fontSize;
     ctx.fillText(glyph.text, centerX + dx, y + dy);
+    if (fontSize >= 20 && glyph.kind === 'cjk') {
+      const spread = ArtVennFontRegistry.computeHairlineStrokeFp(fontSize);
+      if (spread > 0) {
+        ctx.fillText(glyph.text, centerX + dx + spread, y + dy);
+      }
+    }
   }
 }
 
@@ -75,7 +81,7 @@ struct VerticalColumnChunkCanvas {
     const height = this.canvasHeightVp();
     this.ctx.clearRect(0, 0, width, height);
 
-    const fontFamily = ArtVennFontRegistry.resolveFamily('editorial');
+    const fontFamily = ArtVennFontRegistry.resolveCanvasFamily('editorial');
     const colW = this.config.columnWidthVp;
     const step = this.config.glyphStepVp;
     const fontSize = this.config.fontSizeFp;
@@ -137,6 +143,11 @@ struct VerticalColumnChunkCanvas {
       .onReady(() => {
         this.canvasReady = true;
         this.drawColumns();
+      })
+      .onAreaChange(() => {
+        if (this.canvasReady) {
+          this.drawColumns();
+        }
       })
   }
 }
@@ -378,7 +389,7 @@ export struct VerticalBlockCanvas {
     const height = this.columnHeightVp;
     this.ctx.clearRect(0, 0, width, height);
 
-    const fontFamily = ArtVennFontRegistry.resolveFamily('editorial');
+    const fontFamily = ArtVennFontRegistry.resolveCanvasFamily('editorial');
     const colW = this.columnWidthVp;
     const step = Math.max(14, this.glyphStepVp);
 
@@ -438,6 +449,11 @@ export struct VerticalBlockCanvas {
       .onReady(() => {
         this.ready = true;
         this.drawBlock();
+      })
+      .onAreaChange(() => {
+        if (this.ready) {
+          this.drawBlock();
+        }
       })
   }
 }

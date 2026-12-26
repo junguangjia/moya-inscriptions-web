@@ -59,7 +59,7 @@ export struct CollectionDetailScreen {
         Row().width(40).height(40)
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .padding({ left: 14, right: 14, top: 40, bottom: 10 })
 
       if (this.store.collectionDetailLoading && this.store.activeCollection === undefined) {
         Column({ space: 10 }) {
@@ -133,6 +133,7 @@ export struct CollectionDetailScreen {
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                 .fontSize(HARMONY_TYPOGRAPHY.pageTitleFp)
                 .fontColor(this.palette.ink)
+                .textShadow(ArtVennFontRegistry.computeHairlineShadow(HARMONY_TYPOGRAPHY.pageTitleFp, this.palette.ink))
                 .width('100%')
 
               if (this.store.activeCollection.subtitle !== null) {
@@ -156,7 +157,7 @@ export struct CollectionDetailScreen {
             .padding(18)
             .borderRadius(HDS_CARD_RADIUS_VP)
             .backgroundColor(this.palette.raised)
-            .border({ width: 0.5, color: this.palette.borderRule })
+            .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
             .alignItems(HorizontalAlign.Start)
 
             ForEach(this.store.activeCollection.members.slice(), (member: ArticleCollectionMember, idx: number) => {
@@ -193,7 +194,7 @@ export struct CollectionDetailScreen {
                 .padding(16)
                 .borderRadius(HDS_CARD_RADIUS_VP)
                 .backgroundColor(this.palette.raised)
-                .border({ width: 0.5, color: this.palette.borderRule })
+                .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                 .onClick(() => {
                   const artId = member.article?.id;
@@ -252,7 +253,7 @@ export struct CollectionDetailScreen {
                 .padding(16)
                 .borderRadius(HDS_CARD_RADIUS_VP)
                 .backgroundColor(this.palette.raised)
-                .border({ width: 0.5, color: this.palette.borderRule })
+                .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                 .onClick(() => {
                   const rec = member.record;

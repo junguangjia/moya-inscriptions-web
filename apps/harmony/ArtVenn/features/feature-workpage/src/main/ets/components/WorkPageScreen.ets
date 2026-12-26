@@ -9,6 +9,7 @@ import {
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
+  ArtVennPersonalSeal,
   ArtVennWoodenPlaque,
   HARMONY_RADII,
   HARMONY_SPACING,
@@ -314,7 +315,7 @@ export struct WorkPageScreen {
     }
     const total = this.store.mediaList().length;
     if (total === 0) {
-      return this.store.detail?.title ?? this.store.titleHint;
+      return this.store.publishedWork !== undefined ? '札记' : '档案';
     }
     return `图 ${this.store.currentMediaIndex + 1} / ${total}`;
   }
@@ -535,20 +536,21 @@ export struct WorkPageScreen {
       .bindMenu(this.moreMenuItems())
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+    .padding({ left: 16, right: 16, top: 40, bottom: 8 })
   }
 
   @Builder
   BottomTitleAndActionBar() {
     Column({ space: 10 }) {
-      // Bottom Title Overlay (shown at 1x zoom on artwork slides when Paired Reading sheet is closed!)
-      if (!this.onColophonFinalPage && !this.pairedReadingOpen && this.store.zoomScale <= 1.05) {
+      // Bottom Title Overlay (shown at 1x zoom on artwork slides only when Paired Reading sheet is closed!)
+      if (this.store.mediaList().length > 0 && !this.onColophonFinalPage && !this.pairedReadingOpen && this.store.zoomScale <= 1.05) {
         Column({ space: 5 }) {
           Row({ space: 8 }) {
             Text(this.store.detail?.title ?? this.store.publishedWork?.title ?? this.store.titleHint)
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(22)
               .fontColor(this.palette.ink)
+              .textShadow(ArtVennFontRegistry.computeHairlineShadow(22, this.palette.ink))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
@@ -672,7 +674,7 @@ export struct WorkPageScreen {
               }
             })
           }
-          .padding({ top: 64, bottom: 96 })
+          .padding({ top: 94, bottom: 96 })
         }
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
@@ -900,9 +902,19 @@ export struct WorkPageScreen {
                 .fontColor(this.palette.ink)
                 .copyOption(CopyOptions.LocalDevice)
                 .width('100%')
+
+              Row() {
+                ArtVennPersonalSeal({
+                  label: this.store.publishedWork.authorStudioName ?? this.store.publishedWork.authorName,
+                  sizeVp: 26,
+                  isDark: this.isDark
+                })
+              }
+              .width('100%')
+              .padding({ top: 8 })
             }
             .width('100%')
-            .padding({ left: 20, right: 20, top: 72, bottom: 132 })
+            .padding({ left: 22, right: 22, top: 98, bottom: 116 })
           }
           .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)

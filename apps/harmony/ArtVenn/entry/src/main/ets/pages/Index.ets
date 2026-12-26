@@ -166,10 +166,11 @@ struct Index {
   @Local private modalSheetPresented: boolean = false;
   @Local private tabBounceCounters: number[] = [0, 0, 0, 0, 0];
   @Local private sideBarVisible: boolean = true;
+  @Local private discussionSwipeProgress: number = 0;
 
   private readonly navPathStack: NavPathStack = new NavPathStack();
   private readonly hdsTabsController: HdsTabsController = new HdsTabsController();
-  private readonly newsNavStack: NavPathStack = new NavPathStack();
+  private readonly discussionSwiperController: SwiperController = new SwiperController();
   private readonly meNavStack: NavPathStack = new NavPathStack();
   private readonly meGuestScroller: Scroller = new Scroller();
   private suppressNextStackSync: boolean = false;
@@ -598,147 +599,219 @@ struct Index {
     }
   }
 
+  private discussionTabIndex(): number {
+    if (this.shell.discussionSubTab === 'threads') {
+      return 1;
+    }
+    if (this.shell.discussionSubTab === 'articles') {
+      return 2;
+    }
+    return 0;
+  }
+
   @Builder
   DiscussionSurface() {
-    HdsNavigation(this.newsNavStack) {
-      Column() {
-        Row() {
-          HdsStretchingTabStrip({
-            options: DISCUSSION_STRETCHING_TABS,
-            selectedId: this.shell.discussionSubTab,
-            isDark: this.isDark,
-            reduceMotion: this.shell.reduceMotion,
-            onSelect: (id: string) => {
-              this.shell.selectDiscussionSubTab(id as DiscussionSubTab);
-            }
-          })
-        }
-        .width('100%')
-        .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
-          top: 64,
-          bottom: 8
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 3-page horizontal Swiper across `资讯 · 话题 · 专题` driving HdsStretchingTabStrip 1:1
+      Swiper(this.discussionSwiperController) {
+        NewsArticlesListView({
+          store: this.shell.newsStore,
+          isDark: this.isDark,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onOpenArticle: (articleId: string) => {
+            this.shell.openArticleReaderWithHistory(articleId, false);
+          },
+          onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+            this.enableFullQaShowcase();
+          } : undefined
         })
 
-        if (this.shell.discussionSubTab === 'threads') {
-          Column() {
-            ThreadsScreen({
-              store: this.shell.threadsStore,
-              isDark: this.isDark,
-              isSignedIn: this.shell.isSignedIn(),
-              qaShowcaseEnabled: this.isDebugQaShowcase,
-              resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
-              onRequestSignIn: () => {
-                this.shell.openAuthFlow();
-              },
-              onOpenWork: (workId: string, titleHint: string) => {
-                this.shell.openPublishedWorkPage(workId, titleHint);
-              },
-              onOpenWorkColophon: (workId: string, titleHint: string) => {
-                this.shell.openPublishedWorkPage(workId, titleHint, 'colophon');
-              },
-              onParticipateThread: (thread: ThreadSummary) => {
-                this.shell.openComposerForThread(thread);
-              },
-              onReportThread: (threadId: string) => {
-                this.shell.openReportSheet('thread', threadId);
-              },
-              onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
-                this.enableFullQaShowcase();
-              } : undefined
-            })
-          }
-          .width('100%')
-          .layoutWeight(1)
-        } else if (this.shell.discussionSubTab === 'articles') {
-          Column() {
-            CollectionsListView({
-              store: this.shell.newsStore,
-              isDark: this.isDark,
-              qaShowcaseEnabled: this.isDebugQaShowcase,
-              resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
-              onOpenCollection: (collectionId: string) => {
-                this.shell.openCollectionWithHistory(collectionId);
-              },
-              onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
-                this.enableFullQaShowcase();
-              } : undefined
-            })
-          }
-          .width('100%')
-          .layoutWeight(1)
-        } else {
-          Column() {
-            NewsArticlesListView({
-              store: this.shell.newsStore,
-              isDark: this.isDark,
-              qaShowcaseEnabled: this.isDebugQaShowcase,
-              resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
-              onOpenArticle: (articleId: string) => {
-                this.shell.openArticleReaderWithHistory(articleId, false);
-              },
-              onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
-                this.enableFullQaShowcase();
-              } : undefined
-            })
-          }
-          .width('100%')
-          .layoutWeight(1)
-        }
+        ThreadsScreen({
+          store: this.shell.threadsStore,
+          isDark: this.isDark,
+          isSignedIn: this.shell.isSignedIn(),
+          qaShowcaseEnabled: this.isDebugQaShowcase,
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onRequestSignIn: () => {
+            this.shell.openAuthFlow();
+          },
+          onOpenWork: (workId: string, titleHint: string) => {
+            this.shell.openPublishedWorkPage(workId, titleHint);
+          },
+          onOpenWorkColophon: (workId: string, titleHint: string) => {
+            this.shell.openPublishedWorkPage(workId, titleHint, 'colophon');
+          },
+          onParticipateThread: (thread: ThreadSummary) => {
+            this.shell.openComposerForThread(thread);
+          },
+          onReportThread: (threadId: string) => {
+            this.shell.openReportSheet('thread', threadId);
+          },
+          onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+            this.enableFullQaShowcase();
+          } : undefined
+        })
+
+        CollectionsListView({
+          store: this.shell.newsStore,
+          isDark: this.isDark,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
+          resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onOpenCollection: (collectionId: string) => {
+            this.shell.openCollectionWithHistory(collectionId);
+          },
+          onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+            this.enableFullQaShowcase();
+          } : undefined
+        })
       }
+      .index(this.discussionTabIndex())
+      .loop(false)
+      .indicator(false)
+      .disableSwipe(this.shell.discussionSubTab === 'threads' && this.shell.threadsStore.selectedThread !== undefined)
+      .effectMode(EdgeEffect.Spring)
+      .duration(this.shell.reduceMotion ? 0 : 250)
+      .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
+        const w = Math.max(260, this.contentPaneWidthVp);
+        this.discussionSwipeProgress = Math.max(0, Math.min(2, index - extraInfo.currentOffset / w));
+      })
+      .onAnimationStart((_index: number, targetIndex: number) => {
+        this.discussionSwipeProgress = targetIndex;
+      })
+      .onChange((idx: number) => {
+        ArtVennHaptics.trigger('selection_tick');
+        this.discussionSwipeProgress = idx;
+        const nextId: DiscussionSubTab = idx === 1 ? 'threads' : (idx === 2 ? 'articles' : 'news');
+        this.shell.selectDiscussionSubTab(nextId);
+      })
       .width('100%')
       .height('100%')
-    }
-    .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.MINI)
-    .hideBackButton(true)
-    .titleBar({
-      style: buildHdsTitleBarStyle(this.palette, this.isDark, this.shell.highContrast),
-      content: {
-        title: {
-          mainTitle: this.shell.discussionSubTab === 'threads'
-            ? '话题'
-            : (this.shell.discussionSubTab === 'articles' ? '专题' : '近闻')
-        },
-        menu: {
-          value: [
-            {
-              content: {
-                label: '消息',
-                icon: new SymbolGlyphModifier($r('sys.symbol.bell')).fontColor([this.palette.ink]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  this.shell.openMessagesHub();
-                }
-              },
-              badge: (this.shell.inboxStore.unread.total + this.shell.dmStore.unreadConversations) > 0
-                ? { count: this.shell.inboxStore.unread.total + this.shell.dmStore.unreadConversations }
-                : undefined
-            },
-            {
-              content: {
-                label: this.shell.discussionSubTab === 'threads' ? '提出话题' : '写专题',
-                icon: new SymbolGlyphModifier($r('sys.symbol.plus')).fontColor([this.palette.seal]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  if (this.shell.discussionSubTab === 'threads') {
-                    if (!this.shell.isSignedIn()) {
-                      this.shell.openAuthFlow();
-                    } else {
-                      this.shell.threadsStore.errorMessage = '';
-                      this.shell.threadsStore.proposeSheetOpen = true;
-                    }
-                  } else {
-                    this.shell.openArticleEditor();
+
+      // Single Unified Top Bar (ArtVenn v0.3 §G.4: Tabs ARE the top bar — hidden when pushed into a Thread detail)
+      if (!(this.shell.discussionSubTab === 'threads' && this.shell.threadsStore.selectedThread !== undefined)) {
+        Column({ space: 0 }) {
+          Row({ space: 6 }) {
+            HdsStretchingTabStrip({
+              options: DISCUSSION_STRETCHING_TABS,
+              selectedId: this.shell.discussionSubTab,
+              progress: this.discussionSwipeProgress,
+              isDark: this.isDark,
+              reduceMotion: this.shell.reduceMotion,
+              itemWidthVp: 60,
+              onSelect: (id: string, logicalIdx: number) => {
+                this.discussionSwipeProgress = logicalIdx;
+                this.shell.selectDiscussionSubTab(id as DiscussionSubTab);
+                this.discussionSwiperController.changeIndex(logicalIdx, !this.shell.reduceMotion);
+              }
+            })
+
+            Blank()
+
+            if (this.shell.discussionSubTab === 'news') {
+              Row() {
+                HdsCircularIconButton({
+                  symbol: $r('sys.symbol.slider_horizontal_2'),
+                  label: '栏目筛选',
+                  isDark: this.isDark,
+                  highContrast: this.shell.highContrast,
+                  active: this.shell.newsStore.presentationFilter !== 'all',
+                  buttonSizeVp: 36,
+                  iconSizeFp: 16,
+                  onTap: () => {}
+                })
+              }
+              .bindMenu([
+                {
+                  value: this.shell.newsStore.presentationFilter === 'all' ? '✓ 全部内容' : '全部内容',
+                  action: () => {
+                    this.shell.newsStore.setPresentationFilter('all');
+                  }
+                },
+                {
+                  value: this.shell.newsStore.presentationFilter === 'news' ? '✓ 资讯报道' : '资讯报道',
+                  action: () => {
+                    this.shell.newsStore.setPresentationFilter('news');
+                  }
+                },
+                {
+                  value: this.shell.newsStore.presentationFilter === 'academic' ? '✓ 研究专论' : '研究专论',
+                  action: () => {
+                    this.shell.newsStore.setPresentationFilter('academic');
                   }
                 }
+              ])
+            }
+
+            Stack({ alignContent: Alignment.TopEnd }) {
+              HdsCircularIconButton({
+                symbol: $r('sys.symbol.bell'),
+                label: '消息',
+                isDark: this.isDark,
+                highContrast: this.shell.highContrast,
+                buttonSizeVp: 36,
+                iconSizeFp: 17,
+                onTap: () => {
+                  this.shell.openMessagesHub();
+                }
+              })
+              if ((this.shell.inboxStore.unread.total + this.shell.dmStore.unreadConversations) > 0) {
+                Row()
+                  .width(8)
+                  .height(8)
+                  .borderRadius(4)
+                  .backgroundColor(this.palette.seal)
+                  .margin({ top: 2, right: 2 })
               }
             }
-          ]
+
+            HdsCircularIconButton({
+              symbol: $r('sys.symbol.plus'),
+              label: this.shell.discussionSubTab === 'threads' ? '提出话题' : '撰写专题',
+              isDark: this.isDark,
+              highContrast: this.shell.highContrast,
+              prominent: true,
+              buttonSizeVp: 36,
+              iconSizeFp: 17,
+              onTap: () => {
+                if (this.shell.discussionSubTab === 'threads') {
+                  if (!this.shell.isSignedIn()) {
+                    this.shell.openAuthFlow();
+                  } else {
+                    this.shell.threadsStore.errorMessage = '';
+                    this.shell.threadsStore.proposeSheetOpen = true;
+                  }
+                } else {
+                  this.shell.openArticleEditor();
+                }
+              }
+            })
+          }
+          .width('100%')
+          .padding({
+            left: HARMONY_SPACING.sideMarginVp - 4,
+            right: HARMONY_SPACING.sideMarginVp,
+            top: 40,
+            bottom: 4
+          })
+          .backgroundColor(this.shell.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
+          .backgroundBlurStyle(this.shell.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
+
+          Row()
+            .width('100%')
+            .height(12)
+            .linearGradient({
+              angle: 180,
+              colors: [
+                [this.isDark ? '#9924231F' : '#99F4F0E6', 0.0],
+                [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
+              ]
+            })
+            .hitTestBehavior(HitTestMode.None)
         }
+        .width('100%')
       }
-    })
+    }
     .width('100%')
     .height('100%')
   }

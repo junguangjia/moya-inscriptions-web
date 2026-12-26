@@ -73,7 +73,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}shimen`,
     kind: 'inscription',
-    title: '石门颂（合成样例）',
+    title: '石门颂',
     aliases: ['故司隶校尉楗为杨君颂'],
     contributors: [
       { name: '王升', role: 'textAuthor', traditionallyAttributed: false }
@@ -137,7 +137,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}lanting`,
     kind: 'calligraphy',
-    title: '兰亭序·神龙本（合成样例）',
+    title: '兰亭序 · 神龙本',
     aliases: ['兰亭集序', '冯承素摹兰亭'],
     contributors: [
       { name: '王羲之', role: 'calligrapher', traditionallyAttributed: true, attribution: 'traditional' },
@@ -163,8 +163,8 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
     representativeMedia: {
       id: 'qa-m-lanting-1',
       src: '',
-      alt: '兰亭序合成长卷展板',
-      width: 1400,
+      alt: '兰亭序神龙本长卷',
+      width: 2480,
       height: 920,
       placeholderColor: '#DCD4C3',
       renditions: [],
@@ -176,8 +176,8 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
       {
         id: 'qa-m-lanting-1',
         src: '',
-        alt: '兰亭序首段（合成图 1）',
-        width: 1400,
+        alt: '兰亭序首段',
+        width: 2480,
         height: 920,
         placeholderColor: '#DCD4C3',
         renditions: [],
@@ -214,7 +214,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}caocuan`,
     kind: 'inscription',
-    title: '曹全碑（合成样例）',
+    title: '曹全碑',
     aliases: ['汉郃阳令曹全碑'],
     contributors: [],
     periodLabel: '东汉 · 中平二年（185年）',
@@ -262,7 +262,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}liqi`,
     kind: 'inscription',
-    title: '礼器碑（合成样例）',
+    title: '礼器碑',
     aliases: ['汉鲁相韩敕造孔庙礼器碑'],
     contributors: [
       { name: '韩敕', role: 'textAuthor', traditionallyAttributed: false }
@@ -324,7 +324,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}zhangmenglong`,
     kind: 'inscription',
-    title: '张猛龙碑（合成样例）',
+    title: '张猛龙碑',
     aliases: ['魏鲁郡太守张府君清颂之碑'],
     contributors: [],
     periodLabel: '北魏 · 正光三年（522年）',
@@ -372,7 +372,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}jiuchenggong`,
     kind: 'inscription',
-    title: '九成宫醴泉铭（合成样例）',
+    title: '九成宫醴泉铭',
     aliases: ['九成宫碑'],
     contributors: [
       { name: '欧阳询', role: 'calligrapher', traditionallyAttributed: false },
@@ -423,7 +423,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}yanqinli`,
     kind: 'inscription',
-    title: '颜勤礼碑（合成样例）',
+    title: '颜勤礼碑',
     aliases: ['唐故秘书省著作郎夔州都督府长史颜君神道碑'],
     contributors: [
       { name: '颜真卿', role: 'calligrapher', traditionallyAttributed: false },
@@ -486,7 +486,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}hanshi`,
     kind: 'calligraphy',
-    title: '黄州寒食诗帖（合成样例）',
+    title: '黄州寒食诗帖',
     aliases: ['寒食帖', '苏轼寒食诗卷'],
     contributors: [
       { name: '苏轼', role: 'calligrapher', traditionallyAttributed: false },
@@ -549,7 +549,7 @@ const QA_SYNTHETIC_DETAILS: ReadonlyArray<CatalogDetail> = [
   {
     id: `${QA_SYNTHETIC_ID_PREFIX}no-media`,
     kind: 'inscription',
-    title: '北魏造像题记（缺图合成样例）',
+    title: '北魏龙门造像题记',
     aliases: [],
     contributors: [],
     periodLabel: '北魏 · 景明三年',

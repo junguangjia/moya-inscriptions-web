@@ -16,10 +16,15 @@ export interface EditorialFontDescriptor {
  */
 export const DEFAULT_EDITORIAL_FONT: EditorialFontDescriptor = {
   familyName: 'ArtVennSourceHanSerifSC',
-  familySrc: 'rawfile/fonts/SourceHanSerifSC-Regular.otf',
+  familySrc: 'file:///system/fonts/ShuS-SC.ttf',
   licenseVerifiedCommercial: true,
   hairlineBoldStrokeEm: HARMONY_TYPOGRAPHY.hairlineBoldStrokeEm
 };
+
+export const FALLBACK_EDITORIAL_FONT_PATHS: ReadonlyArray<string> = [
+  'file:///system/fonts/ShuS-SC.ttf',
+  'rawfile/fonts/SourceHanSerifSC-Regular.otf'
+];
 
 export const INTERFACE_FONT_FAMILY: string = 'HarmonyOS Sans';
 
@@ -41,6 +46,27 @@ export class ArtVennFontRegistry {
   }
 
   /**
+   * Formats the resolved family stack for W3C CSS Canvas `ctx.font` assignments,
+   * quoting multi-word or CJK family names (e.g. `"书宋-简"`, `"Noto Serif CJK JP"`).
+   */
+  static resolveCanvasFamily(role: ArtVennFontRole): string {
+    const raw = ArtVennFontRegistry.resolveFamily(role);
+    const parts = raw.split(',');
+    const formatted: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const familyEntry = parts[i].trim().replace(/^["']+|["']+$/g, '');
+      if (familyEntry.length === 0) {
+        continue;
+      }
+      const isGeneric =
+        familyEntry === 'serif' || familyEntry === 'sans-serif' || familyEntry === 'monospace';
+      const needsQuotes = !isGeneric && !/^[A-Za-z0-9_-]+$/.test(familyEntry);
+      formatted.push(needsQuotes ? `"${familyEntry}"` : familyEntry);
+    }
+    return formatted.length > 0 ? formatted.join(', ') : 'serif';
+  }
+
+  /**
    * Computes the hairline stroke width (vp/fp) matching the 0.003em emphasis
    * rule so editorial titles gain crisp calligraphic weight without synthetic
    * heavy bolding.
@@ -50,6 +76,20 @@ export class ArtVennFontRegistry {
       return 0;
     }
     return Math.round(fontSizeFp * ArtVennFontRegistry.activeEditorial.hairlineBoldStrokeEm * 10000) / 10000;
+  }
+
+  /**
+   * Builds a subtle horizontal 0.003em stroke-spread ShadowOptions for SongBold
+   * display titles (zero blur radius, sub-pixel horizontal ink spread).
+   */
+  static computeHairlineShadow(fontSizeFp: number, colorHex: string): ShadowOptions {
+    const pxOffset = Math.max(0.2, Math.round(ArtVennFontRegistry.computeHairlineStrokeFp(fontSizeFp) * 3.125 * 100) / 100);
+    return {
+      radius: 0.1,
+      color: colorHex,
+      offsetX: pxOffset,
+      offsetY: 0
+    };
   }
 
   static setEditorialFontOverride(descriptor: EditorialFontDescriptor): void {

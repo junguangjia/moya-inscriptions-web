@@ -1,8 +1,14 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
+import { text } from '@kit.ArkGraphics2D';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
-import { ArtVennHaptics, clampReadableFontScale } from '@artvenn/design-system';
+import {
+  ArtVennFontRegistry,
+  ArtVennHaptics,
+  DEFAULT_EDITORIAL_FONT,
+  clampReadableFontScale
+} from '@artvenn/design-system';
 import { QaScenarioId } from '@artvenn/feature-qa';
 import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
 import { HarmonyVibratorSink } from '../runtime/HarmonyHapticsSink';
@@ -43,6 +49,7 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP1_COLD_START);
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onCreate');
+    this.registerSystemEditorialSerifFont();
     ArtVennHaptics.attachSink(new HarmonyVibratorSink());
     configureAppShellCredentialVault(new AssetStoreVaultDriver());
     configureAppShellDraftCipherDriver(new HuksDraftCipherDriver());
@@ -105,6 +112,34 @@ export default class EntryAbility extends UIAbility {
     this.detachObservers();
   }
 
+  private loadedEditorialFontUri: string = '';
+
+  private registerSystemEditorialSerifFont(): void {
+    const fc = text.FontCollection.getGlobalInstance();
+    const alias = DEFAULT_EDITORIAL_FONT.familyName;
+    const candidates: ReadonlyArray<[string, number]> = [
+      ['file:///system/fonts/ShuS-SC.ttf', 0],
+      ['file:///system/fonts/FZShuS-SC.ttf', 0],
+      ['file:///system/fonts/NotoSerifCJK-Regular.ttc', 2],
+      ['file:///system/fonts/NotoSerifCJK-Regular.ttc', 0]
+    ];
+
+    for (let i = 0; i < candidates.length; i++) {
+      const uri = candidates[i][0];
+      const ttcIndex = candidates[i][1];
+      try {
+        fc.loadFontSyncWithCheck(alias, uri, ttcIndex);
+        this.loadedEditorialFontUri = uri;
+        ArtVennFontRegistry.markRegistered(true);
+        hilog.info(DOMAIN, TAG, 'Loaded editorial Songti font %{public}s (idx=%{public}d)', uri, ttcIndex);
+        return;
+      } catch {
+        // Try next system Songti candidate.
+      }
+    }
+    hilog.warn(DOMAIN, TAG, '%{public}s', 'No system Songti font loaded; keeping generic serif fallback');
+  }
+
   private getShellState(): AppShellState {
     if (this.shellState === undefined) {
       this.shellState = connectAppShellState();
@@ -148,6 +183,16 @@ export default class EntryAbility extends UIAbility {
       const win = windowStage.getMainWindowSync();
       this.mainWindow = win;
       const uiContext = win.getUIContext();
+      if (this.loadedEditorialFontUri.length > 0) {
+        try {
+          uiContext.getFont().registerFont({
+            familyName: DEFAULT_EDITORIAL_FONT.familyName,
+            familySrc: this.loadedEditorialFontUri
+          });
+        } catch (fontErr) {
+          hilog.warn(DOMAIN, TAG, 'UIContext registerFont notice: %{public}s', JSON.stringify(fontErr));
+        }
+      }
       const rect = win.getWindowProperties().windowRect;
 
       const initialBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());

@@ -13,6 +13,7 @@ import {
   HDS_HEADER_CLEARANCE_VP,
   HDS_INNER_RADIUS_VP,
   HarmonyPalette,
+  HdsCircularIconButton,
   HdsEmptyStateView,
   buildHdsTitleBarStyle,
   formatProvinceStageBadge,
@@ -70,6 +71,8 @@ export struct TimelineScreen {
 
   @Local private timelineSearchOpen: boolean = false;
   @Local private timelineSearchQuery: string = '';
+  @Local private railHeightVp: number = 420;
+  private lastScrubbedRailIdx: number = -1;
 
   private readonly tabNavStack: NavPathStack = new NavPathStack();
   private readonly listScroller: Scroller = new Scroller();
@@ -118,6 +121,24 @@ export struct TimelineScreen {
       }
     }
     return false;
+  }
+
+  /**
+   * Formats the top-bar year trigger without repeating the dynasty name already
+   * printed 8vp below in the 28fp pinned DynastyHeader (`约前1200 年`, `前219 年`, `148 年`).
+   */
+  private barYearTriggerText(): string {
+    const raw = this.store.barYearLabel.trim();
+    const dotIdx = raw.indexOf(' · ');
+    const head = dotIdx > 0 ? raw.slice(0, dotIdx).trim() : raw;
+    if (head.length === 0) {
+      return '纪年';
+    }
+    const hasDigit = /[0-9]/.test(head);
+    if (hasDigit && !head.endsWith('年')) {
+      return `${head} 年`;
+    }
+    return head;
   }
 
   /**
@@ -178,67 +199,49 @@ export struct TimelineScreen {
   }
 
   @Builder
-  AxisColumn(row: TimelineRow, minHeightVp: number) {
-    Stack({ alignContent: Alignment.Top }) {
-      // Continuous 1vp vertical axis line (solid for dated rows; dashed ticks for undated rows)
-      if (row.year !== null || row.kind === 'gap' || row.kind === 'marker') {
-        Column()
-          .width(1)
-          .constraintSize({ minHeight: minHeightVp })
-          .height('100%')
-          .backgroundColor(this.palette.borderRule)
-      } else {
-        Column({ space: 4 }) {
-          Column().width(1).height(3).backgroundColor(this.palette.inkThird).opacity(0.6)
-          Column().width(1).height(3).backgroundColor(this.palette.inkThird).opacity(0.6)
-          Column().width(1).height(3).backgroundColor(this.palette.inkThird).opacity(0.6)
-          Column().width(1).height(3).backgroundColor(this.palette.inkThird).opacity(0.6)
-          Column().width(1).height(3).backgroundColor(this.palette.inkThird).opacity(0.6)
-          Column().width(1).height(3).backgroundColor(this.palette.inkThird).opacity(0.6)
-        }
-        .padding({ top: 4 })
-      }
-
-      // 4 exact node marks centered on x = axis at y = 7vp from row top
-      if (this.resolveVisualMark(row) === 'ring') {
-        Column()
-          .width(11)
-          .height(11)
-          .borderRadius(5.5)
-          .backgroundColor(this.palette.paper)
-          .border({ width: 1.5, color: this.palette.seal })
-          .margin({ top: 6 })
-      } else if (this.resolveVisualMark(row) === 'dot') {
-        Column()
-          .width(7)
-          .height(7)
-          .borderRadius(3.5)
-          .backgroundColor(row.kind === 'marker' ? this.palette.seal : this.palette.ink)
-          .margin({ top: 8 })
-      } else if (this.resolveVisualMark(row) === 'bar') {
+  AxisMarkNodeOverlay(row: TimelineRow) {
+    // 4 exact node marks centered directly over the continuous 1vp left border (`x = 0.5vp`)
+    if (this.resolveVisualMark(row) === 'ring') {
+      Column()
+        .width(11)
+        .height(11)
+        .borderRadius(5.5)
+        .backgroundColor(this.palette.paper)
+        .border({ width: 1.5, color: this.palette.seal })
+        .offset({ x: -5, y: 6 })
+        .hitTestBehavior(HitTestMode.None)
+    } else if (this.resolveVisualMark(row) === 'dot') {
+      Column()
+        .width(7)
+        .height(7)
+        .borderRadius(3.5)
+        .backgroundColor(row.kind === 'marker' ? this.palette.seal : this.palette.ink)
+        .offset({ x: -3, y: 8 })
+        .hitTestBehavior(HitTestMode.None)
+    } else if (this.resolveVisualMark(row) === 'bar') {
+      Column()
+        .width(5)
+        .height(26)
+        .borderRadius(2.5)
+        .backgroundColor(this.palette.ink)
+        .offset({ x: -2, y: 6 })
+        .hitTestBehavior(HitTestMode.None)
+    } else if (this.resolveVisualMark(row) === 'multi') {
+      Column({ space: 2 }) {
         Column()
           .width(5)
-          .height(26)
-          .borderRadius(2.5)
+          .height(13)
+          .borderRadius({ topLeft: 2.5, topRight: 2.5, bottomLeft: 1, bottomRight: 1 })
           .backgroundColor(this.palette.ink)
-          .margin({ top: 6 })
-      } else if (this.resolveVisualMark(row) === 'multi') {
-        Column({ space: 2 }) {
-          Column()
-            .width(5)
-            .height(13)
-            .borderRadius({ topLeft: 2.5, topRight: 2.5, bottomLeft: 1, bottomRight: 1 })
-            .backgroundColor(this.palette.ink)
-          Column().width(5).height(2.5).borderRadius(1).backgroundColor(this.palette.ink).opacity(0.75)
-          Column().width(5).height(2.5).borderRadius(1).backgroundColor(this.palette.ink).opacity(0.50)
-          Column().width(5).height(2.5).borderRadius(1).backgroundColor(this.palette.ink).opacity(0.25)
-        }
-        .padding({ top: 1, bottom: 1 })
-        .backgroundColor(this.palette.paper)
-        .margin({ top: 6 })
+        Column().width(5).height(2.5).borderRadius(1).backgroundColor(this.palette.ink).opacity(0.75)
+        Column().width(5).height(2.5).borderRadius(1).backgroundColor(this.palette.ink).opacity(0.50)
+        Column().width(5).height(2.5).borderRadius(1).backgroundColor(this.palette.ink).opacity(0.25)
       }
+      .padding({ top: 1, bottom: 1 })
+      .backgroundColor(this.palette.paper)
+      .offset({ x: -2, y: 6 })
+      .hitTestBehavior(HitTestMode.None)
     }
-    .width(20)
   }
 
   @Builder
@@ -256,104 +259,113 @@ export struct TimelineScreen {
     }
     .width(62)
     .alignItems(HorizontalAlign.End)
-    .padding({ top: 4 })
+    .padding({ top: 4, right: 10 })
   }
 
   @Builder
   EntryRowView(row: TimelineRow) {
     if (row.entry !== undefined) {
-      Row({ space: 8 }) {
+      Row({ space: 0 }) {
         this.YearGutter(row)
-        this.AxisColumn(row, row.entry.media !== null ? 168 : 64)
 
-        // Direct unframed literary entry on Color.paper (18vp right of axis)
-        Column({ space: 5 }) {
-          Row({ space: 6 }) {
-            Text(row.entry.title)
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(18)
-              .lineHeight(24)
-              .fontColor(this.palette.ink)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .constraintSize({ maxWidth: '82%' })
+        // Right column carries the continuous 1vp left axis border spanning 100% of row height!
+        Stack({ alignContent: Alignment.TopStart }) {
+          Column({ space: 5 }) {
+            Row({ space: 6 }) {
+              Text(row.entry.title)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(18)
+                .lineHeight(24)
+                .fontColor(this.palette.ink)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: '82%' })
 
-            if (row.entry.disputed) {
-              Text('异说')
-                .fontSize(10)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.seal)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .borderRadius(HARMONY_RADII.sealStampVp)
-                .backgroundColor(this.palette.sealWash)
-                .border({ width: 0.6, color: this.palette.seal })
-            } else if (row.entry.precision === 'multi') {
-              Text('多期')
-                .fontSize(10)
+              if (row.entry.disputed) {
+                Text('异说')
+                  .fontSize(10)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.seal)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .borderRadius(HARMONY_RADII.sealStampVp)
+                  .backgroundColor(this.palette.sealWash)
+                  .border({ width: 0.6, color: this.palette.seal })
+              } else if (row.entry.precision === 'multi') {
+                Text('多期')
+                  .fontSize(10)
+                  .fontColor(this.palette.inkSecond)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .borderRadius(HARMONY_RADII.sealStampVp)
+                  .backgroundColor(this.palette.slot)
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            if (timelineEntryMetaLine(row.entry, this.store.postCountFor(row.entry.id)).length > 0) {
+              Text(timelineEntryMetaLine(row.entry, this.store.postCountFor(row.entry.id)))
+                .fontSize(12)
                 .fontColor(this.palette.inkSecond)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .borderRadius(HARMONY_RADII.sealStampVp)
-                .backgroundColor(this.palette.slot)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+
+            // Uncropped 12vp-radius RowPicture directly on Color.paper
+            if (row.entry.media !== null) {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                if (this.resolveMediaUrl(row.entry.media.src).length > 0) {
+                  Image(this.resolveMediaUrl(row.entry.media.src))
+                    .width(this.rowPictureDimensions(row.entry).widthVp)
+                    .height(this.rowPictureDimensions(row.entry).heightVp)
+                    .objectFit(ImageFit.Contain)
+                    .backgroundColor(this.palette.mat)
+                } else {
+                  ArtVennArtworkPlate({
+                    itemId: row.entry.catalogId ?? row.entry.id,
+                    mediaId: row.entry.id,
+                    title: row.entry.title,
+                    subtitle: timelineEraInfo(row.era).name,
+                    isDark: this.isDark,
+                    allowQaShowcase: this.qaShowcaseEnabled
+                  })
+                    .width(this.rowPictureDimensions(row.entry).widthVp)
+                    .height(this.rowPictureDimensions(row.entry).heightVp)
+                }
+                if (row.entry.province !== null && formatProvinceStageBadge(row.entry.province).length > 0) {
+                  Text(formatProvinceStageBadge(row.entry.province))
+                    .fontSize(10)
+                    .fontColor('#F4F0E6')
+                    .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                    .borderRadius(6)
+                    .backgroundColor('#A81A1917')
+                    .margin({ top: 7, right: 7 })
+                }
+              }
+              .width(this.rowPictureDimensions(row.entry).widthVp)
+              .height(this.rowPictureDimensions(row.entry).heightVp)
+              .borderRadius(12)
+              .clip(true)
+              .margin({ top: 4 })
             }
           }
           .width('100%')
-          .alignItems(VerticalAlign.Center)
+          .padding({ left: 16, bottom: 26 })
+          .border({
+            width: { left: 1 },
+            color: row.year === null ? this.palette.inkThird : this.palette.borderRule,
+            style: row.year === null ? BorderStyle.Dashed : BorderStyle.Solid
+          })
+          .alignItems(HorizontalAlign.Start)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
 
-          if (timelineEntryMetaLine(row.entry, this.store.postCountFor(row.entry.id)).length > 0) {
-            Text(timelineEntryMetaLine(row.entry, this.store.postCountFor(row.entry.id)))
-              .fontSize(12)
-              .fontColor(this.palette.inkSecond)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-
-          // Uncropped 12vp-radius RowPicture directly on Color.paper
-          if (row.entry.media !== null) {
-            Stack({ alignContent: Alignment.TopEnd }) {
-              if (this.resolveMediaUrl(row.entry.media.src).length > 0) {
-                Image(this.resolveMediaUrl(row.entry.media.src))
-                  .width(this.rowPictureDimensions(row.entry).widthVp)
-                  .height(this.rowPictureDimensions(row.entry).heightVp)
-                  .objectFit(ImageFit.Contain)
-                  .backgroundColor(this.palette.mat)
-              } else {
-                ArtVennArtworkPlate({
-                  itemId: row.entry.catalogId ?? row.entry.id,
-                  mediaId: row.entry.id,
-                  title: row.entry.title,
-                  subtitle: timelineEraInfo(row.era).name,
-                  isDark: this.isDark,
-                  allowQaShowcase: this.qaShowcaseEnabled
-                })
-                  .width(this.rowPictureDimensions(row.entry).widthVp)
-                  .height(this.rowPictureDimensions(row.entry).heightVp)
-              }
-              if (row.entry.province !== null && formatProvinceStageBadge(row.entry.province).length > 0) {
-                Text(formatProvinceStageBadge(row.entry.province))
-                  .fontSize(10)
-                  .fontColor('#F4F0E6')
-                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                  .borderRadius(6)
-                  .backgroundColor('#7A1B1A17')
-                  .margin({ top: 7, right: 7 })
-              }
-            }
-            .width(this.rowPictureDimensions(row.entry).widthVp)
-            .height(this.rowPictureDimensions(row.entry).heightVp)
-            .borderRadius(12)
-            .clip(true)
-            .margin({ top: 4 })
-          }
+          this.AxisMarkNodeOverlay(row)
         }
         .layoutWeight(1)
-        .padding({ left: 8, bottom: 26 })
-        .alignItems(HorizontalAlign.Start)
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 34 })
+      .padding({ left: 8, right: 28 })
       .onClick(() => {
         if (row.entry !== undefined) {
           ArtVennHaptics.trigger('selection_tick');
@@ -365,94 +377,99 @@ export struct TimelineScreen {
 
   @Builder
   GroupRowView(row: TimelineRow) {
-    Row({ space: 8 }) {
+    Row({ space: 0 }) {
       this.YearGutter(row)
-      this.AxisColumn(row, 68)
 
-      Column({ space: 8 }) {
-        Row({ space: 8 }) {
-          Text(row.groupTitle ?? '')
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(17)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+      Stack({ alignContent: Alignment.TopStart }) {
+        Column({ space: 8 }) {
+          Row({ space: 8 }) {
+            Text(row.groupTitle ?? '')
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(17)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
 
-          Row({ space: 4 }) {
-            Text(`${row.groupEntries?.length ?? 0} 件`)
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.inkSecond)
-            SymbolGlyph(row.groupExpanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
-              .fontSize(12)
-              .fontColor([this.palette.inkSecond])
-          }
-          .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.palette.grouped)
-        }
-        .width('100%')
-        .onClick(() => {
-          if (row.groupKey !== undefined) {
-            ArtVennHaptics.trigger('selection_tick');
-            this.store.toggleGroupExpanded(row.groupKey);
-          }
-        })
-
-        if (!row.groupExpanded && row.groupSummary !== undefined) {
-          Text(row.groupSummary)
-            .fontSize(13)
-            .lineHeight(19)
-            .fontColor(this.palette.inkSecond)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-            .onClick(() => {
-              if (row.groupKey !== undefined) {
-                ArtVennHaptics.trigger('selection_tick');
-                this.store.toggleGroupExpanded(row.groupKey);
-              }
-            })
-        } else if (row.groupExpanded && row.groupEntries !== undefined) {
-          Column({ space: 6 }) {
-            ForEach(row.groupEntries.slice(), (item: TimelineEntry) => {
-              Row() {
-                Column({ space: 2 }) {
-                  Text(item.title)
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(15)
-                    .fontColor(this.palette.ink)
-                  if (timelineEntryMetaLine(item, this.store.postCountFor(item.id)).length > 0) {
-                    Text(timelineEntryMetaLine(item, this.store.postCountFor(item.id)))
-                      .fontSize(12)
-                      .fontColor(this.palette.inkThird)
-                  }
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-
-                SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(13)
-                  .fontColor([this.palette.inkThird])
-              }
-              .width('100%')
-              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
-              .borderRadius(10)
-              .backgroundColor(this.palette.grouped)
-              .onClick(() => {
-                ArtVennHaptics.trigger('selection_tick');
-                this.store.openCardDeckForEntry(item.id);
-              })
-            }, (item: TimelineEntry) => `grp_item_${item.id}`)
+            Row({ space: 4 }) {
+              Text(`${row.groupEntries?.length ?? 0} 件`)
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.inkSecond)
+              SymbolGlyph(row.groupExpanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+                .fontSize(12)
+                .fontColor([this.palette.inkSecond])
+            }
+            .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.palette.grouped)
           }
           .width('100%')
+          .onClick(() => {
+            if (row.groupKey !== undefined) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.store.toggleGroupExpanded(row.groupKey);
+            }
+          })
+
+          if (!row.groupExpanded && row.groupSummary !== undefined) {
+            Text(row.groupSummary)
+              .fontSize(13)
+              .lineHeight(19)
+              .fontColor(this.palette.inkSecond)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+              .onClick(() => {
+                if (row.groupKey !== undefined) {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.toggleGroupExpanded(row.groupKey);
+                }
+              })
+          } else if (row.groupExpanded && row.groupEntries !== undefined) {
+            Column({ space: 6 }) {
+              ForEach(row.groupEntries.slice(), (item: TimelineEntry) => {
+                Row() {
+                  Column({ space: 2 }) {
+                    Text(item.title)
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(15)
+                      .fontColor(this.palette.ink)
+                    if (timelineEntryMetaLine(item, this.store.postCountFor(item.id)).length > 0) {
+                      Text(timelineEntryMetaLine(item, this.store.postCountFor(item.id)))
+                        .fontSize(12)
+                        .fontColor(this.palette.inkThird)
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(13)
+                    .fontColor([this.palette.inkThird])
+                }
+                .width('100%')
+                .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+                .borderRadius(10)
+                .backgroundColor(this.palette.grouped)
+                .onClick(() => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.openCardDeckForEntry(item.id);
+                })
+              }, (item: TimelineEntry) => `grp_item_${item.id}`)
+            }
+            .width('100%')
+          }
         }
+        .width('100%')
+        .padding({ left: 16, bottom: 24 })
+        .border({ width: { left: 1 }, color: this.palette.borderRule })
+
+        this.AxisMarkNodeOverlay(row)
       }
       .layoutWeight(1)
-      .padding({ left: 8, bottom: 24 })
     }
     .width('100%')
     .alignItems(VerticalAlign.Top)
-    .padding({ left: 8, right: 34 })
+    .padding({ left: 8, right: 28 })
   }
 
   @Builder
@@ -464,6 +481,7 @@ export struct TimelineScreen {
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
             .fontSize(26)
             .fontColor(this.palette.ink)
+            .textShadow(ArtVennFontRegistry.computeHairlineShadow(26, this.palette.ink))
           Text(formatTimelineYearRange(timelineEraInfo(row.era).startYear, timelineEraInfo(row.era).endYear))
             .fontSize(12)
             .fontColor(this.palette.inkThird)
@@ -477,7 +495,7 @@ export struct TimelineScreen {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: 42, top: 24, bottom: 12 })
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: 34, top: 24, bottom: 12 })
     } else if (row.kind === 'empty') {
       Row({ space: 10 }) {
         Text(timelineEraInfo(row.era).name)
@@ -489,45 +507,52 @@ export struct TimelineScreen {
           .fontColor(this.palette.inkThird)
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: 42, top: 16, bottom: 12 })
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: 34, top: 16, bottom: 12 })
     } else if (row.kind === 'gap') {
-      Row({ space: 8 }) {
+      Row({ space: 0 }) {
         Row().width(62)
-        this.AxisColumn(row, 34)
         Text(formatTimelineGap(row.gapYears))
           .fontSize(12)
           .fontColor(this.palette.inkThird)
-          .padding({ left: 8, top: 6, bottom: 18 })
+          .padding({ left: 16, top: 6, bottom: 18 })
+          .border({ width: { left: 1 }, color: this.palette.borderRule })
+          .layoutWeight(1)
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 34 })
+      .padding({ left: 8, right: 28 })
     } else if (row.kind === 'undated') {
-      Row({ space: 8 }) {
+      Row({ space: 0 }) {
         Row().width(62)
-        this.AxisColumn(row, 32)
         Text(TIMELINE_UNDATED_TEXT)
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
           .fontSize(13)
           .fontColor(this.palette.inkThird)
-          .padding({ left: 8, top: 6, bottom: 10 })
+          .padding({ left: 16, top: 6, bottom: 10 })
+          .border({ width: { left: 1 }, color: this.palette.inkThird, style: BorderStyle.Dashed })
+          .layoutWeight(1)
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 34 })
+      .padding({ left: 8, right: 28 })
     } else if (row.kind === 'marker') {
-      Row({ space: 8 }) {
+      Row({ space: 0 }) {
         this.YearGutter(row)
-        this.AxisColumn(row, 40)
-        Text('今 · 续书未已')
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(15)
-          .fontColor(this.palette.inkSecond)
-          .padding({ left: 8, top: 2, bottom: 28 })
+        Stack({ alignContent: Alignment.TopStart }) {
+          Text('今 · 续书未已')
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(15)
+            .fontColor(this.palette.inkSecond)
+            .padding({ left: 16, top: 2, bottom: 28 })
+            .border({ width: { left: 1 }, color: this.palette.borderRule })
+            .width('100%')
+          this.AxisMarkNodeOverlay(row)
+        }
+        .layoutWeight(1)
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 34 })
+      .padding({ left: 8, right: 28 })
     } else if (row.kind === 'group') {
       this.GroupRowView(row)
     } else {
@@ -610,262 +635,278 @@ export struct TimelineScreen {
     })
   }
 
+  private scrubRailAtLocalY(localY: number): void {
+    const count = this.store.railCells.length;
+    if (count === 0) {
+      return;
+    }
+    const usableH = Math.max(120, this.railHeightVp - HDS_FLOATING_TAB_CLEARANCE_VP - 14);
+    const idx = Math.max(0, Math.min(count - 1, Math.floor((localY - 8) / (usableH / count))));
+    if (idx !== this.lastScrubbedRailIdx) {
+      this.lastScrubbedRailIdx = idx;
+      const cell = this.store.railCells[idx];
+      ArtVennHaptics.trigger('selection_tick');
+      if (cell.eras.length > 0) {
+        this.store.jumpToEra(cell.eras[0]);
+      } else {
+        this.store.jumpToRowIndex(cell.firstRow);
+      }
+    }
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      HdsNavigation(this.tabNavStack) {
-        Column() {
-          // Leading throttled YearButton (`前219 年 ▾`) + trailing status
-          Row({ space: 10 }) {
-            Row({ space: 5 }) {
-              Text(this.store.barYearLabel)
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(16)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-              Text('▾')
-                .fontSize(13)
-                .fontColor(this.palette.seal)
+      Column() {
+        // Single Unified Top Bar (ArtVenn v0.3 §F.2): Leading `前219 年 ▾` (never repeating dynasty name!) + Trailing `🔍`
+        Row({ space: 10 }) {
+          Row({ space: 5 }) {
+            Text(this.barYearTriggerText())
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(18)
+              .fontColor(this.palette.ink)
+              .textShadow(ArtVennFontRegistry.computeHairlineShadow(18, this.palette.ink))
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(12)
+              .fontColor([this.palette.seal])
+              .margin({ top: 2 })
+          }
+          .height(38)
+          .padding({ left: 4, right: 10 })
+          .alignItems(VerticalAlign.Center)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => {
+            ArtVennHaptics.trigger('selection_tick');
+            this.store.openYearSheet();
+          })
+
+          Blank()
+
+          if (this.store.loadingRemainder) {
+            Row({ space: 6 }) {
+              LoadingProgress().width(14).height(14).color(this.palette.seal)
+              Text('续载全卷').fontSize(11).fontColor(this.palette.inkThird)
             }
-            .height(34)
-            .padding({ left: 12, right: 12 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.palette.grouped)
-            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-            .onClick(() => {
-              ArtVennHaptics.trigger('selection_tick');
-              this.store.openYearSheet();
-            })
+          }
 
-            Blank()
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.magnifyingglass'),
+            label: '检索词条',
+            isDark: this.isDark,
+            highContrast: this.highContrast,
+            active: this.timelineSearchOpen,
+            buttonSizeVp: 36,
+            iconSizeFp: 17,
+            onTap: () => {
+              this.timelineSearchOpen = !this.timelineSearchOpen;
+            }
+          })
+        }
+        .width('100%')
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          top: 40,
+          bottom: 4
+        })
 
-            if (this.store.loadingRemainder) {
-              Row({ space: 6 }) {
-                LoadingProgress().width(14).height(14).color(this.palette.seal)
-                Text('续载全卷').fontSize(11).fontColor(this.palette.inkThird)
+        // Inline partial-fallback retry banner
+        if (this.store.rows.length > 0 && this.store.errorMessage.length > 0) {
+          Row({ space: 8 }) {
+            Text(this.store.errorMessage)
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text('重试')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.seal)
+              .onClick(() => {
+                this.store.loadTimeline(true);
+              })
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+          .margin({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 4 })
+          .borderRadius(HDS_INNER_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+        }
+
+        if (this.timelineSearchOpen) {
+          this.TimelineSearchPane()
+        } else {
+          // Main chronological axis stage with pinned HeldPaper DynastyHeader & right 22-glyph index rail
+          Stack({ alignContent: Alignment.TopStart }) {
+            if (this.store.loading && this.store.rows.length === 0) {
+              Column({ space: 10 }) {
+                LoadingProgress().width(28).height(28).color(this.palette.seal)
+                Text('正在展卷编年…')
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(15)
+                  .fontColor(this.palette.inkThird)
+              }
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
+            } else if (this.store.errorMessage.length > 0 && this.store.rows.length === 0) {
+              Column() {
+                HdsEmptyStateView({
+                  symbol: $r('sys.symbol.clock'),
+                  headline: '时间轴暂不可用',
+                  body: this.store.errorMessage,
+                  primaryActionLabel: '重试',
+                  secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
+                  isDark: this.isDark,
+                  onPrimaryAction: () => {
+                    this.store.loadTimeline(true);
+                  },
+                  onSecondaryAction: () => {
+                    if (this.onEnableQaShowcase !== undefined) {
+                      this.onEnableQaShowcase();
+                    }
+                  }
+                })
+              }
+              .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
+            } else {
+              List({ scroller: this.listScroller }) {
+                ForEach(this.store.rows.slice(), (row: TimelineRow, rowIdx: number) => {
+                  ListItem() {
+                    if (rowIdx === 0 && row.kind === 'head') {
+                      // First era heading is displayed by the pinned 28fp HeldPaper DynastyHeader directly above
+                      Row().width('100%').height(52)
+                    } else {
+                      this.TimelineRowBuilder(row)
+                    }
+                  }
+                }, (row: TimelineRow, rowIdx: number) => `${rowIdx}_${row.key}_${row.groupExpanded ? '1' : '0'}`)
+
+                ListItem() {
+                  Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+                }
+              }
+              .width('100%')
+              .height('100%')
+              .edgeEffect(EdgeEffect.Spring)
+              .scrollBar(BarState.Off)
+              .onScrollIndex((firstIndex: number) => {
+                this.store.updateVisibleRow(firstIndex);
+              })
+              .onScrollStop(() => {
+                this.store.updateVisibleRow(this.store.activeRowIndex, Date.now(), true);
+              })
+
+              // Pinned 28fp SongBold DynastyHeader backed by HeldPaper linear fade (zero hard rule!)
+              if (this.store.rows.length > 0) {
+                Column() {
+                  Row({ space: 10 }) {
+                    Text(this.store.pinnedEraInfo().name)
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(28)
+                      .fontColor(this.palette.ink)
+                      .textShadow(ArtVennFontRegistry.computeHairlineShadow(28, this.palette.ink))
+                    Text(
+                      formatTimelineYearRange(
+                        this.store.pinnedEraInfo().startYear,
+                        this.store.pinnedEraInfo().endYear
+                      )
+                    )
+                      .fontSize(12)
+                      .fontColor(this.palette.inkThird)
+                      .margin({ top: 8 })
+                  }
+                  .width('100%')
+                  .padding({ left: HARMONY_SPACING.sideMarginVp, right: 32, top: 4, bottom: 4 })
+                  .backgroundColor(this.palette.paper)
+
+                  // 20vp soft HeldPaper fade (`paper -> clear`)
+                  Row()
+                    .width('100%')
+                    .height(20)
+                    .linearGradient({
+                      angle: 180,
+                      colors: [
+                        [this.palette.paper, 0.0],
+                        [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
+                      ]
+                    })
+                }
+                .width('100%')
+                .hitTestBehavior(HitTestMode.None)
+              }
+
+              // Right-edge 22-glyph dynasty section index rail (clean ink/seal glyphs + drag scrubbing)
+              if (this.store.railCells.length > 0) {
+                Row() {
+                  Blank()
+                  Column({ space: 0 }) {
+                    ForEach(this.store.railCells.slice(), (cell: TimelineRailCell) => {
+                      Text(cell.glyph)
+                        .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
+                        .fontSize(10.5)
+                        .fontWeight(this.isRailCellActive(cell) ? FontWeight.Bold : FontWeight.Normal)
+                        .fontColor(
+                          this.isRailCellActive(cell)
+                            ? this.palette.seal
+                            : (cell.count > 0 || cell.waits ? this.palette.inkSecond : this.palette.inkThird)
+                        )
+                        .width(20)
+                        .height(16)
+                        .textAlign(TextAlign.Center)
+                        .onClick(() => {
+                          ArtVennHaptics.trigger('selection_tick');
+                          if (cell.eras.length > 0) {
+                            this.store.jumpToEra(cell.eras[0]);
+                          } else {
+                            this.store.jumpToRowIndex(cell.firstRow);
+                          }
+                        })
+                    }, (cell: TimelineRailCell) => `rail_g_${cell.glyph}`)
+                  }
+                  .padding({ top: 10, bottom: HDS_FLOATING_TAB_CLEARANCE_VP, right: 3 })
+                  .height('100%')
+                  .justifyContent(FlexAlign.SpaceBetween)
+                  .onAreaChange((_oldArea: Area, newArea: Area) => {
+                    const h = Number(newArea.height);
+                    if (Number.isFinite(h) && h > 140) {
+                      this.railHeightVp = h;
+                    }
+                  })
+                  .gesture(
+                    PanGesture({ direction: PanDirection.Vertical, distance: 4 })
+                      .onActionStart((e: GestureEvent) => {
+                        this.lastScrubbedRailIdx = -1;
+                        if (e.fingerList.length > 0) {
+                          this.scrubRailAtLocalY(e.fingerList[0].localY);
+                        }
+                      })
+                      .onActionUpdate((e: GestureEvent) => {
+                        if (e.fingerList.length > 0) {
+                          this.scrubRailAtLocalY(e.fingerList[0].localY);
+                        }
+                      })
+                      .onActionEnd(() => {
+                        this.lastScrubbedRailIdx = -1;
+                      })
+                  )
+                }
+                .width('100%')
+                .height('100%')
+                .hitTestBehavior(HitTestMode.Transparent)
               }
             }
           }
           .width('100%')
-          .padding({
-            left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp,
-            top: 64,
-            bottom: 4
-          })
-
-          // Inline partial-fallback retry banner
-          if (this.store.rows.length > 0 && this.store.errorMessage.length > 0) {
-            Row({ space: 8 }) {
-              Text(this.store.errorMessage)
-                .fontSize(12)
-                .fontColor(this.palette.inkSecond)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
-              Text('重试')
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.seal)
-                .onClick(() => {
-                  this.store.loadTimeline(true);
-                })
-            }
-            .width('100%')
-            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-            .margin({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 4 })
-            .borderRadius(HDS_INNER_RADIUS_VP)
-            .backgroundColor(this.palette.raised)
-          }
-
-          if (this.timelineSearchOpen) {
-            this.TimelineSearchPane()
-          } else {
-            // Main chronological axis stage with pinned HeldPaper DynastyHeader & right 22-glyph index rail
-            Stack({ alignContent: Alignment.TopStart }) {
-              if (this.store.loading && this.store.rows.length === 0) {
-                Column({ space: 10 }) {
-                  LoadingProgress().width(28).height(28).color(this.palette.seal)
-                  Text('正在展卷编年…')
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(15)
-                    .fontColor(this.palette.inkThird)
-                }
-                .width('100%')
-                .height('100%')
-                .justifyContent(FlexAlign.Center)
-              } else if (this.store.errorMessage.length > 0 && this.store.rows.length === 0) {
-                Column() {
-                  HdsEmptyStateView({
-                    symbol: $r('sys.symbol.clock'),
-                    headline: '时间轴暂不可用',
-                    body: this.store.errorMessage,
-                    primaryActionLabel: '重试',
-                    secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
-                    isDark: this.isDark,
-                    onPrimaryAction: () => {
-                      this.store.loadTimeline(true);
-                    },
-                    onSecondaryAction: () => {
-                      if (this.onEnableQaShowcase !== undefined) {
-                        this.onEnableQaShowcase();
-                      }
-                    }
-                  })
-                }
-                .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
-                .width('100%')
-                .height('100%')
-                .justifyContent(FlexAlign.Center)
-              } else {
-                List({ scroller: this.listScroller }) {
-                  ForEach(this.store.rows.slice(), (row: TimelineRow, rowIdx: number) => {
-                    ListItem() {
-                      if (rowIdx === 0 && row.kind === 'head') {
-                        // First era heading is already displayed by the pinned HeldPaper DynastyHeader directly above
-                        Row().width('100%').height(46)
-                      } else {
-                        this.TimelineRowBuilder(row)
-                      }
-                    }
-                  }, (row: TimelineRow, rowIdx: number) => `${rowIdx}_${row.key}_${row.groupExpanded ? '1' : '0'}`)
-
-                  ListItem() {
-                    Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
-                  }
-                }
-                .width('100%')
-                .height('100%')
-                .edgeEffect(EdgeEffect.Spring)
-                .scrollBar(BarState.Off)
-                .onScrollIndex((firstIndex: number) => {
-                  this.store.updateVisibleRow(firstIndex);
-                })
-                .onScrollStop(() => {
-                  this.store.updateVisibleRow(this.store.activeRowIndex, Date.now(), true);
-                })
-
-                // Pinned DynastyHeader backed by HeldPaper linear fade (zero hard rule!)
-                if (this.store.rows.length > 0) {
-                  Column() {
-                    Row({ space: 10 }) {
-                      Text(this.store.pinnedEraInfo().name)
-                        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                        .fontSize(28)
-                        .fontColor(this.palette.ink)
-                      Text(
-                        formatTimelineYearRange(
-                          this.store.pinnedEraInfo().startYear,
-                          this.store.pinnedEraInfo().endYear
-                        )
-                      )
-                        .fontSize(12)
-                        .fontColor(this.palette.inkThird)
-                        .margin({ top: 8 })
-                    }
-                    .width('100%')
-                    .padding({ left: HARMONY_SPACING.sideMarginVp, right: 36, top: 4, bottom: 4 })
-                    .backgroundColor(this.palette.paper)
-
-                    // 20vp soft HeldPaper fade (`paper -> clear`)
-                    Row()
-                      .width('100%')
-                      .height(20)
-                      .linearGradient({
-                        angle: 180,
-                        colors: [
-                          [this.palette.paper, 0.0],
-                          [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
-                        ]
-                      })
-                  }
-                  .width('100%')
-                  .hitTestBehavior(HitTestMode.None)
-                }
-
-                // Right-edge 22-glyph dynasty section index rail
-                if (this.store.railCells.length > 0) {
-                  Row() {
-                    Blank()
-                    Column({ space: 1 }) {
-                      ForEach(this.store.railCells.slice(), (cell: TimelineRailCell) => {
-                        Text(cell.glyph)
-                          .fontSize(10)
-                          .fontWeight(this.isRailCellActive(cell) ? FontWeight.Bold : FontWeight.Normal)
-                          .fontColor(
-                            this.isRailCellActive(cell)
-                              ? this.palette.seal
-                              : (cell.count > 0 || cell.waits ? this.palette.inkSecond : this.palette.inkThird)
-                          )
-                          .width(24)
-                          .height(17)
-                          .textAlign(TextAlign.Center)
-                          .borderRadius(8.5)
-                          .backgroundColor(this.isRailCellActive(cell) ? this.palette.sealWash : Color.Transparent)
-                          .onClick(() => {
-                            ArtVennHaptics.trigger('selection_tick');
-                            if (cell.eras.length > 0) {
-                              this.store.jumpToEra(cell.eras[0]);
-                            } else {
-                              this.store.jumpToRowIndex(cell.firstRow);
-                            }
-                          })
-                      }, (cell: TimelineRailCell) => `rail_g_${cell.glyph}`)
-                    }
-                    .padding({ top: 10, bottom: HDS_FLOATING_TAB_CLEARANCE_VP, right: 4 })
-                    .height('100%')
-                    .justifyContent(FlexAlign.SpaceBetween)
-                  }
-                  .width('100%')
-                  .height('100%')
-                  .hitTestBehavior(HitTestMode.Transparent)
-                }
-              }
-            }
-            .width('100%')
-            .layoutWeight(1)
-          }
+          .layoutWeight(1)
         }
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.paper)
       }
-      .mode(NavigationMode.Stack)
-      .titleMode(HdsNavigationTitleMode.MINI)
-      .hideBackButton(true)
-      .titleBar({
-        style: buildHdsTitleBarStyle(this.palette, this.isDark, this.highContrast),
-        content: {
-          title: {
-            mainTitle: '时间轴'
-          },
-          menu: {
-            value: [
-              {
-                content: {
-                  label: '检索词条',
-                  icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass')).fontColor([this.palette.ink]),
-                  action: () => {
-                    ArtVennHaptics.trigger('selection_tick');
-                    this.timelineSearchOpen = !this.timelineSearchOpen;
-                  }
-                }
-              },
-              {
-                content: {
-                  label: '纪年',
-                  icon: new SymbolGlyphModifier($r('sys.symbol.calendar')).fontColor([this.palette.seal]),
-                  action: () => {
-                    ArtVennHaptics.trigger('selection_tick');
-                    this.store.openYearSheet();
-                  }
-                }
-              }
-            ]
-          }
-        }
-      })
       .width('100%')
       .height('100%')
+      .backgroundColor(this.palette.paper)
       .bindSheet($$this.store.yearSheetOpen, this.YearSheetBuilder(), {
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         showClose: false,

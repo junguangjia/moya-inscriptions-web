@@ -35,6 +35,7 @@ export struct DirectChatScreen {
   @Param onBack: () => void = () => {};
 
   @Local private revealX: number = 0;
+  @Local private isPullingTime: boolean = false;
   @Local private flashedMessageId: string = '';
   private readonly chatListScroller: Scroller = new Scroller();
 
@@ -149,7 +150,7 @@ export struct DirectChatScreen {
         }
       }
       .width('100%')
-      .padding({ left: 12, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
+      .padding({ left: 12, right: HARMONY_SPACING.sideMarginVp, top: 40, bottom: 8 })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
       if (this.store.errorMessage.length > 0) {
@@ -213,9 +214,14 @@ export struct DirectChatScreen {
                         ? this.palette.sealWash
                         : (msg.senderId === this.currentAccountId ? this.palette.seal : this.palette.raised)
                     )
+                    .shadow(
+                      msg.senderId !== this.currentAccountId && !this.isDark
+                        ? ShadowStyle.OUTER_DEFAULT_XS
+                        : undefined
+                    )
                     .border({
-                      width: msg.senderId === this.currentAccountId ? 0 : 0.5,
-                      color: this.flashedMessageId === msg.id ? this.palette.seal : this.palette.borderRule
+                      width: this.flashedMessageId === msg.id ? 0.8 : 0,
+                      color: this.palette.seal
                     })
                     .borderRadius(
                       msg.senderId === this.currentAccountId
@@ -235,6 +241,11 @@ export struct DirectChatScreen {
                   x: msg.senderId === this.currentAccountId ? -this.revealX : 0,
                   y: 0
                 })
+                .animation(
+                  this.isPullingTime
+                    ? { duration: 0 }
+                    : { duration: 240, curve: Curve.FastOutSlowIn }
+                )
 
                 if (msg.senderId !== this.currentAccountId) {
                   Blank()
@@ -253,6 +264,11 @@ export struct DirectChatScreen {
                   x: this.store.timestampsRevealed && this.revealX === 0 ? 0 : (64 - this.revealX),
                   y: 0
                 })
+                .animation(
+                  this.isPullingTime
+                    ? { duration: 0 }
+                    : { duration: 240, curve: Curve.FastOutSlowIn }
+                )
                 .hitTestBehavior(HitTestMode.None)
             }
             .width('100%')
@@ -267,6 +283,9 @@ export struct DirectChatScreen {
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 10 })
       .gesture(
         PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
+          .onActionStart(() => {
+            this.isPullingTime = true;
+          })
           .onActionUpdate((e: GestureEvent) => {
             if (e.offsetX < 0) {
               const pull = -e.offsetX;
@@ -278,10 +297,12 @@ export struct DirectChatScreen {
             }
           })
           .onActionEnd(() => {
+            this.isPullingTime = false;
             this.revealX = 0;
             this.store.setTimestampsRevealed(false);
           })
           .onActionCancel(() => {
+            this.isPullingTime = false;
             this.revealX = 0;
             this.store.setTimestampsRevealed(false);
           })

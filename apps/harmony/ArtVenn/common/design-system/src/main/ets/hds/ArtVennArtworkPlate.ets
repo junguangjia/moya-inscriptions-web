@@ -411,17 +411,90 @@ export struct ArtVennArtworkPlate {
     }
     this.ctx.clearRect(0, 0, w, h);
     const kind = this.plateStyle();
+    if (kind !== 'no_media' && this.mediaId.startsWith('qa-m-bg')) {
+      this.drawProfileCoverRubbing(w, h);
+      return;
+    }
     const spec = resolveRubbingSpec(this.itemId, this.mediaId);
     if (kind === 'rubbing_cliff') {
-      this.drawStoneRubbing(w, h, '#22201D', '#2D2A25', '#DCD4C4', spec, this.mediaId.endsWith('-2'));
+      this.drawStoneRubbing(w, h, '#22201C', '#2E2A24', '#E2DAC9', spec, this.mediaId.endsWith('-2'));
     } else if (kind === 'rubbing_obsidian') {
-      this.drawStoneRubbing(w, h, '#1A1918', '#252320', '#E8E2D6', spec, this.mediaId.endsWith('-2'));
+      this.drawStoneRubbing(w, h, '#181715', '#25231F', '#ECE6DA', spec, this.mediaId.endsWith('-2'));
     } else if (kind === 'scroll_ink') {
       const slide = this.mediaId.endsWith('-2') ? 2 : (this.mediaId.endsWith('-3') ? 3 : 1);
       this.drawInkScroll(w, h, resolveScrollSpec(this.itemId, this.mediaId, slide));
     } else {
       this.drawQuietNoMediaPlate(w, h);
     }
+  }
+
+  private drawRoundedRect(x: number, y: number, rw: number, rh: number, r: number): void {
+    const c = this.ctx;
+    const rad = Math.max(0, Math.min(r, Math.min(rw, rh) * 0.5));
+    c.beginPath();
+    c.moveTo(x + rad, y);
+    c.lineTo(x + rw - rad, y);
+    c.quadraticCurveTo(x + rw, y, x + rw, y + rad);
+    c.lineTo(x + rw, y + rh - rad);
+    c.quadraticCurveTo(x + rw, y + rh, x + rw - rad, y + rh);
+    c.lineTo(x + rad, y + rh);
+    c.quadraticCurveTo(x, y + rh, x, y + rh - rad);
+    c.lineTo(x, y + rad);
+    c.quadraticCurveTo(x, y, x + rad, y);
+    c.closePath();
+  }
+
+  private drawProfileCoverRubbing(w: number, h: number): void {
+    const c = this.ctx;
+    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+    c.fillStyle = '#181714';
+    c.fillRect(0, 0, w, h);
+
+    // Subtle diagonal cliff-rock mineral grain & stone-flower speckles
+    c.strokeStyle = '#24211C';
+    c.lineWidth = Math.max(1, w * 0.0025);
+    for (let i = 0; i < 18; i++) {
+      const y0 = (h / 18) * i;
+      c.beginPath();
+      c.moveTo(0, y0);
+      c.bezierCurveTo(w * 0.34, y0 - h * 0.018, w * 0.68, y0 + h * 0.02, w, y0 - h * 0.01);
+      c.stroke();
+    }
+
+    let seed = 0x811c9dc5;
+    for (let i = 0; i < this.mediaId.length; i++) {
+      seed = Math.imul(seed ^ this.mediaId.charCodeAt(i), 16777619) >>> 0;
+    }
+    c.fillStyle = 'rgba(224, 216, 200, 0.08)';
+    for (let p = 0; p < 90; p++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const px = ((seed & 0xffff) / 65535) * w;
+      const py = (((seed >>> 16) & 0xffff) / 65535) * h * 0.72;
+      const pr = Math.max(0.8, w * 0.0028 * ((p % 3) + 1));
+      c.beginPath();
+      c.arc(px, py, pr, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Monumental low-contrast cliff inscription in upper-right 58% so lower-left white identity pops cleanly
+    const cols = this.mediaId.includes('gu')
+      ? ['關中訪碑', '貞石永年', '吉金善拓']
+      : ['惟坤靈定', '川澤股躬', '鑿通石門'];
+    const glyphSize = Math.round(Math.min(w * 0.16, h * 0.105));
+    c.fillStyle = 'rgba(226, 218, 201, 0.24)';
+    c.font = `${glyphSize}px ${family}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (let col = 0; col < cols.length; col++) {
+      const cx = w * (0.84 - col * 0.22);
+      const str = cols[col];
+      for (let r = 0; r < str.length; r++) {
+        const cy = h * (0.14 + r * 0.125);
+        c.fillText(str.charAt(r), cx, cy);
+      }
+    }
+
+    this.drawSealStamp(w * 0.80, h * 0.56, Math.min(w, h) * 0.09, this.mediaId.includes('gu') ? '觀碑閣印' : '清風齋藏');
   }
 
   private drawStoneRubbing(
@@ -434,166 +507,234 @@ export struct ArtVennArtworkPlate {
     detailZoom: boolean
   ): void {
     const c = this.ctx;
+    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+
+    // Full-bleed edge-to-edge tamped-ink stone rubbing (`0vp` outer frame so `ProvinceBadge` sits cleanly inside)
     c.fillStyle = groundHex;
     c.fillRect(0, 0, w, h);
 
-    // Subtle stone texture striations & weathered mineral speckles
+    // Subtle weathered stone border patina
+    c.strokeStyle = 'rgba(232, 224, 208, 0.14)';
+    c.lineWidth = Math.max(1, Math.min(w, h) * 0.004);
+    c.strokeRect(0, 0, w, h);
+
+    // Organic curved stone-fissure striations & mineral `石花` mottling (NO rigid grid boxes!)
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, w, h);
+    c.clip();
+
     c.strokeStyle = grainHex;
-    c.lineWidth = Math.max(1, w * 0.002);
-    for (let i = 0; i < 24; i++) {
-      const y = (h / 24) * i + ((i * 37) % 13);
+    c.lineWidth = Math.max(1, w * 0.0022);
+    for (let i = 0; i < 16; i++) {
+      const y = (h / 16) * i + ((i * 29) % 11);
       c.beginPath();
       c.moveTo(0, y);
-      c.lineTo(w, y + ((i % 3) - 1) * (h * 0.015));
+      c.bezierCurveTo(
+        w * 0.35,
+        y + ((i % 3) - 1) * (h * 0.014),
+        w * 0.68,
+        y - ((i % 2) - 0.5) * (h * 0.016),
+        w,
+        y + ((i % 3) - 1) * (h * 0.012)
+      );
       c.stroke();
     }
 
-    // Fine rubbing frame margin
-    const padX = w * 0.07;
-    const padY = h * 0.07;
-    c.strokeStyle = '#3F3A33';
-    c.lineWidth = Math.max(1, w * 0.003);
-    c.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+    let seed = 2166136261;
+    for (let i = 0; i < spec.seal.length; i++) {
+      seed = Math.imul(seed ^ spec.seal.charCodeAt(i), 16777619) >>> 0;
+    }
+    c.fillStyle = 'rgba(232, 224, 208, 0.085)';
+    for (let f = 0; f < 92; f++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const fx = ((seed & 0xffff) / 65535) * w;
+      const fy = (((seed >>> 16) & 0xffff) / 65535) * h;
+      const fr = Math.max(0.7, Math.min(w, h) * 0.0032 * (0.5 + (f % 4) * 0.35));
+      c.beginPath();
+      c.arc(fx, fy, fr, 0, Math.PI * 2);
+      c.fill();
+    }
 
     if (detailZoom) {
-      const glyphSize = Math.round(Math.min(w, h) * 0.5);
+      const glyphSize = Math.round(Math.min(w, h) * 0.46);
       c.fillStyle = inkHex;
-      c.font = `${glyphSize}px serif`;
+      c.font = `${glyphSize}px ${family}`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(spec.zoomGlyph, w * 0.5, h * 0.48);
+      c.fillText(spec.zoomGlyph, w * 0.5, h * 0.46);
+      c.fillText(spec.zoomGlyph, w * 0.5 + glyphSize * 0.004, h * 0.46);
 
-      c.fillStyle = '#8C8477';
-      c.font = `${Math.round(Math.min(w, h) * 0.045)}px serif`;
-      c.fillText(spec.zoomCaption, w * 0.5, h * 0.84);
+      c.fillStyle = '#A09788';
+      c.font = `${Math.round(Math.min(w, h) * 0.042)}px ${family}`;
+      c.fillText(spec.zoomCaption, w * 0.5, h * 0.82);
     } else {
+      // Safe clearance at top-right so `ProvinceBadge` (`陕西` / `山东`) never touches characters
       const cols = spec.columns;
-      const leftSealMargin = w * 0.14;
-      const innerW = w - padX * 2.4 - leftSealMargin;
-      const innerH = h - padY * 2.6;
+      const rightPad = w * 0.085;
+      const leftPad = w * 0.14;
+      const topPad = h * 0.13;
+      const bottomPad = h * 0.11;
+      const innerW = Math.max(40, w - rightPad - leftPad);
+      const innerH = Math.max(40, h - topPad - bottomPad);
       const colStep = innerW / cols.length;
-      const fontSize = Math.round(Math.min(colStep * 0.66, innerH / 6.2));
+      const fontSize = Math.round(Math.min(colStep * 0.72, innerH / 6.3));
+
       c.fillStyle = inkHex;
-      c.font = `${fontSize}px serif`;
+      c.font = `${fontSize}px ${family}`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
 
       for (let colIdx = 0; colIdx < cols.length; colIdx++) {
-        const x = w - padX * 1.2 - colStep * (colIdx + 0.5);
-        c.strokeStyle = '#33302B';
-        c.lineWidth = 1;
-        c.beginPath();
-        c.moveTo(x + colStep * 0.48, padY * 1.25);
-        c.lineTo(x + colStep * 0.48, h - padY * 1.25);
-        c.stroke();
-
+        const x = w - rightPad - colStep * (colIdx + 0.5);
         const chars = cols[colIdx];
         const rowStep = innerH / chars.length;
         for (let r = 0; r < chars.length; r++) {
-          const y = padY * 1.35 + rowStep * (r + 0.5);
-          c.fillText(chars.charAt(r), x, y);
+          const jitterX = (((colIdx * 7 + r * 13) % 5) - 2) * (fontSize * 0.016);
+          const jitterY = (((colIdx * 11 + r * 5) % 5) - 2) * (fontSize * 0.014);
+          const y = topPad + rowStep * (r + 0.5) + jitterY;
+          const ch = chars.charAt(r);
+          c.fillText(ch, x + jitterX, y);
+          c.fillText(ch, x + jitterX + fontSize * 0.004, y);
         }
       }
     }
+    c.restore();
 
-    const sealSize = Math.min(w, h) * 0.095;
-    this.drawSealStamp(padX * 1.3, h - padY * 1.3 - sealSize, sealSize, spec.seal.slice(0, 4));
+    const sealSize = Math.min(w, h) * 0.092;
+    this.drawSealStamp(w * 0.045, h - h * 0.045 - sealSize, sealSize, spec.seal.slice(0, 4));
   }
 
   private drawInkScroll(w: number, h: number, spec: ScrollInscriptionSpec): void {
     const c = this.ctx;
-    c.fillStyle = '#D9CEB8';
+    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+    const isWideHandscroll = w / Math.max(1, h) >= 1.45;
+
+    // Antique silk brocade mounting (`包首/隔水`)
+    c.fillStyle = '#CFC3AC';
     c.fillRect(0, 0, w, h);
 
-    const mountX = w * 0.05;
-    const mountY = h * 0.08;
-    c.fillStyle = '#EFE6D2';
-    c.fillRect(mountX, mountY, w - mountX * 2, h - mountY * 2);
+    const silkX = isWideHandscroll ? w * 0.065 : w * 0.045;
+    const silkY = isWideHandscroll ? h * 0.085 : h * 0.055;
+    const paperW = w - silkX * 2;
+    const paperH = h - silkY * 2;
 
-    c.strokeStyle = '#C4B699';
-    c.lineWidth = Math.max(1.5, w * 0.004);
-    c.strokeRect(mountX, mountY, w - mountX * 2, h - mountY * 2);
+    // Aged 澄心堂 Xuan/hemp paper core
+    c.fillStyle = '#F1E9D7';
+    c.fillRect(silkX, silkY, paperW, paperH);
 
-    const cols = spec.columns;
-    const leftSealMargin = w * 0.12;
-    const innerW = w - mountX * 3.0 - leftSealMargin;
-    const innerH = h - mountY * 2.6;
-    const colStep = innerW / cols.length;
-    const fontSize = Math.round(Math.min(colStep * 0.56, innerH / 7.2));
-
-    c.strokeStyle = '#DDD1B8';
+    // Subtle paper fiber horizontal warmth lines
+    c.strokeStyle = 'rgba(186, 170, 142, 0.20)';
     c.lineWidth = 1;
-    for (let i = 0; i <= cols.length; i++) {
-      const gx = w - mountX * 1.6 - colStep * i;
+    for (let f = 1; f < 10; f++) {
+      const fy = silkY + (paperH / 10) * f;
       c.beginPath();
-      c.moveTo(gx, mountY * 1.25);
-      c.lineTo(gx, h - mountY * 1.25);
+      c.moveTo(silkX, fy);
+      c.lineTo(silkX + paperW, fy);
       c.stroke();
     }
 
-    c.fillStyle = '#25211B';
-    c.font = `${fontSize}px serif`;
+    c.strokeStyle = '#C2B49A';
+    c.lineWidth = Math.max(1, Math.min(w, h) * 0.003);
+    c.strokeRect(silkX, silkY, paperW, paperH);
+
+    const cols = spec.columns;
+    const rightInset = silkX + paperW * 0.09;
+    const leftInset = silkX + paperW * 0.14;
+    const topInset = silkY + paperH * 0.13;
+    const bottomInset = silkY + paperH * 0.11;
+    const innerW = Math.max(40, w - rightInset - leftInset);
+    const innerH = Math.max(40, h - topInset - bottomInset);
+    const colStep = innerW / cols.length;
+    const fontSize = Math.round(Math.min(colStep * 0.62, innerH / 6.9));
+
+    // Faint classical `乌丝栏` inner column hairlines only
+    c.strokeStyle = 'rgba(194, 178, 150, 0.42)';
+    c.lineWidth = 0.8;
+    for (let i = 1; i < cols.length; i++) {
+      const gx = w - rightInset - colStep * i;
+      c.beginPath();
+      c.moveTo(gx, topInset * 0.92);
+      c.lineTo(gx, h - bottomInset * 0.92);
+      c.stroke();
+    }
+
+    c.font = `${fontSize}px ${family}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
 
     for (let colIdx = 0; colIdx < cols.length; colIdx++) {
-      const x = w - mountX * 1.6 - colStep * (colIdx + 0.5);
+      const x = w - rightInset - colStep * (colIdx + 0.5);
       const chars = cols[colIdx];
       const rowStep = innerH / chars.length;
       for (let r = 0; r < chars.length; r++) {
-        const y = mountY * 1.35 + rowStep * (r + 0.5);
-        c.fillText(chars.charAt(r), x, y);
+        // Subtle wet-to-dry brush ink tonal rhythm
+        const inkStep = (colIdx * 3 + r) % 4;
+        c.fillStyle = inkStep === 0 ? '#1F1B16' : (inkStep === 3 ? '#342E26' : '#27231C');
+        const swayX = (((colIdx * 5 + r * 9) % 5) - 2) * (fontSize * 0.018);
+        const y = topInset + rowStep * (r + 0.5);
+        const ch = chars.charAt(r);
+        c.fillText(ch, x + swayX, y);
+        if (inkStep === 0) {
+          c.fillText(ch, x + swayX + fontSize * 0.004, y);
+        }
       }
     }
 
-    this.drawSealStamp(w - mountX * 2.6, mountY * 1.35, Math.min(w, h) * 0.085, spec.topSeal.slice(0, 4));
-    this.drawSealStamp(mountX * 1.4, h - mountY * 2.6, Math.min(w, h) * 0.095, spec.bottomSeal.slice(0, 4));
+    const topSealSize = Math.min(w, h) * 0.082;
+    const botSealSize = Math.min(w, h) * 0.094;
+    this.drawSealStamp(w - rightInset * 0.92, h - bottomInset - topSealSize * 1.15, topSealSize, spec.topSeal.slice(0, 4));
+    this.drawSealStamp(silkX + paperW * 0.035, h - bottomInset - botSealSize * 0.95, botSealSize, spec.bottomSeal.slice(0, 4));
   }
 
   private drawQuietNoMediaPlate(w: number, h: number): void {
     const c = this.ctx;
+    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
     c.fillStyle = this.isDark ? '#24221E' : '#EAE3D5';
     c.fillRect(0, 0, w, h);
 
-    const pad = Math.min(w, h) * 0.09;
+    const pad = Math.min(w, h) * 0.085;
     c.strokeStyle = this.isDark ? '#3F3B34' : '#CFC5B4';
-    c.lineWidth = Math.max(1, w * 0.003);
+    c.lineWidth = Math.max(1, w * 0.0025);
     c.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
     const label = this.title.length > 0 ? this.title.slice(0, 12) : '无图像档案';
     const maxTitlePx = Math.max(12, Math.floor((w - pad * 2.8) / Math.max(label.length, 1)));
-    const titlePx = Math.round(Math.min(Math.min(w, h) * 0.068, maxTitlePx));
-    c.fillStyle = this.isDark ? '#CFC7BA' : '#524C43';
-    c.font = `${titlePx}px serif`;
+    const titlePx = Math.round(Math.min(Math.min(w, h) * 0.072, maxTitlePx));
+    c.fillStyle = this.isDark ? '#DBD3C6' : '#4A443B';
+    c.font = `${titlePx}px ${family}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(label, w * 0.5, h * 0.46);
+    c.fillText(label, w * 0.5, h * 0.45);
 
     c.fillStyle = this.isDark ? '#8E867B' : '#7B7368';
-    c.font = `${Math.round(Math.min(w, h) * 0.045)}px sans-serif`;
+    c.font = `${Math.round(Math.min(w, h) * 0.042)}px sans-serif`;
     c.fillText(this.subtitle.length > 0 ? this.subtitle : '暂无公开图像', w * 0.5, h * 0.58);
   }
 
   private drawSealStamp(x: number, y: number, size: number, text: string): void {
     const c = this.ctx;
+    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
     const s = Math.max(18, size);
+    this.drawRoundedRect(x, y, s, s, Math.max(1.5, s * 0.06));
     c.fillStyle = '#B34A32';
-    c.fillRect(x, y, s, s);
+    c.fill();
+
     c.strokeStyle = '#F4F0E6';
-    c.lineWidth = Math.max(1, s * 0.05);
+    c.lineWidth = Math.max(1, s * 0.045);
     c.strokeRect(x + s * 0.08, y + s * 0.08, s * 0.84, s * 0.84);
 
     c.fillStyle = '#F8F4EA';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     if (text.length <= 2) {
-      c.font = `${Math.round(s * 0.42)}px serif`;
+      c.font = `${Math.round(s * 0.42)}px ${family}`;
       c.fillText(text.charAt(0), x + s * 0.5, y + s * 0.32);
       if (text.length > 1) {
         c.fillText(text.charAt(1), x + s * 0.5, y + s * 0.7);
       }
     } else {
-      c.font = `${Math.round(s * 0.34)}px serif`;
+      c.font = `${Math.round(s * 0.34)}px ${family}`;
       c.fillText(text.charAt(0), x + s * 0.68, y + s * 0.33);
       c.fillText(text.charAt(1), x + s * 0.68, y + s * 0.7);
       c.fillText(text.charAt(2), x + s * 0.32, y + s * 0.33);

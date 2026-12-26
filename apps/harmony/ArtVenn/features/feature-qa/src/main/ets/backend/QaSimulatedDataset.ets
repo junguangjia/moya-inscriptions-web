@@ -448,7 +448,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-oracle',
       title: '武丁贞卜甲骨刻辞',
-      fullTitle: '商代晚期武丁时期宾组大版牛胛骨刻辞（合成样例）',
+      fullTitle: '商代晚期武丁时期宾组大版牛胛骨刻辞',
       startYear: -1200,
       endYear: -1190,
       precision: 'period',
@@ -478,7 +478,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-maogong',
       title: '毛公鼎铭文',
-      fullTitle: '西周宣王毛公鼎四百九十九字长铭（合成样例）',
+      fullTitle: '西周宣王毛公鼎四百九十九字长铭',
       startYear: -827,
       endYear: -827,
       precision: 'year',
@@ -508,7 +508,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-shigu',
       title: '秦石鼓文',
-      fullTitle: '先秦陈仓石鼓十碣猎碣刻石（合成样例）',
+      fullTitle: '先秦陈仓石鼓十碣猎碣刻石',
       startYear: -420,
       endYear: -375,
       precision: 'multi',
@@ -568,7 +568,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-shimen',
       title: '石门颂',
-      fullTitle: '东汉故司隶校尉楗为杨君颂摩崖（合成样例）',
+      fullTitle: '东汉故司隶校尉楗为杨君颂摩崖',
       startYear: 148,
       endYear: 148,
       precision: 'year',
@@ -617,7 +617,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-liqi',
       title: '礼器碑',
-      fullTitle: '东汉鲁相韩敕造孔庙礼器碑（合成样例）',
+      fullTitle: '东汉鲁相韩敕造孔庙礼器碑',
       startYear: 156,
       endYear: 156,
       precision: 'year',
@@ -666,7 +666,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-caocuan',
       title: '曹全碑',
-      fullTitle: '东汉郃阳令曹全碑（合成样例）',
+      fullTitle: '东汉郃阳令曹全碑',
       startYear: 185,
       endYear: 185,
       precision: 'year',
@@ -726,7 +726,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-zml',
       title: '张猛龙碑',
-      fullTitle: '北魏鲁郡太守张府君清颂之碑（合成样例）',
+      fullTitle: '北魏鲁郡太守张府君清颂之碑',
       startYear: 522,
       endYear: 522,
       precision: 'year',
@@ -756,7 +756,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-jcg',
       title: '九成宫醴泉铭',
-      fullTitle: '唐魏徵撰欧阳询正书九成宫醴泉铭（合成样例）',
+      fullTitle: '唐魏徵撰欧阳询正书九成宫醴泉铭',
       startYear: 632,
       endYear: 632,
       precision: 'year',
@@ -786,7 +786,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-yan',
       title: '颜勤礼碑',
-      fullTitle: '唐颜真卿撰并书颜勤礼神道碑（合成样例）',
+      fullTitle: '唐颜真卿撰并书颜勤礼神道碑',
       startYear: 779,
       endYear: 779,
       precision: 'year',
@@ -816,7 +816,7 @@ export function buildInitialQaTimelineEntries(): TimelineEntry[] {
     {
       id: 'qa-synthetic-tl-hanshi',
       title: '黄州寒食诗帖',
-      fullTitle: '北宋苏轼书黄州寒食诗卷并黄庭坚跋（合成样例）',
+      fullTitle: '北宋苏轼书黄州寒食诗卷并黄庭坚跋',
       startYear: 1082,
       endYear: 1082,
       precision: 'year',

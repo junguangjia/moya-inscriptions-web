@@ -16,6 +16,7 @@ import {
   HDS_FLOATING_TAB_CLEARANCE_VP,
   HDS_HEADER_CLEARANCE_VP,
   HarmonyPalette,
+  HdsCircularIconButton,
   HdsEmptyStateView,
   buildHdsTitleBarStyle,
   formatChineseCount,
@@ -73,6 +74,7 @@ struct DiscoverCalligraphyPostRow {
   @Param onRequireSignIn: () => void = () => {};
 
   @Local private currentVisualIndex: number = -1;
+  @Local private visualSwipeProgress: number = -1;
   @Local private unfoldedFullText: boolean = false;
   @Local private overscrollPullVp: number = 0;
   @Local private armedForOverscrollOpen: boolean = false;
@@ -109,6 +111,29 @@ struct DiscoverCalligraphyPostRow {
       return this.slides.length;
     }
     return Math.max(0, Math.min(this.slides.length, this.currentVisualIndex));
+  }
+
+  private effectiveVisualProgress(): number {
+    if (this.visualSwipeProgress < 0 || !Number.isFinite(this.visualSwipeProgress)) {
+      return this.effectiveVisualIndex();
+    }
+    return Math.max(0, Math.min(this.slides.length, this.visualSwipeProgress));
+  }
+
+  private colophonSealProximity(): number {
+    return Math.max(0, Math.min(1, 1 - this.effectiveVisualProgress()));
+  }
+
+  private photoDotProximity(dotVisualIdx: number): number {
+    return Math.max(0, Math.min(1, 1 - Math.abs(this.effectiveVisualProgress() - dotVisualIdx)));
+  }
+
+  private picOneStageBadgeOpacity(): number {
+    if (this.slides.length === 0) {
+      return 0;
+    }
+    // Smoothly fades badge out onto `题跋` preview (`visualProgress -> 0`)
+    return Math.max(0, Math.min(1, this.effectiveVisualProgress()));
   }
 
   private stageHeightVp(): number {
@@ -172,6 +197,7 @@ struct DiscoverCalligraphyPostRow {
 
   aboutToAppear(): void {
     this.currentVisualIndex = this.slides.length;
+    this.visualSwipeProgress = this.slides.length;
     this.store.ensureItemPreviewLoaded(this.item);
   }
 
@@ -399,7 +425,7 @@ struct DiscoverCalligraphyPostRow {
     .height(heightVp)
     .backgroundColor(this.palette.paper)
     .border({ width: { top: 0.5, bottom: 0.5 }, color: this.palette.borderRule })
-    .gesture(
+    .parallelGesture(
       PanGesture({ direction: PanDirection.Right, distance: 8 })
         .onActionStart(() => {
           // Two-swipe safety guard (`goesOn`): ONLY arm if already settled on `题跋` preview!
@@ -459,7 +485,7 @@ struct DiscoverCalligraphyPostRow {
         this.item.target.type === 'catalog' &&
         formatProvinceStageBadge(this.item.province).length > 0
       ) {
-        // Always-dark crisp OnPhoto.shade capsule (`#A81A1917` + `#F4F0E6`), zero heavy blur for 120fps scrolling
+        // Always-dark crisp OnPhoto.shade capsule (`#A81A1917` + `#F4F0E6`), fading smoothly onto `题跋`
         Text(formatProvinceStageBadge(this.item.province))
           .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
           .fontSize(11)
@@ -468,6 +494,7 @@ struct DiscoverCalligraphyPostRow {
           .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(12)
           .backgroundColor('#A81A1917')
+          .opacity(this.picOneStageBadgeOpacity())
           .margin({ top: 10, right: 10 })
       }
     }
@@ -539,14 +566,13 @@ struct DiscoverCalligraphyPostRow {
       }
 
       Row({ space: 7 }) {
-        // Leftmost: `题跋` square vermilion seal (`8x8 @ 0.28` -> `10x10 @ 1.0` when on `题跋` page!)
+        // Leftmost: `题跋` square vermilion seal (`8x8 @ 0.28` -> `10x10 @ 1.0` continuously with finger!)
         Row()
-          .width(this.effectiveVisualIndex() === 0 ? 10 : 8)
-          .height(this.effectiveVisualIndex() === 0 ? 10 : 8)
+          .width(8 + 2 * this.colophonSealProximity())
+          .height(8 + 2 * this.colophonSealProximity())
           .borderRadius(2)
           .backgroundColor(this.palette.seal)
-          .opacity(this.effectiveVisualIndex() === 0 ? 1.0 : 0.28)
-          .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+          .opacity(0.28 + 0.72 * this.colophonSealProximity())
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
             this.stripSwiper.changeIndex(0, true);
@@ -557,12 +583,11 @@ struct DiscoverCalligraphyPostRow {
         if (this.slides.length > 1) {
           ForEach(this.reversedSlides, (media: CatalogMediaItem, revIdx: number) => {
             Row()
-              .width(this.effectiveVisualIndex() === revIdx + 1 ? 8 : 6)
-              .height(this.effectiveVisualIndex() === revIdx + 1 ? 8 : 6)
+              .width(6 + 2 * this.photoDotProximity(revIdx + 1))
+              .height(6 + 2 * this.photoDotProximity(revIdx + 1))
               .borderRadius(4)
               .backgroundColor(this.palette.ink)
-              .opacity(this.effectiveVisualIndex() === revIdx + 1 ? 0.85 : 0.20)
-              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+              .opacity(0.20 + 0.65 * this.photoDotProximity(revIdx + 1))
               .onClick(() => {
                 this.stripSwiper.changeIndex(revIdx + 1, true);
               })
@@ -600,8 +625,16 @@ struct DiscoverCalligraphyPostRow {
         .indicator(false)
         .width('100%')
         .height(this.stageHeightVp())
+        .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
+          const w = Math.max(240, this.stageWidthVp);
+          this.visualSwipeProgress = Math.max(0, Math.min(this.slides.length, index - extraInfo.currentOffset / w));
+        })
+        .onAnimationStart((_index: number, targetIndex: number) => {
+          this.visualSwipeProgress = targetIndex;
+        })
         .onChange((nextVisualIdx: number) => {
           this.currentVisualIndex = nextVisualIdx;
+          this.visualSwipeProgress = nextVisualIdx;
           if (nextVisualIdx === 0) {
             // Settling onto inline `题跋` page fires light haptic tick
             ArtVennHaptics.trigger('selection_tick');
@@ -635,6 +668,7 @@ struct DiscoverCalligraphyPostRow {
           .fontSize(HARMONY_TYPOGRAPHY.feedTitleFp)
           .lineHeight(32)
           .fontColor(this.palette.ink)
+          .textShadow(ArtVennFontRegistry.computeHairlineShadow(HARMONY_TYPOGRAPHY.feedTitleFp, this.palette.ink))
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
@@ -906,7 +940,7 @@ export struct DiscoverScreen {
 
   private splitNormalMasonryColumns(targetCol: number): IndexedDiscoverTile[] {
     const colW = this.normalColumnWidthVp;
-    const gridStartYVp = HDS_HEADER_CLEARANCE_VP - 14 + 38;
+    const gridStartYVp = 96;
     let leftH = 0;
     let rightH = 0;
     const left: IndexedDiscoverTile[] = [];
@@ -992,65 +1026,117 @@ export struct DiscoverScreen {
   }
 
   @Builder
-  DiscoverModeHeaderStrip() {
-    // Leading `发现 ▾` menu (书法模式 / 正常模式, 个性化推荐, 兴趣方向…) right below HdsNavigation bar
-    Row({ space: 10 }) {
-      Row({ space: 4 }) {
-        Text(this.feedLayout === 'calligraphy' ? '书法模式' : '正常双列')
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-        SymbolGlyph($r('sys.symbol.chevron_down'))
-          .fontSize(11)
-          .fontColor([this.palette.inkSecond])
-      }
-      .padding({ left: 12, right: 10, top: 6, bottom: 6 })
-      .borderRadius(HARMONY_RADII.capsuleVp)
-      .backgroundColor(this.palette.grouped)
-      .bindMenu([
-        {
-          value: this.feedLayout === 'calligraphy' ? '✓ 书法模式（自右向左横卷）' : '书法模式（自右向左横卷）',
-          action: () => {
-            if (this.feedLayout !== 'calligraphy') {
-              ArtVennHaptics.trigger('selection_tick');
-              this.onToggleLayout();
-              this.listScroller.scrollToIndex(0, false);
-            }
-          }
-        },
-        {
-          value: this.feedLayout === 'normal' ? '✓ 正常模式（双列览图）' : '正常模式（双列览图）',
-          action: () => {
-            if (this.feedLayout !== 'normal') {
-              ArtVennHaptics.trigger('selection_tick');
-              this.onToggleLayout();
-              this.normalScroller.scrollEdge(Edge.Top);
-            }
-          }
-        },
-        {
-          value: !this.personalizationOff ? '✓ 个性化推荐' : '开启个性化推荐',
-          action: () => {
-            if (this.onTogglePersonalization !== undefined) {
-              ArtVennHaptics.trigger('toggle_on');
-              this.onTogglePersonalization();
-            }
-          }
-        },
-        {
-          value: '兴趣方向…',
-          action: () => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.store.ensureInterestOptionsLoaded();
-            this.interestSheetOpen = true;
-          }
+  SingleDiscoverTopBar() {
+    // Single Unified Top Bar (ArtVenn v0.3 §A.1): Leading `发现 ▾` menu + Trailing `🔍` & Prominent Seal-Red `+`
+    Column({ space: 0 }) {
+      Row({ space: 8 }) {
+        Row({ space: 5 }) {
+          Text('发现')
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(24)
+            .fontColor(this.palette.ink)
+            .textShadow(ArtVennFontRegistry.computeHairlineShadow(24, this.palette.ink))
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(13)
+            .fontColor([this.palette.inkSecond])
+            .margin({ top: 3 })
         }
-      ])
+        .height(40)
+        .padding({ right: 8 })
+        .alignItems(VerticalAlign.Center)
+        .bindMenu([
+          {
+            value: this.feedLayout === 'calligraphy' ? '✓ 书法模式（自右向左横卷）' : '书法模式（自右向左横卷）',
+            action: () => {
+              if (this.feedLayout !== 'calligraphy') {
+                ArtVennHaptics.trigger('selection_tick');
+                this.onToggleLayout();
+                this.listScroller.scrollToIndex(0, false);
+              }
+            }
+          },
+          {
+            value: this.feedLayout === 'normal' ? '✓ 正常模式（双列览图）' : '正常模式（双列览图）',
+            action: () => {
+              if (this.feedLayout !== 'normal') {
+                ArtVennHaptics.trigger('selection_tick');
+                this.onToggleLayout();
+                this.normalScroller.scrollEdge(Edge.Top);
+              }
+            }
+          },
+          {
+            value: !this.personalizationOff ? '✓ 个性化推荐' : '开启个性化推荐',
+            action: () => {
+              if (this.onTogglePersonalization !== undefined) {
+                ArtVennHaptics.trigger('toggle_on');
+                this.onTogglePersonalization();
+              }
+            }
+          },
+          {
+            value: '兴趣方向…',
+            action: () => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.store.ensureInterestOptionsLoaded();
+              this.interestSheetOpen = true;
+            }
+          }
+        ])
 
-      Blank()
+        Blank()
+
+        HdsCircularIconButton({
+          symbol: $r('sys.symbol.magnifyingglass'),
+          label: '搜索碑帖',
+          isDark: this.isDark,
+          highContrast: this.highContrast,
+          buttonSizeVp: 38,
+          iconSizeFp: 18,
+          onTap: () => {
+            if (this.onOpenCatalogSearch !== undefined) {
+              this.onOpenCatalogSearch();
+            }
+          }
+        })
+
+        HdsCircularIconButton({
+          symbol: $r('sys.symbol.plus'),
+          label: '发布作品',
+          isDark: this.isDark,
+          highContrast: this.highContrast,
+          prominent: true,
+          buttonSizeVp: 38,
+          iconSizeFp: 18,
+          onTap: () => {
+            this.onOpenComposer();
+          }
+        })
+      }
+      .width('100%')
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 40,
+        bottom: 6
+      })
+      .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
+      .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
+
+      // Soft 14vp HeldPaper scroll edge fade (no hard top divider rule!)
+      Row()
+        .width('100%')
+        .height(14)
+        .linearGradient({
+          angle: 180,
+          colors: [
+            [this.isDark ? '#9924231F' : '#99F4F0E6', 0.0],
+            [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
+          ]
+        })
+        .hitTestBehavior(HitTestMode.None)
     }
     .width('100%')
-    .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 6 })
   }
 
   @Builder
@@ -1308,8 +1394,6 @@ export struct DiscoverScreen {
     // zero mid-air top/bottom padding clip, and persistent `DiscoverModeHeaderStrip` switcher at top!)
     Scroll(this.normalScroller) {
       Column({ space: 8 }) {
-        this.DiscoverModeHeaderStrip()
-
         Row({ space: 12 }) {
           Column({ space: 12 }) {
             ForEach(
@@ -1345,7 +1429,7 @@ export struct DiscoverScreen {
         this.FeedFooter(HDS_FLOATING_TAB_CLEARANCE_VP)
       }
       .width('100%')
-      .padding({ top: HDS_HEADER_CLEARANCE_VP - 14 })
+      .padding({ top: 96 })
     }
     .edgeEffect(EdgeEffect.Spring)
     .scrollBar(BarState.Off)
@@ -1376,7 +1460,7 @@ export struct DiscoverScreen {
   }
 
   build() {
-    HdsNavigation(this.tabNavStack) {
+    Stack({ alignContent: Alignment.TopStart }) {
       if (this.store.loadState === 'loading' && this.store.items.length === 0) {
         Column({ space: 12 }) {
           LoadingProgress().width(30).height(30).color(this.palette.seal)
@@ -1415,7 +1499,7 @@ export struct DiscoverScreen {
         }
         .width('100%')
         .height('100%')
-        .padding({ left: 20, right: 20, top: HDS_HEADER_CLEARANCE_VP, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, top: 100, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .justifyContent(FlexAlign.Center)
       } else if (this.store.loadState === 'empty') {
         Column() {
@@ -1432,7 +1516,7 @@ export struct DiscoverScreen {
         }
         .width('100%')
         .height('100%')
-        .padding({ left: 20, right: 20, top: HDS_HEADER_CLEARANCE_VP, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, top: 100, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
         .justifyContent(FlexAlign.Center)
       } else {
         Refresh({ refreshing: this.store.refreshing }) {
@@ -1440,16 +1524,8 @@ export struct DiscoverScreen {
             this.NormalModeGrid()
           } else {
             // 书法模式: `计白当黑` `36vp` pure whitespace between posts on `Color.paper`, max width 700vp.
-            // Zero top padding on `List` itself so scrolling posts glide smoothly behind translucent HdsTitleBar!
+            // Content starts 12vp under the single unified top bar and glides behind its frosted scroll edge!
             List({ space: HARMONY_SPACING.postGapVp, scroller: this.listScroller }) {
-              ListItem() {
-                Column() {
-                  this.DiscoverModeHeaderStrip()
-                }
-                .width('100%')
-                .padding({ top: HDS_HEADER_CLEARANCE_VP - 14 })
-              }
-
               ForEach(this.store.items, (item: DiscoverItem, idx: number) => {
                 ListItem() {
                   Column({ space: 28 }) {
@@ -1481,6 +1557,7 @@ export struct DiscoverScreen {
                     }
                   }
                   .width('100%')
+                  .padding({ top: idx === 0 ? 96 : 0 })
                   .constraintSize({ maxWidth: 700 })
                   .bindContextMenu(this.CardQuickMenu(item), ResponseType.LongPress)
                 }
@@ -1519,54 +1596,9 @@ export struct DiscoverScreen {
         .width('100%')
         .height('100%')
       }
+
+      this.SingleDiscoverTopBar()
     }
-    .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.FREE)
-    .bindToScrollable([this.listScroller, this.normalScroller])
-    .titleBar({
-      style: buildHdsTitleBarStyle(this.palette, this.isDark, this.highContrast),
-      content: {
-        title: {
-          mainTitle: '发现'
-        },
-        menu: {
-          value: [
-            {
-              content: {
-                label: '搜索碑帖',
-                icon: new SymbolGlyphModifier($r('sys.symbol.magnifyingglass')).fontColor([this.palette.ink]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  if (this.onOpenCatalogSearch !== undefined) {
-                    this.onOpenCatalogSearch();
-                  }
-                }
-              }
-            },
-            {
-              content: {
-                label: '发布作品',
-                icon: new SymbolGlyphModifier($r('sys.symbol.plus')).fontColor([this.palette.seal]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  this.onOpenComposer();
-                }
-              }
-            },
-            {
-              content: {
-                label: '设置',
-                icon: new SymbolGlyphModifier($r('sys.symbol.gearshape')).fontColor([this.palette.ink]),
-                action: () => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  this.onOpenSettings();
-                }
-              }
-            }
-          ]
-        }
-      }
-    })
     .bindSheet($$this.interestSheetOpen, this.InterestSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       title: { title: '兴趣方向' },
