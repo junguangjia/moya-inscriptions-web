@@ -1,4 +1,5 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -22,10 +23,12 @@ export struct ThreadsScreen {
   @Param @Require store: ThreadsStore;
   @Param isDark: boolean = false;
   @Param isSignedIn: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param onRequestSignIn: () => void = () => {};
   @Param onOpenWork: (workId: string, titleHint: string) => void = () => {};
   @Param onParticipateThread: (thread: ThreadSummary) => void = () => {};
   @Param onReportThread: (threadId: string) => void = () => {};
+  @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -175,7 +178,23 @@ export struct ThreadsScreen {
                 })
               } else {
                 ForEach(this.store.threadPosts.slice(), (post: PublishedWorkItem) => {
-                  Column({ space: 6 }) {
+                  Column({ space: 8 }) {
+                    if (this.qaShowcaseEnabled && post.id.startsWith('qa-synthetic-')) {
+                      Column() {
+                        ArtVennArtworkPlate({
+                          itemId: post.id,
+                          mediaId: post.coverMediaId ?? '',
+                          title: post.title,
+                          subtitle: post.authorName,
+                          isDark: this.isDark,
+                          allowQaShowcase: this.qaShowcaseEnabled
+                        })
+                      }
+                      .width('100%')
+                      .height(152)
+                      .borderRadius(12)
+                      .clip(true)
+                    }
                     Text(post.title.length > 0 ? post.title : '无题')
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                       .fontSize(19)
@@ -270,9 +289,19 @@ export struct ThreadsScreen {
           Column() {
             HdsEmptyStateView({
               symbol: $r('sys.symbol.ellipsis_message'),
-              headline: '暂无公开话题',
-              body: '可点击右上角「提出话题」发起讨论。',
-              isDark: this.isDark
+              headline: this.store.errorMessage.length > 0 ? '话题暂不可用' : '暂无公开话题',
+              body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '可点击右上角「提出话题」发起讨论。',
+              primaryActionLabel: this.store.errorMessage.length > 0 ? '重试' : '',
+              secondaryActionLabel: this.store.errorMessage.length > 0 && this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
+              isDark: this.isDark,
+              onPrimaryAction: () => {
+                this.store.loadThreads(true);
+              },
+              onSecondaryAction: () => {
+                if (this.onEnableQaShowcase !== undefined) {
+                  this.onEnableQaShowcase();
+                }
+              }
             })
           }
           .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })

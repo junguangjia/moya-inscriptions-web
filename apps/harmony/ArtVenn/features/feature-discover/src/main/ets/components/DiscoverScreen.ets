@@ -63,6 +63,7 @@ export struct DiscoverScreen {
   @Param onOpenSettings: () => void = () => {};
   @Param onOpenPrivacy: () => void = () => {};
   @Param onOpenComposer: () => void = () => {};
+  @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
   private readonly tabNavStack: NavPathStack = new NavPathStack();
   private readonly listScroller: Scroller = new Scroller();
@@ -672,14 +673,22 @@ export struct DiscoverScreen {
             symbol: $r('sys.symbol.exclamationmark_circle'),
             headline: '暂时无法载入发现内容',
             body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '暂时无法载入发现内容，请检查网络后重试。',
-            primaryActionLabel: '重试',
-            secondaryActionLabel: '打开设置',
+            primaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '重试',
+            secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '重试连接' : '打开设置',
             isDark: this.isDark,
             onPrimaryAction: () => {
-              this.store.loadInitial(true);
+              if (this.onEnableQaShowcase !== undefined) {
+                this.onEnableQaShowcase();
+              } else {
+                this.store.loadInitial(true);
+              }
             },
             onSecondaryAction: () => {
-              this.onOpenSettings();
+              if (this.onEnableQaShowcase !== undefined) {
+                this.store.loadInitial(true);
+              } else {
+                this.onOpenSettings();
+              }
             }
           })
         }

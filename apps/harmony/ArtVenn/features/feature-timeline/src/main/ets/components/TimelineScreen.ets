@@ -50,6 +50,7 @@ export struct TimelineScreen {
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
   @Param onOpenWork: (workId: string, titleHint: string) => void = () => {};
   @Param onPostToTimelineEntry: (entryId: string, entryTitle: string) => void = () => {};
+  @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
   private readonly tabNavStack: NavPathStack = new NavPathStack();
   private readonly listScroller: Scroller = new Scroller();
@@ -512,9 +513,15 @@ export struct TimelineScreen {
                   headline: '时间轴暂不可用',
                   body: this.store.errorMessage,
                   primaryActionLabel: '重试',
+                  secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
                   isDark: this.isDark,
                   onPrimaryAction: () => {
                     this.store.loadTimeline(true);
+                  },
+                  onSecondaryAction: () => {
+                    if (this.onEnableQaShowcase !== undefined) {
+                      this.onEnableQaShowcase();
+                    }
                   }
                 })
               }

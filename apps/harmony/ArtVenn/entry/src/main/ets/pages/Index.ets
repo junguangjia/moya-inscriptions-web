@@ -55,7 +55,8 @@ import { AccountSecurityScreen, AuthFlowSheet } from '@artvenn/feature-auth';
 import {
   AvatarEditorSheet,
   CoverEditorSheet,
-  ProfileScreen
+  ProfileScreen,
+  buildXuanSampleBitmap
 } from '@artvenn/feature-profile';
 import { ThreadsScreen } from '@artvenn/feature-threads';
 import {
@@ -208,7 +209,35 @@ struct Index {
 
   @Computed
   get isDebugQaShowcase(): boolean {
-    return this.shell.isDebugBuild && this.shell.qaScenario !== 'live_backend';
+    return this.shell.isQaAvailable() && this.shell.qaScenario !== 'live_backend';
+  }
+
+  @Computed
+  get canOfferOneTapQaShowcase(): boolean {
+    return this.shell.isQaAvailable() && this.shell.qaScenario === 'live_backend';
+  }
+
+  private enableFullQaShowcase(): void {
+    ArtVennHaptics.trigger('selection_tick');
+    this.shell.applyQaScenario('visual');
+  }
+
+  private addQaSamplePhotoToComposer(): void {
+    if (!this.isDebugQaShowcase) {
+      return;
+    }
+    const idx = this.shell.composerStore.photos.length + 1;
+    const sample = buildXuanSampleBitmap(640, 800);
+    this.shell.composerStore.addStaticPhoto(
+      {
+        width: sample.width,
+        height: sample.height,
+        rgba: sample.rgba,
+        sourceUri: `memory://qa-sample-${idx}`
+      },
+      undefined,
+      'image/png'
+    );
   }
 
   @Computed
@@ -569,6 +598,7 @@ struct Index {
               store: this.shell.threadsStore,
               isDark: this.isDark,
               isSignedIn: this.shell.isSignedIn(),
+              qaShowcaseEnabled: this.isDebugQaShowcase,
               onRequestSignIn: () => {
                 this.shell.openAuthFlow();
               },
@@ -580,7 +610,10 @@ struct Index {
               },
               onReportThread: (threadId: string) => {
                 this.shell.openReportSheet('thread', threadId);
-              }
+              },
+              onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+                this.enableFullQaShowcase();
+              } : undefined
             })
           }
           .width('100%')
@@ -590,10 +623,14 @@ struct Index {
             CollectionsListView({
               store: this.shell.newsStore,
               isDark: this.isDark,
+              qaShowcaseEnabled: this.isDebugQaShowcase,
               resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
               onOpenCollection: (collectionId: string) => {
                 this.shell.openCollectionWithHistory(collectionId);
-              }
+              },
+              onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+                this.enableFullQaShowcase();
+              } : undefined
             })
           }
           .width('100%')
@@ -603,10 +640,14 @@ struct Index {
             NewsArticlesListView({
               store: this.shell.newsStore,
               isDark: this.isDark,
+              qaShowcaseEnabled: this.isDebugQaShowcase,
               resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
               onOpenArticle: (articleId: string) => {
                 this.shell.openArticleReaderWithHistory(articleId, false);
-              }
+              },
+              onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+                this.enableFullQaShowcase();
+              } : undefined
             })
           }
           .width('100%')
@@ -673,7 +714,10 @@ struct Index {
       },
       onPostToTimelineEntry: (entryId: string, entryTitle: string) => {
         this.shell.openComposerForTimelineEntry(entryId, entryTitle);
-      }
+      },
+      onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+        this.enableFullQaShowcase();
+      } : undefined
     })
   }
 
@@ -683,6 +727,7 @@ struct Index {
       ProfileScreen({
         store: this.shell.ownProfileStore,
         isDark: this.isDark,
+        qaShowcaseEnabled: this.isDebugQaShowcase,
         resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
         onOpenSettings: () => {
           this.shell.openSettings();
@@ -952,7 +997,10 @@ struct Index {
       },
       onOpenComposer: () => {
         this.shell.openComposerNew();
-      }
+      },
+      onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+        this.enableFullQaShowcase();
+      } : undefined
     })
   }
 
@@ -973,7 +1021,10 @@ struct Index {
       },
       onOpenCatalog: (catalogId: string, titleHint: string) => {
         this.shell.openCatalogWorkPage(catalogId, titleHint);
-      }
+      },
+      onEnableQaShowcase: this.canOfferOneTapQaShowcase ? () => {
+        this.enableFullQaShowcase();
+      } : undefined
     })
   }
 
@@ -1640,6 +1691,7 @@ struct Index {
     AvatarEditorSheet({
       store: this.shell.avatarEditorStore,
       isDark: this.isDark,
+      qaShowcaseEnabled: this.isDebugQaShowcase,
       onPickPhoto: () => {
         this.pickPhotoForAvatar();
       },
@@ -1655,6 +1707,7 @@ struct Index {
     CoverEditorSheet({
       store: this.shell.coverEditorStore,
       isDark: this.isDark,
+      qaShowcaseEnabled: this.isDebugQaShowcase,
       onPickPhoto: () => {
         this.pickPhotoForCover();
       },
@@ -1937,6 +1990,7 @@ struct Index {
         ProfileScreen({
           store: this.shell.viewedAuthorProfileStore,
           isDark: this.isDark,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onOpenWork: (workId: string, titleHint: string) => {
             this.shell.openPublishedWorkPage(workId, titleHint);
@@ -1960,6 +2014,7 @@ struct Index {
           isDark: this.isDark,
           isHalfFolded: this.shell.isHalfFolded(),
           reduceMotion: this.shell.reduceMotion,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
             this.shell.popTopSurface();
@@ -1989,6 +2044,7 @@ struct Index {
         CollectionDetailScreen({
           store: this.shell.newsStore,
           isDark: this.isDark,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
             this.shell.popTopSurface();
@@ -2007,15 +2063,22 @@ struct Index {
           authorDisplayName: this.shell.activeAccount?.displayName ?? '书友',
           authorStudioName: this.shell.activeAccount?.studioName ?? '',
           isDark: this.isDark,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onPickPhotos: () => {
             this.pickPhotosForComposer();
           },
+          onAddQaSamplePhoto: this.isDebugQaShowcase ? () => {
+            this.addQaSamplePhotoToComposer();
+          } : undefined,
           onClose: () => {
             this.shell.closeComposer();
           },
           onPublished: (workId: string) => {
             this.shell.closeComposer();
+            this.shell.discoverStore.loadInitial(true);
+            this.shell.threadsStore.loadThreads(true);
+            this.shell.timelineStore.refreshPostCounts();
             this.shell.refreshOwnProfile();
             this.shell.openPublishedWorkPage(workId);
           }
@@ -2025,8 +2088,10 @@ struct Index {
           store: this.shell.articleAuthoringStore,
           authorDisplayName: this.shell.activeAccount?.displayName ?? '作者',
           isDark: this.isDark,
+          qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onClose: () => {
+            this.shell.newsStore.loadArticles(true);
             this.shell.closeArticleEditor();
           }
         })

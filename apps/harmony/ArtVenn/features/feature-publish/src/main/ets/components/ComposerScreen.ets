@@ -1,4 +1,5 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -41,8 +42,10 @@ export struct ComposerScreen {
   @Param authorDisplayName: string = '书友';
   @Param authorStudioName: string = '';
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onPickPhotos: () => void = () => {};
+  @Param onAddQaSamplePhoto: (() => void) | undefined = undefined;
   @Param onClose: () => void = () => {};
   @Param onPublished: (workId: string) => void = () => {};
   @Local private modalSheetPresented: boolean = false;
@@ -495,10 +498,36 @@ export struct ComposerScreen {
                     this.onPickPhotos();
                   })
 
+                  if (this.qaShowcaseEnabled && this.onAddQaSamplePhoto !== undefined) {
+                    Column({ space: 6 }) {
+                      SymbolGlyph($r('sys.symbol.paintbrush_pointed'))
+                        .fontSize(22)
+                        .fontColor([this.palette.seal])
+                      Text('模拟样图').fontSize(12).fontColor(this.palette.seal)
+                    }
+                    .width(92)
+                    .height(136)
+                    .borderRadius(HDS_INNER_RADIUS_VP)
+                    .justifyContent(FlexAlign.Center)
+                    .backgroundColor(this.palette.sealWash)
+                    .border({ width: 0.8, color: this.palette.seal })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                    .onClick(() => {
+                      ArtVennHaptics.trigger('selection_tick');
+                      if (this.onAddQaSamplePhoto !== undefined) {
+                        this.onAddQaSamplePhoto();
+                      }
+                    })
+                  }
+
                   ForEach(this.store.photos.slice(), (photo: ComposerPhotoEntry, idx: number) => {
                     Column({ space: 6 }) {
                       Stack({ alignContent: Alignment.TopEnd }) {
-                        if (photo.previewUri.length > 0 && !photo.previewUri.startsWith('memory://')) {
+                        if (
+                          photo.previewUri.length > 0 &&
+                          !photo.previewUri.startsWith('memory://') &&
+                          (photo.previewUri.startsWith('/') ? this.resolveMediaUrl(photo.previewUri).length > 0 : true)
+                        ) {
                           Image(
                             photo.previewUri.startsWith('/')
                               ? this.resolveMediaUrl(photo.previewUri)
@@ -507,6 +536,28 @@ export struct ComposerScreen {
                             .width(104)
                             .height(104)
                             .objectFit(ImageFit.Cover)
+                        } else if (this.qaShowcaseEnabled && (photo.itemId ?? '').startsWith('qa-m-')) {
+                          ArtVennArtworkPlate({
+                            itemId: '',
+                            mediaId: photo.itemId ?? 'qa-m-draft-1',
+                            title: `第 ${idx + 1} 图`,
+                            subtitle: '',
+                            isDark: this.isDark,
+                            allowQaShowcase: this.qaShowcaseEnabled
+                          })
+                            .width(104)
+                            .height(104)
+                        } else if (this.qaShowcaseEnabled && photo.previewUri.startsWith('memory://qa-')) {
+                          ArtVennArtworkPlate({
+                            itemId: '',
+                            mediaId: `qa-m-pub-${idx + 1}`,
+                            title: `第 ${idx + 1} 图`,
+                            subtitle: '',
+                            isDark: this.isDark,
+                            allowQaShowcase: this.qaShowcaseEnabled
+                          })
+                            .width(104)
+                            .height(104)
                         } else {
                           Column() {
                             Text(`第 ${idx + 1} 图`)

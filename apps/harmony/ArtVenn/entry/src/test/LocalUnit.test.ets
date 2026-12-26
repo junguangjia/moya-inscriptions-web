@@ -594,5 +594,93 @@ export default function localUnitTest() {
       expect(shell.navHistory.peek()?.targetId).assertEqual('user-u');
       expect(shell.navHistory.revision > revBefore).assertTrue();
     });
+
+    it('populates_all_tabs_and_surfaces_in_debug_visual_qa_and_purges_cleanly_on_live_backend', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const kv = new MemoryKeyValueDriver();
+      const vault = new MemoryCredentialVault();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        kv,
+        mock,
+        vault,
+        new TestDraftCipherDriver(),
+        true
+      );
+
+      shell.applyQaScenario('visual');
+      // Wait for async preloads across all stores to resolve through QaSwitchableHttpTransport
+      for (let tick = 0; tick < 8; tick++) {
+        await Promise.resolve();
+      }
+
+      // Zero outbound live HTTP requests fired while every domain is populated!
+      expect(mock.recordedRequests.length).assertEqual(0);
+      expect(shell.heldAccountCount).assertEqual(2);
+      expect(shell.activeAccount?.displayName).assertEqual('沈墨卿');
+      expect(shell.discoverStore.items.length >= 12).assertTrue();
+      expect(shell.catalogStore.items.length).assertEqual(9);
+      expect(shell.timelineStore.entries.length >= 15).assertTrue();
+      expect(shell.newsStore.articles.length).assertEqual(4);
+      expect(shell.newsStore.collections.length).assertEqual(3);
+      expect(shell.threadsStore.threads.length).assertEqual(4);
+      expect(shell.ownProfileStore.profile?.studioName).assertEqual('清风斋');
+      expect(shell.inboxStore.items.length).assertEqual(4);
+      expect(shell.dmStore.conversations.length).assertEqual(3);
+
+      // Opening a synthetic work page loads social state, timeline pill & colophons
+      await shell.workPageStore.openCatalog('qa-synthetic-shimen', '石门颂');
+      for (let tick = 0; tick < 4; tick++) {
+        await Promise.resolve();
+      }
+      expect(shell.workPageStore.likeCount).assertEqual(128);
+      expect(shell.workPageStore.contentTimelineEntry?.id).assertEqual('qa-synthetic-tl-shimen');
+
+      // Switching back to live_backend immediately purges all synthetic accounts
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 200,
+        bodyText: '{"queue":"00000000-0000-4000-8000-000000000001","rankingVersion":"d1","hasMore":false,"ordinals":[],"items":[]}'
+      });
+      shell.applyQaScenario('live_backend');
+      expect(shell.heldAccountCount).assertEqual(0);
+      expect(shell.activeAccount).assertUndefined();
+      expect(mock.recordedRequests.length > 0).assertTrue();
+
+      // Fresh Debug phone launch with unreachable loopback 127.0.0.1 auto-hydrates 'visual' post-first-frame
+      const offlineMock = new InMemoryMockTransport();
+      const freshKv = new MemoryKeyValueDriver();
+      const freshShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        freshKv,
+        offlineMock,
+        new MemoryCredentialVault(),
+        new TestDraftCipherDriver(),
+        true
+      );
+      freshShell.onPostFirstFrameAppear();
+      for (let tick = 0; tick < 8; tick++) {
+        await Promise.resolve();
+      }
+      expect(freshShell.qaScenario).assertEqual('visual');
+      expect(freshShell.discoverStore.items.length >= 12).assertTrue();
+
+      // Once user explicitly selects 'live_backend', cold restart respects 'live_backend' (no unwanted auto-switch)
+      freshShell.applyQaScenario('live_backend');
+      const restartedLiveShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        freshKv,
+        offlineMock,
+        new MemoryCredentialVault(),
+        new TestDraftCipherDriver(),
+        true
+      );
+      restartedLiveShell.onPostFirstFrameAppear();
+      for (let tick = 0; tick < 8; tick++) {
+        await Promise.resolve();
+      }
+      expect(restartedLiveShell.qaScenario).assertEqual('live_backend');
+    });
   });
 }

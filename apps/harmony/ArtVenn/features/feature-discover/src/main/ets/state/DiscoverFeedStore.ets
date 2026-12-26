@@ -5,6 +5,7 @@ import {
   DiscoverQueueResponse,
   EMPTY_INTEREST_SELECTION,
   InterestDimension,
+  PublishedWorkItem,
   countDiscoverInterests
 } from '@artvenn/core-model';
 import { PublicApiClient } from '@artvenn/core-network';
@@ -68,6 +69,7 @@ export class DiscoverFeedStore {
   private readonly prefs: DevicePreferencesStore;
   private readonly cache: ReadingCacheStore;
   private readonly onSessionUnauthorized: (() => boolean) | undefined;
+  private qaCommunityWorksProvider: (() => ReadonlyArray<PublishedWorkItem>) | undefined = undefined;
 
   constructor(
     api: PublicApiClient,
@@ -80,6 +82,10 @@ export class DiscoverFeedStore {
     this.cache = cache;
     this.onSessionUnauthorized = onSessionUnauthorized;
     this.selectedInterests = prefs.getDiscoverInterests();
+  }
+
+  attachQaCommunityWorksProvider(provider: (() => ReadonlyArray<PublishedWorkItem>) | undefined): void {
+    this.qaCommunityWorksProvider = provider;
   }
 
   /** Synchronous cache-first startup read (HP5: zero network, zero QA). */
@@ -457,7 +463,8 @@ export class DiscoverFeedStore {
       this.hasMore = false;
       return;
     }
-    const synthetic = buildQaDiscoverItems(this.qaScenario);
+    const extraWorks = this.qaCommunityWorksProvider !== undefined ? this.qaCommunityWorksProvider() : [];
+    const synthetic = buildQaDiscoverItems(this.qaScenario, undefined, extraWorks);
     this.items = synthetic;
     this.ordinals = synthetic.map((_item: DiscoverItem, idx: number) => idx + 1);
     this.hasMore = false;

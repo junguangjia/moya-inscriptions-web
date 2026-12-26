@@ -45,7 +45,10 @@ import {
 } from '@artvenn/core-storage';
 import {
   QaScenarioId,
-  isQaEnabledForEnvironment
+  QaSimulatedBackend,
+  buildQaDemoAccountSessions,
+  isQaEnabledForEnvironment,
+  isQaSyntheticAccountId
 } from '@artvenn/feature-qa';
 import { DiscoverFeedStore } from '@artvenn/feature-discover';
 import { CatalogBrowseStore } from '@artvenn/feature-catalog';
@@ -78,12 +81,37 @@ import {
 import { clampReadableFontScale } from '@artvenn/design-system';
 import { BreakpointName, sanitizeDimensionVp } from '../adaptive/LayoutMetrics';
 import { NavigationHistoryStack } from './NavigationHistoryStack';
+import { QaSwitchableHttpTransport } from './QaSwitchableHttpTransport';
 import { PerfTraceMeter } from '../runtime/PerfTraceMeter';
 
 export type PrimaryTabId = 'discover' | 'news' | 'catalog' | 'timeline' | 'me';
 export type DiscussionSubTab = 'news' | 'threads' | 'articles';
 
 export const APP_SHELL_STORAGE_KEY: string = 'artvenn_harmony_shell_state_v1';
+const DEBUG_QA_SCENARIO_PREF_KEY: string = 'artvenn.debug.qa_scenario_v1';
+
+const VALID_QA_SCENARIOS: ReadonlyArray<QaScenarioId> = [
+  'live_backend',
+  'visual',
+  'small_populated',
+  'empty',
+  'unavailable',
+  'unexpected_error',
+  'calligraphy_ink_empty',
+  'calligraphy_rubbing_empty'
+];
+
+function parsePersistedQaScenario(raw: string | undefined): QaScenarioId | undefined {
+  if (raw === undefined || raw.length === 0) {
+    return undefined;
+  }
+  for (let i = 0; i < VALID_QA_SCENARIOS.length; i++) {
+    if (VALID_QA_SCENARIOS[i] === raw) {
+      return VALID_QA_SCENARIOS[i];
+    }
+  }
+  return undefined;
+}
 
 /**
  * Root AppStorageV2 shell controller (H1 + H2, HM01–HM10, HM15, HP5):
@@ -172,6 +200,8 @@ export class AppShellState {
   readonly agentOAuthStore: AgentOAuthStore;
   @Trace navHistory: NavigationHistoryStack = new NavigationHistoryStack();
 
+  private readonly rawDriver: KeyValueDriver;
+  private readonly qaBackend: QaSimulatedBackend | undefined;
   private postFirstFrameStarted: boolean = false;
   private catalogLoadedOnce: boolean = false;
   private threadsLoadedOnce: boolean = false;
@@ -190,6 +220,7 @@ export class AppShellState {
   ) {
     this.config = config;
     this.isDebugBuild = isDebugBuild;
+    this.rawDriver = driver;
     this.prefs = new DevicePreferencesStore(driver);
     this.cache = new ReadingCacheStore(driver);
     this.timelineCache = new TimelinePartCacheStore(driver);
@@ -197,13 +228,24 @@ export class AppShellState {
     this.articleDraftCryptoStore = new ArticleDraftCryptoStore(driver, draftCipher);
     this.sessionStore = new MultiAccountSessionStore(driver, vault);
 
+    const qaAllowed = isDebugBuild && isQaEnabledForEnvironment(config.environment, isDebugBuild);
+    this.qaBackend = qaAllowed ? new QaSimulatedBackend() : undefined;
+    const effectiveTransport: HttpTransport = qaAllowed && this.qaBackend !== undefined
+      ? new QaSwitchableHttpTransport(
+          transport,
+          this.qaBackend,
+          () => (this.isQaAvailable() ? this.qaScenario : 'live_backend'),
+          isDebugBuild
+        )
+      : transport;
+
     const sessionProvider = () => this.sessionStore.activeSessionCredential();
-    this.api = new PublicApiClient(config, transport, sessionProvider);
-    this.communityClient = new CommunityAuthProfileClient(config, transport, sessionProvider);
-    this.interactionClient = new CommunityInteractionClient(config, transport, sessionProvider);
-    this.publishingClient = new PublishingClient(config, transport, sessionProvider);
-    this.timelineEditorialClient = new TimelineEditorialClient(config, transport, sessionProvider);
-    this.articleAuthoringClient = new ArticleAuthoringClient(config, transport, sessionProvider);
+    this.api = new PublicApiClient(config, effectiveTransport, sessionProvider);
+    this.communityClient = new CommunityAuthProfileClient(config, effectiveTransport, sessionProvider);
+    this.interactionClient = new CommunityInteractionClient(config, effectiveTransport, sessionProvider);
+    this.publishingClient = new PublishingClient(config, effectiveTransport, sessionProvider);
+    this.timelineEditorialClient = new TimelineEditorialClient(config, effectiveTransport, sessionProvider);
+    this.articleAuthoringClient = new ArticleAuthoringClient(config, effectiveTransport, sessionProvider);
 
     this.discoverStore = new DiscoverFeedStore(this.api, this.prefs, this.cache, (): boolean => {
       const activeId = this.sessionStore.activeAccountId();
@@ -214,6 +256,10 @@ export class AppShellState {
       }
       return false;
     });
+    if (qaAllowed && this.qaBackend !== undefined) {
+      const backendRef = this.qaBackend;
+      this.discoverStore.attachQaCommunityWorksProvider(() => backendRef.listPublicCommunityWorks(this.isDebugBuild));
+    }
     this.catalogStore = new CatalogBrowseStore(this.api);
     this.workPageStore = new WorkPageStateStore(
       this.api,
@@ -347,6 +393,29 @@ export class AppShellState {
     }
     this.postFirstFrameStarted = true;
     const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP5_POST_FIRST_FRAME);
+    if (this.isQaAvailable() && this.qaScenario === 'live_backend') {
+      const savedQa = parsePersistedQaScenario(this.rawDriver.getString(DEBUG_QA_SCENARIO_PREF_KEY));
+      if (savedQa !== undefined && savedQa !== 'live_backend') {
+        this.applyQaScenario(savedQa);
+        PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
+        return;
+      }
+      if (savedQa === undefined && this.config.backendOrigin.includes('127.0.0.1')) {
+        this.discoverStore.loadInitial(false).then(() => {
+          if (
+            this.isQaAvailable() &&
+            this.qaScenario === 'live_backend' &&
+            this.discoverStore.loadState === 'error' &&
+            this.discoverStore.items.length === 0
+          ) {
+            this.applyQaScenario('visual');
+          }
+        });
+        this.discoverStore.ensureInterestOptionsLoaded();
+        PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
+        return;
+      }
+    }
     this.discoverStore.loadInitial(false);
     this.discoverStore.ensureInterestOptionsLoaded();
     PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
@@ -948,17 +1017,94 @@ export class AppShellState {
     return this.isDebugBuild && isQaEnabledForEnvironment(this.config.environment, this.isDebugBuild);
   }
 
+  private seedQaDemoAccountsIfEligible(): void {
+    if (!this.isQaAvailable()) {
+      return;
+    }
+    const existing = this.sessionStore.listAccounts();
+    for (let i = 0; i < existing.length; i++) {
+      if (!isQaSyntheticAccountId(existing[i].accountId)) {
+        // Respect any real non-QA account already signed in on the device.
+        return;
+      }
+    }
+    const demoSessions = buildQaDemoAccountSessions(this.isDebugBuild);
+    for (let i = 0; i < demoSessions.length; i++) {
+      this.sessionStore.upsertSignedInSession(demoSessions[i]);
+    }
+    this.syncAccountHeaderState();
+  }
+
+  private purgeQaDemoAccounts(): void {
+    const existing = this.sessionStore.listAccounts();
+    let removedAny = false;
+    for (let i = 0; i < existing.length; i++) {
+      const acctId = existing[i].accountId;
+      if (isQaSyntheticAccountId(acctId)) {
+        this.sessionStore.removeAccount(acctId);
+        this.publishingRecovery.clearAccountRecovery(acctId);
+        this.articleDraftCryptoStore.clearAccountDrafts(acctId);
+        removedAny = true;
+      }
+    }
+    if (removedAny) {
+      this.ownProfileLoadedForAccount = '';
+      this.syncAccountHeaderState();
+    }
+  }
+
   applyQaScenario(scenario: QaScenarioId): void {
     if (!this.isQaAvailable()) {
       return;
     }
+    this.inboxStore.stopForegroundStream();
     this.qaScenario = scenario;
+    if (scenario === 'live_backend') {
+      this.rawDriver.putString(DEBUG_QA_SCENARIO_PREF_KEY, 'live_backend');
+      this.purgeQaDemoAccounts();
+    } else {
+      this.rawDriver.putString(DEBUG_QA_SCENARIO_PREF_KEY, scenario);
+      if (scenario === 'visual' || scenario === 'small_populated') {
+        this.seedQaDemoAccountsIfEligible();
+      }
+    }
+
+    this.cache.clearAllAccountScopedCaches();
+    this.timelineCache.clearAll();
     this.discoverStore.setQaScenario(scenario);
     this.catalogStore.setQaScenario(scenario);
     this.discoverStore.loadInitial(true);
-    if (this.catalogLoadedOnce || this.activeTab === 'catalog') {
-      this.catalogLoadedOnce = true;
-      this.catalogStore.loadCatalog(true);
+    this.discoverStore.ensureInterestOptionsLoaded(true);
+
+    // Preload / refresh all 5 tabs and signed-in hubs so every section is immediately testable!
+    this.catalogLoadedOnce = true;
+    this.catalogStore.loadCatalog(true);
+
+    this.timelineLoadedOnce = true;
+    this.timelineStore.loadTimeline(true);
+
+    this.newsArticlesLoadedOnce = true;
+    this.newsStore.loadArticles(true);
+
+    this.collectionsLoadedOnce = true;
+    this.newsStore.loadCollections(true);
+
+    this.threadsLoadedOnce = true;
+    this.threadsStore.loadThreads(true);
+
+    const activeSlot = this.sessionStore.activeAccountSlot();
+    if (activeSlot !== undefined && activeSlot.status === 'active') {
+      this.ownProfileLoadedForAccount = activeSlot.accountId;
+      this.ownProfileStore.openAuthor(activeSlot.accountId);
+      this.inboxStore.loadNotifications(true);
+      this.dmStore.loadConversations(true);
+      this.dmStore.refreshUnreadCount();
+    }
+
+    if (scenario === 'visual') {
+      this.statusBanner = '已开启全量模拟内容（含双演示账号、碑帖、时间轴、近闻、话题、消息与创作草稿）';
+    } else if (scenario === 'live_backend') {
+      this.statusBanner = '已切回实时开发后端（127.0.0.1:3001），模拟账号已清理';
     }
   }
 

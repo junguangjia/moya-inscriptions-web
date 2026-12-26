@@ -1,4 +1,5 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -31,6 +32,7 @@ import { ProfileShelfTab, ProfileStore } from '../state/ProfileStore';
 export struct ProfileScreen {
   @Param @Require store: ProfileStore;
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenSettings: () => void = () => {};
   @Param onOpenAvatarEditor: () => void = () => {};
@@ -75,6 +77,13 @@ export struct ProfileScreen {
     return this.resolveMediaUrl(profile.background.src);
   }
 
+  private hasDarkCoverBackdrop(profile: AuthorProfile): boolean {
+    if (this.coverImageUrl(profile).length > 0) {
+      return true;
+    }
+    return this.qaShowcaseEnabled && profile.background !== undefined && profile.background.id.startsWith('qa-m-');
+  }
+
   private avatarImageUrl(profile: AuthorProfile): string {
     if (profile.avatar === undefined) {
       return '';
@@ -104,6 +113,17 @@ export struct ProfileScreen {
           .width('100%')
           .height('100%')
           .objectFit(ImageFit.Cover)
+      } else if (this.hasDarkCoverBackdrop(profile) && profile.background !== undefined) {
+        ArtVennArtworkPlate({
+          itemId: profile.id,
+          mediaId: profile.background.id,
+          title: profile.studioName ?? profile.displayName,
+          subtitle: '',
+          isDark: this.isDark,
+          allowQaShowcase: this.qaShowcaseEnabled
+        })
+          .width('100%')
+          .height('100%')
       } else {
         Column()
           .width('100%')
@@ -114,13 +134,13 @@ export struct ProfileScreen {
           })
       }
 
-      if (this.coverImageUrl(profile).length > 0) {
+      if (this.hasDarkCoverBackdrop(profile)) {
         Column()
           .width('100%')
-          .height('46%')
+          .height('54%')
           .linearGradient({
             direction: GradientDirection.Bottom,
-            colors: [['#00000000', 0.0], ['#B31B1A17', 1.0]]
+            colors: [['#00000000', 0.0], ['#CC1B1A17', 1.0]]
           })
       }
 
@@ -201,7 +221,7 @@ export struct ProfileScreen {
               Text(profile.displayName)
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                 .fontSize(20)
-                .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.ink)
+                .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
               if (profile.studioName !== undefined && profile.studioName.length > 0) {
                 Text(profile.studioName)
                   .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -217,7 +237,7 @@ export struct ProfileScreen {
               `@${profile.handle}${profile.ipLocation !== undefined && profile.ipLocation.length > 0 ? ' · ' + profile.ipLocation : ''}`
             )
               .fontSize(12)
-              .fontColor(this.coverImageUrl(profile).length > 0 ? '#DED7CA' : this.palette.inkThird)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#DED7CA' : this.palette.inkThird)
           }
           .alignItems(HorizontalAlign.Start)
         }
@@ -227,23 +247,23 @@ export struct ProfileScreen {
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
             .fontSize(14)
             .lineHeight(22)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#EAE4D8' : this.palette.inkSecond)
+            .fontColor(this.hasDarkCoverBackdrop(profile) ? '#EAE4D8' : this.palette.inkSecond)
             .maxLines(3)
         }
 
         Row({ space: 14 }) {
           Text(`作品 ${profile.totals.works}`)
             .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
+            .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.inkSecond)
           Text(`关注 ${profile.totals.following ?? '仅自己可见'}`)
             .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
+            .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.inkSecond)
             .onClick(() => {
               this.store.openRelationshipList('following');
             })
           Text(`粉丝 ${profile.totals.followers ?? '仅自己可见'}`)
             .fontSize(12)
-            .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
+            .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.inkSecond)
             .onClick(() => {
               this.store.openRelationshipList('followers');
             })
@@ -299,14 +319,14 @@ export struct ProfileScreen {
             Text('书架')
               .fontSize(12)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond)
+              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.inkSecond)
             SymbolGlyph($r('sys.symbol.chevron_down'))
               .fontSize(12)
-              .fontColor([this.coverImageUrl(profile).length > 0 ? '#F4F0E6' : this.palette.inkSecond])
+              .fontColor([this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.inkSecond])
           }
           .padding({ left: 10, right: 10, top: 8, bottom: 8 })
           .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.coverImageUrl(profile).length > 0 ? '#441B1A17' : this.palette.slot)
+          .backgroundColor(this.hasDarkCoverBackdrop(profile) ? '#441B1A17' : this.palette.slot)
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
             this.pageSwiper.changeIndex(1, true);
@@ -423,6 +443,29 @@ export struct ProfileScreen {
             ForEach(this.store.works, (work: PublishedWorkItem) => {
               ListItem() {
                 Row({ space: 12 }) {
+                  if (work.coverSrc !== undefined && this.resolveMediaUrl(work.coverSrc).length > 0) {
+                    Image(this.resolveMediaUrl(work.coverSrc))
+                      .width(58)
+                      .height(58)
+                      .borderRadius(12)
+                      .objectFit(ImageFit.Cover)
+                      .backgroundColor(this.palette.mat)
+                  } else if (this.qaShowcaseEnabled && work.id.startsWith('qa-synthetic-')) {
+                    Column() {
+                      ArtVennArtworkPlate({
+                        itemId: work.id,
+                        mediaId: work.coverMediaId ?? '',
+                        title: work.title,
+                        subtitle: '',
+                        isDark: this.isDark,
+                        allowQaShowcase: this.qaShowcaseEnabled
+                      })
+                    }
+                    .width(58)
+                    .height(58)
+                    .borderRadius(12)
+                    .clip(true)
+                  }
                   Column({ space: 6 }) {
                     Text(work.title.length > 0 ? work.title : '无题作品')
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -472,6 +515,29 @@ export struct ProfileScreen {
             (item: DiscoverItem, idx: number) => {
               ListItem() {
                 Row({ space: 12 }) {
+                  if (item.media !== undefined && this.resolveMediaUrl(item.media.src).length > 0) {
+                    Image(this.resolveMediaUrl(item.media.src))
+                      .width(54)
+                      .height(54)
+                      .borderRadius(10)
+                      .objectFit(ImageFit.Cover)
+                      .backgroundColor(this.palette.mat)
+                  } else if (this.qaShowcaseEnabled && item.target.id.startsWith('qa-synthetic-')) {
+                    Column() {
+                      ArtVennArtworkPlate({
+                        itemId: item.target.id,
+                        mediaId: item.media?.id ?? '',
+                        title: item.title,
+                        subtitle: '',
+                        isDark: this.isDark,
+                        allowQaShowcase: this.qaShowcaseEnabled
+                      })
+                    }
+                    .width(54)
+                    .height(54)
+                    .borderRadius(10)
+                    .clip(true)
+                  }
                   Column({ space: 4 }) {
                     Text(item.title)
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))

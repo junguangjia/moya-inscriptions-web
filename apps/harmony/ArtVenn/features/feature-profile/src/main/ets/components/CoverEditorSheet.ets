@@ -6,7 +6,7 @@ import {
   HarmonyPalette,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
-import { PROFILE_TONE_OPTIONS, ProfileToneOption } from '../editors/ProfileMediaPipeline';
+import { buildXuanSampleBitmap, PROFILE_TONE_OPTIONS, ProfileToneOption } from '../editors/ProfileMediaPipeline';
 import { CoverEditorStore } from '../state/CoverEditorStore';
 
 /**
@@ -19,6 +19,7 @@ import { CoverEditorStore } from '../state/CoverEditorStore';
 export struct CoverEditorSheet {
   @Param @Require store: CoverEditorStore;
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param onPickPhoto: () => void = () => {};
   @Param onSaved: () => void = () => {};
 
@@ -130,6 +131,18 @@ export struct CoverEditorSheet {
             .onClick(() => {
               this.onPickPhoto();
             })
+
+          if (this.qaShowcaseEnabled) {
+            Button('模拟样图')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.sealWash)
+              .fontColor(this.palette.seal)
+              .height(38)
+              .onClick(() => {
+                ArtVennHaptics.trigger('selection_tick');
+                this.store.selectSourceBitmap(buildXuanSampleBitmap(960, 720));
+              })
+          }
 
           Button('旋转 90°')
             .type(ButtonType.Capsule)

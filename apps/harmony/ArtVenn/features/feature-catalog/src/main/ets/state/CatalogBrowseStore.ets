@@ -152,10 +152,31 @@ export class CatalogBrowseStore {
       const matched: CatalogSearchItem[] = [];
       for (let i = 0; i < qaItems.length; i++) {
         const it = qaItems[i];
+        let hasAlias = false;
+        for (let j = 0; j < it.aliases.length; j++) {
+          if (it.aliases[j].includes(check.normalized)) {
+            hasAlias = true;
+            break;
+          }
+        }
+        let hasContributor = false;
+        for (let j = 0; j < it.contributors.length; j++) {
+          if (it.contributors[j].name.includes(check.normalized)) {
+            hasContributor = true;
+            break;
+          }
+        }
         if (it.title === check.normalized) {
           matched.push({ summary: it, matchKind: 'title-exact' });
-        } else if (it.title.includes(check.normalized)) {
+        } else if (it.title.includes(check.normalized) || hasAlias) {
           matched.push({ summary: it, matchKind: 'title-alias-partial' });
+        } else if (
+          hasContributor ||
+          (it.periodLabel !== undefined && it.periodLabel.includes(check.normalized)) ||
+          (it.scriptStyle !== undefined && it.scriptStyle.includes(check.normalized)) ||
+          (it.province !== undefined && it.province.includes(check.normalized))
+        ) {
+          matched.push({ summary: it, matchKind: 'structured' });
         } else if (it.summary !== undefined && it.summary.includes(check.normalized)) {
           matched.push({ summary: it, matchKind: 'body' });
         }
@@ -342,7 +363,8 @@ export class CatalogBrowseStore {
       return;
     }
     const kind: CatalogKind | undefined = this.activeTab === 'all' ? undefined : this.activeTab;
-    this.items = buildQaCatalogItems(this.qaScenario, kind);
+    const filters = this.activeFilterCount() > 0 ? this.activeFilters : undefined;
+    this.items = buildQaCatalogItems(this.qaScenario, kind, undefined, filters);
     this.errorMessage = '';
   }
 }

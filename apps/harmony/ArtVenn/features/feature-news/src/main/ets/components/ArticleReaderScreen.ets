@@ -1,4 +1,5 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -29,6 +30,7 @@ export struct ArticleReaderScreen {
   @Param isDark: boolean = false;
   @Param isHalfFolded: boolean = false;
   @Param reduceMotion: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onBack: () => void = () => {};
   @Param onOpenUrl: (url: string) => void = () => {};
@@ -49,6 +51,16 @@ export struct ArticleReaderScreen {
     }
     if (article.cover !== null) {
       return this.resolveMediaUrl(article.cover.src);
+    }
+    return '';
+  }
+
+  private coverMediaIdOf(article: ArticleDetail): string {
+    if (article.managedCover !== undefined && article.managedCover !== null) {
+      return article.managedCover.id;
+    }
+    if (article.cover !== null) {
+      return article.cover.id;
     }
     return '';
   }
@@ -176,6 +188,21 @@ export struct ArticleReaderScreen {
                   .borderRadius(HDS_INNER_RADIUS_VP)
                   .objectFit(ImageFit.Contain)
                   .backgroundColor(this.palette.mat)
+              } else if (this.qaShowcaseEnabled && this.coverMediaIdOf(this.store.activeArticle).length > 0) {
+                Column() {
+                  ArtVennArtworkPlate({
+                    itemId: this.store.activeArticle.id,
+                    mediaId: this.coverMediaIdOf(this.store.activeArticle),
+                    title: this.store.activeArticle.title,
+                    subtitle: this.store.activeArticle.section ?? '',
+                    isDark: this.isDark,
+                    allowQaShowcase: this.qaShowcaseEnabled
+                  })
+                }
+                .width('100%')
+                .layoutWeight(1)
+                .borderRadius(HDS_INNER_RADIUS_VP)
+                .clip(true)
               }
             }
             .id('articleCoverStage')
@@ -195,6 +222,7 @@ export struct ArticleReaderScreen {
                 BlockNoteReaderView({
                   article: this.store.activeArticle,
                   isDark: this.isDark,
+                  qaShowcaseEnabled: this.qaShowcaseEnabled,
                   resolveMediaUrl: this.resolveMediaUrl,
                   onOpenUrl: this.onOpenUrl,
                   onOpenCatalog: this.onOpenCatalog
@@ -271,11 +299,27 @@ export struct ArticleReaderScreen {
                   .borderRadius(HDS_INNER_RADIUS_VP)
                   .objectFit(ImageFit.Cover)
                   .backgroundColor(this.palette.mat)
+              } else if (this.qaShowcaseEnabled && this.coverMediaIdOf(this.store.activeArticle).length > 0) {
+                Column() {
+                  ArtVennArtworkPlate({
+                    itemId: this.store.activeArticle.id,
+                    mediaId: this.coverMediaIdOf(this.store.activeArticle),
+                    title: this.store.activeArticle.title,
+                    subtitle: this.store.activeArticle.section ?? '',
+                    isDark: this.isDark,
+                    allowQaShowcase: this.qaShowcaseEnabled
+                  })
+                }
+                .width('100%')
+                .aspectRatio(16 / 10)
+                .borderRadius(HDS_INNER_RADIUS_VP)
+                .clip(true)
               }
 
               BlockNoteReaderView({
                 article: this.store.activeArticle,
                 isDark: this.isDark,
+                qaShowcaseEnabled: this.qaShowcaseEnabled,
                 resolveMediaUrl: this.resolveMediaUrl,
                 onOpenUrl: this.onOpenUrl,
                 onOpenCatalog: this.onOpenCatalog

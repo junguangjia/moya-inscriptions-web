@@ -3,6 +3,7 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
 import { ArtVennHaptics, clampReadableFontScale } from '@artvenn/design-system';
+import { QaScenarioId } from '@artvenn/feature-qa';
 import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
 import { HarmonyVibratorSink } from '../runtime/HarmonyHapticsSink';
 import { PreferencesKeyValueDriver } from '../runtime/PreferencesKeyValueDriver';
@@ -129,6 +130,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   private consumeIncomingWant(want: Want): void {
+    if (want.parameters !== undefined) {
+      const qaParam: Object | undefined = want.parameters['artvennQaScenario'] as Object | undefined;
+      if (typeof qaParam === 'string' && qaParam.length > 0 && this.getShellState().isQaAvailable()) {
+        this.getShellState().applyQaScenario(qaParam as QaScenarioId);
+      }
+    }
     if (want.uri !== undefined && want.uri.length > 0) {
       this.getShellState().handleDeepLink(want.uri);
     }

@@ -297,6 +297,21 @@ export struct TimelineCardDeck {
                     .borderRadius(10)
                     .objectFit(ImageFit.Cover)
                     .backgroundColor(this.palette.mat)
+                } else if (this.qaShowcaseEnabled && work.id.startsWith('qa-synthetic-')) {
+                  Column() {
+                    ArtVennArtworkPlate({
+                      itemId: work.id,
+                      mediaId: work.coverMediaId ?? '',
+                      title: work.title,
+                      subtitle: '',
+                      isDark: this.isDark,
+                      allowQaShowcase: this.qaShowcaseEnabled
+                    })
+                  }
+                  .width(56)
+                  .height(56)
+                  .borderRadius(10)
+                  .clip(true)
                 }
                 Column({ space: 4 }) {
                   Text(work.title.length > 0 ? work.title : '无题作品')

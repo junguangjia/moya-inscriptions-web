@@ -1,4 +1,5 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -25,6 +26,7 @@ import { NewsStore } from '../state/NewsStore';
 export struct CollectionDetailScreen {
   @Param @Require store: NewsStore;
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onBack: () => void = () => {};
   @Param onOpenArticle: (articleId: string) => void = () => {};
@@ -95,6 +97,21 @@ export struct CollectionDetailScreen {
                   .borderRadius(HDS_INNER_RADIUS_VP)
                   .objectFit(ImageFit.Cover)
                   .backgroundColor(this.palette.mat)
+              } else if (this.qaShowcaseEnabled && this.store.activeCollection.cover !== null) {
+                Column() {
+                  ArtVennArtworkPlate({
+                    itemId: this.store.activeCollection.id,
+                    mediaId: this.store.activeCollection.cover.id,
+                    title: this.store.activeCollection.title,
+                    subtitle: this.store.activeCollection.category ?? '',
+                    isDark: this.isDark,
+                    allowQaShowcase: this.qaShowcaseEnabled
+                  })
+                }
+                .width('100%')
+                .aspectRatio(16 / 9)
+                .borderRadius(HDS_INNER_RADIUS_VP)
+                .clip(true)
               }
 
               Row({ space: 8 }) {
@@ -194,6 +211,21 @@ export struct CollectionDetailScreen {
                       .borderRadius(10)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(this.palette.mat)
+                  } else if (this.qaShowcaseEnabled && member.record.representativeMedia !== undefined) {
+                    Column() {
+                      ArtVennArtworkPlate({
+                        itemId: member.record.id,
+                        mediaId: member.record.representativeMedia.id,
+                        title: member.record.title,
+                        subtitle: '',
+                        isDark: this.isDark,
+                        allowQaShowcase: this.qaShowcaseEnabled
+                      })
+                    }
+                    .width(56)
+                    .height(56)
+                    .borderRadius(10)
+                    .clip(true)
                   }
                   Column({ space: 4 }) {
                     Text('碑帖档案')

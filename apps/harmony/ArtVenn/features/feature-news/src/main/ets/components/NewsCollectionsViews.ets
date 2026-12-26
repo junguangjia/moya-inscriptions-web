@@ -1,4 +1,5 @@
 import {
+  ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -33,8 +34,10 @@ const NEWS_FILTER_OPTIONS: ReadonlyArray<HdsSegmentOption> = [
 export struct NewsArticlesListView {
   @Param @Require store: NewsStore;
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenArticle: (articleId: string) => void = () => {};
+  @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -47,6 +50,16 @@ export struct NewsArticlesListView {
     }
     if (item.cover !== null) {
       return this.resolveMediaUrl(item.cover.src);
+    }
+    return '';
+  }
+
+  private coverMediaIdOf(item: ArticleSummary): string {
+    if (item.managedCover !== undefined && item.managedCover !== null) {
+      return item.managedCover.id;
+    }
+    if (item.cover !== null) {
+      return item.cover.id;
     }
     return '';
   }
@@ -81,9 +94,15 @@ export struct NewsArticlesListView {
             headline: '近闻暂不可用',
             body: this.store.articlesError,
             primaryActionLabel: '重试',
+            secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
             isDark: this.isDark,
             onPrimaryAction: () => {
               this.store.loadArticles(true);
+            },
+            onSecondaryAction: () => {
+              if (this.onEnableQaShowcase !== undefined) {
+                this.onEnableQaShowcase();
+              }
             }
           })
         }
@@ -116,6 +135,21 @@ export struct NewsArticlesListView {
                     .objectFit(ImageFit.Cover)
                     .borderRadius(HDS_INNER_RADIUS_VP)
                     .backgroundColor(this.palette.mat)
+                } else if (this.qaShowcaseEnabled && (item.cover !== null || (item.managedCover !== undefined && item.managedCover !== null))) {
+                  Column() {
+                    ArtVennArtworkPlate({
+                      itemId: item.id,
+                      mediaId: this.coverMediaIdOf(item),
+                      title: item.title,
+                      subtitle: item.section ?? '',
+                      isDark: this.isDark,
+                      allowQaShowcase: this.qaShowcaseEnabled
+                    })
+                  }
+                  .width('100%')
+                  .aspectRatio(16 / 10)
+                  .borderRadius(HDS_INNER_RADIUS_VP)
+                  .clip(true)
                 }
 
                 Row({ space: 8 }) {
@@ -220,8 +254,10 @@ export struct NewsArticlesListView {
 export struct CollectionsListView {
   @Param @Require store: NewsStore;
   @Param isDark: boolean = false;
+  @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenCollection: (collectionId: string) => void = () => {};
+  @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -245,9 +281,15 @@ export struct CollectionsListView {
             headline: '专题暂不可用',
             body: this.store.collectionsError,
             primaryActionLabel: '重试',
+            secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
             isDark: this.isDark,
             onPrimaryAction: () => {
               this.store.loadCollections(true);
+            },
+            onSecondaryAction: () => {
+              if (this.onEnableQaShowcase !== undefined) {
+                this.onEnableQaShowcase();
+              }
             }
           })
         }
@@ -280,6 +322,21 @@ export struct CollectionsListView {
                     .objectFit(ImageFit.Cover)
                     .borderRadius(HDS_INNER_RADIUS_VP)
                     .backgroundColor(this.palette.mat)
+                } else if (this.qaShowcaseEnabled && col.cover !== null) {
+                  Column() {
+                    ArtVennArtworkPlate({
+                      itemId: col.id,
+                      mediaId: col.cover.id,
+                      title: col.title,
+                      subtitle: col.category ?? '',
+                      isDark: this.isDark,
+                      allowQaShowcase: this.qaShowcaseEnabled
+                    })
+                  }
+                  .width('100%')
+                  .aspectRatio(16 / 9)
+                  .borderRadius(HDS_INNER_RADIUS_VP)
+                  .clip(true)
                 }
 
                 Row({ space: 8 }) {

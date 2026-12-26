@@ -225,7 +225,7 @@ export class WorkPageStateStore {
   }
 
   private async refreshContentTimelineEntry(type: DiscoverTargetType, id: string): Promise<void> {
-    if (this.timelineEditorialClient === undefined || isQaSyntheticId(id)) {
+    if (this.timelineEditorialClient === undefined) {
       return;
     }
     const res = await this.timelineEditorialClient.readContentTimelineEntry(type, id);
@@ -387,7 +387,7 @@ export class WorkPageStateStore {
   }
 
   private async refreshSocialState(type: DiscoverTargetType, id: string): Promise<void> {
-    if (this.communityClient === undefined || isQaSyntheticId(id)) {
+    if (this.communityClient === undefined) {
       return;
     }
     const res = await this.communityClient.readOwnContentState(type, id);
@@ -417,6 +417,8 @@ export class WorkPageStateStore {
         this.detail = qaDetail;
         this.selectInitialMediaId(initialMediaId);
         this.loading = false;
+        this.refreshContentTimelineEntry('catalog', catalogId);
+        await this.refreshSocialState('catalog', catalogId);
         return;
       }
     }
@@ -565,7 +567,7 @@ export class WorkPageStateStore {
 
   /** Live backend favorite when signed in; on-device guest favorite when signed out. */
   async toggleFavorite(): Promise<boolean> {
-    if (!this.isSignedInProvider() || this.communityClient === undefined || isQaSyntheticId(this.catalogId)) {
+    if (!this.isSignedInProvider() || this.communityClient === undefined) {
       return this.toggleGuestFavorite();
     }
     const prevFav = this.favorited;
