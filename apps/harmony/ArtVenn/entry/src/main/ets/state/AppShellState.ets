@@ -403,7 +403,7 @@ export class AppShellState {
     if (this.isQaAvailable() && this.qaScenario === 'live_backend') {
       const savedQa = parsePersistedQaScenario(this.rawDriver.getString(DEBUG_QA_SCENARIO_PREF_KEY));
       if (savedQa !== undefined && savedQa !== 'live_backend') {
-        this.applyQaScenario(savedQa);
+        this.applyQaScenario(savedQa, true);
         PerfTraceMeter.end(PerfTraceMeter.HP5_POST_FIRST_FRAME, traceId);
         return;
       }
@@ -415,7 +415,7 @@ export class AppShellState {
             this.discoverStore.loadState === 'error' &&
             this.discoverStore.items.length === 0
           ) {
-            this.applyQaScenario('visual');
+            this.applyQaScenario('visual', true);
           }
         });
         this.discoverStore.ensureInterestOptionsLoaded();
@@ -1064,7 +1064,7 @@ export class AppShellState {
     }
   }
 
-  applyQaScenario(scenario: QaScenarioId): void {
+  applyQaScenario(scenario: QaScenarioId, silent: boolean = false): void {
     if (!this.isQaAvailable()) {
       return;
     }
@@ -1114,10 +1114,12 @@ export class AppShellState {
       this.composerStore.loadDrafts(1);
     }
 
-    if (scenario === 'visual') {
-      this.statusBanner = '已开启全量模拟内容（含双演示账号、碑帖、时间轴、近闻、话题、消息与创作草稿）';
-    } else if (scenario === 'live_backend') {
-      this.statusBanner = '已切回实时开发后端（127.0.0.1:3001），模拟账号已清理';
+    if (!silent) {
+      if (scenario === 'visual') {
+        this.statusBanner = '已开启全量模拟内容';
+      } else if (scenario === 'live_backend') {
+        this.statusBanner = '已切回实时开发后端（127.0.0.1:3001），模拟账号已清理';
+      }
     }
   }
 

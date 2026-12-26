@@ -41,6 +41,13 @@ import { ProfileShelfTab, ProfileStore } from '../state/ProfileStore';
  *   the instant the shelf scroll reaches `yOffset <= 0.5`, dragging the entire `ShelvesPage` 1:1 with the
  *   finger over the 30%-parallax cover photo and snapping with a zero-bounce spring.
  */
+interface ProfileGridSlot {
+  readonly kind: 'draft' | 'work' | 'discover';
+  readonly key: string;
+  readonly work?: PublishedWorkItem;
+  readonly item?: DiscoverItem;
+}
+
 @ComponentV2
 export struct ProfileScreen {
   @Param @Require store: ProfileStore;
@@ -67,6 +74,7 @@ export struct ProfileScreen {
   @Local private modalSheetPresented: boolean = false;
   @Local private aboutSheetOpen: boolean = false;
   @Local private stageProgress: number = 1.0;
+  @Local private measuredWidthVp: number = 0;
   @Local private containerHeightVp: number = 820;
   @Local private isDraggingStage: boolean = false;
   private dragStartProgress: number = 0;
@@ -104,8 +112,61 @@ export struct ProfileScreen {
   }
 
   @Computed
-  get gridColumnsTemplate(): string {
-    return this.viewportWidthVp >= 720 ? '1fr 1fr 1fr 1fr' : '1fr 1fr';
+  get effectiveWidthVp(): number {
+    return this.measuredWidthVp > 180 ? this.measuredWidthVp : this.viewportWidthVp;
+  }
+
+  @Computed
+  get shelfColumnCount(): number {
+    return this.effectiveWidthVp >= 720 ? 4 : 2;
+  }
+
+  @Computed
+  get shelfColumnIndices(): number[] {
+    return this.shelfColumnCount === 4 ? [0, 1, 2, 3] : [0, 1];
+  }
+
+  @Computed
+  get tileMediaHeightVp(): number {
+    const cols = this.shelfColumnCount;
+    const availW = Math.max(220, this.effectiveWidthVp - HARMONY_SPACING.sideMarginVp * 2 - 12 * (cols - 1));
+    const colW = Math.max(110, availW / cols);
+    return Math.round((colW * 4) / 3);
+  }
+
+  private shelfSlotsForColumn(profile: AuthorProfile, colIdx: number): ProfileGridSlot[] {
+    const cols = this.shelfColumnCount;
+    const all: ProfileGridSlot[] = [];
+    if (this.store.activeShelf === 'works') {
+      if (profile.isOwner && this.draftCount > 0) {
+        all.push({ kind: 'draft', key: 'draft_box_slot' });
+      }
+      for (let i = 0; i < this.store.works.length; i++) {
+        const w = this.store.works[i];
+        all.push({
+          kind: 'work',
+          key: `pw_tile_${w.id}_${w.visibility}`,
+          work: w
+        });
+      }
+    } else {
+      const src = this.store.activeShelf === 'favorites' ? this.store.favorites : this.store.likes;
+      for (let i = 0; i < src.length; i++) {
+        const it = src[i];
+        all.push({
+          kind: 'discover',
+          key: `ps_tile_${this.store.activeShelf}_${it.target.id}_${i}`,
+          item: it
+        });
+      }
+    }
+    const bucket: ProfileGridSlot[] = [];
+    for (let i = 0; i < all.length; i++) {
+      if (i % cols === colIdx) {
+        bucket.push(all[i]);
+      }
+    }
+    return bucket;
   }
 
   private snapToStage(target: number): void {
@@ -565,7 +626,7 @@ export struct ProfileScreen {
         if (work.coverSrc !== undefined && this.resolveMediaUrl(work.coverSrc).length > 0) {
           Image(this.resolveMediaUrl(work.coverSrc))
             .width('100%')
-            .aspectRatio(0.75)
+            .height('100%')
             .objectFit(ImageFit.Cover)
             .backgroundColor(this.palette.slot)
         } else {
@@ -578,7 +639,7 @@ export struct ProfileScreen {
             allowQaShowcase: this.qaShowcaseEnabled
           })
             .width('100%')
-            .aspectRatio(0.75)
+            .height('100%')
         }
 
         if (work.visibility === 'self') {
@@ -597,6 +658,7 @@ export struct ProfileScreen {
         }
       }
       .width('100%')
+      .height(this.tileMediaHeightVp)
       .clip(true)
 
       Column({ space: 4 }) {
@@ -637,7 +699,7 @@ export struct ProfileScreen {
         if (item.media !== undefined && this.resolveMediaUrl(item.media.src).length > 0) {
           Image(this.resolveMediaUrl(item.media.src))
             .width('100%')
-            .aspectRatio(0.75)
+            .height('100%')
             .objectFit(ImageFit.Cover)
             .backgroundColor(this.palette.slot)
         } else {
@@ -650,7 +712,7 @@ export struct ProfileScreen {
             allowQaShowcase: this.qaShowcaseEnabled
           })
             .width('100%')
-            .aspectRatio(0.75)
+            .height('100%')
         }
 
         if (item.target.type === 'catalog' && formatProvinceStageBadge(item.province).length > 0) {
@@ -665,6 +727,7 @@ export struct ProfileScreen {
         }
       }
       .width('100%')
+      .height(this.tileMediaHeightVp)
       .clip(true)
 
       Column({ space: 4 }) {
@@ -722,7 +785,7 @@ export struct ProfileScreen {
           .fontColor(this.palette.inkThird)
       }
       .width('100%')
-      .aspectRatio(0.75)
+      .height(this.tileMediaHeightVp)
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
       .backgroundColor(this.palette.grouped)
@@ -1082,41 +1145,52 @@ export struct ProfileScreen {
             })
         )
       } else {
-        // 2-Column `3:4` Full-Bleed Artwork Grid with 1:1 Two-Stage Pull-Down Handoff at Top!
-        WaterFlow({ scroller: this.shelfScroller }) {
-          if (this.store.activeShelf === 'works') {
-            if (profile.isOwner && this.draftCount > 0) {
-              FlowItem() {
-                this.DraftBoxTileCard()
-              }
+        // Deterministic 2-Column / 4-Column `3:4` Full-Bleed Artwork Grid inside `Scroll`
+        // (zero WaterFlow FlowItem width overlap + 1:1 Two-Stage Pull-Down Handoff at Top!)
+        Scroll(this.shelfScroller) {
+          Column({ space: 0 }) {
+            Row({ space: 12 }) {
+              ForEach(
+                this.shelfColumnIndices,
+                (colIdx: number) => {
+                  Column({ space: 12 }) {
+                    ForEach(
+                      this.shelfSlotsForColumn(profile, colIdx),
+                      (slot: ProfileGridSlot) => {
+                        if (slot.kind === 'draft') {
+                          this.DraftBoxTileCard()
+                        } else if (slot.kind === 'work' && slot.work !== undefined) {
+                          this.PublishedWorkTileCard(slot.work)
+                        } else if (slot.item !== undefined) {
+                          this.DiscoverItemTileCard(slot.item)
+                        }
+                      },
+                      (slot: ProfileGridSlot) => slot.key
+                    )
+                  }
+                  .layoutWeight(1)
+                  .clip(true)
+                },
+                (colIdx: number) => `shelf_col_${this.shelfColumnCount}_${colIdx}`
+              )
             }
-            ForEach(this.store.works, (work: PublishedWorkItem) => {
-              FlowItem() {
-                this.PublishedWorkTileCard(work)
-              }
-            }, (work: PublishedWorkItem) => `pw_tile_${work.id}_${work.visibility}`)
-          } else {
-            ForEach(
-              this.store.activeShelf === 'favorites' ? this.store.favorites : this.store.likes,
-              (item: DiscoverItem, idx: number) => {
-                FlowItem() {
-                  this.DiscoverItemTileCard(item)
-                }
-              },
-              (item: DiscoverItem, idx: number) => `ps_tile_${this.store.activeShelf}_${item.target.id}_${idx}`
-            )
+            .width('100%')
+            .padding({
+              left: HARMONY_SPACING.sideMarginVp,
+              right: HARMONY_SPACING.sideMarginVp,
+              top: 12
+            })
+            .alignItems(VerticalAlign.Top)
+
+            Row()
+              .width('100%')
+              .height(HDS_FLOATING_TAB_CLEARANCE_VP + 16)
           }
+          .width('100%')
         }
-        .columnsTemplate(this.gridColumnsTemplate)
-        .columnsGap(12)
-        .rowsGap(12)
-        .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
-          top: 12,
-          bottom: HDS_FLOATING_TAB_CLEARANCE_VP + 16
-        })
+        .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
+        .align(Alignment.Top)
         .width('100%')
         .layoutWeight(1)
         .onScrollFrameBegin((offset: number, _state: ScrollState) => {
@@ -1440,6 +1514,11 @@ export struct ProfileScreen {
           .width('100%')
           .height('100%')
           .translate({ y: -this.stageProgress * this.containerHeightVp * 0.30 })
+          .hitTestBehavior(
+            this.stageProgress >= 0.999 && !this.isDraggingStage
+              ? HitTestMode.None
+              : HitTestMode.Default
+          )
           .animation(
             this.isDraggingStage
               ? { duration: 0 }
@@ -1451,7 +1530,16 @@ export struct ProfileScreen {
           }
           .width('100%')
           .height('100%')
-          .translate({ y: (1 - this.stageProgress) * this.containerHeightVp })
+          .translate({
+            y: this.stageProgress <= 0.001 && !this.isDraggingStage
+              ? this.containerHeightVp + 48
+              : (1 - this.stageProgress) * this.containerHeightVp
+          })
+          .visibility(
+            this.stageProgress <= 0.001 && !this.isDraggingStage
+              ? Visibility.Hidden
+              : Visibility.Visible
+          )
           .shadow(this.stageProgress > 0.01 && !this.isDark ? ShadowStyle.OUTER_DEFAULT_MD : undefined)
           .animation(
             this.isDraggingStage
@@ -1463,7 +1551,11 @@ export struct ProfileScreen {
         .height('100%')
         .clip(true)
         .onAreaChange((_oldArea: Area, newArea: Area) => {
+          const w = Number(newArea.width);
           const h = Number(newArea.height);
+          if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+            this.measuredWidthVp = w;
+          }
           if (Number.isFinite(h) && h > 240) {
             this.containerHeightVp = h;
           }

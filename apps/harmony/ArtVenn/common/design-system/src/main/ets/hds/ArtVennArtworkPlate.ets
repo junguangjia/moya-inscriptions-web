@@ -280,6 +280,40 @@ function resolveScrollSpec(itemId: string, mediaId: string, slideIndex: number):
           ]
     };
   }
+  if (key.includes('shimen-copy') || key.includes('pub-1')) {
+    return {
+      topSeal: '褒斜',
+      bottomSeal: '墨卿臨古',
+      columns: slideIndex === 2
+        ? [
+            '褒谷危崖聳',
+            '摩石紀漢功',
+            '圓筆含篆意',
+            '開張氣自雄',
+            '墨卿燈下識'
+          ]
+        : [
+            '臨池學漢隸',
+            '石門最奇逸',
+            '長槍大戟姿',
+            '瘦勁見骨力',
+            '冬夜試兼毫'
+          ]
+    };
+  }
+  if (key.includes('lanting-night') || key.includes('pub-2')) {
+    return {
+      topSeal: '右軍',
+      bottomSeal: '春夜讀帖',
+      columns: [
+        '永和觴詠處',
+        '群賢集竹林',
+        '神龍傳妙墨',
+        '牽絲映初心',
+        '春夜展卷讀'
+      ]
+    };
+  }
   if (
     key.includes('work-') ||
     key.includes('pub-') ||

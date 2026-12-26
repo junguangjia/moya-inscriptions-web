@@ -146,18 +146,22 @@ export struct NewsArticlesListView {
           .borderRadius(14)
           .backgroundColor(this.palette.mat)
       } else if (this.qaShowcaseEnabled) {
-        ArtVennArtworkPlate({
-          itemId: item.id,
-          mediaId: this.coverMediaIdOf(item),
-          title: item.title,
-          subtitle: item.section ?? '',
-          isDark: this.isDark,
-          allowQaShowcase: this.qaShowcaseEnabled
-        })
-          .width('100%')
-          .aspectRatio(1.5)
-          .borderRadius(14)
-          .clip(true)
+        Stack() {
+          ArtVennArtworkPlate({
+            itemId: item.id,
+            mediaId: this.coverMediaIdOf(item),
+            title: item.title,
+            subtitle: item.section ?? '',
+            isDark: this.isDark,
+            allowQaShowcase: this.qaShowcaseEnabled
+          })
+            .width('100%')
+            .height('100%')
+        }
+        .width('100%')
+        .aspectRatio(1.5)
+        .borderRadius(14)
+        .clip(true)
       }
 
       Row({ space: 8 }) {
@@ -227,18 +231,22 @@ export struct NewsArticlesListView {
         Row({ space: 12 }) {
           ForEach(CURATED_EXHIBITIONS.slice(), (exh: ExhibitionHighlight) => {
             Column({ space: 8 }) {
-              ArtVennArtworkPlate({
-                itemId: exh.id,
-                mediaId: exh.id,
-                title: exh.title,
-                subtitle: exh.venue,
-                isDark: this.isDark,
-                allowQaShowcase: this.qaShowcaseEnabled
-              })
-                .width('100%')
-                .aspectRatio(1.6)
-                .borderRadius(12)
-                .clip(true)
+              Stack() {
+                ArtVennArtworkPlate({
+                  itemId: exh.id,
+                  mediaId: exh.id,
+                  title: exh.title,
+                  subtitle: exh.venue,
+                  isDark: this.isDark,
+                  allowQaShowcase: this.qaShowcaseEnabled
+                })
+                  .width('100%')
+                  .height('100%')
+              }
+              .width('100%')
+              .height(162)
+              .borderRadius(12)
+              .clip(true)
 
               Text(exh.stageEyebrow)
                 .fontSize(11)
@@ -542,11 +550,14 @@ export struct NewsArticlesListView {
               .padding({ top: 6, bottom: 12 })
             }
           }
+
+          ListItem() {
+            Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+          }
         }
         .padding({
           left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
-          bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+          right: HARMONY_SPACING.sideMarginVp
         })
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
@@ -772,11 +783,14 @@ export struct CollectionsListView {
               .padding({ top: 6, bottom: 12 })
             }
           }
+
+          ListItem() {
+            Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+          }
         }
         .padding({
           left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
-          bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+          right: HARMONY_SPACING.sideMarginVp
         })
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)

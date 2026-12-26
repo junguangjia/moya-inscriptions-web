@@ -142,18 +142,22 @@ export struct ArticleReaderScreen {
               .objectFit(ImageFit.Cover)
               .backgroundColor(this.palette.mat)
           } else if (this.qaShowcaseEnabled && this.coverMediaIdOf(article).length > 0) {
-            ArtVennArtworkPlate({
-              itemId: article.id,
-              mediaId: this.coverMediaIdOf(article),
-              title: article.title,
-              subtitle: article.section ?? '',
-              isDark: this.isDark,
-              allowQaShowcase: this.qaShowcaseEnabled
-            })
-              .width('100%')
-              .aspectRatio(1.5)
-              .borderRadius(HDS_INNER_RADIUS_VP)
-              .clip(true)
+            Stack() {
+              ArtVennArtworkPlate({
+                itemId: article.id,
+                mediaId: this.coverMediaIdOf(article),
+                title: article.title,
+                subtitle: article.section ?? '',
+                isDark: this.isDark,
+                allowQaShowcase: this.qaShowcaseEnabled
+              })
+                .width('100%')
+                .height('100%')
+            }
+            .width('100%')
+            .aspectRatio(1.5)
+            .borderRadius(HDS_INNER_RADIUS_VP)
+            .clip(true)
           }
         }
 

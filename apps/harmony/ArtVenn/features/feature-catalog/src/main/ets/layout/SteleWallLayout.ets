@@ -99,6 +99,24 @@ function solveCandidatePrefix(
     heights.push(cellH);
   }
 
+  // Ensure multi-item rows never overflow narrow high-DPI containers (e.g. 345.6vp phones)
+  // while strictly preserving each artwork's natural aspect ratio.
+  if (k > 1) {
+    let totalW = 0;
+    for (let i = 0; i < widths.length; i++) {
+      totalW += widths[i];
+    }
+    const maxAvail = Math.floor(availW);
+    if (totalW > maxAvail && totalW > 0) {
+      const scale = maxAvail / totalW;
+      for (let i = 0; i < widths.length; i++) {
+        const scaledW = Math.max(52, Math.floor(widths[i] * scale));
+        widths[i] = scaledW;
+        heights[i] = Math.max(36, Math.round(scaledW / ratios[i]));
+      }
+    }
+  }
+
   // Exact WallPlan cost function:
   // |h - wanted| + (any w < 100 ? 500 : 0) + (h > tallest ? 300 : 0) + 0.5 * candidateIndex
   const cost =

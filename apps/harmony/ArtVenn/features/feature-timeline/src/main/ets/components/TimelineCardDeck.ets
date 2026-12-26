@@ -430,6 +430,7 @@ export struct TimelineCardDeck {
       .index(this.activeVisualIndex)
       .loop(false)
       .indicator(false)
+      .itemSpace(14)
       .prevMargin(22)
       .nextMargin(22)
       .effectMode(EdgeEffect.Spring)

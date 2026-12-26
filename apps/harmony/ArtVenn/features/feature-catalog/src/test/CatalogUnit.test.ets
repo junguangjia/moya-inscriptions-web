@@ -53,6 +53,19 @@ export default function catalogUnitTest() {
           expect(Math.abs(renderedRatio - cell.naturalAspectRatio) < 0.08).assertTrue();
         }
       }
+
+      // Narrow 345.6vp high-DPI phone container (`345.6 - 32 = 313vp` content width) must never overflow row width.
+      const narrowRows = computeSteleWallRows(items, 313, 12);
+      for (let r = 0; r < narrowRows.length; r++) {
+        let rowTotalW = 12 * Math.max(0, narrowRows[r].cells.length - 1);
+        for (let c = 0; c < narrowRows[r].cells.length; c++) {
+          const cell = narrowRows[r].cells[c];
+          rowTotalW += cell.widthVp;
+          const renderedRatio = cell.widthVp / cell.heightVp;
+          expect(Math.abs(renderedRatio - cell.naturalAspectRatio) < 0.08).assertTrue();
+        }
+        expect(rowTotalW <= 313).assertTrue();
+      }
     });
 
     it('caps_word_cell_filters_at_25_and_keeps_honest_calligraphy_sub_categories', 0, async () => {

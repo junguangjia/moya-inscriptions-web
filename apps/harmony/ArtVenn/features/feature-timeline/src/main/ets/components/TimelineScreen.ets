@@ -649,7 +649,7 @@ export struct TimelineScreen {
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
-            top: HDS_HEADER_CLEARANCE_VP,
+            top: 64,
             bottom: 4
           })
 
@@ -718,15 +718,23 @@ export struct TimelineScreen {
                 .justifyContent(FlexAlign.Center)
               } else {
                 List({ scroller: this.listScroller }) {
-                  ForEach(this.store.rows.slice(), (row: TimelineRow) => {
+                  ForEach(this.store.rows.slice(), (row: TimelineRow, rowIdx: number) => {
                     ListItem() {
-                      this.TimelineRowBuilder(row)
+                      if (rowIdx === 0 && row.kind === 'head') {
+                        // First era heading is already displayed by the pinned HeldPaper DynastyHeader directly above
+                        Row().width('100%').height(46)
+                      } else {
+                        this.TimelineRowBuilder(row)
+                      }
                     }
-                  }, (row: TimelineRow) => `${row.key}_${row.groupExpanded ? '1' : '0'}`)
+                  }, (row: TimelineRow, rowIdx: number) => `${rowIdx}_${row.key}_${row.groupExpanded ? '1' : '0'}`)
+
+                  ListItem() {
+                    Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+                  }
                 }
                 .width('100%')
                 .height('100%')
-                .padding({ top: 48, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
                 .edgeEffect(EdgeEffect.Spring)
                 .scrollBar(BarState.Off)
                 .onScrollIndex((firstIndex: number) => {
@@ -822,8 +830,8 @@ export struct TimelineScreen {
         .backgroundColor(this.palette.paper)
       }
       .mode(NavigationMode.Stack)
-      .titleMode(HdsNavigationTitleMode.FREE)
-      .bindToScrollable([this.listScroller])
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .hideBackButton(true)
       .titleBar({
         style: buildHdsTitleBarStyle(this.palette, this.isDark, this.highContrast),
         content: {

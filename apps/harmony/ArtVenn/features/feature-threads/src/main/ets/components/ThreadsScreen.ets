@@ -837,11 +837,14 @@ export struct ThreadsScreen {
                 })
               }
             }, (thread: ThreadSummary) => `${thread.id}_${thread.unread === true ? 'u' : 'r'}`)
+
+            ListItem() {
+              Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+            }
           }
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp,
-            bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+            right: HARMONY_SPACING.sideMarginVp
           })
           .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)

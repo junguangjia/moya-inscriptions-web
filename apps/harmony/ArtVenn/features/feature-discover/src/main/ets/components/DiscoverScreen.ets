@@ -346,6 +346,7 @@ struct DiscoverCalligraphyPostRow {
         }
         .layoutWeight(1)
         .height(heightVp)
+        .clip(true)
         .justifyContent(FlexAlign.End)
         .alignItems(VerticalAlign.Center)
         .padding({ left: 10, right: 12 })
@@ -830,6 +831,11 @@ struct DiscoverCalligraphyPostRow {
  * - Normal mode (2-col `AlbumFeed`): `16vp`-radius `WorkTile` waterfall masonry with
  *   `2/3 ... 4/3` edge-to-edge `CardFraming`, `ProvinceBadge`, and `16fp` Song captions.
  */
+interface IndexedDiscoverTile {
+  readonly item: DiscoverItem;
+  readonly index: number;
+}
+
 @ComponentV2
 export struct DiscoverScreen {
   @Param @Require store: DiscoverFeedStore;
@@ -860,6 +866,7 @@ export struct DiscoverScreen {
   @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
   @Local private interestSheetOpen: boolean = false;
+  @Local private measuredWidthVp: number = 0;
 
   private readonly tabNavStack: NavPathStack = new NavPathStack();
   private readonly listScroller: Scroller = new Scroller();
@@ -869,6 +876,50 @@ export struct DiscoverScreen {
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get effectiveViewportWidthVp(): number {
+    if (this.measuredWidthVp > 180) {
+      return this.measuredWidthVp;
+    }
+    return this.stageWidthVp + HARMONY_SPACING.sideMarginVp * 2;
+  }
+
+  @Computed
+  get normalColumnWidthVp(): number {
+    const innerW = Math.max(240, this.effectiveViewportWidthVp - HARMONY_SPACING.sideMarginVp * 2 - 12);
+    return Math.max(120, Math.floor(innerW / 2));
+  }
+
+  @Computed
+  get normalLeftColumnTiles(): IndexedDiscoverTile[] {
+    return this.splitNormalMasonryColumns(0);
+  }
+
+  @Computed
+  get normalRightColumnTiles(): IndexedDiscoverTile[] {
+    return this.splitNormalMasonryColumns(1);
+  }
+
+  private splitNormalMasonryColumns(targetCol: number): IndexedDiscoverTile[] {
+    const colW = this.normalColumnWidthVp;
+    let leftH = 0;
+    let rightH = 0;
+    const left: IndexedDiscoverTile[] = [];
+    const right: IndexedDiscoverTile[] = [];
+    for (let i = 0; i < this.store.items.length; i++) {
+      const it = this.store.items[i];
+      const estH = this.clampCardFramingHeight(colW, it.media) + 62;
+      if (leftH <= rightH) {
+        left.push({ item: it, index: i });
+        leftH += estH + 12;
+      } else {
+        right.push({ item: it, index: i });
+        rightH += estH + 12;
+      }
+    }
+    return targetCol === 0 ? left : right;
   }
 
   private resolveImageSrc(media: CatalogMediaItem | undefined, targetWidthPx: number): string {
@@ -1144,99 +1195,129 @@ export struct DiscoverScreen {
   }
 
   @Builder
-  NormalModeGrid() {
-    // 2-Column `AlbumFeed`: `Corner.tile = 16vp`, `Color.raised`, full-bleed `2/3 ... 4/3` `CardPicture` + `16fp` Song caption
-    WaterFlow({ scroller: this.normalScroller, footer: this.FeedFooter(HDS_FLOATING_TAB_CLEARANCE_VP) }) {
-      ForEach(this.store.items, (item: DiscoverItem) => {
-        FlowItem() {
-          Column({ space: 0 }) {
-            Stack({ alignContent: Alignment.TopEnd }) {
-              if (item.media !== undefined && this.resolveImageSrc(item.media, 540).length > 0) {
-                Image(this.resolveImageSrc(item.media, 540))
-                  .width('100%')
-                  .height(this.clampCardFramingHeight(Math.max(150, (this.stageWidthVp - 44) / 2), item.media))
-                  .objectFit(ImageFit.Cover)
-                  .backgroundColor(item.media.placeholderColor ?? this.palette.slot)
-              } else {
-                ArtVennArtworkPlate({
-                  itemId: item.target.id,
-                  mediaId: item.media?.id ?? '',
-                  title: item.title,
-                  subtitle: item.periodLabel ?? '',
-                  isDark: this.isDark,
-                  allowQaShowcase: this.qaShowcaseEnabled
-                })
-                  .width('100%')
-                  .height(this.clampCardFramingHeight(Math.max(150, (this.stageWidthVp - 44) / 2), item.media))
-              }
-
-              if (item.target.type === 'catalog' && formatProvinceStageBadge(item.province).length > 0) {
-                Text(formatProvinceStageBadge(item.province))
-                  .fontSize(10.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#F4F0E6')
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(10)
-                  .backgroundColor('#A81A1917')
-                  .margin({ top: 8, right: 8 })
-              }
-            }
+  NormalWorkTileCard(entry: IndexedDiscoverTile) {
+    Column({ space: 0 }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        if (entry.item.media !== undefined && this.resolveImageSrc(entry.item.media, 540).length > 0) {
+          Image(this.resolveImageSrc(entry.item.media, 540))
             .width('100%')
-            .clip(true)
-
-            Column({ space: 4 }) {
-              Text(item.title)
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(16)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-
-              Text(
-                item.target.type === 'work'
-                  ? (item.contributors.length > 0 ? item.contributors[0].name : '书友')
-                  : ([item.periodLabel ?? '', item.scriptStyle ?? ''].filter((s: string) => s.length > 0).join(' · '))
-              )
-                .fontSize(11.5)
-                .fontColor(this.palette.inkSecond)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-            }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 9, bottom: 12 })
-          }
-          .width('100%')
-          .borderRadius(16)
-          .clip(true)
-          .backgroundColor(this.palette.raised)
-          .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.onOpenItem(item, false, false);
+            .height('100%')
+            .objectFit(ImageFit.Cover)
+            .backgroundColor(entry.item.media.placeholderColor ?? this.palette.slot)
+        } else {
+          ArtVennArtworkPlate({
+            itemId: entry.item.target.id,
+            mediaId: entry.item.media?.id ?? '',
+            title: entry.item.title,
+            subtitle: entry.item.periodLabel ?? '',
+            isDark: this.isDark,
+            allowQaShowcase: this.qaShowcaseEnabled
           })
-          .bindContextMenu(this.CardQuickMenu(item), ResponseType.LongPress)
+            .width('100%')
+            .height('100%')
         }
-      }, (item: DiscoverItem, idx: number) => `nm_${item.target.type}:${item.target.id}_${idx}`)
+
+        if (entry.item.target.type === 'catalog' && formatProvinceStageBadge(entry.item.province).length > 0) {
+          Text(formatProvinceStageBadge(entry.item.province))
+            .fontSize(10.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#F4F0E6')
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(10)
+            .backgroundColor('#A81A1917')
+            .margin({ top: 8, right: 8 })
+        }
+      }
+      .width('100%')
+      .height(this.clampCardFramingHeight(this.normalColumnWidthVp, entry.item.media))
+      .clip(true)
+
+      Column({ space: 4 }) {
+        Text(entry.item.title)
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(16)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        Text(
+          entry.item.target.type === 'work'
+            ? (entry.item.contributors.length > 0 ? entry.item.contributors[0].name : '书友')
+            : ([entry.item.periodLabel ?? '', entry.item.scriptStyle ?? ''].filter((s: string) => s.length > 0).join(' · '))
+        )
+          .fontSize(11.5)
+          .fontColor(this.palette.inkSecond)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 9, bottom: 12 })
     }
-    .columnsTemplate('1fr 1fr')
-    .columnsGap(12)
-    .rowsGap(12)
-    .edgeEffect(EdgeEffect.Spring)
-    .padding({
-      left: HARMONY_SPACING.sideMarginVp,
-      right: HARMONY_SPACING.sideMarginVp,
-      top: HDS_HEADER_CLEARANCE_VP
+    .width('100%')
+    .borderRadius(16)
+    .clip(true)
+    .backgroundColor(this.palette.raised)
+    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      this.onOpenItem(entry.item, false, false);
     })
+    .bindContextMenu(this.CardQuickMenu(entry.item), ResponseType.LongPress)
+  }
+
+  @Builder
+  NormalModeGrid() {
+    // Deterministic 2-Column `AlbumFeed` inside full-bleed `Scroll` (zero WaterFlow FlowItem width overlap,
+    // zero mid-air top/bottom padding clip, and persistent `DiscoverModeHeaderStrip` switcher at top!)
+    Scroll(this.normalScroller) {
+      Column({ space: 8 }) {
+        this.DiscoverModeHeaderStrip()
+
+        Row({ space: 12 }) {
+          Column({ space: 12 }) {
+            ForEach(
+              this.normalLeftColumnTiles,
+              (entry: IndexedDiscoverTile) => {
+                this.NormalWorkTileCard(entry)
+              },
+              (entry: IndexedDiscoverTile) => `nml_${entry.item.target.type}:${entry.item.target.id}_${entry.index}`
+            )
+          }
+          .layoutWeight(1)
+          .clip(true)
+
+          Column({ space: 12 }) {
+            ForEach(
+              this.normalRightColumnTiles,
+              (entry: IndexedDiscoverTile) => {
+                this.NormalWorkTileCard(entry)
+              },
+              (entry: IndexedDiscoverTile) => `nmr_${entry.item.target.type}:${entry.item.target.id}_${entry.index}`
+            )
+          }
+          .layoutWeight(1)
+          .clip(true)
+        }
+        .width('100%')
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp
+        })
+        .alignItems(VerticalAlign.Top)
+
+        this.FeedFooter(HDS_FLOATING_TAB_CLEARANCE_VP)
+      }
+      .width('100%')
+      .padding({ top: HDS_HEADER_CLEARANCE_VP - 14 })
+    }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
+    .align(Alignment.Top)
     .width('100%')
     .height('100%')
-    .onScrollIndex((first: number) => {
-      for (let i = 0; i < first; i++) {
-        this.store.markCardPassed(i);
-      }
-    })
     .onReachEnd(() => {
       this.store.loadNextPage();
     })
@@ -1306,10 +1387,15 @@ export struct DiscoverScreen {
           if (this.feedLayout === 'normal') {
             this.NormalModeGrid()
           } else {
-            // 书法模式: `计白当黑` `36vp` pure whitespace between posts on `Color.paper`, max width 700vp
+            // 书法模式: `计白当黑` `36vp` pure whitespace between posts on `Color.paper`, max width 700vp.
+            // Zero top padding on `List` itself so scrolling posts glide smoothly behind translucent HdsTitleBar!
             List({ space: HARMONY_SPACING.postGapVp, scroller: this.listScroller }) {
               ListItem() {
-                this.DiscoverModeHeaderStrip()
+                Column() {
+                  this.DiscoverModeHeaderStrip()
+                }
+                .width('100%')
+                .padding({ top: HDS_HEADER_CLEARANCE_VP - 14 })
               }
 
               ForEach(this.store.items, (item: DiscoverItem, idx: number) => {
@@ -1325,7 +1411,7 @@ export struct DiscoverScreen {
                       qaShowcaseEnabled: this.qaShowcaseEnabled,
                       isSignedIn: this.isSignedIn,
                       currentAccountId: this.currentAccountId,
-                      stageWidthVp: Math.min(this.stageWidthVp, 700),
+                      stageWidthVp: Math.min(this.effectiveViewportWidthVp, 700),
                       onOpenItem: (it: DiscoverItem, openCol: boolean, startInsc?: boolean) => {
                         this.onOpenItem(it, openCol, startInsc);
                       },
@@ -1354,7 +1440,6 @@ export struct DiscoverScreen {
                 this.FeedFooter(HDS_FLOATING_TAB_CLEARANCE_VP)
               }
             }
-            .padding({ top: HDS_HEADER_CLEARANCE_VP - 6 })
             .width('100%')
             .height('100%')
             .edgeEffect(EdgeEffect.Spring)
@@ -1390,8 +1475,7 @@ export struct DiscoverScreen {
       style: buildHdsTitleBarStyle(this.palette, this.isDark, this.highContrast),
       content: {
         title: {
-          mainTitle: '发现',
-          subTitle: this.store.qaScenario !== 'live_backend' ? 'QA 全量模拟' : undefined
+          mainTitle: '发现'
         },
         menu: {
           value: [
@@ -1442,5 +1526,11 @@ export struct DiscoverScreen {
     })
     .width('100%')
     .height('100%')
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
   }
 }

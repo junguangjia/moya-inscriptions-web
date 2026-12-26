@@ -71,6 +71,7 @@ export struct CatalogScreen {
   @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
   @Local private recentQueries: string[] = ['石门颂', '兰亭序', '颜真卿', '瘗鹤铭'];
+  @Local private measuredWidthVp: number = 0;
 
   private readonly tabNavStack: NavPathStack = new NavPathStack();
   private readonly steleScroller: Scroller = new Scroller();
@@ -83,9 +84,48 @@ export struct CatalogScreen {
   }
 
   @Computed
+  get effectiveWidthVp(): number {
+    return this.measuredWidthVp > 180 ? this.measuredWidthVp : this.viewportWidthVp;
+  }
+
+  @Computed
+  get twoColumnTileWidthVp(): number {
+    const avail = Math.max(240, this.effectiveWidthVp - HARMONY_SPACING.sideMarginVp * 2 - 12);
+    return Math.max(116, Math.floor(avail / 2));
+  }
+
+  @Computed
   get steleRows(): SteleWallRow[] {
-    const contentWidth = Math.max(240, this.viewportWidthVp - HARMONY_SPACING.sideMarginVp * 2);
+    const contentWidth = Math.max(220, Math.floor(this.effectiveWidthVp - HARMONY_SPACING.sideMarginVp * 2));
     return computeSteleWallRows(this.store.items, contentWidth, 12, 240);
+  }
+
+  private twoColumnMediaHeightVp(item: CatalogSummaryItem): number {
+    const colW = this.twoColumnTileWidthVp;
+    if (item.representativeMedia !== undefined && item.representativeMedia.width > 0 && item.representativeMedia.height > 0) {
+      const h = colW * (item.representativeMedia.height / item.representativeMedia.width);
+      return Math.round(Math.max(116, Math.min(272, h)));
+    }
+    return Math.round(colW * 1.22);
+  }
+
+  private splitTwoColumnItems(targetCol: number): CatalogSummaryItem[] {
+    let leftH = 0;
+    let rightH = 0;
+    const left: CatalogSummaryItem[] = [];
+    const right: CatalogSummaryItem[] = [];
+    for (let i = 0; i < this.store.items.length; i++) {
+      const it = this.store.items[i];
+      const estH = this.twoColumnMediaHeightVp(it) + 52;
+      if (leftH <= rightH) {
+        left.push(it);
+        leftH += estH + 18;
+      } else {
+        right.push(it);
+        rightH += estH + 18;
+      }
+    }
+    return targetCol === 0 ? left : right;
   }
 
   private resolveThumb(media: CatalogMediaItem | undefined, widthPx: number): string {
@@ -595,11 +635,14 @@ export struct CatalogScreen {
                 })
               }
             }, (hit: CatalogSearchItem) => `sr_${hit.summary.id}`)
+
+            ListItem() {
+              Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+            }
           }
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp,
-            bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+            right: HARMONY_SPACING.sideMarginVp
           })
           .edgeEffect(EdgeEffect.Spring)
           .width('100%')
@@ -663,72 +706,92 @@ export struct CatalogScreen {
   }
 
   @Builder
-  TwoColumnGrid() {
-    WaterFlow({ scroller: this.gridScroller }) {
-      ForEach(this.store.items, (item: CatalogSummaryItem) => {
-        FlowItem() {
-          Column({ space: 7 }) {
-            Stack({ alignContent: Alignment.TopEnd }) {
-              if (this.resolveThumb(item.representativeMedia, 480).length > 0) {
-                Image(this.resolveThumb(item.representativeMedia, 480))
-                  .width('100%')
-                  .height(
-                    item.representativeMedia !== undefined && item.representativeMedia.width > 0 && item.representativeMedia.height > 0
-                      ? Math.round(
-                        Math.max(128, Math.min(280, 174 * (item.representativeMedia.height / item.representativeMedia.width)))
-                      )
-                      : 196
-                  )
-                  .objectFit(ImageFit.Contain)
-                  .backgroundColor(item.representativeMedia?.placeholderColor ?? this.palette.mat)
-              } else {
-                this.TitleSlipFallback(item, 174, 210)
-              }
-              this.ProvinceBadgeOverlay(item.province)
-            }
+  TwoColumnItemCard(item: CatalogSummaryItem) {
+    Column({ space: 7 }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        if (this.resolveThumb(item.representativeMedia, 480).length > 0) {
+          Image(this.resolveThumb(item.representativeMedia, 480))
             .width('100%')
-            .borderRadius(12)
-            .clip(true)
-
-            Column({ space: 2 }) {
-              Text(item.title)
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(16)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-
-              if (this.itemMetaCaption(item).length > 0) {
-                Text(this.itemMetaCaption(item))
-                  .fontSize(12)
-                  .fontColor(this.palette.inkSecond)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-              }
-            }
-            .width('100%')
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.onOpenCatalog(item.id, item.title);
-          })
+            .height('100%')
+            .objectFit(ImageFit.Contain)
+            .backgroundColor(item.representativeMedia?.placeholderColor ?? this.palette.mat)
+        } else {
+          this.TitleSlipFallback(item, this.twoColumnTileWidthVp, this.twoColumnMediaHeightVp(item))
         }
-      }, (item: CatalogSummaryItem) => `tc_${item.id}`)
+        this.ProvinceBadgeOverlay(item.province)
+      }
+      .width('100%')
+      .height(this.twoColumnMediaHeightVp(item))
+      .borderRadius(12)
+      .clip(true)
+
+      Column({ space: 2 }) {
+        Text(item.title)
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(16)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        if (this.itemMetaCaption(item).length > 0) {
+          Text(this.itemMetaCaption(item))
+            .fontSize(12)
+            .fontColor(this.palette.inkSecond)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+      }
+      .width('100%')
     }
-    .columnsTemplate('1fr 1fr')
-    .columnsGap(12)
-    .rowsGap(20)
-    .edgeEffect(EdgeEffect.Spring)
-    .padding({
-      left: HARMONY_SPACING.sideMarginVp,
-      right: HARMONY_SPACING.sideMarginVp,
-      bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      this.onOpenCatalog(item.id, item.title);
     })
+  }
+
+  @Builder
+  TwoColumnGrid() {
+    Scroll(this.gridScroller) {
+      Column({ space: 0 }) {
+        Row({ space: 12 }) {
+          Column({ space: 18 }) {
+            ForEach(this.splitTwoColumnItems(0), (item: CatalogSummaryItem) => {
+              this.TwoColumnItemCard(item)
+            }, (item: CatalogSummaryItem) => `tcl_${item.id}`)
+          }
+          .layoutWeight(1)
+          .clip(true)
+
+          Column({ space: 18 }) {
+            ForEach(this.splitTwoColumnItems(1), (item: CatalogSummaryItem) => {
+              this.TwoColumnItemCard(item)
+            }, (item: CatalogSummaryItem) => `tcr_${item.id}`)
+          }
+          .layoutWeight(1)
+          .clip(true)
+        }
+        .width('100%')
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          top: 4
+        })
+        .alignItems(VerticalAlign.Top)
+
+        Row()
+          .width('100%')
+          .height(HDS_FLOATING_TAB_CLEARANCE_VP)
+      }
+      .width('100%')
+    }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
+    .align(Alignment.Top)
     .width('100%')
     .layoutWeight(1)
     .onReachEnd(() => {
@@ -768,7 +831,7 @@ export struct CatalogScreen {
           }
         }
         .width('100%')
-        .padding({ top: HDS_HEADER_CLEARANCE_VP })
+        .padding({ top: 64 })
 
         if (this.store.searchOpen) {
           this.SearchResultsPane()
@@ -843,12 +906,15 @@ export struct CatalogScreen {
                 .alignItems(VerticalAlign.Bottom)
               }
             }, (row: SteleWallRow) => `sw_row_${row.rowIndex}_${row.cells.length}`)
+
+            ListItem() {
+              Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+            }
           }
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
-            top: 4,
-            bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+            top: 4
           })
           .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)
@@ -871,10 +937,16 @@ export struct CatalogScreen {
       .width('100%')
       .height('100%')
       .backgroundColor(this.palette.paper)
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const w = Number(newArea.width);
+        if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+          this.measuredWidthVp = w;
+        }
+      })
     }
     .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.FREE)
-    .bindToScrollable([this.steleScroller, this.gridScroller])
+    .titleMode(HdsNavigationTitleMode.MINI)
+    .hideBackButton(true)
     .titleBar({
       style: buildHdsTitleBarStyle(this.palette, this.isDark, this.highContrast),
       content: {

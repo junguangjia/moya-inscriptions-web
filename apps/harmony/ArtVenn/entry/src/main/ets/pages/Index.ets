@@ -550,47 +550,50 @@ struct Index {
   @Builder
   StatusBannerRow() {
     if (this.shell.statusBanner.length > 0) {
-      Row({ space: 10 }) {
-        SymbolGlyph($r('sys.symbol.info_circle'))
-          .fontSize(16)
-          .fontColor([this.palette.seal])
-        Text(this.shell.statusBanner)
-          .fontSize(13)
-          .fontColor(this.palette.ink)
-          .layoutWeight(1)
-        if (this.shell.pendingExternalLinkFallbackUrl.length > 0) {
-          Button('浏览器打开')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.sealWash)
-            .fontColor(this.palette.seal)
-            .fontSize(12)
-            .height(34)
-            .accessibilityText('在系统浏览器中打开该链接')
-            .onClick(() => {
-              const target = this.shell.pendingExternalLinkFallbackUrl;
-              this.shell.dismissStatusBanner();
-              this.openExternalUrl(target);
-            })
-        }
-        HdsCircularIconButton({
-          symbol: $r('sys.symbol.xmark'),
-          label: '关闭提示横幅',
-          isDark: this.isDark,
-          highContrast: this.shell.highContrast,
-          buttonSizeVp: 32,
-          iconSizeFp: 14,
-          onTap: () => {
-            this.shell.dismissStatusBanner();
+      Row() {
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.info_circle'))
+            .fontSize(16)
+            .fontColor([this.palette.seal])
+          Text(this.shell.statusBanner)
+            .fontSize(13)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1)
+          if (this.shell.pendingExternalLinkFallbackUrl.length > 0) {
+            Button('浏览器打开')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.sealWash)
+              .fontColor(this.palette.seal)
+              .fontSize(12)
+              .height(34)
+              .accessibilityText('在系统浏览器中打开该链接')
+              .onClick(() => {
+                const target = this.shell.pendingExternalLinkFallbackUrl;
+                this.shell.dismissStatusBanner();
+                this.openExternalUrl(target);
+              })
           }
-        })
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.xmark'),
+            label: '关闭提示横幅',
+            isDark: this.isDark,
+            highContrast: this.shell.highContrast,
+            buttonSizeVp: 32,
+            iconSizeFp: 14,
+            onTap: () => {
+              this.shell.dismissStatusBanner();
+            }
+          })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 12, top: 8, bottom: 8 })
+        .borderRadius(18)
+        .backgroundColor(this.palette.raised)
+        .backgroundBlurStyle(this.shell.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
+        .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_SM)
       }
       .width('100%')
-      .padding({ left: 16, right: 12, top: 8, bottom: 8 })
-      .margin({ left: 16, right: 16, top: 8 })
-      .borderRadius(18)
-      .backgroundColor(this.palette.raised)
-      .backgroundBlurStyle(this.shell.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
-      .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_SM)
+      .padding({ left: 16, right: 16, top: 60 })
     }
   }
 
@@ -613,7 +616,7 @@ struct Index {
         .padding({
           left: HARMONY_SPACING.sideMarginVp,
           right: HARMONY_SPACING.sideMarginVp,
-          top: HDS_HEADER_CLEARANCE_VP,
+          top: 64,
           bottom: 8
         })
 
@@ -687,7 +690,8 @@ struct Index {
       .height('100%')
     }
     .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.FREE)
+    .titleMode(HdsNavigationTitleMode.MINI)
+    .hideBackButton(true)
     .titleBar({
       style: buildHdsTitleBarStyle(this.palette, this.isDark, this.shell.highContrast),
       content: {

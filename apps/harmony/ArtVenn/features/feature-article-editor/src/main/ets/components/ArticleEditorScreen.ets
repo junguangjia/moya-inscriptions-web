@@ -467,16 +467,20 @@ export struct ArticleEditorScreen {
             .objectFit(ImageFit.Cover)
             .backgroundColor(this.palette.mat)
         } else if (this.qaShowcaseEnabled && this.resolveRefSyntheticMediaId(this.store.coverRefId).startsWith('qa-m-')) {
-          ArtVennArtworkPlate({
-            itemId: '',
-            mediaId: this.resolveRefSyntheticMediaId(this.store.coverRefId),
-            title: this.store.title,
-            subtitle: '',
-            isDark: this.isDark,
-            allowQaShowcase: this.qaShowcaseEnabled
-          })
-            .width('100%')
-            .aspectRatio(this.store.coverPreviewMode === 'news' ? 1.6 : 1.33)
+          Stack() {
+            ArtVennArtworkPlate({
+              itemId: '',
+              mediaId: this.resolveRefSyntheticMediaId(this.store.coverRefId),
+              title: this.store.title,
+              subtitle: '',
+              isDark: this.isDark,
+              allowQaShowcase: this.qaShowcaseEnabled
+            })
+              .width('100%')
+              .height('100%')
+          }
+          .width('100%')
+          .aspectRatio(this.store.coverPreviewMode === 'news' ? 1.6 : 1.33)
         } else {
           Column({ space: 4 }) {
             Text(this.store.coverPreviewMode === 'news' ? '近闻横幅预览（16 : 10）' : '专论函套预览（4 : 3）')
