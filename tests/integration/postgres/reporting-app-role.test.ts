@@ -559,6 +559,52 @@ describe("complete reporting runtime through the canonical non-owner App role", 
     }
   });
 
+  it("records moderation against the matching answer or reply under the restricted runtime role", async () => {
+    const author = await seedUser();
+    const thread = opaque("thread");
+    const answer = opaque("comment") as CatalogCommentId;
+    const reply = opaque("comment") as CatalogCommentId;
+    await setup!.query(
+      "INSERT INTO community.threads(id,title,description,created_by) VALUES($1,'合成话题','说明','owner')",
+      [thread],
+    );
+    await setup!.query(
+      "INSERT INTO community.thread_answers(id,thread_id,author_id,text,moderation) VALUES($1,$2,$3,'合成回答','visible')",
+      [answer, thread, author],
+    );
+    await setup!.query(
+      "INSERT INTO community.thread_answer_replies(id,root_comment_id,author_id,text,moderation) VALUES($1,$2,$3,'合成回复','visible')",
+      [reply, answer, author],
+    );
+    for (const [id, kind] of [
+      [reply, "reply"],
+      [answer, "comment"],
+    ] as const) {
+      const at = new Date();
+      expect(
+        await comments.applyCommentModeration(
+          id,
+          "hidden",
+          ["visible"],
+          "owner",
+          at,
+          {
+            id: opaque("moderation"),
+            operatorLabel: "owner",
+            occurredAt: at,
+            action: "hide",
+            reason: "Synthetic answer moderation",
+          },
+        ),
+      ).toMatchObject({ id, kind, moderation: "hidden" });
+      const heads = await app!.query(
+        "SELECT restriction_key FROM community.report_restriction_heads WHERE subject_id=$1",
+        [id],
+      );
+      expect(heads.rows).toEqual([{ restriction_key: `${kind}:${id}` }]);
+    }
+  });
+
   it("limits answer writes to their own relations and exposes read-only invoker views", async () => {
     const edits = [
       "author_deleted_at",

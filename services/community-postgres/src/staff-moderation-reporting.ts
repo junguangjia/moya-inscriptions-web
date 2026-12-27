@@ -1,4 +1,4 @@
-import { moderationTable } from "./discussion-tables.js";
+import { discussionTables, moderationTable } from "./discussion-tables.js";
 import { randomUUID } from "node:crypto";
 import { CommunityConflictError, CommunityInputError } from "@moya/api";
 import type {
@@ -95,28 +95,32 @@ export async function captureStaffSubject(
 ): Promise<StaffCapture | null> {
   const text = staffModerationReason(reason);
   if (text === null) return null;
-  let kind: "work" | "user_status" | "comment" | "reply" =
-    target.type === "user" ? "user_status" : target.type;
+  let kind: "work" | "user_status" | "comment" | "reply";
+  let table: string;
   if (target.type === "comment") {
+    // Resolve the lock key and its physical relation in a single lookup per
+    // subject. The relation name comes only from the fixed table mapping.
     const located = (
-      await db.query<{ kind: "comment" | "reply" }>(
-        "SELECT 'comment'::text AS kind FROM community.discussion_roots WHERE id=$1 UNION ALL SELECT 'reply'::text AS kind FROM community.discussion_replies WHERE id=$1",
+      await db.query<{ kind: "comment" | "reply"; answer: boolean }>(
+        `SELECT 'comment'::text AS kind, false AS answer FROM community.catalog_comments WHERE id=$1
+         UNION ALL SELECT 'reply', false FROM community.catalog_comment_replies WHERE id=$1
+         UNION ALL SELECT 'comment', true FROM community.thread_answers WHERE id=$1
+         UNION ALL SELECT 'reply', true FROM community.thread_answer_replies WHERE id=$1`,
         [target.id],
       )
     ).rows[0];
     if (!located) return null;
     kind = located.kind;
+    const tables = discussionTables(located.answer ? "thread" : "catalog");
+    table = kind === "comment" ? tables.roots : tables.replies;
+  } else {
+    kind = target.type === "work" ? "work" : "user_status";
+    table = kind === "work" ? "community.works" : "community.public_users";
   }
   const key = `${kind}:${target.id}`;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
     key,
   ]);
-  const table =
-    kind === "work"
-      ? "community.works"
-      : kind === "user_status"
-        ? "community.public_users"
-        : await moderationTable(db, target.id, kind);
   const column =
     kind === "work"
       ? "operator_state"
