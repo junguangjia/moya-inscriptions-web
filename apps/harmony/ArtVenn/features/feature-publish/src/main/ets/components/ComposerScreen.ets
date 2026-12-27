@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -48,6 +49,13 @@ export struct ComposerScreen {
   @Param onPublished: (workId: string) => void = () => {};
   @Local private modalSheetPresented: boolean = false;
   @Local private sealAnimStamped: boolean = false;
+  @Local private measuredWidthVp: number = 0;
+
+  @Computed
+  get useTwoColumnDesk(): boolean {
+    const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.windowWidthVp;
+    return !ART_VENN_ADAPTIVE.isHoverMode && w >= 620;
+  }
 
   @Computed
   get activeComposerSheetKind(): string {
@@ -492,8 +500,10 @@ export struct ComposerScreen {
       .width('100%')
     }
     .width('100%')
+    .constraintSize({ maxWidth: this.useTwoColumnDesk ? 520 : 1200 })
     .padding({ left: 24, right: 24, top: 24, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12 })
-    .borderRadius({ topLeft: 26, topRight: 26 })
+    .borderRadius(this.useTwoColumnDesk ? 26 : { topLeft: 26, topRight: 26 })
+    .margin({ bottom: this.useTwoColumnDesk ? 24 : 0 })
     .backgroundColor(this.palette.paper)
     .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_MD)
   }
@@ -1064,35 +1074,40 @@ export struct ComposerScreen {
             }
             .width('100%')
           }
-          .width('100%')
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 16 })
-        }
-        .edgeEffect(EdgeEffect.Spring)
-        .layoutWeight(1)
+        .width('100%')
+        .constraintSize({ maxWidth: this.useTwoColumnDesk ? 760 : 1200 })
+        .padding({ left: ART_VENN_ADAPTIVE.sideMarginVp, right: ART_VENN_ADAPTIVE.sideMarginVp, top: 8, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 16 })
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.palette.paper)
-      .bindSheet(
-        $$this.modalSheetPresented,
-        this.ActiveComposerSheetBuilder(),
-        {
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-          dragBar: true,
-          backgroundColor: this.palette.paper,
-          onDisappear: () => {
-            if (!this.modalSheetPresented) {
-              if (this.store.conflictSheetOpen) {
-                this.store.conflictSheetOpen = false;
-              } else if (this.store.historySheetOpen) {
-                this.store.historySheetOpen = false;
-              } else if (this.store.draftPickerOpen) {
-                this.store.draftPickerOpen = false;
-              }
+      .edgeEffect(EdgeEffect.Spring)
+      .align(Alignment.Top)
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.paper)
+    .bindSheet(
+      $$this.modalSheetPresented,
+      this.ActiveComposerSheetBuilder(),
+      {
+        detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+        preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+        enableHoverMode: true,
+        hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
+        dragBar: true,
+        backgroundColor: this.palette.paper,
+        onDisappear: () => {
+          if (!this.modalSheetPresented) {
+            if (this.store.conflictSheetOpen) {
+              this.store.conflictSheetOpen = false;
+            } else if (this.store.historySheetOpen) {
+              this.store.historySheetOpen = false;
+            } else if (this.store.draftPickerOpen) {
+              this.store.draftPickerOpen = false;
             }
           }
         }
-      )
+      }
+    )
 
       // Full-screen PhotoEdit studio overlay
       if (this.store.photoEditOpen) {
@@ -1111,9 +1126,9 @@ export struct ComposerScreen {
           .height('100%')
       }
 
-      // Vermilion SealSheet bottom-anchored confirmation sheet (ArtVenn v0.3 §G.1)
+      // Vermilion SealSheet bottom-anchored confirmation sheet (centered card on unfolded foldables!)
       if (this.store.sealConfirmOpen) {
-        Stack({ alignContent: Alignment.Bottom }) {
+        Stack({ alignContent: this.useTwoColumnDesk ? Alignment.Center : Alignment.Bottom }) {
           Column()
             .width('100%')
             .height('100%')
@@ -1131,5 +1146,11 @@ export struct ComposerScreen {
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
   }
 }

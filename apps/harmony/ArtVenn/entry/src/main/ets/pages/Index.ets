@@ -6,9 +6,6 @@ import {
   HdsNavDestination,
   HdsNavigation,
   HdsNavigationTitleMode,
-  HdsSideBar,
-  HdsSideMenu,
-  HdsSideMenuMainItem,
   HdsTabs,
   HdsTabsController,
   PrefixIcon,
@@ -18,8 +15,8 @@ import {
   hdsMaterial
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
-  ArtVennBrandMark,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -164,7 +161,6 @@ struct Index {
   @Local private containerHeightVp: number = 0;
   @Local private modalSheetPresented: boolean = false;
   @Local private tabBounceCounters: number[] = [0, 0, 0, 0, 0];
-  @Local private sideBarVisible: boolean = true;
   @Local private discussionSwipeProgress: number = 0;
   @Local private ownProfileCoverDark: boolean = false;
   @Local private visitorProfileCoverDark: boolean = false;
@@ -184,11 +180,16 @@ struct Index {
   }
 
   @Computed
+  get useVerticalTabRail(): boolean {
+    return this.metrics.layoutMode === 'split-pane';
+  }
+
+  @Computed
   get activeRailWidthVp(): number {
-    if (this.metrics.layoutMode !== 'split-pane' || !this.sideBarVisible) {
+    if (!this.useVerticalTabRail) {
       return 0;
     }
-    return this.metrics.widthClass === 'wide' ? 220 : 188;
+    return this.metrics.widthClass === 'wide' ? 84 : 68;
   }
 
   @Computed
@@ -366,7 +367,9 @@ struct Index {
     const acct = this.shell.activeAccount;
     const tab = this.shell.activeTab;
     const darkCover = this.ownProfileCoverDark;
-    return navRev >= 0 &&
+    const verticalRail = this.useVerticalTabRail;
+    return !verticalRail &&
+      navRev >= 0 &&
       this.shell.navHistory.snapshot().length === 0 &&
       tab === 'me' &&
       acct !== undefined &&
@@ -545,22 +548,6 @@ struct Index {
     this.shell.selectTab(PRIMARY_TABS[index].id);
   }
 
-  private buildSideMenuItems(): HdsSideMenuMainItem[] {
-    const items: HdsSideMenuMainItem[] = [];
-    for (let i = 0; i < PRIMARY_TABS.length; i++) {
-      const tab = PRIMARY_TABS[i];
-      const selected = this.shell.activeTab === tab.id;
-      const idx = i;
-      items.push(new HdsSideMenuMainItem({
-        itemId: `side_${tab.id}`,
-        label: tab.label,
-        symbol: new SymbolGlyphModifier(selected ? tab.activeSymbol : tab.symbol)
-          .fontColor([selected ? this.palette.seal : this.palette.inkSecond])
-      }));
-    }
-    return items;
-  }
-
   @Builder
   PaperBackdrop() {
     Image(this.isDark ? $r('app.media.artvenn_paper_dark_tile') : $r('app.media.artvenn_paper_light_tile'))
@@ -617,7 +604,11 @@ struct Index {
         .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_SM)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6 })
+      .padding({
+        left: this.activeRailWidthVp + 16,
+        right: 16,
+        top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6
+      })
       .hitTestBehavior(HitTestMode.Transparent)
     }
   }
@@ -692,7 +683,11 @@ struct Index {
       .index(this.discussionTabIndex())
       .loop(false)
       .indicator(false)
-      .disableSwipe(this.shell.discussionSubTab === 'threads' && this.shell.threadsStore.selectedThread !== undefined)
+      .disableSwipe(
+        this.shell.discussionSubTab === 'threads' &&
+        this.shell.threadsStore.selectedThread !== undefined &&
+        !ART_VENN_ADAPTIVE.supportsTwoLeafLayout
+      )
       .effectMode(EdgeEffect.Spring)
       .duration(this.shell.reduceMotion ? 0 : 250)
       .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
@@ -711,8 +706,8 @@ struct Index {
       .width('100%')
       .height('100%')
 
-      // Single Unified Top Bar (ArtVenn v0.3 §G.4: Tabs ARE the top bar — hidden when pushed into a Thread detail)
-      if (!(this.shell.discussionSubTab === 'threads' && this.shell.threadsStore.selectedThread !== undefined)) {
+      // Single Unified Top Bar (ArtVenn v0.3 §G.4: Tabs ARE the top bar — hidden only when pushed full-screen on compact screens)
+      if (!(this.shell.discussionSubTab === 'threads' && this.shell.threadsStore.selectedThread !== undefined && !ART_VENN_ADAPTIVE.supportsTwoLeafLayout)) {
         Column({ space: 0 }) {
           Row({ space: 6 }) {
             HdsStretchingTabStrip({
@@ -817,8 +812,7 @@ struct Index {
             top: ART_VENN_WINDOW_INSETS.topBarPadVp,
             bottom: 2
           })
-          .backgroundColor(this.shell.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
-          .backgroundBlurStyle(this.shell.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
+          .backgroundColor(this.shell.highContrast ? this.palette.paper : (this.isDark ? '#F024231F' : '#F2F4F0E6'))
 
           Row()
             .width('100%')
@@ -1131,10 +1125,7 @@ struct Index {
       isSignedIn: this.shell.isSignedIn(),
       currentAccountId: this.shell.activeAccount?.accountId ?? '',
       personalizationOff: this.shell.personalizationOff,
-      stageWidthVp: Math.min(
-        HARMONY_SPACING.readingContainerMaxVp,
-        Math.max(280, this.contentPaneWidthVp - HARMONY_SPACING.sideMarginVp * 2)
-      ),
+      stageWidthVp: Math.max(280, this.contentPaneWidthVp - ART_VENN_ADAPTIVE.sideMarginVp * 2),
       initialScrollIndex: this.shell.readTabScrollIndex('discover'),
       onScrollIndexChanged: (idx: number) => {
         this.shell.saveTabScrollIndex('discover', idx);
@@ -1203,25 +1194,10 @@ struct Index {
   }
 
   @Builder
-  ActiveTabContentForSplitPane() {
-    if (this.shell.activeTab === 'discover') {
-      this.DiscoverTabContent()
-    } else if (this.shell.activeTab === 'news') {
-      this.DiscussionSurface()
-    } else if (this.shell.activeTab === 'catalog') {
-      this.CatalogTabContent()
-    } else if (this.shell.activeTab === 'timeline') {
-      this.TimelineSurface()
-    } else {
-      this.MeSurface()
-    }
-  }
-
-  @Builder
   FloatingTabItem(tab: TabNavSpec, idx: number) {
-    Column({ space: 2 }) {
+    Column({ space: this.useVerticalTabRail ? 4 : 2 }) {
       SymbolGlyph(this.shell.activeTab === tab.id ? tab.activeSymbol : tab.symbol)
-        .fontSize(20)
+        .fontSize(this.useVerticalTabRail ? 22 : 20)
         .fontColor([
           this.shell.activeTab === tab.id
             ? (this.isOverDarkOwnProfileCover && !this.isDark ? '#DD866B' : this.palette.seal)
@@ -1234,7 +1210,7 @@ struct Index {
         )
       Text(tab.label)
         .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
-        .fontSize(10)
+        .fontSize(this.useVerticalTabRail ? 11 : 10)
         .fontWeight(this.shell.activeTab === tab.id ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(
           this.shell.activeTab === tab.id
@@ -1244,18 +1220,34 @@ struct Index {
     }
     .id(`tab_${tab.id}`)
     .accessibilityText(`${tab.label}标签页${this.shell.activeTab === tab.id ? '，已选中' : ''}`)
-    .width('100%')
-    .height(46)
+    .width(this.useVerticalTabRail ? (this.activeRailWidthVp - 12) : '100%')
+    .height(this.useVerticalTabRail ? 58 : 46)
+    .borderRadius(this.useVerticalTabRail ? 14 : 0)
+    .backgroundColor(
+      this.useVerticalTabRail && this.shell.activeTab === tab.id
+        ? this.palette.sealWash
+        : Color.Transparent
+    )
+    .margin(
+      this.useVerticalTabRail
+        ? {
+            top: idx === 0 ? Math.max(14, Math.round(ART_VENN_WINDOW_INSETS.topVp * 0.55)) : 0,
+            bottom: idx === 4 ? Math.max(10, Math.round(ART_VENN_WINDOW_INSETS.bottomVp * 0.5)) : 0
+          }
+        : undefined
+    )
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
 
   @Builder
-  CompactFloatingHdsTabsShell() {
+  AdaptiveHdsTabsShell() {
     Stack({ alignContent: Alignment.Top }) {
-      // Official HarmonyOS 6 Floating Optical-Material Capsule `HdsTabs` (`barOverlap: true`)
+      // Single Continuous HarmonyOS 6 `HdsTabs` across ALL breakpoints (zero TabContent remount on fold/unfold!):
+      // - `xs/sm` (<600vp folded): Floating bottom optical-material capsule (`BarPosition.End`, `barOverlap: true`)
+      // - `md` (600–839vp book-fold unfolded): Compact 68vp left vertical navigation rail (`BarPosition.Start`, `vertical: true`)
+      // - `lg/xl` (>=840vp tri-fold/tablet): Spacious 84vp left vertical navigation rail
       HdsTabs({
-        barPosition: BarPosition.End,
         index: this.activeTabIndex,
         controller: this.hdsTabsController
       }) {
@@ -1284,111 +1276,63 @@ struct Index {
         }
         .tabBar(this.FloatingTabItem(PRIMARY_TABS[4], 4))
       }
-      .barOverlap(true)
-      .barHeight(50)
+      .vertical(this.useVerticalTabRail)
+      .barPosition(this.useVerticalTabRail ? BarPosition.Start : BarPosition.End)
+      .barOverlap(!this.useVerticalTabRail)
+      .barWidth(this.useVerticalTabRail ? this.activeRailWidthVp : '100%')
+      .barHeight(this.useVerticalTabRail ? '100%' : 50)
       .scrollable(false)
       .animationDuration(this.shell.reduceMotion ? 0 : 240)
       .blurStrategy(this.shell.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE)
       .barBackgroundColor(
-        this.isOverDarkOwnProfileCover
-          ? (this.shell.highContrast ? '#1B1A17' : '#BA1B1A17')
-          : (this.shell.highContrast ? this.palette.paper : (this.isDark ? '#CC2B2925' : '#D9FCFAF5'))
+        this.useVerticalTabRail
+          ? (this.shell.highContrast ? this.palette.grouped : (this.isDark ? '#E62B2925' : '#EBF8F5ED'))
+          : (
+              this.isOverDarkOwnProfileCover
+                ? (this.shell.highContrast ? '#1B1A17' : '#BA1B1A17')
+                : (this.shell.highContrast ? this.palette.paper : (this.isDark ? '#CC2B2925' : '#D9FCFAF5'))
+            )
       )
-      .barFloatingStyle({
-        barSideMargin: 14,
-        barBottomMargin: ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp,
-        barOpacity: 0.96,
-        lightColor: this.palette.seal,
-        gradientMask: {
-          maskColor: this.isOverDarkOwnProfileCover ? '#1A1917' : this.palette.paper,
-          maskHeight: Math.max(58, ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp + 46)
-        },
-        systemMaterialEffect: this.shell.highContrast
-          ? { materialType: hdsMaterial.MaterialType.NONE }
+      .barFloatingStyle(
+        this.useVerticalTabRail
+          ? undefined
           : {
-              materialType: hdsMaterial.MaterialType.IMMERSIVE,
-              materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+              barSideMargin: 14,
+              barBottomMargin: ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp,
+              barOpacity: 0.96,
+              lightColor: this.palette.seal,
+              gradientMask: {
+                maskColor: this.isOverDarkOwnProfileCover ? '#1A1917' : this.palette.paper,
+                maskHeight: Math.max(58, ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp + 46)
+              },
+              systemMaterialEffect: this.shell.highContrast
+                ? { materialType: hdsMaterial.MaterialType.NONE }
+                : {
+                    materialType: hdsMaterial.MaterialType.IMMERSIVE,
+                    materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+                  }
             }
-      })
+      )
       .onChange((index: number) => {
         this.selectTabByIndex(index);
       })
       .width('100%')
       .height('100%')
 
+      // Crisp 0.5vp vertical divider rule hugging the left navigation rail on unfolded foldables
+      if (this.useVerticalTabRail) {
+        Column()
+          .width(0.5)
+          .height('100%')
+          .backgroundColor(this.palette.borderRule)
+          .position({ x: this.activeRailWidthVp, y: 0 })
+          .hitTestBehavior(HitTestMode.None)
+      }
+
       this.StatusBannerRow()
     }
     .width('100%')
     .height('100%')
-  }
-
-  @Builder
-  SideBarPanelContent() {
-    Column({ space: 12 }) {
-      Row({ space: 10 }) {
-        ArtVennBrandMark({
-          color: this.palette.ink,
-          accentColor: this.palette.seal,
-          heightVp: 22
-        })
-        Text('由于艺')
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(20)
-          .fontColor(this.palette.ink)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp + 6, bottom: 8 })
-
-      HdsSideMenu({
-        items: this.buildSideMenuItems(),
-        selectedIndex: this.activeTabIndex,
-        $selectedIndex: (idx: number) => {
-          this.selectTabByIndex(idx);
-        }
-      })
-        .layoutWeight(1)
-        .width('100%')
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.palette.grouped)
-  }
-
-  @Builder
-  SideBarMainContent() {
-    Stack({ alignContent: Alignment.Top }) {
-      this.ActiveTabContentForSplitPane()
-      this.StatusBannerRow()
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  SplitPaneHdsSideBarShell() {
-    HdsSideBar({
-      isShowSideBar: this.sideBarVisible,
-      $isShowSideBar: (val: boolean) => {
-        this.sideBarVisible = val;
-      },
-      sideBarWidth: this.metrics.widthClass === 'wide' ? 220 : 188,
-      minSideBarWidth: 180,
-      maxSideBarWidth: 260,
-      minContentWidth: 360,
-      sideBarColor: this.palette.grouped,
-      contentColor: Color.Transparent,
-      isSideBarBlur: !this.shell.highContrast,
-      swipeEnabled: true,
-      scaleContentEnabled: !this.shell.reduceMotion,
-      sideBarPanelBuilder: () => {
-        this.SideBarPanelContent()
-      },
-      contentPanelBuilder: () => {
-        this.SideBarMainContent()
-      }
-    })
-      .width('100%')
-      .height('100%')
   }
 
   @Builder
@@ -1558,7 +1502,7 @@ struct Index {
             }
             .width('100%')
 
-            Text(`设备断点 ${this.metrics.breakpoint}（${Math.round(this.metrics.widthVp)} × ${Math.round(this.metrics.heightVp)} vp）· 字号 ${this.shell.fontSizeScale}× · artvenn:// 直达`)
+            Text(`断点 ${this.metrics.breakpoint}/${ART_VENN_ADAPTIVE.heightBreakpoint}（${Math.round(this.metrics.widthVp)} × ${Math.round(this.metrics.heightVp)} vp）· ${ART_VENN_ADAPTIVE.isHoverMode ? '悬停态' : (ART_VENN_ADAPTIVE.useVerticalTabRail ? '展开双页' : '单手外屏')} · 字号 ${this.shell.fontSizeScale}×`)
               .fontSize(11)
               .fontColor(this.palette.inkThird)
               .width('100%')
@@ -2140,7 +2084,7 @@ struct Index {
           isDark: this.isDark,
           highContrast: this.shell.highContrast,
           qaShowcaseEnabled: this.isDebugQaShowcase,
-          isHalfFolded: this.shell.isHalfFolded(),
+          isHalfFolded: ART_VENN_ADAPTIVE.isHoverMode || this.shell.isHalfFolded(),
           reduceMotion: this.shell.reduceMotion,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
@@ -2211,7 +2155,7 @@ struct Index {
           isCalligraphyMode: this.shell.feedLayout === 'calligraphy',
           isSignedIn: this.shell.isSignedIn(),
           isDark: this.isDark,
-          isHalfFolded: this.shell.isHalfFolded(),
+          isHalfFolded: ART_VENN_ADAPTIVE.isHoverMode || this.shell.isHalfFolded(),
           reduceMotion: this.shell.reduceMotion,
           qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
@@ -2307,13 +2251,9 @@ struct Index {
     Stack({ alignContent: Alignment.Center }) {
       this.PaperBackdrop()
 
-      // Official HarmonyOS 6 `HdsNavigation` root router with native edge-swipe `HdsNavDestination` stack
+      // Official HarmonyOS 6 `HdsNavigation` root router with zero-remount adaptive `HdsTabs`
       HdsNavigation(this.navPathStack) {
-        if (this.metrics.layoutMode === 'split-pane') {
-          this.SplitPaneHdsSideBarShell()
-        } else {
-          this.CompactFloatingHdsTabsShell()
-        }
+        this.AdaptiveHdsTabsShell()
       }
       .mode(NavigationMode.Stack)
       .hideTitleBar(true)
@@ -2339,10 +2279,15 @@ struct Index {
       if (Math.abs(nextW - this.containerWidthVp) >= 1 || Math.abs(nextH - this.containerHeightVp) >= 1) {
         this.containerWidthVp = nextW;
         this.containerHeightVp = nextH;
+        ART_VENN_ADAPTIVE.updateGeometry(nextW, nextH);
+        ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
       }
     })
     .bindSheet($$this.modalSheetPresented, this.ActiveModalSheetContent(), {
       detents: this.activeModalSheetDetents(),
+      preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+      enableHoverMode: true,
+      hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
       title: { title: this.activeModalSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,

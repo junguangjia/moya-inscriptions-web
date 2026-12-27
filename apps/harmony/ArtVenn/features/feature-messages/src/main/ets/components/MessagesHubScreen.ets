@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -36,10 +37,17 @@ export struct MessagesHubScreen {
   @Param onOpenReportingInbox: () => void = () => {};
 
   @Local topMode: MessagesTopMode = 'notifications';
+  @Local private measuredWidthVp: number = 0;
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get useSplitDirectChat(): boolean {
+    const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
+    return !ART_VENN_ADAPTIVE.isHoverMode && w >= 560;
   }
 
   private topSegments(): ReadonlyArray<HdsSegmentOption> {
@@ -74,238 +82,306 @@ export struct MessagesHubScreen {
       })
   }
 
-  build() {
-    if (this.dmStore.activeConversation !== undefined || this.dmStore.pendingRecipientId.length > 0) {
-      DirectChatScreen({
-        store: this.dmStore,
-        currentAccountId: this.currentAccountId,
-        isDark: this.isDark,
-        onBack: () => {
-          this.dmStore.loadConversations(true);
-        }
-      })
-    } else {
+  @Builder
+  ConversationsListBody() {
+    if (this.dmStore.conversations.length === 0) {
       Column() {
-        Row({ space: 10 }) {
-          Column() {
-            HdsSegmentControl({
-              options: this.topSegments(),
-              selectedId: this.topMode,
-              isDark: this.isDark,
-              onSelect: (id: string) => {
-                if (id === 'direct') {
-                  this.topMode = 'direct';
-                  this.dmStore.loadConversations(true);
-                } else {
-                  this.topMode = 'notifications';
-                  this.inboxStore.loadNotifications(true);
+        HdsEmptyStateView({
+          symbol: $r('sys.symbol.envelope'),
+          headline: '暂无私信会话',
+          body: '从书友主页发起私信后，会话会展示在这里。',
+          isDark: this.isDark
+        })
+      }
+      .padding(24)
+      .width('100%')
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Center)
+    } else {
+      List({ space: 10 }) {
+        ForEach(this.dmStore.conversations.slice(), (conv: DirectConversation) => {
+          ListItem() {
+            Row({ space: 12 }) {
+              Column({ space: 4 }) {
+                Row({ space: 6 }) {
+                  Text(conv.participant.displayName)
+                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                    .fontSize(16)
+                    .fontColor(this.palette.ink)
+                  if (conv.state === 'requested') {
+                    Text('消息请求').fontSize(11).fontColor(this.palette.seal)
+                  }
+                  if (conv.muted) {
+                    Text('免打扰').fontSize(11).fontColor(this.palette.inkThird)
+                  }
                 }
+                Text(conv.lastMessage?.text ?? '点击查看会话')
+                  .fontSize(13)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .fontColor(this.palette.inkSecond)
               }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              if (conv.unreadCount > 0) {
+                Text(`${conv.unreadCount}`)
+                  .fontSize(11)
+                  .fontColor(this.palette.onSeal)
+                  .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                  .borderRadius(HARMONY_RADII.capsuleVp)
+                  .backgroundColor(this.palette.seal)
+              } else {
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(14)
+                  .fontColor([this.palette.inkThird])
+              }
+            }
+            .width('100%')
+            .padding(14)
+            .borderRadius(HDS_CARD_RADIUS_VP)
+            .backgroundColor(
+              this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id
+                ? this.palette.selected
+                : this.palette.raised
+            )
+            .border({
+              width: this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id ? 1 : 0.5,
+              color: this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id
+                ? this.palette.seal
+                : this.palette.borderRule
+            })
+            .onClick(() => {
+              this.dmStore.openConversation(conv.id);
             })
           }
-          .layoutWeight(1)
+        }, (conv: DirectConversation) => `${conv.id}_${conv.unreadCount}_${conv.muted ? 'm' : 'n'}_${this.dmStore.activeConversation?.id === conv.id ? 'sel' : 'u'}`)
+      }
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
+      .edgeEffect(EdgeEffect.Spring)
+      .scrollBar(BarState.Off)
+      .width('100%')
+      .layoutWeight(1)
+    }
+  }
 
-          Row({ space: 4 }) {
-            SymbolGlyph($r('sys.symbol.person_shield_1'))
-              .fontSize(14)
-              .fontColor([this.palette.inkSecond])
-            Text('系统通知')
-              .fontSize(12)
-              .fontColor(this.palette.inkSecond)
+  build() {
+    Column() {
+      if (!this.useSplitDirectChat && (this.dmStore.activeConversation !== undefined || this.dmStore.pendingRecipientId.length > 0)) {
+        DirectChatScreen({
+          store: this.dmStore,
+          currentAccountId: this.currentAccountId,
+          isDark: this.isDark,
+          onBack: () => {
+            this.dmStore.loadConversations(true);
           }
-          .height(38)
-          .padding({ left: 12, right: 12 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.palette.slot)
-          .onClick(() => {
-            this.onOpenReportingInbox();
-          })
-        }
-        .width('100%')
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 10 })
-
-        if (this.topMode === 'notifications') {
-          Scroll() {
-            Row({ space: 8 }) {
-              this.FilterChip('all', '全部', this.inboxStore.unread.total)
-              this.FilterChip('comments', '评论和@', this.inboxStore.unread.comments)
-              this.FilterChip('likes', '赞和收藏', this.inboxStore.unread.likes)
-              this.FilterChip('mentions', '@我', this.inboxStore.unread.mentions)
-            }
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
-          }
-          .scrollable(ScrollDirection.Horizontal)
-          .scrollBar(BarState.Off)
-          .width('100%')
-          .padding({ bottom: 8 })
-
-          Row() {
-            if (this.inboxStore.activeFilter === 'likes') {
-              Text(FAVORITES_NO_NOTIFICATION_COPY)
-                .fontSize(11)
-                .fontColor(this.palette.inkThird)
-                .layoutWeight(1)
-            } else {
-              Blank()
-            }
-            if (this.inboxStore.latestObservation.length > 0 && this.inboxStore.unreadForActiveFilter() > 0) {
-              Text(this.inboxStore.activeFilter === 'all' ? '全部标为已读' : '当前分类标为已读')
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.seal)
-                .onClick(() => {
-                  this.inboxStore.markObservedRead();
-                })
-            }
-          }
-          .width('100%')
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 6 })
-
-          if (this.inboxStore.items.length === 0) {
+        })
+      } else {
+        Column() {
+          Row({ space: 10 }) {
             Column() {
-              HdsEmptyStateView({
-                symbol: $r('sys.symbol.bell'),
-                headline: '暂无消息通知',
-                body: '收到题跋、回复或点赞后会在此呈现。',
-                isDark: this.isDark
+              HdsSegmentControl({
+                options: this.topSegments(),
+                selectedId: this.topMode,
+                isDark: this.isDark,
+                onSelect: (id: string) => {
+                  if (id === 'direct') {
+                    this.topMode = 'direct';
+                    this.dmStore.loadConversations(true);
+                  } else {
+                    this.topMode = 'notifications';
+                    this.inboxStore.loadNotifications(true);
+                  }
+                }
               })
             }
-            .padding(24)
-            .width('100%')
             .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-          } else {
-            List({ space: 10 }) {
-              ForEach(this.inboxStore.items.slice(), (item: NotificationItem) => {
-                ListItem() {
-                  Column({ space: 6 }) {
-                    Row({ space: 6 }) {
-                      if (item.unread) {
-                        Row().width(6).height(6).borderRadius(3).backgroundColor(this.palette.seal)
+
+            Row({ space: 4 }) {
+              SymbolGlyph($r('sys.symbol.person_shield_1'))
+                .fontSize(14)
+                .fontColor([this.palette.inkSecond])
+              Text('系统通知')
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+            }
+            .height(38)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.palette.slot)
+            .onClick(() => {
+              this.onOpenReportingInbox();
+            })
+          }
+          .width('100%')
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 10 })
+
+          if (this.topMode === 'notifications') {
+            Scroll() {
+              Row({ space: 8 }) {
+                this.FilterChip('all', '全部', this.inboxStore.unread.total)
+                this.FilterChip('comments', '评论和@', this.inboxStore.unread.comments)
+                this.FilterChip('likes', '赞和收藏', this.inboxStore.unread.likes)
+                this.FilterChip('mentions', '@我', this.inboxStore.unread.mentions)
+              }
+              .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .scrollBar(BarState.Off)
+            .width('100%')
+            .padding({ bottom: 8 })
+
+            Row() {
+              if (this.inboxStore.activeFilter === 'likes') {
+                Text(FAVORITES_NO_NOTIFICATION_COPY)
+                  .fontSize(11)
+                  .fontColor(this.palette.inkThird)
+                  .layoutWeight(1)
+              } else {
+                Blank()
+              }
+              if (this.inboxStore.latestObservation.length > 0 && this.inboxStore.unreadForActiveFilter() > 0) {
+                Text(this.inboxStore.activeFilter === 'all' ? '全部标为已读' : '当前分类标为已读')
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.seal)
+                  .onClick(() => {
+                    this.inboxStore.markObservedRead();
+                  })
+              }
+            }
+            .width('100%')
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 6 })
+
+            if (this.inboxStore.items.length === 0) {
+              Column() {
+                HdsEmptyStateView({
+                  symbol: $r('sys.symbol.bell'),
+                  headline: '暂无消息通知',
+                  body: '收到题跋、回复或点赞后会在此呈现。',
+                  isDark: this.isDark
+                })
+              }
+              .padding(24)
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+            } else {
+              List({ space: 10 }) {
+                ForEach(this.inboxStore.items.slice(), (item: NotificationItem) => {
+                  ListItem() {
+                    Column({ space: 6 }) {
+                      Row({ space: 6 }) {
+                        if (item.unread) {
+                          Row().width(6).height(6).borderRadius(3).backgroundColor(this.palette.seal)
+                        }
+                        Text(item.actors.length > 0 ? item.actors[0].displayName : '书友')
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.ink)
+                        Text(
+                          item.reason === 'like'
+                            ? '赞了你'
+                            : item.reason === 'mention'
+                              ? '提到了你'
+                              : '题跋 / 回复了你'
+                        )
+                          .fontSize(12)
+                          .fontColor(this.palette.inkThird)
+                        Blank()
+                        Text(item.createdAt.slice(0, 10)).fontSize(11).fontColor(this.palette.inkThird)
                       }
-                      Text(item.actors.length > 0 ? item.actors[0].displayName : '书友')
-                        .fontSize(14)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.ink)
-                      Text(
-                        item.reason === 'like'
-                          ? '赞了你'
-                          : item.reason === 'mention'
-                            ? '提到了你'
-                            : '题跋 / 回复了你'
-                      )
-                        .fontSize(12)
-                        .fontColor(this.palette.inkThird)
-                      Blank()
-                      Text(item.createdAt.slice(0, 10)).fontSize(11).fontColor(this.palette.inkThird)
+                      .width('100%')
+
+                      if (item.text.length > 0) {
+                        Text(item.text)
+                          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                          .fontSize(14)
+                          .maxLines(2)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .fontColor(this.palette.inkSecond)
+                          .width('100%')
+                      }
                     }
                     .width('100%')
-
-                    if (item.text.length > 0) {
-                      Text(item.text)
-                        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                        .fontSize(14)
-                        .maxLines(2)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .fontColor(this.palette.inkSecond)
-                        .width('100%')
-                    }
-                  }
-                  .width('100%')
-                  .padding(14)
-                  .borderRadius(HDS_CARD_RADIUS_VP)
-                  .backgroundColor(this.palette.raised)
-                  .border({ width: 0.5, color: this.palette.borderRule })
-                  .onClick(() => {
-                    if (item.available && item.target !== undefined) {
-                      this.onOpenNotificationTarget(item.target.type, item.target.id, item.commentId);
-                    }
-                  })
-                }
-              }, (item: NotificationItem) => `${item.id}_${item.unread ? 'u' : 'r'}`)
-            }
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
-            .edgeEffect(EdgeEffect.Spring)
-            .scrollBar(BarState.Off)
-            .width('100%')
-            .layoutWeight(1)
-          }
-        } else {
-          if (this.dmStore.conversations.length === 0) {
-            Column() {
-              HdsEmptyStateView({
-                symbol: $r('sys.symbol.envelope'),
-                headline: '暂无私信会话',
-                body: '从书友主页发起私信后，会话会展示在这里。',
-                isDark: this.isDark
-              })
-            }
-            .padding(24)
-            .width('100%')
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-          } else {
-            List({ space: 10 }) {
-              ForEach(this.dmStore.conversations.slice(), (conv: DirectConversation) => {
-                ListItem() {
-                  Row({ space: 12 }) {
-                    Column({ space: 4 }) {
-                      Row({ space: 6 }) {
-                        Text(conv.participant.displayName)
-                          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                          .fontSize(16)
-                          .fontColor(this.palette.ink)
-                        if (conv.state === 'requested') {
-                          Text('消息请求').fontSize(11).fontColor(this.palette.seal)
-                        }
-                        if (conv.muted) {
-                          Text('免打扰').fontSize(11).fontColor(this.palette.inkThird)
-                        }
+                    .padding(14)
+                    .borderRadius(HDS_CARD_RADIUS_VP)
+                    .backgroundColor(this.palette.raised)
+                    .border({ width: 0.5, color: this.palette.borderRule })
+                    .onClick(() => {
+                      if (item.available && item.target !== undefined) {
+                        this.onOpenNotificationTarget(item.target.type, item.target.id, item.commentId);
                       }
-                      Text(conv.lastMessage?.text ?? '点击查看会话')
-                        .fontSize(13)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .fontColor(this.palette.inkSecond)
-                    }
-                    .alignItems(HorizontalAlign.Start)
-                    .layoutWeight(1)
-
-                    if (conv.unreadCount > 0) {
-                      Text(`${conv.unreadCount}`)
-                        .fontSize(11)
-                        .fontColor(this.palette.onSeal)
-                        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                        .borderRadius(HARMONY_RADII.capsuleVp)
-                        .backgroundColor(this.palette.seal)
-                    } else {
-                      SymbolGlyph($r('sys.symbol.chevron_right'))
-                        .fontSize(14)
-                        .fontColor([this.palette.inkThird])
-                    }
+                    })
                   }
-                  .width('100%')
-                  .padding(14)
-                  .borderRadius(HDS_CARD_RADIUS_VP)
-                  .backgroundColor(this.palette.raised)
-                  .border({ width: 0.5, color: this.palette.borderRule })
-                  .onClick(() => {
-                    this.dmStore.openConversation(conv.id);
-                  })
-                }
-              }, (conv: DirectConversation) => `${conv.id}_${conv.unreadCount}_${conv.muted ? 'm' : 'n'}`)
+                }, (item: NotificationItem) => `${item.id}_${item.unread ? 'u' : 'r'}`)
+              }
+              .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
+              .edgeEffect(EdgeEffect.Spring)
+              .scrollBar(BarState.Off)
+              .width('100%')
+              .layoutWeight(1)
             }
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
-            .edgeEffect(EdgeEffect.Spring)
-            .scrollBar(BarState.Off)
+          } else if (this.useSplitDirectChat) {
+            // Unfolded Foldable / Tablet Split Direct Chat (`左列右聊`)
+            Row({ space: 0 }) {
+              Column() {
+                this.ConversationsListBody()
+              }
+              .layoutWeight(40)
+              .height('100%')
+
+              Column()
+                .width(0.6)
+                .height('100%')
+                .backgroundColor(this.palette.borderRule)
+
+              Column() {
+                if (this.dmStore.activeConversation !== undefined || this.dmStore.pendingRecipientId.length > 0) {
+                  DirectChatScreen({
+                    store: this.dmStore,
+                    currentAccountId: this.currentAccountId,
+                    isDark: this.isDark,
+                    onBack: () => {
+                      this.dmStore.loadConversations(true);
+                    }
+                  })
+                } else {
+                  Column() {
+                    HdsEmptyStateView({
+                      symbol: $r('sys.symbol.envelope'),
+                      headline: '选择左侧书友会话',
+                      body: '展开屏支持左列右聊，随时切换私信对话。',
+                      isDark: this.isDark
+                    })
+                  }
+                  .padding(24)
+                  .width('100%')
+                  .height('100%')
+                  .justifyContent(FlexAlign.Center)
+                }
+              }
+              .layoutWeight(60)
+              .height('100%')
+            }
             .width('100%')
             .layoutWeight(1)
+          } else {
+            this.ConversationsListBody()
           }
         }
+        .width('100%')
+        .height('100%')
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.palette.paper)
     }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.paper)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
   }
 }

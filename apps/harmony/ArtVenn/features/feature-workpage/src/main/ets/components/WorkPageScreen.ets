@@ -6,6 +6,7 @@ import {
   HdsActionBar
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -95,6 +96,8 @@ export struct WorkPageScreen {
   @Local private activeRecordPart: RecordTabPartId = 'transcription';
   @Local private onColophonFinalPage: boolean = false;
   @Local private lastArtworkLogicalIdx: number = 0;
+  @Local private rootWidthVp: number = 0;
+  @Local private rootHeightVp: number = 0;
 
   private readonly swiperController: SwiperController = new SwiperController();
   private pinchStartScale: number = 1.0;
@@ -140,6 +143,40 @@ export struct WorkPageScreen {
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get effectiveRootWidthVp(): number {
+    return this.rootWidthVp > 180 ? this.rootWidthVp : ART_VENN_ADAPTIVE.windowWidthVp;
+  }
+
+  @Computed
+  get effectiveRootHeightVp(): number {
+    return this.rootHeightVp > 180 ? this.rootHeightVp : ART_VENN_ADAPTIVE.windowHeightVp;
+  }
+
+  @Computed
+  get isHoverLayout(): boolean {
+    const hover = ART_VENN_ADAPTIVE.isHoverMode;
+    return this.isHalfFolded || hover;
+  }
+
+  @Computed
+  get useSideBySidePairedReading(): boolean {
+    return !this.isHoverLayout && this.effectiveRootWidthVp >= 600;
+  }
+
+  private verticalReadingMaxHeightVp(compactFallbackVp: number): number {
+    if (this.useSideBySidePairedReading) {
+      return Math.max(
+        300,
+        Math.min(540, Math.round(this.effectiveRootHeightVp - ART_VENN_WINDOW_INSETS.topBarContentOffsetVp - ART_VENN_WINDOW_INSETS.standaloneBottomPadVp - 110))
+      );
+    }
+    if (this.isHoverLayout) {
+      return Math.max(170, Math.min(280, Math.round(this.effectiveRootHeightVp * 0.32)));
+    }
+    return this.recordSheetExpanded ? 420 : compactFallbackVp;
   }
 
   @Computed
@@ -498,10 +535,13 @@ export struct WorkPageScreen {
     if (this.store.zoomScale > 1.05 || !this.store.chromeVisible || this.onColophonFinalPage) {
       return 0;
     }
-    if (this.pairedReadingOpen) {
-      return 10;
+    if (this.isHoverLayout) {
+      return 8;
     }
-    return 118 + ART_VENN_WINDOW_INSETS.actionBarBottomPadVp;
+    if (this.pairedReadingOpen) {
+      return this.useSideBySidePairedReading ? (78 + ART_VENN_WINDOW_INSETS.actionBarBottomPadVp) : 10;
+    }
+    return 154 + ART_VENN_WINDOW_INSETS.actionBarBottomPadVp;
   }
 
   private fitArtworkWidthVp(media: CatalogMediaItem): number {
@@ -706,7 +746,7 @@ export struct WorkPageScreen {
                 })
               }
               Blank()
-              Text('上滑展读 ⌃')
+              Text(this.useSideBySidePairedReading ? '双页展读 ▸' : '上滑展读 ⌃')
                 .fontSize(11.5)
                 .fontColor(this.palette.inkThird)
             }
@@ -719,7 +759,7 @@ export struct WorkPageScreen {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
-              Text('上滑对读 ⌃')
+              Text(this.useSideBySidePairedReading ? '双页对读 ▸' : '上滑对读 ⌃')
                 .fontSize(11.5)
                 .fontColor(this.palette.inkThird)
             }
@@ -779,6 +819,9 @@ export struct WorkPageScreen {
               artworkItemId: this.store.catalogId,
               artworkMediaId: this.store.mediaList().length > 0 ? this.store.mediaList()[0].id : '',
               fullHeightRoll: true,
+              customColumnHeightVp: this.effectiveRootHeightVp >= 660
+                ? Math.min(520, Math.max(380, Math.round(this.effectiveRootHeightVp - ART_VENN_WINDOW_INSETS.topBarContentOffsetVp - ART_VENN_WINDOW_INSETS.standaloneBottomPadVp - 130)))
+                : 0,
               resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
               onRequestSignIn: () => {
                 this.onRequireSignIn();
@@ -1169,7 +1212,7 @@ export struct WorkPageScreen {
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)
-      .padding({ top: 18, bottom: 16 })
+      .padding({ top: 18, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 14 })
       .onClick(() => {
         const nxt = this.nextRecordPartAfter(this.activeRecordPart);
         if (nxt !== undefined) {
@@ -1178,6 +1221,247 @@ export struct WorkPageScreen {
         }
       })
     }
+  }
+
+  @Builder
+  PairedReadingHeaderBar(inSideLeaf: boolean) {
+    if (inSideLeaf) {
+      // Unfolded Two-Leaf Header: dedicated full-width tab row so all 4 tabs (`释文·档案·研究·来源`)
+      // stay 100% visible without clipping, paired with a compact utility bar below for `竖排/横排` & leaf width.
+      Column({ space: 4 }) {
+        Row({ space: 6 }) {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.xmark'),
+            label: '收起对读',
+            isDark: this.isDark,
+            buttonSizeVp: 32,
+            iconSizeFp: 14,
+            onTap: () => {
+              this.store.closeSheet();
+            }
+          })
+
+          Blank()
+
+          HdsStretchingTabStrip({
+            options: this.recordTabOptions(),
+            selectedId: this.activeRecordPart,
+            rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
+            isDark: this.isDark,
+            reduceMotion: this.reduceMotion,
+            itemWidthVp: 52,
+            onSelect: (id: string) => {
+              this.activeRecordPart = id as RecordTabPartId;
+              if (id === 'comments') {
+                this.onOpenColophonSheet();
+              }
+            }
+          })
+        }
+        .width('100%')
+
+        Row({ space: 8 }) {
+          if (this.canToggleVerticalInRecordSheet()) {
+            this.OrientationToggleChip()
+          }
+          Blank()
+          Row({ space: 4 }) {
+            SymbolGlyph(
+              this.recordSheetExpanded
+                ? $r('sys.symbol.arrow_down_right_and_arrow_up_left')
+                : $r('sys.symbol.arrow_up_left_and_arrow_down_right')
+            )
+              .fontSize(12)
+              .fontColor([this.palette.inkSecond])
+            Text(this.recordSheetExpanded ? '均衡双页' : '加宽阅读')
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+          }
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.palette.grouped)
+          .onClick(() => {
+            ArtVennHaptics.trigger('selection_tick');
+            this.recordSheetExpanded = !this.recordSheetExpanded;
+          })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding({
+        left: 12,
+        right: 12,
+        top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+        bottom: 6
+      })
+      .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+    } else {
+      Row({ space: 8 }) {
+        HdsCircularIconButton({
+          symbol: $r('sys.symbol.xmark'),
+          label: '收起对读',
+          isDark: this.isDark,
+          buttonSizeVp: 36,
+          iconSizeFp: 16,
+          onTap: () => {
+            this.store.closeSheet();
+          }
+        })
+
+        if (this.canToggleVerticalInRecordSheet()) {
+          this.OrientationToggleChip()
+        }
+
+        Blank()
+
+        HdsStretchingTabStrip({
+          options: this.recordTabOptions(),
+          selectedId: this.activeRecordPart,
+          rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
+          isDark: this.isDark,
+          reduceMotion: this.reduceMotion,
+          itemWidthVp: 58,
+          onSelect: (id: string) => {
+            this.activeRecordPart = id as RecordTabPartId;
+            if (id === 'comments') {
+              this.onOpenColophonSheet();
+            }
+          }
+        })
+      }
+      .width('100%')
+      .padding({
+        left: 12,
+        right: 12,
+        top: 0,
+        bottom: 6
+      })
+      .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+    }
+  }
+
+  @Builder
+  PairedReadingBodyScroll() {
+    Scroll() {
+      Column({ space: 14 }) {
+        if (this.activeRecordPart === 'comments' && this.colophonStore !== undefined) {
+          ColophonScrollView({
+            store: this.colophonStore,
+            isCalligraphyMode: this.isCalligraphyMode,
+            isDark: this.isDark,
+            isSignedIn: this.isSignedIn,
+            qaShowcaseEnabled: this.qaShowcaseEnabled,
+            customColumnHeightVp: this.useSideBySidePairedReading ? this.verticalReadingMaxHeightVp(356) : 0,
+            resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
+            onRequestSignIn: () => {
+              this.onRequireSignIn();
+            },
+            onOpenAuthor: (authorId: string) => {
+              this.store.closeSheet();
+              this.onOpenAuthor(authorId);
+            },
+            onReportComment: (commentId: string) => {
+              this.onReportComment(commentId);
+            }
+          })
+        } else if (this.store.detail !== undefined) {
+          if (this.activeRecordPart === 'transcription') {
+            if (this.store.detail.transcription !== undefined && this.store.detail.transcription.length > 0) {
+              if (this.store.transcriptionMode === 'vertical') {
+                // Catalog `释文` uses `Paper.ruled` (double top/bottom `界栏` lines + column hairlines)
+                VerticalTextView({
+                  text: this.store.detail.transcription,
+                  config: {
+                    fontSizeFp: 20,
+                    columnWidthVp: 36,
+                    maxColumnHeightVp: this.verticalReadingMaxHeightVp(244),
+                    glyphStepVp: 24,
+                    showColumnRules: true,
+                    indentTopChars: 0,
+                    showRuledFrame: true
+                  },
+                  isDark: this.isDark
+                })
+              } else {
+                Text(this.store.detail.transcription)
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(18)
+                  .lineHeight(32)
+                  .fontColor(this.palette.ink)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .width('100%')
+              }
+            } else {
+              if (this.store.transcriptionMode === 'vertical') {
+                VerticalTextView({
+                  text: this.store.detail.description ?? this.store.detail.summary ?? '此碑帖暂未录入逐字释文。',
+                  config: {
+                    fontSizeFp: 19,
+                    columnWidthVp: 35,
+                    maxColumnHeightVp: this.verticalReadingMaxHeightVp(244),
+                    glyphStepVp: 23,
+                    showColumnRules: true,
+                    indentTopChars: 0,
+                    showRuledFrame: true
+                  },
+                  isDark: this.isDark
+                })
+              } else {
+                Text(this.store.detail.description ?? this.store.detail.summary ?? '此碑帖暂未录入逐字释文。')
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(17)
+                  .lineHeight(30)
+                  .fontColor(this.palette.inkSecond)
+                  .width('100%')
+              }
+            }
+            this.PullOnNextPartFooter()
+          } else if (this.activeRecordPart === 'archive') {
+            this.CatalogArchivePartView(this.store.detail)
+            this.PullOnNextPartFooter()
+          } else if (this.activeRecordPart === 'research') {
+            this.CatalogResearchPartView(this.store.detail)
+            this.PullOnNextPartFooter()
+          } else if (this.activeRecordPart === 'sources') {
+            this.CatalogSourcesPartView(this.store.detail)
+          }
+        } else if (this.store.publishedWork !== undefined) {
+          if (this.activeRecordPart === 'transcription') {
+            if (this.store.transcriptionMode === 'vertical') {
+              VerticalTextView({
+                text: this.store.publishedWork.text.length > 0 ? this.store.publishedWork.text : '作者未附文字札记。',
+                config: {
+                  fontSizeFp: 19,
+                  columnWidthVp: 36,
+                  maxColumnHeightVp: this.verticalReadingMaxHeightVp(244),
+                  glyphStepVp: 23,
+                  showColumnRules: true,
+                  indentTopChars: 0,
+                  showRuledFrame: false
+                },
+                isDark: this.isDark
+              })
+            } else {
+              Text(this.store.publishedWork.text.length > 0 ? this.store.publishedWork.text : '作者未附文字札记。')
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(18)
+                .lineHeight(31)
+                .fontColor(this.palette.ink)
+                .copyOption(CopyOptions.LocalDevice)
+                .width('100%')
+            }
+            this.PullOnNextPartFooter()
+          } else {
+            this.PublishedWorkArchivePartView(this.store.publishedWork)
+          }
+        }
+      }
+      .padding({ left: 16, right: 16, top: 12, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 16 })
+    }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .layoutWeight(1)
   }
 
   @Builder
@@ -1215,164 +1499,8 @@ export struct WorkPageScreen {
           })
       )
 
-      // Sheet Header: `✕` + `竖排 / 横排` pill + Spacer + `HdsStretchingTabStrip` (`rightToLeft: vertical`!)
-      Row({ space: 8 }) {
-        HdsCircularIconButton({
-          symbol: $r('sys.symbol.xmark'),
-          label: '收起对读',
-          isDark: this.isDark,
-          buttonSizeVp: 36,
-          iconSizeFp: 16,
-          onTap: () => {
-            this.store.closeSheet();
-          }
-        })
-
-        if (this.canToggleVerticalInRecordSheet()) {
-          this.OrientationToggleChip()
-        }
-
-        Blank()
-
-        HdsStretchingTabStrip({
-          options: this.recordTabOptions(),
-          selectedId: this.activeRecordPart,
-          rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
-          isDark: this.isDark,
-          reduceMotion: this.reduceMotion,
-          itemWidthVp: 58,
-          onSelect: (id: string) => {
-            this.activeRecordPart = id as RecordTabPartId;
-            if (id === 'comments') {
-              this.onOpenColophonSheet();
-            }
-          }
-        })
-      }
-      .width('100%')
-      .padding({ left: 12, right: 12, bottom: 6 })
-      .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
-
-      // Disconnected Part Pages (`释文` / `档案` / `研究` / `来源` / `评论`)
-      Scroll() {
-        Column({ space: 14 }) {
-          if (this.activeRecordPart === 'comments' && this.colophonStore !== undefined) {
-            ColophonScrollView({
-              store: this.colophonStore,
-              isCalligraphyMode: this.isCalligraphyMode,
-              isDark: this.isDark,
-              isSignedIn: this.isSignedIn,
-              qaShowcaseEnabled: this.qaShowcaseEnabled,
-              resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
-              onRequestSignIn: () => {
-                this.onRequireSignIn();
-              },
-              onOpenAuthor: (authorId: string) => {
-                this.store.closeSheet();
-                this.onOpenAuthor(authorId);
-              },
-              onReportComment: (commentId: string) => {
-                this.onReportComment(commentId);
-              }
-            })
-          } else if (this.store.detail !== undefined) {
-            if (this.activeRecordPart === 'transcription') {
-              if (this.store.detail.transcription !== undefined && this.store.detail.transcription.length > 0) {
-                if (this.store.transcriptionMode === 'vertical') {
-                  // Catalog `释文` uses `Paper.ruled` (double top/bottom `界栏` lines + column hairlines)
-                  VerticalTextView({
-                    text: this.store.detail.transcription,
-                    config: {
-                      fontSizeFp: 20,
-                      columnWidthVp: 36,
-                      maxColumnHeightVp: this.recordSheetExpanded ? 420 : 244,
-                      glyphStepVp: 24,
-                      showColumnRules: true,
-                      indentTopChars: 0,
-                      showRuledFrame: true
-                    },
-                    isDark: this.isDark
-                  })
-                } else {
-                  Text(this.store.detail.transcription)
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(18)
-                    .lineHeight(32)
-                    .fontColor(this.palette.ink)
-                    .copyOption(CopyOptions.LocalDevice)
-                    .width('100%')
-                }
-              } else {
-                if (this.store.transcriptionMode === 'vertical') {
-                  VerticalTextView({
-                    text: this.store.detail.description ?? this.store.detail.summary ?? '此碑帖暂未录入逐字释文。',
-                    config: {
-                      fontSizeFp: 19,
-                      columnWidthVp: 35,
-                      maxColumnHeightVp: this.recordSheetExpanded ? 420 : 244,
-                      glyphStepVp: 23,
-                      showColumnRules: true,
-                      indentTopChars: 0,
-                      showRuledFrame: true
-                    },
-                    isDark: this.isDark
-                  })
-                } else {
-                  Text(this.store.detail.description ?? this.store.detail.summary ?? '此碑帖暂未录入逐字释文。')
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(17)
-                    .lineHeight(30)
-                    .fontColor(this.palette.inkSecond)
-                    .width('100%')
-                }
-              }
-              this.PullOnNextPartFooter()
-            } else if (this.activeRecordPart === 'archive') {
-              this.CatalogArchivePartView(this.store.detail)
-              this.PullOnNextPartFooter()
-            } else if (this.activeRecordPart === 'research') {
-              this.CatalogResearchPartView(this.store.detail)
-              this.PullOnNextPartFooter()
-            } else if (this.activeRecordPart === 'sources') {
-              this.CatalogSourcesPartView(this.store.detail)
-            }
-          } else if (this.store.publishedWork !== undefined) {
-            if (this.activeRecordPart === 'transcription') {
-              if (this.store.transcriptionMode === 'vertical') {
-                VerticalTextView({
-                  text: this.store.publishedWork.text.length > 0 ? this.store.publishedWork.text : '作者未附文字札记。',
-                  config: {
-                    fontSizeFp: 19,
-                    columnWidthVp: 36,
-                    maxColumnHeightVp: this.recordSheetExpanded ? 420 : 244,
-                    glyphStepVp: 23,
-                    showColumnRules: true,
-                    indentTopChars: 0,
-                    showRuledFrame: false
-                  },
-                  isDark: this.isDark
-                })
-              } else {
-                Text(this.store.publishedWork.text.length > 0 ? this.store.publishedWork.text : '作者未附文字札记。')
-                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(18)
-                  .lineHeight(31)
-                  .fontColor(this.palette.ink)
-                  .copyOption(CopyOptions.LocalDevice)
-                  .width('100%')
-              }
-              this.PullOnNextPartFooter()
-            } else {
-              this.PublishedWorkArchivePartView(this.store.publishedWork)
-            }
-          }
-        }
-        .padding({ left: 16, right: 16, top: 12, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 16 })
-      }
-      .edgeEffect(EdgeEffect.Spring)
-      .scrollBar(BarState.Off)
-      .width('100%')
-      .layoutWeight(1)
+      this.PairedReadingHeaderBar(false)
+      this.PairedReadingBodyScroll()
     }
     .width('100%')
     .height(this.recordSheetExpanded ? '88%' : '52%')
@@ -1384,6 +1512,119 @@ export struct WorkPageScreen {
       duration: this.reduceMotion ? 120 : 340,
       curve: resolveHdsSpringCurve(this.reduceMotion)
     })
+  }
+
+  @Builder
+  HoverLowerControlDesk() {
+    Column({ space: 0 }) {
+      if (this.pairedReadingOpen) {
+        this.PairedReadingHeaderBar(false)
+        this.PairedReadingBodyScroll()
+      } else {
+        // Tabletop hover-mode control desk cleanly seated below the physical horizontal crease
+        Column({ space: 14 }) {
+          Column({ space: 6 }) {
+            Row({ space: 8 }) {
+              Text(this.store.detail?.title ?? this.store.publishedWork?.title ?? this.store.titleHint)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(22)
+                .lineHeight(28)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+
+              if (this.store.detail !== undefined) {
+                Text(this.store.detail.kind === 'inscription' ? '碑刻' : '书帖')
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(11)
+                  .fontColor(this.palette.seal)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .borderRadius(HARMONY_RADII.sealStampVp)
+                  .border({ width: 0.8, color: this.palette.seal })
+              }
+            }
+            .width('100%')
+
+            if (this.resolvePlateSubtitle().length > 0) {
+              Text(this.resolvePlateSubtitle())
+                .fontSize(13)
+                .fontColor(this.palette.inkSecond)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+          }
+          .width('100%')
+
+          Row({ space: 10 }) {
+            Button(this.store.detail !== undefined ? '展读释文与档案' : '展读正文与档案')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.sealWash)
+              .fontColor(this.palette.seal)
+              .fontSize(13)
+              .height(38)
+              .layoutWeight(1)
+              .onClick(() => {
+                ArtVennHaptics.trigger('selection_tick');
+                this.activeRecordPart = 'transcription';
+                this.store.openSheet('archive');
+              })
+
+            Button(this.isCalligraphyMode ? '展阅题跋' : '查看评论')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.grouped)
+              .fontColor(this.palette.ink)
+              .fontSize(13)
+              .height(38)
+              .layoutWeight(1)
+              .onClick(() => {
+                ArtVennHaptics.trigger('selection_tick');
+                this.onOpenColophonSheet();
+                if (this.isCalligraphyMode && this.store.mediaList().length > 0) {
+                  this.onColophonFinalPage = true;
+                  this.store.openSheet('colophon');
+                  this.swiperController.changeIndex(0, true);
+                } else {
+                  this.activeRecordPart = 'comments';
+                  this.store.openSheet('colophon');
+                }
+              })
+          }
+          .width('100%')
+
+          Blank()
+
+          if (!(this.onColophonFinalPage && this.colophonStore !== undefined && this.colophonStore.composerOpen)) {
+            HdsActionBar({
+              primaryButton: this.buildPrimaryActionButton(),
+              startButtons: this.buildStartActionButtons(),
+              endButtons: this.buildEndActionButtons(),
+              actionBarStyle: new ActionBarStyle({
+                backgroundBlurStyle: this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK,
+                backgroundColor: this.highContrast ? this.safeColorMetrics(this.palette.raised) : undefined,
+                isHorizontal: true
+              }),
+              isExpand: true,
+              blurStrategy: this.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE
+            })
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .padding({
+          left: ART_VENN_ADAPTIVE.sideMarginVp,
+          right: ART_VENN_ADAPTIVE.sideMarginVp,
+          top: 14,
+          bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp + 8
+        })
+        .alignItems(HorizontalAlign.Center)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.raised)
+    .border({ width: { top: 0.6 }, color: this.palette.borderRule })
   }
 
   @Builder
@@ -1744,58 +1985,153 @@ export struct WorkPageScreen {
   }
 
   build() {
-    if (this.isHalfFolded && this.store.detail !== undefined) {
-      FolderStack({ upperItems: ['workStage'] }) {
-        this.MediaStage()
-        Column() {
-          this.PairedReadingRecordSheet()
-        }
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.paper)
-      }
-      .enableAnimation(!this.reduceMotion)
-      .width('100%')
-      .height('100%')
-    } else {
-      // Undimmed 4-in-1 Paired Reading Layout:
-      // When `pairedReadingOpen`, MediaStage smoothly animates to the top `48%` while
-      // `PairedReadingRecordSheet` rises into the bottom `52%` (`88%` when expanded) with ZERO dimming veil!
-      Stack({ alignContent: Alignment.Bottom }) {
-        Column() {
+    Column() {
+      if (this.isHoverLayout) {
+        // Native HarmonyOS Tabletop Hover Mode (`悬停态`):
+        // Upper half = pure unobstructed viewing stage + back bar; Lower half = full interactive desk below the hinge!
+        FolderStack({ upperItems: ['workHoverUpperStage'] }) {
           Stack({ alignContent: Alignment.Top }) {
             this.MediaStage()
             if (this.store.chromeVisible) {
               this.FloatingTopBar()
             }
           }
+          .id('workHoverUpperStage')
           .width('100%')
-          .height(
-            this.pairedReadingOpen
-              ? (this.recordSheetExpanded ? '12%' : '48%')
-              : '100%'
+          .height('100%')
+
+          this.HoverLowerControlDesk()
+        }
+        .enableAnimation(!this.reduceMotion)
+        .autoHalfFold(true)
+        .width('100%')
+        .height('100%')
+      } else if (this.useSideBySidePairedReading && this.pairedReadingOpen) {
+        // Unfolded Book-Fold Two-Leaf Paired Reading (`左右双页对读` — physical center hinge = book spine!):
+        // Left leaf = full-height unobstructed artwork + ActionBar; Right leaf = docked full-height 释文/档案/研究/题跋!
+        Row({ space: 0 }) {
+          Stack({ alignContent: Alignment.Bottom }) {
+            Stack({ alignContent: Alignment.Top }) {
+              this.MediaStage()
+              if (this.store.chromeVisible) {
+                this.FloatingTopBar()
+              }
+            }
+            .width('100%')
+            .height('100%')
+
+            if (
+              this.store.chromeVisible &&
+              !(this.onColophonFinalPage && this.colophonStore !== undefined && this.colophonStore.composerOpen)
+            ) {
+              Column() {
+                HdsActionBar({
+                  primaryButton: this.buildPrimaryActionButton(),
+                  startButtons: this.buildStartActionButtons(),
+                  endButtons: this.buildEndActionButtons(),
+                  actionBarStyle: new ActionBarStyle({
+                    backgroundBlurStyle: this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK,
+                    backgroundColor: this.highContrast ? this.safeColorMetrics(this.palette.raised) : undefined,
+                    isHorizontal: true
+                  }),
+                  isExpand: true,
+                  blurStrategy: this.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE
+                })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+              .padding({ bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp })
+            }
+          }
+          .layoutWeight(
+            this.recordSheetExpanded
+              ? 40
+              : Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100)
           )
-          .animation({
-            duration: this.reduceMotion ? 120 : 340,
-            curve: resolveHdsSpringCurve(this.reduceMotion)
-          })
-          Blank()
+          .height('100%')
+
+          // Book spine avoiding any vertical physical fold crease
+          Column() {
+            Column()
+              .width(0.6)
+              .height('100%')
+              .backgroundColor(this.palette.borderRule)
+          }
+          .width(ART_VENN_ADAPTIVE.verticalSpineGapVp)
+          .height('100%')
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor(this.palette.paper)
+
+          Column({ space: 0 }) {
+            this.PairedReadingHeaderBar(true)
+            this.PairedReadingBodyScroll()
+          }
+          .layoutWeight(
+            this.recordSheetExpanded
+              ? 60
+              : (100 - Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
+          )
+          .height('100%')
+          .backgroundColor(this.palette.raised)
         }
         .width('100%')
         .height('100%')
+        .backgroundColor(this.palette.paper)
+        .animation({
+          duration: this.reduceMotion ? 120 : 300,
+          curve: resolveHdsSpringCurve(this.reduceMotion)
+        })
+      } else {
+        // Folded Phone / Compact Undimmed 4-in-1 Paired Reading Layout (and Full-Canvas Unfolded Viewing when sheet closed)
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column() {
+            Stack({ alignContent: Alignment.Top }) {
+              this.MediaStage()
+              if (this.store.chromeVisible) {
+                this.FloatingTopBar()
+              }
+            }
+            .width('100%')
+            .height(
+              this.pairedReadingOpen
+                ? (this.recordSheetExpanded ? '12%' : '48%')
+                : '100%'
+            )
+            .animation({
+              duration: this.reduceMotion ? 120 : 340,
+              curve: resolveHdsSpringCurve(this.reduceMotion)
+            })
+            Blank()
+          }
+          .width('100%')
+          .height('100%')
 
-        if (this.pairedReadingOpen) {
-          this.PairedReadingRecordSheet()
-        } else if (
-          this.store.chromeVisible &&
-          !(this.onColophonFinalPage && this.colophonStore !== undefined && this.colophonStore.composerOpen)
-        ) {
-          this.BottomTitleAndActionBar()
+          if (this.pairedReadingOpen) {
+            this.PairedReadingRecordSheet()
+          } else if (
+            this.store.chromeVisible &&
+            !(this.onColophonFinalPage && this.colophonStore !== undefined && this.colophonStore.composerOpen)
+          ) {
+            this.BottomTitleAndActionBar()
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.palette.paper)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.paper)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      const h = Number(newArea.height);
+      if (Number.isFinite(w) && Number.isFinite(h) && w > 180 && h > 180) {
+        if (Math.abs(w - this.rootWidthVp) >= 1 || Math.abs(h - this.rootHeightVp) >= 1) {
+          this.rootWidthVp = w;
+          this.rootHeightVp = h;
         }
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.palette.paper)
-    }
+    })
   }
 }

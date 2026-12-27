@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -74,10 +75,17 @@ export struct PhotoEditStudioSheet {
   @Local private quadModeActive: boolean = true;
   @Local private quadTopInsetPct: number = 0;
   @Local private quadSideSkewPct: number = 0;
+  @Local private measuredWidthVp: number = 0;
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get useSideBySideStudio(): boolean {
+    const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.windowWidthVp;
+    return !ART_VENN_ADAPTIVE.isHoverMode && w >= 600;
   }
 
   private lightValueOf(key: LightChannelKey): number {
@@ -146,6 +154,462 @@ export struct PhotoEditStudioSheet {
     }
   }
 
+  @Builder
+  StageQuickActionRow() {
+    // Stage Top Row (`42vp`): [向右旋转] | Smart `摆正` | Hold-to-Compare `对比原图`
+    Row({ space: 8 }) {
+      Row({ space: 5 }) {
+        SymbolGlyph($r('sys.symbol.rotate_left'))
+          .fontSize(14)
+          .fontColor([this.palette.ink])
+        Text('旋转')
+          .fontSize(12)
+          .fontColor(this.palette.ink)
+      }
+      .height(32)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(HARMONY_RADII.capsuleVp)
+      .backgroundColor(this.palette.raised)
+      .onClick(() => {
+        ArtVennHaptics.trigger('selection_tick');
+        this.store.rotateClockwise90();
+      })
+
+      Row({ space: 5 }) {
+        Text(this.smartStraightened ? '已摆正' : '智能摆正')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.smartStraightened ? this.palette.onSeal : this.palette.seal)
+      }
+      .height(32)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(HARMONY_RADII.capsuleVp)
+      .backgroundColor(this.smartStraightened ? this.palette.seal : this.palette.raised)
+      .onClick(() => {
+        ArtVennHaptics.trigger('toggle_on');
+        if (this.smartStraightened) {
+          this.smartStraightened = false;
+          this.store.setStraightenDeg(0);
+          this.store.resetPerspective();
+        } else {
+          this.smartStraightened = true;
+          this.store.setStraightenDeg(-1.5);
+          this.store.setKeystone(-4, 0);
+        }
+      })
+
+      Blank()
+
+      Text(this.comparingOriginal ? '正在显示原图' : '按住看原图')
+        .fontSize(12)
+        .fontColor(this.comparingOriginal ? this.palette.onSeal : this.palette.inkSecond)
+        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .backgroundColor(this.comparingOriginal ? this.palette.ink : this.palette.raised)
+        .onTouch((e: TouchEvent) => {
+          if (e.type === TouchType.Down) {
+            this.comparingOriginal = true;
+          } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+            this.comparingOriginal = false;
+          }
+        })
+    }
+    .width('100%')
+    .height(42)
+    .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
+  }
+
+  @Builder
+  LiveCanvasStage() {
+    Stack({ alignContent: Alignment.Center }) {
+      Stack({ alignContent: Alignment.Center }) {
+        this.StageArtworkPreview(ImageFit.Contain)
+
+        // Paper / Rubbing Look Tonal Overlay
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.lookOverlayTint())
+          .hitTestBehavior(HitTestMode.None)
+
+        // 4-Corner Homography Quad Overlay when `四角` tool is active
+        if (this.store.activeTool === 'perspective' && this.quadModeActive && !this.comparingOriginal) {
+          Stack({ alignContent: Alignment.TopStart }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .border({ width: 1.4, color: this.palette.seal, style: BorderStyle.Dashed })
+
+            Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
+              .position({ x: -5 + this.quadTopInsetPct, y: -5 })
+            Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
+              .position({ x: '95%', y: -5 })
+            Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
+              .position({ x: -5, y: '94%' })
+            Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
+              .position({ x: '95%', y: '94%' })
+          }
+          .width('92%')
+          .height('90%')
+          .hitTestBehavior(HitTestMode.None)
+        }
+      }
+      .width('86%')
+      .height('88%')
+      .border({ width: 0.8, color: this.palette.borderRule })
+      .rotate({
+        angle: this.comparingOriginal
+          ? 0
+          : (this.store.recipe.rotationQuarterTurns * 90 + this.store.recipe.straightenDeg)
+      })
+      .animation({ duration: 160, curve: Curve.FastOutSlowIn })
+
+      if (this.comparingOriginal) {
+        Text('原图')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#F4F0E6')
+          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor('#AA1B1A17')
+          .position({ x: '44%', y: 12 })
+      }
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .backgroundColor(this.palette.mat)
+  }
+
+  @Builder
+  ActiveToolControlsBody() {
+    Column({ space: 10 }) {
+      if (this.store.activeTool === 'crop') {
+        Row({ space: 10 }) {
+          Text(`拉直 ${Math.round(this.store.recipe.straightenDeg)}°`)
+            .fontSize(12)
+            .fontColor(this.palette.inkSecond)
+            .width(64)
+          Slider({ value: Math.round(this.store.recipe.straightenDeg), min: -45, max: 45, step: 1 })
+            .selectedColor(this.palette.seal)
+            .trackColor(this.palette.slot)
+            .layoutWeight(1)
+            .onChange((v: number, mode: SliderChangeMode) => {
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.store.setStraightenDeg(v);
+              }
+            })
+          Text('归零')
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+            .onClick(() => {
+              this.store.setStraightenDeg(0);
+            })
+        }
+        .width('100%')
+
+        Scroll() {
+          Row({ space: 8 }) {
+            ForEach(CROP_ASPECT_OPTIONS.slice(), (opt: CropAspectOption) => {
+              Text(opt.label)
+                .fontSize(13)
+                .fontWeight(this.store.recipe.aspectPreset === opt.id ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.store.recipe.aspectPreset === opt.id ? this.palette.onSeal : this.palette.ink)
+                .padding({ left: 13, right: 13, top: 7, bottom: 7 })
+                .borderRadius(HARMONY_RADII.filterCellVp)
+                .backgroundColor(this.store.recipe.aspectPreset === opt.id ? this.palette.seal : this.palette.grouped)
+                .onClick(() => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.setAspectPreset(opt.id);
+                })
+            }, (opt: CropAspectOption) => opt.id)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+      } else if (this.store.activeTool === 'perspective') {
+        Row({ space: 8 }) {
+          Text('四角矫正')
+            .fontSize(12)
+            .fontWeight(this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
+            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.quadModeActive ? this.palette.seal : this.palette.grouped)
+            .onClick(() => {
+              this.quadModeActive = true;
+            })
+          Text('梯形透视')
+            .fontSize(12)
+            .fontWeight(!this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(!this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
+            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(!this.quadModeActive ? this.palette.seal : this.palette.grouped)
+            .onClick(() => {
+              this.quadModeActive = false;
+            })
+          Blank()
+          Text('按四角摆正')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+            .onClick(() => {
+              ArtVennHaptics.trigger('toggle_on');
+              this.store.setKeystone(-8 + Math.round(this.quadTopInsetPct * 0.4), Math.round(this.quadSideSkewPct * 0.4));
+            })
+          Text('还原')
+            .fontSize(12)
+            .fontColor(this.palette.inkThird)
+            .margin({ left: 8 })
+            .onClick(() => {
+              this.quadTopInsetPct = 0;
+              this.quadSideSkewPct = 0;
+              this.store.resetPerspective();
+            })
+        }
+        .width('100%')
+
+        Row({ space: 10 }) {
+          Text('仰俯校正').fontSize(12).fontColor(this.palette.inkSecond).width(56)
+          Slider({
+            value: Math.round(this.store.recipe.perspective.verticalKeystoneDeg),
+            min: -30,
+            max: 30,
+            step: 1
+          })
+            .selectedColor(this.palette.seal)
+            .trackColor(this.palette.slot)
+            .layoutWeight(1)
+            .onChange((v: number, mode: SliderChangeMode) => {
+              this.quadTopInsetPct = Math.abs(v);
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.store.setKeystone(v, this.store.recipe.perspective.horizontalKeystoneDeg);
+              }
+            })
+          Text(`${Math.round(this.store.recipe.perspective.verticalKeystoneDeg)}°`)
+            .fontSize(11)
+            .fontColor(this.palette.inkThird)
+            .width(32)
+        }
+        .width('100%')
+
+        Row({ space: 10 }) {
+          Text('侧拍校正').fontSize(12).fontColor(this.palette.inkSecond).width(56)
+          Slider({
+            value: Math.round(this.store.recipe.perspective.horizontalKeystoneDeg),
+            min: -30,
+            max: 30,
+            step: 1
+          })
+            .selectedColor(this.palette.seal)
+            .trackColor(this.palette.slot)
+            .layoutWeight(1)
+            .onChange((v: number, mode: SliderChangeMode) => {
+              this.quadSideSkewPct = v;
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.store.setKeystone(this.store.recipe.perspective.verticalKeystoneDeg, v);
+              }
+            })
+          Text(`${Math.round(this.store.recipe.perspective.horizontalKeystoneDeg)}°`)
+            .fontSize(11)
+            .fontColor(this.palette.inkThird)
+            .width(32)
+        }
+        .width('100%')
+      } else if (this.store.activeTool === 'light') {
+        Scroll() {
+          Row({ space: 8 }) {
+            ForEach(LIGHT_CHANNELS.slice(), (ch: LightChannelMeta) => {
+              Column({ space: 4 }) {
+                Text(ch.label)
+                  .fontSize(13)
+                  .fontWeight(this.selectedLightKey === ch.key ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(this.selectedLightKey === ch.key ? this.palette.onSeal : this.palette.ink)
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .borderRadius(HARMONY_RADII.filterCellVp)
+                  .backgroundColor(this.selectedLightKey === ch.key ? this.palette.seal : this.palette.grouped)
+
+                Row()
+                  .width(4)
+                  .height(4)
+                  .borderRadius(2)
+                  .backgroundColor(this.isLightModified(ch.key) ? this.palette.ink : Color.Transparent)
+              }
+              .alignItems(HorizontalAlign.Center)
+              .onClick(() => {
+                ArtVennHaptics.trigger('selection_tick');
+                this.selectedLightKey = ch.key;
+              })
+            }, (ch: LightChannelMeta) => ch.key)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+
+        Row({ space: 10 }) {
+          Slider({
+            value: Math.round(this.lightValueOf(this.selectedLightKey) * 100),
+            min: -100,
+            max: 100,
+            step: 1
+          })
+            .selectedColor(this.palette.seal)
+            .trackColor(this.palette.slot)
+            .layoutWeight(1)
+            .onChange((next: number, mode: SliderChangeMode) => {
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.store.setLightValue(this.selectedLightKey, next / 100.0);
+              }
+            })
+          Text(`${Math.round(this.lightValueOf(this.selectedLightKey) * 100)}`)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .width(38)
+            .textAlign(TextAlign.End)
+        }
+        .width('100%')
+      } else if (this.store.activeTool === 'look') {
+        Scroll() {
+          Row({ space: 8 }) {
+            ForEach(PHOTO_LOOK_OPTIONS.slice(), (opt: PhotoLookOption) => {
+              Text(this.lookDisplayLabel(opt))
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(14)
+                .fontColor(this.store.recipe.look === opt.id ? this.palette.onSeal : this.palette.ink)
+                .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                .borderRadius(HARMONY_RADII.filterCellVp)
+                .backgroundColor(this.store.recipe.look === opt.id ? this.palette.seal : this.palette.grouped)
+                .onClick(() => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.setLook(opt.id);
+                })
+            }, (opt: PhotoLookOption) => opt.id)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+      } else {
+        Row({ space: 14 }) {
+          Row({ space: 10 }) {
+            Column({ space: 3 }) {
+              Stack() {
+                this.StageArtworkPreview(
+                  resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? ImageFit.Cover : ImageFit.Contain
+                )
+              }
+              .width(54)
+              .height(62)
+              .borderRadius(6)
+              .clip(true)
+              .border({ width: 0.6, color: this.palette.borderRule })
+              Text('发现').fontSize(10).fontColor(this.palette.inkThird)
+            }
+            .alignItems(HorizontalAlign.Center)
+
+            Column({ space: 3 }) {
+              Stack() {
+                this.StageArtworkPreview(ImageFit.Cover)
+              }
+              .width(48)
+              .height(64)
+              .borderRadius(6)
+              .clip(true)
+              .border({ width: 0.8, color: this.palette.seal })
+              Text('书架 3:4').fontSize(10).fontColor(this.palette.seal)
+            }
+            .alignItems(HorizontalAlign.Center)
+          }
+
+          Column({ space: 8 }) {
+            Row({ space: 8 }) {
+              Text('整张留白')
+                .fontSize(12)
+                .fontWeight(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? this.palette.onSeal : this.palette.ink)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? this.palette.seal : this.palette.grouped)
+                .onClick(() => {
+                  this.store.setFeedFraming({ fit: 'contain' });
+                })
+
+              Text('局部裁切')
+                .fontSize(12)
+                .fontWeight(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? this.palette.onSeal : this.palette.ink)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? this.palette.seal : this.palette.grouped)
+                .onClick(() => {
+                  this.store.setFeedFraming({ fit: 'cover', y: 0.5 });
+                })
+            }
+
+            if (resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover') {
+              Row({ space: 6 }) {
+                Text('重心').fontSize(11).fontColor(this.palette.inkSecond)
+                Slider({
+                  value: Math.round((resolveEffectiveFeedFraming(this.store.recipe).y ?? 0.5) * 100),
+                  min: 0,
+                  max: 100,
+                  step: 1
+                })
+                  .selectedColor(this.palette.seal)
+                  .trackColor(this.palette.slot)
+                  .layoutWeight(1)
+                  .onChange((v: number, mode: SliderChangeMode) => {
+                    if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                      this.store.setFeedFraming({ fit: 'cover', y: v / 100.0 });
+                    }
+                  })
+              }
+              .width('100%')
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+  }
+
+  @Builder
+  ToolCapsuleBar() {
+    Row() {
+      ForEach(STUDIO_TOOLS.slice(), (tool: StudioToolMeta) => {
+        Column({ space: 5 }) {
+          Text(tool.label)
+            .fontSize(14)
+            .fontWeight(this.store.activeTool === tool.id ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.store.activeTool === tool.id ? this.palette.ink : this.palette.inkSecond)
+          Column()
+            .width(18)
+            .height(3)
+            .borderRadius(1.5)
+            .backgroundColor(this.store.activeTool === tool.id ? this.palette.seal : Color.Transparent)
+        }
+        .layoutWeight(1)
+        .height(44)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.store.activeTool = tool.id;
+        })
+      }, (tool: StudioToolMeta) => tool.id)
+    }
+    .width('92%')
+    .height(50)
+    .borderRadius(25)
+    .backgroundColor(this.palette.grouped)
+  }
+
   build() {
     Column() {
       // Top Navigation Bar: ✕ | 撤销 / 重做 / 全部还原 | 完成
@@ -205,472 +669,118 @@ export struct PhotoEditStudioSheet {
       .width('100%')
       .padding({ left: 12, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 4 })
 
-      // Stage Top Row (`44vp`): [向右旋转] | Smart `摆正` | Hold-to-Compare `对比原图`
-      Row({ space: 8 }) {
-        Row({ space: 5 }) {
-          SymbolGlyph($r('sys.symbol.rotate_left'))
-            .fontSize(14)
-            .fontColor([this.palette.ink])
-          Text('旋转')
-            .fontSize(12)
-            .fontColor(this.palette.ink)
-        }
-        .height(32)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor(this.palette.raised)
-        .onClick(() => {
-          ArtVennHaptics.trigger('selection_tick');
-          this.store.rotateClockwise90();
-        })
-
-        Row({ space: 5 }) {
-          Text(this.smartStraightened ? '已摆正' : '智能摆正')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.smartStraightened ? this.palette.onSeal : this.palette.seal)
-        }
-        .height(32)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor(this.smartStraightened ? this.palette.seal : this.palette.raised)
-        .onClick(() => {
-          ArtVennHaptics.trigger('toggle_on');
-          if (this.smartStraightened) {
-            this.smartStraightened = false;
-            this.store.setStraightenDeg(0);
-            this.store.resetPerspective();
-          } else {
-            this.smartStraightened = true;
-            this.store.setStraightenDeg(-1.5);
-            this.store.setKeystone(-4, 0);
+      if (ART_VENN_ADAPTIVE.isHoverMode) {
+        // Tabletop Hover Mode: Photo stage on upper half above hinge, precision tools on lower half!
+        FolderStack({ upperItems: ['photoEditHoverStage'] }) {
+          Column() {
+            this.LiveCanvasStage()
           }
-        })
+          .id('photoEditHoverStage')
+          .width('100%')
+          .height('100%')
 
-        Blank()
-
-        Text(this.comparingOriginal ? '正在显示原图' : '按住看原图')
-          .fontSize(12)
-          .fontColor(this.comparingOriginal ? this.palette.onSeal : this.palette.inkSecond)
-          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.comparingOriginal ? this.palette.ink : this.palette.raised)
-          .onTouch((e: TouchEvent) => {
-            if (e.type === TouchType.Down) {
-              this.comparingOriginal = true;
-            } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
-              this.comparingOriginal = false;
-            }
-          })
-      }
-      .width('100%')
-      .height(42)
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
-
-      // Live Frameless Preview Stage on `Color.mat`
-      Stack({ alignContent: Alignment.Center }) {
-        Stack({ alignContent: Alignment.Center }) {
-          this.StageArtworkPreview(ImageFit.Contain)
-
-          // Paper / Rubbing Look Tonal Overlay
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor(this.lookOverlayTint())
-            .hitTestBehavior(HitTestMode.None)
-
-          // 4-Corner Homography Quad Overlay when `四角` tool is active
-          if (this.store.activeTool === 'perspective' && this.quadModeActive && !this.comparingOriginal) {
-            Stack({ alignContent: Alignment.TopStart }) {
-              Column()
-                .width('100%')
-                .height('100%')
-                .border({ width: 1.4, color: this.palette.seal, style: BorderStyle.Dashed })
-
-              // 4 Vermilion Corner Handles (TL, TR, BL, BR)
-              Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
-                .position({ x: -5 + this.quadTopInsetPct, y: -5 })
-              Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
-                .position({ x: '95%', y: -5 })
-              Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
-                .position({ x: -5, y: '94%' })
-              Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
-                .position({ x: '95%', y: '94%' })
-            }
-            .width('92%')
-            .height('90%')
-            .hitTestBehavior(HitTestMode.None)
-          }
-        }
-        .width('84%')
-        .height('86%')
-        .border({ width: 0.8, color: this.palette.borderRule })
-        .rotate({
-          angle: this.comparingOriginal
-            ? 0
-            : (this.store.recipe.rotationQuarterTurns * 90 + this.store.recipe.straightenDeg)
-        })
-        .animation({ duration: 160, curve: Curve.FastOutSlowIn })
-
-        if (this.comparingOriginal) {
-          Text('原图')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#F4F0E6')
-            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor('#AA1B1A17')
-            .position({ x: '44%', y: 12 })
-        }
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor(this.palette.mat)
-
-      // Fixed-Height Tool Controls (`164vp` — ZERO stage jump!) + Bottom Glass `ToolCapsule` (`52vp`)
-      Column({ space: 10 }) {
-        Column({ space: 10 }) {
-          if (this.store.activeTool === 'crop') {
-            Row({ space: 10 }) {
-              Text(`拉直 ${Math.round(this.store.recipe.straightenDeg)}°`)
-                .fontSize(12)
-                .fontColor(this.palette.inkSecond)
-                .width(64)
-              Slider({ value: Math.round(this.store.recipe.straightenDeg), min: -45, max: 45, step: 1 })
-                .selectedColor(this.palette.seal)
-                .trackColor(this.palette.slot)
-                .layoutWeight(1)
-                .onChange((v: number, mode: SliderChangeMode) => {
-                  if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                    this.store.setStraightenDeg(v);
-                  }
-                })
-              Text('归零')
-                .fontSize(12)
-                .fontColor(this.palette.seal)
-                .onClick(() => {
-                  this.store.setStraightenDeg(0);
-                })
-            }
-            .width('100%')
-
+          Column({ space: 8 }) {
+            this.StageQuickActionRow()
             Scroll() {
-              Row({ space: 8 }) {
-                ForEach(CROP_ASPECT_OPTIONS.slice(), (opt: CropAspectOption) => {
-                  Text(opt.label)
-                    .fontSize(13)
-                    .fontWeight(this.store.recipe.aspectPreset === opt.id ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(this.store.recipe.aspectPreset === opt.id ? this.palette.onSeal : this.palette.ink)
-                    .padding({ left: 13, right: 13, top: 7, bottom: 7 })
-                    .borderRadius(HARMONY_RADII.filterCellVp)
-                    .backgroundColor(this.store.recipe.aspectPreset === opt.id ? this.palette.seal : this.palette.grouped)
-                    .onClick(() => {
-                      ArtVennHaptics.trigger('selection_tick');
-                      this.store.setAspectPreset(opt.id);
-                    })
-                }, (opt: CropAspectOption) => opt.id)
+              Column() {
+                this.ActiveToolControlsBody()
               }
-            }
-            .scrollable(ScrollDirection.Horizontal)
-            .scrollBar(BarState.Off)
-            .width('100%')
-          } else if (this.store.activeTool === 'perspective') {
-            // `四角` Perspective & Quad Rectifier (`按四角摆正` for angled cliff/stele photos!)
-            Row({ space: 8 }) {
-              Text('四角矫正')
-                .fontSize(12)
-                .fontWeight(this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
-                .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-                .borderRadius(HARMONY_RADII.capsuleVp)
-                .backgroundColor(this.quadModeActive ? this.palette.seal : this.palette.grouped)
-                .onClick(() => {
-                  this.quadModeActive = true;
-                })
-              Text('梯形透视')
-                .fontSize(12)
-                .fontWeight(!this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(!this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
-                .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-                .borderRadius(HARMONY_RADII.capsuleVp)
-                .backgroundColor(!this.quadModeActive ? this.palette.seal : this.palette.grouped)
-                .onClick(() => {
-                  this.quadModeActive = false;
-                })
-              Blank()
-              Text('按四角摆正')
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.seal)
-                .onClick(() => {
-                  ArtVennHaptics.trigger('toggle_on');
-                  this.store.setKeystone(-8 + Math.round(this.quadTopInsetPct * 0.4), Math.round(this.quadSideSkewPct * 0.4));
-                })
-              Text('还原')
-                .fontSize(12)
-                .fontColor(this.palette.inkThird)
-                .margin({ left: 8 })
-                .onClick(() => {
-                  this.quadTopInsetPct = 0;
-                  this.quadSideSkewPct = 0;
-                  this.store.resetPerspective();
-                })
-            }
-            .width('100%')
-
-            Row({ space: 10 }) {
-              Text('仰俯校正').fontSize(12).fontColor(this.palette.inkSecond).width(56)
-              Slider({
-                value: Math.round(this.store.recipe.perspective.verticalKeystoneDeg),
-                min: -30,
-                max: 30,
-                step: 1
-              })
-                .selectedColor(this.palette.seal)
-                .trackColor(this.palette.slot)
-                .layoutWeight(1)
-                .onChange((v: number, mode: SliderChangeMode) => {
-                  this.quadTopInsetPct = Math.abs(v);
-                  if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                    this.store.setKeystone(v, this.store.recipe.perspective.horizontalKeystoneDeg);
-                  }
-                })
-              Text(`${Math.round(this.store.recipe.perspective.verticalKeystoneDeg)}°`)
-                .fontSize(11)
-                .fontColor(this.palette.inkThird)
-                .width(32)
-            }
-            .width('100%')
-
-            Row({ space: 10 }) {
-              Text('侧拍校正').fontSize(12).fontColor(this.palette.inkSecond).width(56)
-              Slider({
-                value: Math.round(this.store.recipe.perspective.horizontalKeystoneDeg),
-                min: -30,
-                max: 30,
-                step: 1
-              })
-                .selectedColor(this.palette.seal)
-                .trackColor(this.palette.slot)
-                .layoutWeight(1)
-                .onChange((v: number, mode: SliderChangeMode) => {
-                  this.quadSideSkewPct = v;
-                  if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                    this.store.setKeystone(this.store.recipe.perspective.verticalKeystoneDeg, v);
-                  }
-                })
-              Text(`${Math.round(this.store.recipe.perspective.horizontalKeystoneDeg)}°`)
-                .fontSize(11)
-                .fontColor(this.palette.inkThird)
-                .width(32)
-            }
-            .width('100%')
-          } else if (this.store.activeTool === 'light') {
-            // 7 Light Channels with `4vp` ink modified-dot indicators + Ruler Slider
-            Scroll() {
-              Row({ space: 8 }) {
-                ForEach(LIGHT_CHANNELS.slice(), (ch: LightChannelMeta) => {
-                  Column({ space: 4 }) {
-                    Text(ch.label)
-                      .fontSize(13)
-                      .fontWeight(this.selectedLightKey === ch.key ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(this.selectedLightKey === ch.key ? this.palette.onSeal : this.palette.ink)
-                      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                      .borderRadius(HARMONY_RADII.filterCellVp)
-                      .backgroundColor(this.selectedLightKey === ch.key ? this.palette.seal : this.palette.grouped)
-
-                    // 4vp ink modified-dot beneath non-zero channels
-                    Row()
-                      .width(4)
-                      .height(4)
-                      .borderRadius(2)
-                      .backgroundColor(this.isLightModified(ch.key) ? this.palette.ink : Color.Transparent)
-                  }
-                  .alignItems(HorizontalAlign.Center)
-                  .onClick(() => {
-                    ArtVennHaptics.trigger('selection_tick');
-                    this.selectedLightKey = ch.key;
-                  })
-                }, (ch: LightChannelMeta) => ch.key)
-              }
-            }
-            .scrollable(ScrollDirection.Horizontal)
-            .scrollBar(BarState.Off)
-            .width('100%')
-
-            Row({ space: 10 }) {
-              Slider({
-                value: Math.round(this.lightValueOf(this.selectedLightKey) * 100),
-                min: -100,
-                max: 100,
-                step: 1
-              })
-                .selectedColor(this.palette.seal)
-                .trackColor(this.palette.slot)
-                .layoutWeight(1)
-                .onChange((next: number, mode: SliderChangeMode) => {
-                  if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                    this.store.setLightValue(this.selectedLightKey, next / 100.0);
-                  }
-                })
-              Text(`${Math.round(this.lightValueOf(this.selectedLightKey) * 100)}`)
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-                .width(38)
-                .textAlign(TextAlign.End)
-            }
-            .width('100%')
-          } else if (this.store.activeTool === 'look') {
-            // Calligraphy & Epigraphy Tonal Looks + 0..100 Strength Dial
-            Scroll() {
-              Row({ space: 8 }) {
-                ForEach(PHOTO_LOOK_OPTIONS.slice(), (opt: PhotoLookOption) => {
-                  Text(this.lookDisplayLabel(opt))
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(14)
-                    .fontColor(this.store.recipe.look === opt.id ? this.palette.onSeal : this.palette.ink)
-                    .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-                    .borderRadius(HARMONY_RADII.filterCellVp)
-                    .backgroundColor(this.store.recipe.look === opt.id ? this.palette.seal : this.palette.grouped)
-                    .onClick(() => {
-                      ArtVennHaptics.trigger('selection_tick');
-                      this.store.setLook(opt.id);
-                    })
-                }, (opt: PhotoLookOption) => opt.id)
-              }
-            }
-            .scrollable(ScrollDirection.Horizontal)
-            .scrollBar(BarState.Off)
-            .width('100%')
-          } else {
-            // `发现` Stage Framing (`整张` vs `局部`) + Live Dual `发现 + 书架 (3:4)` Cover Preview!
-            Row({ space: 14 }) {
-              // Dual Live Preview Cards (`发现` vs `书架 3:4`)
-              Row({ space: 10 }) {
-                Column({ space: 3 }) {
-                  Stack() {
-                    this.StageArtworkPreview(
-                      resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? ImageFit.Cover : ImageFit.Contain
-                    )
-                  }
-                  .width(54)
-                  .height(62)
-                  .borderRadius(6)
-                  .clip(true)
-                  .border({ width: 0.6, color: this.palette.borderRule })
-                  Text('发现').fontSize(10).fontColor(this.palette.inkThird)
-                }
-                .alignItems(HorizontalAlign.Center)
-
-                Column({ space: 3 }) {
-                  Stack() {
-                    this.StageArtworkPreview(ImageFit.Cover)
-                  }
-                  .width(48)
-                  .height(64)
-                  .borderRadius(6)
-                  .clip(true)
-                  .border({ width: 0.8, color: this.palette.seal })
-                  Text('书架 3:4').fontSize(10).fontColor(this.palette.seal)
-                }
-                .alignItems(HorizontalAlign.Center)
-              }
-
-              Column({ space: 8 }) {
-                Row({ space: 8 }) {
-                  Text('整张留白')
-                    .fontSize(12)
-                    .fontWeight(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? this.palette.onSeal : this.palette.ink)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                    .borderRadius(HARMONY_RADII.capsuleVp)
-                    .backgroundColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? this.palette.seal : this.palette.grouped)
-                    .onClick(() => {
-                      this.store.setFeedFraming({ fit: 'contain' });
-                    })
-
-                  Text('局部裁切')
-                    .fontSize(12)
-                    .fontWeight(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? this.palette.onSeal : this.palette.ink)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                    .borderRadius(HARMONY_RADII.capsuleVp)
-                    .backgroundColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? this.palette.seal : this.palette.grouped)
-                    .onClick(() => {
-                      this.store.setFeedFraming({ fit: 'cover', y: 0.5 });
-                    })
-                }
-
-                if (resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover') {
-                  Row({ space: 6 }) {
-                    Text('重心').fontSize(11).fontColor(this.palette.inkSecond)
-                    Slider({
-                      value: Math.round((resolveEffectiveFeedFraming(this.store.recipe).y ?? 0.5) * 100),
-                      min: 0,
-                      max: 100,
-                      step: 1
-                    })
-                      .selectedColor(this.palette.seal)
-                      .trackColor(this.palette.slot)
-                      .layoutWeight(1)
-                      .onChange((v: number, mode: SliderChangeMode) => {
-                        if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                          this.store.setFeedFraming({ fit: 'cover', y: v / 100.0 });
-                        }
-                      })
-                  }
-                  .width('100%')
-                }
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-            }
-            .width('100%')
-          }
-        }
-        .width('100%')
-        .height(112)
-        .justifyContent(FlexAlign.Center)
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10 })
-
-        // 50vp Bottom Glass `ToolCapsule` with `18×3vp` Seal-Red Active Indicator Bar
-        Row() {
-          ForEach(STUDIO_TOOLS.slice(), (tool: StudioToolMeta) => {
-            Column({ space: 5 }) {
-              Text(tool.label)
-                .fontSize(14)
-                .fontWeight(this.store.activeTool === tool.id ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(this.store.activeTool === tool.id ? this.palette.ink : this.palette.inkSecond)
-              Column()
-                .width(18)
-                .height(3)
-                .borderRadius(1.5)
-                .backgroundColor(this.store.activeTool === tool.id ? this.palette.seal : Color.Transparent)
+              .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 6 })
             }
             .layoutWeight(1)
-            .height(44)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
-            .onClick(() => {
-              ArtVennHaptics.trigger('selection_tick');
-              this.store.activeTool = tool.id;
-            })
-          }, (tool: StudioToolMeta) => tool.id)
+            .width('100%')
+            Column() {
+              this.ToolCapsuleBar()
+            }
+            .margin({ bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 6 })
+          }
+          .width('100%')
+          .height('100%')
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor(this.palette.paper)
         }
-        .width('92%')
-        .height(50)
-        .borderRadius(25)
-        .backgroundColor(this.palette.grouped)
-        .margin({ bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 6 })
+        .autoHalfFold(true)
+        .width('100%')
+        .layoutWeight(1)
+      } else if (this.useSideBySideStudio) {
+        // Unfolded Foldable / Tablet Two-Pane Studio: Large unobstructed canvas on Left, tools & dials on Right!
+        Row({ space: 0 }) {
+          Column() {
+            this.StageQuickActionRow()
+            this.LiveCanvasStage()
+          }
+          .layoutWeight(58)
+          .height('100%')
+          .backgroundColor(this.palette.mat)
+
+          Column()
+            .width(0.6)
+            .height('100%')
+            .backgroundColor(this.palette.borderRule)
+
+          Column({ space: 14 }) {
+            Column() {
+              this.ToolCapsuleBar()
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Center)
+            .padding({ top: 14 })
+
+            Scroll() {
+              Column({ space: 16 }) {
+                this.ActiveToolControlsBody()
+              }
+              .padding({
+                left: 16,
+                right: 16,
+                top: 4,
+                bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
+              })
+            }
+            .edgeEffect(EdgeEffect.Spring)
+            .scrollBar(BarState.Off)
+            .layoutWeight(1)
+            .width('100%')
+          }
+          .layoutWeight(42)
+          .height('100%')
+          .backgroundColor(this.palette.paper)
+        }
+        .width('100%')
+        .layoutWeight(1)
+      } else {
+        // Compact Folded Phone Studio
+        this.StageQuickActionRow()
+        this.LiveCanvasStage()
+
+        Column({ space: 10 }) {
+          Column() {
+            this.ActiveToolControlsBody()
+          }
+          .width('100%')
+          .height(112)
+          .justifyContent(FlexAlign.Center)
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10 })
+
+          Column() {
+            this.ToolCapsuleBar()
+          }
+          .margin({ bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 6 })
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Center)
+        .borderRadius({ topLeft: HDS_CARD_RADIUS_VP, topRight: HDS_CARD_RADIUS_VP })
+        .backgroundColor(this.palette.paper)
       }
-      .width('100%')
-      .alignItems(HorizontalAlign.Center)
-      .borderRadius({ topLeft: HDS_CARD_RADIUS_VP, topRight: HDS_CARD_RADIUS_VP })
-      .backgroundColor(this.palette.paper)
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.mat)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
   }
 }

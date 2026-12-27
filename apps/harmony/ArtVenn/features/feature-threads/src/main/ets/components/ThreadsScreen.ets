@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -45,7 +46,34 @@ export struct ThreadsScreen {
 
   @Local private questionExpanded: boolean = false;
   @Local private answerSortLatest: boolean = false;
+  @Local private measuredWidthVp: number = 0;
   private proposeFocusTimer: number = -1;
+
+  @Computed
+  get useSplitQa(): boolean {
+    const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
+    return !ART_VENN_ADAPTIVE.isHoverMode && w >= 580;
+  }
+
+  private ensureSplitThreadSelected(): void {
+    if (this.useSplitQa && this.store.selectedThread === undefined && this.store.threads.length > 0) {
+      this.store.openThread(this.store.threads[0].id);
+    }
+  }
+
+  @Monitor('store.threads.length')
+  onThreadsCountChanged(): void {
+    this.ensureSplitThreadSelected();
+  }
+
+  @Monitor('useSplitQa')
+  onSplitQaChanged(): void {
+    this.ensureSplitThreadSelected();
+  }
+
+  aboutToAppear(): void {
+    this.ensureSplitThreadSelected();
+  }
 
   aboutToDisappear(): void {
     if (this.proposeFocusTimer >= 0) {
@@ -563,15 +591,147 @@ export struct ThreadsScreen {
     }
   }
 
-  build() {
+  @Builder
+  ThreadsListPane(inSplitPane: boolean) {
     Column() {
-      if (this.store.selectedThread !== undefined) {
-        if (this.store.focusedAnswerIndex >= 0 && this.store.focusedAnswerIndex < this.sortedThreadPosts.length) {
-          this.FocusedAnswerReaderView(this.sortedThreadPosts[this.store.focusedAnswerIndex])
-        } else {
-          // TopicScreen: Unfoldable Question Header + Sort Bar + AnswerCards + Bottom `写回答`
-          Column() {
-            Row({ space: 10 }) {
+      if (this.store.statusMessage.length > 0) {
+        Text(this.store.statusMessage)
+          .fontSize(12)
+          .fontColor(this.palette.inkSecond)
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4, bottom: 6 })
+          .width('100%')
+      }
+
+      if (this.store.loading && this.store.threads.length === 0) {
+        Column() {
+          LoadingProgress().width(26).height(26).color(this.palette.seal)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.store.threads.length === 0) {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.ellipsis_message'),
+            headline: this.store.errorMessage.length > 0 ? '话题暂不可用' : '暂无公开话题',
+            body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '可点击右上角「+」发起讨论。',
+            primaryActionLabel: this.store.errorMessage.length > 0 ? '重试' : '',
+            secondaryActionLabel: this.store.errorMessage.length > 0 && this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
+            isDark: this.isDark,
+            onPrimaryAction: () => {
+              this.store.loadThreads(true);
+            },
+            onSecondaryAction: () => {
+              if (this.onEnableQaShowcase !== undefined) {
+                this.onEnableQaShowcase();
+              }
+            }
+          })
+        }
+        .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        List({ space: 14 }) {
+          ForEach(this.store.threads.slice(), (thread: ThreadSummary, idx: number) => {
+            ListItem() {
+              Column({ space: 10 }) {
+                Row({ space: 8 }) {
+                  if (thread.unread === true) {
+                    Row().width(7).height(7).borderRadius(3.5).backgroundColor(this.palette.seal)
+                  }
+                  Text(thread.title)
+                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                    .fontSize(inSplitPane ? 18 : 20)
+                    .lineHeight(inSplitPane ? 25 : 27)
+                    .fontColor(this.palette.ink)
+                    .textShadow(ArtVennFontRegistry.computeHairlineShadow(20, this.palette.ink))
+                    .maxLines(3)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                }
+                .width('100%')
+
+                this.QuestionCardTopAnswerPreview(thread)
+
+                // QuestionCard Footer
+                Row({ space: 8 }) {
+                  Text(`${thread.postCount} 个回答 · 热度 ${Math.round(thread.heat)}`)
+                    .fontSize(12)
+                    .fontColor(this.palette.inkThird)
+                    .layoutWeight(1)
+
+                  if (thread.status === 'closed') {
+                    Text('已结题')
+                      .fontSize(11)
+                      .fontColor(this.palette.inkThird)
+                      .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                      .borderRadius(HARMONY_RADII.capsuleVp)
+                      .backgroundColor(this.palette.slot)
+                  } else if (thread.postCount === 0) {
+                    Text('去回答 ›')
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.seal)
+                  }
+                }
+                .width('100%')
+              }
+              .width('100%')
+              .padding(16)
+              .margin({ top: idx === 0 && this.store.statusMessage.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
+              .borderRadius(HDS_CARD_RADIUS_VP)
+              .backgroundColor(
+                inSplitPane && this.store.selectedThread?.id === thread.id
+                  ? this.palette.selected
+                  : this.palette.raised
+              )
+              .border({
+                width: inSplitPane && this.store.selectedThread?.id === thread.id ? 1 : 0,
+                color: this.palette.seal
+              })
+              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+              .onAppear(() => {
+                this.store.ensureThreadTopAnswerLoaded(thread);
+              })
+              .onClick(() => {
+                ArtVennHaptics.trigger('selection_tick');
+                this.questionExpanded = false;
+                this.store.openThread(thread.id, this.isSignedIn);
+              })
+            }
+          }, (thread: ThreadSummary) => `${thread.id}_${thread.unread === true ? 'u' : 'r'}_${inSplitPane && this.store.selectedThread?.id === thread.id ? 's' : 'n'}`)
+
+          ListItem() {
+            Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
+          }
+        }
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp
+        })
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
+        .width('100%')
+        .layoutWeight(1)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  SelectedThreadDetailPane(inSplitPane: boolean) {
+    if (this.store.selectedThread !== undefined) {
+      if (this.store.focusedAnswerIndex >= 0 && this.store.focusedAnswerIndex < this.sortedThreadPosts.length) {
+        this.FocusedAnswerReaderView(this.sortedThreadPosts[this.store.focusedAnswerIndex])
+      } else {
+        // TopicScreen: Unfoldable Question Header + Sort Bar + AnswerCards + Bottom `写回答`
+        Column() {
+          Row({ space: 10 }) {
+            if (!inSplitPane) {
               HdsCircularIconButton({
                 symbol: $r('sys.symbol.chevron_left'),
                 label: '返回话题列表',
@@ -581,285 +741,231 @@ export struct ThreadsScreen {
                   this.store.closeThreadDetail();
                 }
               })
-              Text('话题')
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(16)
-                .fontColor(this.palette.inkSecond)
-                .layoutWeight(1)
-              HdsCircularIconButton({
-                symbol: $r('sys.symbol.flag'),
-                label: '举报话题',
-                isDark: this.isDark,
-                onTap: () => {
-                  if (this.store.selectedThread !== undefined) {
-                    this.onReportThread(this.store.selectedThread.id);
-                  }
-                }
-              })
             }
-            .width('100%')
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
-
-            Scroll() {
-              Column({ space: 14 }) {
-                // Unfoldable Question Header directly on paper
-                Column({ space: 10 }) {
-                  Text(this.store.selectedThread.title)
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(26)
-                    .lineHeight(34)
-                    .fontColor(this.palette.ink)
-                    .width('100%')
-
-                  if (this.store.selectedThread.description.length > 0) {
-                    Column({ space: 4 }) {
-                      Text(this.store.selectedThread.description)
-                        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                        .fontSize(16)
-                        .lineHeight(25)
-                        .maxLines(this.questionExpanded ? 30 : 4)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .fontColor(this.palette.inkSecond)
-                        .width('100%')
-
-                      if (this.store.selectedThread.description.length > 68) {
-                        Text(this.questionExpanded ? '收起' : '展开')
-                          .fontSize(14)
-                          .fontColor(this.palette.seal)
-                          .onClick(() => {
-                            this.questionExpanded = !this.questionExpanded;
-                          })
-                      }
-                    }
-                    .alignItems(HorizontalAlign.Start)
-                    .width('100%')
-                  }
-                }
-                .width('100%')
-                .padding({ bottom: 10 })
-                .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
-
-                // Answer Count + Sort Toggle (`热门 / 最新`)
-                Row() {
-                  Text(`${Math.max(this.store.selectedThread.postCount, this.sortedThreadPosts.length)} 个回答`)
-                    .fontSize(14)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.inkSecond)
-                    .layoutWeight(1)
-
-                  Row({ space: 6 }) {
-                    Text('热门')
-                      .fontSize(13)
-                      .fontWeight(!this.answerSortLatest ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(!this.answerSortLatest ? this.palette.seal : this.palette.inkThird)
-                      .onClick(() => {
-                        this.answerSortLatest = false;
-                      })
-                    Text('·').fontSize(12).fontColor(this.palette.inkThird)
-                    Text('最新')
-                      .fontSize(13)
-                      .fontWeight(this.answerSortLatest ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(this.answerSortLatest ? this.palette.seal : this.palette.inkThird)
-                      .onClick(() => {
-                        this.answerSortLatest = true;
-                      })
-                  }
-                  .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-                  .borderRadius(HARMONY_RADII.capsuleVp)
-                  .backgroundColor(this.palette.grouped)
-                }
-                .width('100%')
-
-                if (this.store.detailLoading) {
-                  Column() {
-                    LoadingProgress().width(24).height(24).color(this.palette.seal)
-                  }
-                  .width('100%')
-                  .padding(24)
-                } else if (this.sortedThreadPosts.length === 0) {
-                  HdsEmptyStateView({
-                    symbol: $r('sys.symbol.ellipsis_message'),
-                    headline: '该话题暂未收到回答',
-                    body: '点击下方「写回答」，以临习墨迹或考据札记开启讨论。',
-                    isDark: this.isDark
-                  })
-                } else {
-                  ForEach(this.sortedThreadPosts, (post: PublishedWorkItem, idx: number) => {
-                    this.AnswerCardView(post, idx)
-                  }, (post: PublishedWorkItem) => `ans_${post.id}`)
-                }
-              }
-              .padding({
-                left: HARMONY_SPACING.sideMarginVp,
-                right: HARMONY_SPACING.sideMarginVp,
-                bottom: 24
-              })
-            }
-            .edgeEffect(EdgeEffect.Spring)
-            .scrollBar(BarState.Off)
-            .layoutWeight(1)
-            .width('100%')
-
-            // Bottom Pinned Seal-Red `写回答` Bar
-            if (this.store.selectedThread.status === 'open') {
-              Row() {
-                Button('写回答')
-                  .type(ButtonType.Capsule)
-                  .backgroundColor(this.palette.seal)
-                  .fontColor(this.palette.onSeal)
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Medium)
-                  .width('100%')
-                  .height(44)
-                  .onClick(() => {
-                    if (!this.isSignedIn) {
-                      this.onRequestSignIn();
-                      return;
-                    }
-                    if (this.store.selectedThread !== undefined) {
-                      ArtVennHaptics.trigger('selection_tick');
-                      this.onParticipateThread(this.store.selectedThread);
-                    }
-                  })
-              }
-              .width('100%')
-              .padding({
-                left: HARMONY_SPACING.sideMarginVp,
-                right: HARMONY_SPACING.sideMarginVp,
-                top: 10,
-                bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 8
-              })
-              .backgroundColor(this.palette.paper)
-              .border({ width: { top: 0.5 }, color: this.palette.borderRule })
-            }
-          }
-          .width('100%')
-          .height('100%')
-        }
-      } else {
-        // Threads Feed: Honest `QuestionCard`s gliding cleanly beneath the single unified `资讯 · 话题 · 专题` top bar
-        if (this.store.statusMessage.length > 0) {
-          Text(this.store.statusMessage)
-            .fontSize(12)
-            .fontColor(this.palette.inkSecond)
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4, bottom: 6 })
-            .width('100%')
-        }
-
-        if (this.store.loading && this.store.threads.length === 0) {
-          Column() {
-            LoadingProgress().width(26).height(26).color(this.palette.seal)
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-        } else if (this.store.threads.length === 0) {
-          Column() {
-            HdsEmptyStateView({
-              symbol: $r('sys.symbol.ellipsis_message'),
-              headline: this.store.errorMessage.length > 0 ? '话题暂不可用' : '暂无公开话题',
-              body: this.store.errorMessage.length > 0 ? this.store.errorMessage : '可点击右上角「+」发起讨论。',
-              primaryActionLabel: this.store.errorMessage.length > 0 ? '重试' : '',
-              secondaryActionLabel: this.store.errorMessage.length > 0 && this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
+            Text('话题问答')
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(16)
+              .fontColor(this.palette.inkSecond)
+              .layoutWeight(1)
+            HdsCircularIconButton({
+              symbol: $r('sys.symbol.flag'),
+              label: '举报话题',
               isDark: this.isDark,
-              onPrimaryAction: () => {
-                this.store.loadThreads(true);
-              },
-              onSecondaryAction: () => {
-                if (this.onEnableQaShowcase !== undefined) {
-                  this.onEnableQaShowcase();
+              onTap: () => {
+                if (this.store.selectedThread !== undefined) {
+                  this.onReportThread(this.store.selectedThread.id);
                 }
               }
             })
           }
-          .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
           .width('100%')
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-        } else {
-          List({ space: 14 }) {
-            ForEach(this.store.threads.slice(), (thread: ThreadSummary, idx: number) => {
-              ListItem() {
-                Column({ space: 10 }) {
-                  Row({ space: 8 }) {
-                    if (thread.unread === true) {
-                      Row().width(7).height(7).borderRadius(3.5).backgroundColor(this.palette.seal)
-                    }
-                    Text(thread.title)
-                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                      .fontSize(20)
-                      .lineHeight(27)
-                      .fontColor(this.palette.ink)
-                      .textShadow(ArtVennFontRegistry.computeHairlineShadow(20, this.palette.ink))
-                      .maxLines(3)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1)
-                  }
-                  .width('100%')
-
-                  this.QuestionCardTopAnswerPreview(thread)
-
-                  // QuestionCard Footer
-                  Row({ space: 8 }) {
-                    Text(`${thread.postCount} 个回答 · 热度 ${Math.round(thread.heat)}`)
-                      .fontSize(12)
-                      .fontColor(this.palette.inkThird)
-                      .layoutWeight(1)
-
-                    if (thread.status === 'closed') {
-                      Text('已结题')
-                        .fontSize(11)
-                        .fontColor(this.palette.inkThird)
-                        .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                        .borderRadius(HARMONY_RADII.capsuleVp)
-                        .backgroundColor(this.palette.slot)
-                    } else if (thread.postCount === 0) {
-                      Text('去回答 ›')
-                        .fontSize(13)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.seal)
-                    }
-                  }
-                  .width('100%')
-                }
-                .width('100%')
-                .padding(16)
-                .margin({ top: idx === 0 && this.store.statusMessage.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
-                .borderRadius(HDS_CARD_RADIUS_VP)
-                .backgroundColor(this.palette.raised)
-                .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-                .onAppear(() => {
-                  this.store.ensureThreadTopAnswerLoaded(thread);
-                })
-                .onClick(() => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  this.questionExpanded = false;
-                  this.store.openThread(thread.id, this.isSignedIn);
-                })
-              }
-            }, (thread: ThreadSummary) => `${thread.id}_${thread.unread === true ? 'u' : 'r'}`)
-
-            ListItem() {
-              Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
-            }
-          }
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp
+            right: HARMONY_SPACING.sideMarginVp,
+            top: inSplitPane ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4) : ART_VENN_WINDOW_INSETS.topBarPadVp,
+            bottom: 6
           })
+
+          Scroll() {
+            Column({ space: 14 }) {
+              // Unfoldable Question Header directly on paper
+              Column({ space: 10 }) {
+                Text(this.store.selectedThread.title)
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(inSplitPane ? 22 : 26)
+                  .lineHeight(inSplitPane ? 30 : 34)
+                  .fontColor(this.palette.ink)
+                  .width('100%')
+
+                if (this.store.selectedThread.description.length > 0) {
+                  Column({ space: 4 }) {
+                    Text(this.store.selectedThread.description)
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(16)
+                      .lineHeight(25)
+                      .maxLines(this.questionExpanded ? 30 : 4)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .fontColor(this.palette.inkSecond)
+                      .width('100%')
+
+                    if (this.store.selectedThread.description.length > 68) {
+                      Text(this.questionExpanded ? '收起' : '展开')
+                        .fontSize(14)
+                        .fontColor(this.palette.seal)
+                        .onClick(() => {
+                          this.questionExpanded = !this.questionExpanded;
+                        })
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width('100%')
+                }
+              }
+              .width('100%')
+              .padding({ bottom: 10 })
+              .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+
+              // Answer Count + Sort Toggle (`热门 / 最新`)
+              Row() {
+                Text(`${Math.max(this.store.selectedThread.postCount, this.sortedThreadPosts.length)} 个回答`)
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.inkSecond)
+                  .layoutWeight(1)
+
+                Row({ space: 6 }) {
+                  Text('热门')
+                    .fontSize(13)
+                    .fontWeight(!this.answerSortLatest ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(!this.answerSortLatest ? this.palette.seal : this.palette.inkThird)
+                    .onClick(() => {
+                      this.answerSortLatest = false;
+                    })
+                  Text('·').fontSize(12).fontColor(this.palette.inkThird)
+                  Text('最新')
+                    .fontSize(13)
+                    .fontWeight(this.answerSortLatest ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.answerSortLatest ? this.palette.seal : this.palette.inkThird)
+                    .onClick(() => {
+                      this.answerSortLatest = true;
+                    })
+                }
+                .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(this.palette.grouped)
+              }
+              .width('100%')
+
+              if (this.store.detailLoading) {
+                Column() {
+                  LoadingProgress().width(24).height(24).color(this.palette.seal)
+                }
+                .width('100%')
+                .padding(24)
+              } else if (this.sortedThreadPosts.length === 0) {
+                HdsEmptyStateView({
+                  symbol: $r('sys.symbol.ellipsis_message'),
+                  headline: '该话题暂未收到回答',
+                  body: '点击下方「写回答」，以临习墨迹或考据札记开启讨论。',
+                  isDark: this.isDark
+                })
+              } else {
+                ForEach(this.sortedThreadPosts, (post: PublishedWorkItem, idx: number) => {
+                  this.AnswerCardView(post, idx)
+                }, (post: PublishedWorkItem) => `ans_${post.id}`)
+              }
+            }
+            .padding({
+              left: HARMONY_SPACING.sideMarginVp,
+              right: HARMONY_SPACING.sideMarginVp,
+              bottom: 24
+            })
+          }
           .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)
-          .width('100%')
           .layoutWeight(1)
+          .width('100%')
+
+          // Bottom Pinned Seal-Red `写回答` Bar
+          if (this.store.selectedThread.status === 'open') {
+            Row() {
+              Button('写回答')
+                .type(ButtonType.Capsule)
+                .backgroundColor(this.palette.seal)
+                .fontColor(this.palette.onSeal)
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .width('100%')
+                .height(44)
+                .onClick(() => {
+                  if (!this.isSignedIn) {
+                    this.onRequestSignIn();
+                    return;
+                  }
+                  if (this.store.selectedThread !== undefined) {
+                    ArtVennHaptics.trigger('selection_tick');
+                    this.onParticipateThread(this.store.selectedThread);
+                  }
+                })
+            }
+            .width('100%')
+            .padding({
+              left: HARMONY_SPACING.sideMarginVp,
+              right: HARMONY_SPACING.sideMarginVp,
+              top: 10,
+              bottom: inSplitPane
+                ? (ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12)
+                : (ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 8)
+            })
+            .backgroundColor(this.palette.paper)
+            .border({ width: { top: 0.5 }, color: this.palette.borderRule })
+          }
         }
+        .width('100%')
+        .height('100%')
+      }
+    }
+  }
+
+  build() {
+    Column() {
+      if (this.useSplitQa) {
+        // Unfolded Foldable / Tablet Master-Detail Q&A Split (`左问右答`)
+        Row({ space: 0 }) {
+          Column() {
+            this.ThreadsListPane(true)
+          }
+          .layoutWeight(44)
+          .height('100%')
+
+          Column()
+            .width(0.6)
+            .height('100%')
+            .backgroundColor(this.palette.borderRule)
+
+          Column() {
+            if (this.store.selectedThread !== undefined) {
+              this.SelectedThreadDetailPane(true)
+            } else {
+              Column() {
+                HdsEmptyStateView({
+                  symbol: $r('sys.symbol.ellipsis_message'),
+                  headline: '择题展读',
+                  body: '轻点左侧任一书学话题，右侧即刻展开全文回答与题跋讨论。',
+                  isDark: this.isDark
+                })
+              }
+              .padding({ left: 24, right: 24, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp })
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
+            }
+          }
+          .layoutWeight(56)
+          .height('100%')
+        }
+        .width('100%')
+        .height('100%')
+      } else if (this.store.selectedThread !== undefined) {
+        this.SelectedThreadDetailPane(false)
+      } else {
+        this.ThreadsListPane(false)
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
     .bindSheet($$this.store.proposeSheetOpen, this.ProposeThreadSheetContent(), {
       height: SheetSize.MEDIUM,
+      preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+      enableHoverMode: true,
+      hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
       dragBar: true,
       showClose: true,
       title: { title: '提出话题' },

@@ -4,6 +4,7 @@ import {
   HdsNavigationTitleMode
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -66,6 +67,8 @@ struct DiscoverCalligraphyPostRow {
   @Param isSignedIn: boolean = false;
   @Param currentAccountId: string = '';
   @Param stageWidthVp: number = 358;
+  @Param viewportHeightVp: number = 780;
+  @Param useWideFolioSpread: boolean = false;
   @Param onOpenItem: (item: DiscoverItem, openColophon: boolean, startInscribe?: boolean) => void = () => {};
   @Param onOpenAuthor: (authorId: string) => void = () => {};
   @Param onQuickFavorite: (item: DiscoverItem) => void = () => {};
@@ -141,8 +144,16 @@ struct DiscoverCalligraphyPostRow {
     const ratio = first !== undefined
       ? clampDiscoverStageAspectRatio(first.width, first.height)
       : 1.05;
-    const w = Math.max(260, Math.min(this.stageWidthVp, 700));
-    return Math.round(w * ratio);
+    const w = this.useWideFolioSpread
+      ? Math.max(280, Math.min(Math.round(this.stageWidthVp * 0.56), 540))
+      : Math.max(260, Math.min(this.stageWidthVp, 600));
+    const rawH = Math.round(w * ratio);
+    // On unfolded square/wide foldables, cap stage height to ~58% of viewport so image + title + actions sit harmoniously in one view!
+    if (this.stageWidthVp >= 520 && this.viewportHeightVp > 360) {
+      const maxAdaptiveH = Math.max(300, Math.round(this.viewportHeightVp * (this.useWideFolioSpread ? 0.62 : 0.56)));
+      return Math.min(rawH, maxAdaptiveH);
+    }
+    return rawH;
   }
 
   private resolveImageSrc(media: CatalogMediaItem | undefined, targetWidthPx: number): string {
@@ -600,11 +611,9 @@ struct DiscoverCalligraphyPostRow {
     .height(24)
   }
 
-  build() {
+  @Builder
+  StageMediaBlock() {
     Column({ space: 0 }) {
-      this.PostHeaderView()
-
-      // Frameless square-cornered artwork stage (or WordsStage for text-only community posts)
       if (this.slides.length > 0) {
         Swiper(this.stripSwiper) {
           // Visual Index 0 (Leftmost): Inline Vertical 题跋 Preview Page
@@ -625,7 +634,7 @@ struct DiscoverCalligraphyPostRow {
         .width('100%')
         .height(this.stageHeightVp())
         .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
-          const w = Math.max(240, this.stageWidthVp);
+          const w = Math.max(240, this.useWideFolioSpread ? Math.round(this.stageWidthVp * 0.56) : this.stageWidthVp);
           this.visualSwipeProgress = Math.max(0, Math.min(this.slides.length, index - extraInfo.currentOffset / w));
         })
         .onAnimationStart((_index: number, targetIndex: number) => {
@@ -635,7 +644,6 @@ struct DiscoverCalligraphyPostRow {
           this.currentVisualIndex = nextVisualIdx;
           this.visualSwipeProgress = nextVisualIdx;
           if (nextVisualIdx === 0) {
-            // Settling onto inline `题跋` page fires light haptic tick
             ArtVennHaptics.trigger('selection_tick');
           }
         })
@@ -644,7 +652,6 @@ struct DiscoverCalligraphyPostRow {
       } else if (this.item.target.type === 'work') {
         this.WordsStageView()
       } else {
-        // Image-less Catalog post: centered honest TitleSlip on Color.mat
         ArtVennArtworkPlate({
           itemId: this.item.target.id,
           title: this.item.title,
@@ -659,199 +666,229 @@ struct DiscoverCalligraphyPostRow {
             this.onOpenItem(this.item, false, false);
           })
       }
-
-      // Typography block: 24fp Song title + Catalog `年代 · 书者 · 书体` + 16fp Song excerpt with inline "全文"
-      Column({ space: 6 }) {
-        Text(this.item.title)
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(HARMONY_TYPOGRAPHY.feedTitleFp)
-          .lineHeight(32)
-          .fontColor(this.palette.ink)
-          .textShadow(ArtVennFontRegistry.computeHairlineShadow(HARMONY_TYPOGRAPHY.feedTitleFp, this.palette.ink))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.onOpenItem(this.item, false, false);
-          })
-
-        if (this.catalogMetaSubtitle().length > 0) {
-          Text(this.catalogMetaSubtitle())
-            .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
-            .fontSize(13)
-            .fontColor(this.palette.inkSecond)
-            .width('100%')
-        }
-
-        // Excerpt hidden for text-only Community posts because WordsStage already typesets it vertically
-        if (this.cleanExcerptText().length > 0 && !(this.item.target.type === 'work' && this.slides.length === 0)) {
-          Stack({ alignContent: Alignment.BottomEnd }) {
-            Text(this.cleanExcerptText())
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(HARMONY_TYPOGRAPHY.feedExcerptFp)
-              .lineHeight(25)
-              .fontColor(this.palette.inkSecond)
-              .maxLines(
-                this.unfoldedFullText
-                  ? 100
-                  : (this.item.target.type === 'catalog' ? 2 : 3)
-              )
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-              .padding({ top: 3 })
-
-            if (!this.unfoldedFullText && this.isExcerptTruncatable()) {
-              Row() {
-                Text('全文')
-                  .fontSize(12)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-              }
-              .padding({ left: 16, right: 2, top: 2, bottom: 2 })
-              .linearGradient({
-                direction: GradientDirection.Right,
-                colors: [['#00' + this.palette.paper.slice(1), 0.0], [this.palette.paper, 0.38], [this.palette.paper, 1.0]]
-              })
-            }
-          }
-          .width('100%')
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            if (this.item.target.type === 'work') {
-              if (this.isExcerptTruncatable()) {
-                this.unfoldedFullText = !this.unfoldedFullText;
-              } else {
-                this.onOpenItem(this.item, false, false);
-              }
-            } else {
-              // Catalog excerpt tap opens WorkPage directly
-              this.onOpenItem(this.item, false, false);
-            }
-          })
-
-          if (this.unfoldedFullText && this.item.target.type === 'work') {
-            Row() {
-              Blank()
-              Text('收起')
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.inkSecond)
-                .padding({ left: 10, right: 4, top: 6, bottom: 4 })
-                .onClick(() => {
-                  this.unfoldedFullText = false;
-                })
-            }
-            .width('100%')
-          }
-        }
-
-        // ActionRow: [喜欢] [题跋 -> scrolls to inline 题跋 preview!] [收藏] ... [分享]
-        Row({ space: 0 }) {
-          // 1. 喜欢
-          Row({ space: 5 }) {
-            SymbolGlyph(
-              this.store.isItemLiked(this.item) ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart')
-            )
-              .fontSize(19)
-              .fontColor([
-                this.store.isItemLiked(this.item) ? this.palette.seal : this.palette.ink
-              ])
-            if (this.isSignedIn && this.store.likeCountFor(this.item) > 0) {
-              Text(`${this.store.likeCountFor(this.item)}`)
-                .fontSize(12)
-                .fontColor(this.store.isItemLiked(this.item) ? this.palette.seal : this.palette.inkSecond)
-            }
-          }
-          .constraintSize({ minWidth: 64, minHeight: 42 })
-          .alignItems(VerticalAlign.Center)
-          .onClick(async () => {
-            if (!this.isSignedIn) {
-              this.onRequireSignIn();
-              return;
-            }
-            ArtVennHaptics.trigger('toggle_on');
-            await this.store.toggleItemLike(this.item);
-          })
-
-          // 2. 题跋: scrolls strip right-to-left to inline 题跋 preview; if already there, opens full ColophonPage!
-          Row({ space: 5 }) {
-            SymbolGlyph($r('sys.symbol.ellipsis_message'))
-              .fontSize(18)
-              .fontColor([this.effectiveVisualIndex() === 0 && this.slides.length > 0 ? this.palette.seal : this.palette.ink])
-            if (this.store.previewColophonTotalFor(this.item) > 0) {
-              Text(`${this.store.previewColophonTotalFor(this.item)}`)
-                .fontSize(12)
-                .fontColor(this.palette.inkSecond)
-            } else {
-              Text('题跋')
-                .fontSize(12)
-                .fontColor(this.palette.inkSecond)
-            }
-          }
-          .constraintSize({ minWidth: 64, minHeight: 42 })
-          .alignItems(VerticalAlign.Center)
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            if (this.slides.length > 0 && this.effectiveVisualIndex() !== 0) {
-              this.stripSwiper.changeIndex(0, true);
-            } else {
-              this.onOpenItem(this.item, true, false);
-            }
-          })
-
-          // 3. 收藏 (never shows count in Discover per iOS v0.3)
-          Row({ space: 5 }) {
-            SymbolGlyph(
-              this.store.isItemFavorited(this.item) ? $r('sys.symbol.star_fill') : $r('sys.symbol.star')
-            )
-              .fontSize(19)
-              .fontColor([this.palette.ink])
-          }
-          .constraintSize({ minWidth: 56, minHeight: 42 })
-          .alignItems(VerticalAlign.Center)
-          .onClick(() => {
-            ArtVennHaptics.trigger('toggle_on');
-            this.store.markOptimisticFavoriteToggle(this.item);
-            this.onQuickFavorite(this.item);
-          })
-
-          Blank()
-
-          // Far-right: 分享
-          Row() {
-            SymbolGlyph($r('sys.symbol.share'))
-              .fontSize(18)
-              .fontColor([this.palette.ink])
-          }
-          .width(42)
-          .height(42)
-          .justifyContent(FlexAlign.End)
-          .alignItems(VerticalAlign.Center)
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.onQuickShare(this.item);
-          })
-        }
-        .width('100%')
-        .padding({ top: 4 })
-
-        // Quiet date line below actions
-        if (this.item.firstPublishedAt !== undefined && this.item.firstPublishedAt.length > 0) {
-          Text(formatQuietFeedDate(this.item.firstPublishedAt))
-            .fontSize(12)
-            .fontColor(this.palette.inkThird)
-        }
-      }
-      .width('100%')
-      .padding({
-        left: HARMONY_SPACING.sideMarginVp,
-        right: HARMONY_SPACING.sideMarginVp,
-        top: 8
-      })
-      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
+  }
+
+  @Builder
+  PostTypographyAndActions(sideSpread: boolean) {
+    Column({ space: 6 }) {
+      Text(this.item.title)
+        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+        .fontSize(HARMONY_TYPOGRAPHY.feedTitleFp)
+        .lineHeight(32)
+        .fontColor(this.palette.ink)
+        .textShadow(ArtVennFontRegistry.computeHairlineShadow(HARMONY_TYPOGRAPHY.feedTitleFp, this.palette.ink))
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onOpenItem(this.item, false, false);
+        })
+
+      if (this.catalogMetaSubtitle().length > 0) {
+        Text(this.catalogMetaSubtitle())
+          .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
+          .fontSize(13)
+          .fontColor(this.palette.inkSecond)
+          .width('100%')
+      }
+
+      // Excerpt hidden for text-only Community posts because WordsStage already typesets it vertically
+      if (this.cleanExcerptText().length > 0 && !(this.item.target.type === 'work' && this.slides.length === 0)) {
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          Text(this.cleanExcerptText())
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(HARMONY_TYPOGRAPHY.feedExcerptFp)
+            .lineHeight(25)
+            .fontColor(this.palette.inkSecond)
+            .maxLines(
+              this.unfoldedFullText
+                ? 100
+                : (sideSpread ? 6 : (this.item.target.type === 'catalog' ? 2 : 3))
+            )
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .padding({ top: 3 })
+
+          if (!this.unfoldedFullText && this.isExcerptTruncatable()) {
+            Row() {
+              Text('全文')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+            }
+            .padding({ left: 16, right: 2, top: 2, bottom: 2 })
+            .linearGradient({
+              direction: GradientDirection.Right,
+              colors: [['#00' + this.palette.paper.slice(1), 0.0], [this.palette.paper, 0.38], [this.palette.paper, 1.0]]
+            })
+          }
+        }
+        .width('100%')
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          if (this.item.target.type === 'work') {
+            if (this.isExcerptTruncatable()) {
+              this.unfoldedFullText = !this.unfoldedFullText;
+            } else {
+              this.onOpenItem(this.item, false, false);
+            }
+          } else {
+            this.onOpenItem(this.item, false, false);
+          }
+        })
+
+        if (this.unfoldedFullText && this.item.target.type === 'work') {
+          Row() {
+            Blank()
+            Text('收起')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.inkSecond)
+              .padding({ left: 10, right: 4, top: 6, bottom: 4 })
+              .onClick(() => {
+                this.unfoldedFullText = false;
+              })
+          }
+          .width('100%')
+        }
+      }
+
+      // ActionRow: [喜欢] [题跋 -> scrolls to inline 题跋 preview!] [收藏] ... [分享]
+      Row({ space: 0 }) {
+        // 1. 喜欢
+        Row({ space: 5 }) {
+          SymbolGlyph(
+            this.store.isItemLiked(this.item) ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart')
+          )
+            .fontSize(19)
+            .fontColor([
+              this.store.isItemLiked(this.item) ? this.palette.seal : this.palette.ink
+            ])
+          if (this.isSignedIn && this.store.likeCountFor(this.item) > 0) {
+            Text(`${this.store.likeCountFor(this.item)}`)
+              .fontSize(12)
+              .fontColor(this.store.isItemLiked(this.item) ? this.palette.seal : this.palette.inkSecond)
+          }
+        }
+        .constraintSize({ minWidth: 64, minHeight: 42 })
+        .alignItems(VerticalAlign.Center)
+        .onClick(async () => {
+          if (!this.isSignedIn) {
+            this.onRequireSignIn();
+            return;
+          }
+          ArtVennHaptics.trigger('toggle_on');
+          await this.store.toggleItemLike(this.item);
+        })
+
+        // 2. 题跋: scrolls strip right-to-left to inline 题跋 preview; if already there, opens full ColophonPage!
+        Row({ space: 5 }) {
+          SymbolGlyph($r('sys.symbol.ellipsis_message'))
+            .fontSize(18)
+            .fontColor([this.effectiveVisualIndex() === 0 && this.slides.length > 0 ? this.palette.seal : this.palette.ink])
+          if (this.store.previewColophonTotalFor(this.item) > 0) {
+            Text(`${this.store.previewColophonTotalFor(this.item)}`)
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+          } else {
+            Text('题跋')
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+          }
+        }
+        .constraintSize({ minWidth: 64, minHeight: 42 })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          if (this.slides.length > 0 && this.effectiveVisualIndex() !== 0) {
+            this.stripSwiper.changeIndex(0, true);
+          } else {
+            this.onOpenItem(this.item, true, false);
+          }
+        })
+
+        // 3. 收藏 (never shows count in Discover per iOS v0.3)
+        Row({ space: 5 }) {
+          SymbolGlyph(
+            this.store.isItemFavorited(this.item) ? $r('sys.symbol.star_fill') : $r('sys.symbol.star')
+          )
+            .fontSize(19)
+            .fontColor([this.palette.ink])
+        }
+        .constraintSize({ minWidth: 56, minHeight: 42 })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          ArtVennHaptics.trigger('toggle_on');
+          this.store.markOptimisticFavoriteToggle(this.item);
+          this.onQuickFavorite(this.item);
+        })
+
+        Blank()
+
+        // Far-right: 分享
+        Row() {
+          SymbolGlyph($r('sys.symbol.share'))
+            .fontSize(18)
+            .fontColor([this.palette.ink])
+        }
+        .width(42)
+        .height(42)
+        .justifyContent(FlexAlign.End)
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onQuickShare(this.item);
+        })
+      }
+      .width('100%')
+      .padding({ top: 4 })
+
+      // Quiet date line below actions
+      if (this.item.firstPublishedAt !== undefined && this.item.firstPublishedAt.length > 0) {
+        Text(formatQuietFeedDate(this.item.firstPublishedAt))
+          .fontSize(12)
+          .fontColor(this.palette.inkThird)
+      }
+    }
+    .width('100%')
+    .padding({
+      left: sideSpread ? 0 : HARMONY_SPACING.sideMarginVp,
+      right: sideSpread ? 0 : HARMONY_SPACING.sideMarginVp,
+      top: sideSpread ? 4 : 8
+    })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    if (this.useWideFolioSpread) {
+      // Wide Tri-Fold / Tablet Museum Folio Spread (`左画右文`)
+      Row({ space: 24 }) {
+        Column() {
+          this.StageMediaBlock()
+        }
+        .layoutWeight(56)
+
+        Column({ space: 10 }) {
+          this.PostHeaderView()
+          this.PostTypographyAndActions(true)
+        }
+        .layoutWeight(44)
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+      .padding({ left: ART_VENN_ADAPTIVE.sideMarginVp, right: ART_VENN_ADAPTIVE.sideMarginVp })
+      .alignItems(VerticalAlign.Top)
+    } else {
+      Column({ space: 0 }) {
+        this.PostHeaderView()
+        this.StageMediaBlock()
+        this.PostTypographyAndActions(false)
+      }
+      .width('100%')
+    }
   }
 }
 
@@ -902,6 +939,7 @@ export struct DiscoverScreen {
 
   @Local private interestSheetOpen: boolean = false;
   @Local private measuredWidthVp: number = 0;
+  @Local private measuredHeightVp: number = 0;
 
   private readonly tabNavStack: NavPathStack = new NavPathStack();
   private readonly listScroller: Scroller = new Scroller();
@@ -918,46 +956,68 @@ export struct DiscoverScreen {
     if (this.measuredWidthVp > 180) {
       return this.measuredWidthVp;
     }
-    return this.stageWidthVp + HARMONY_SPACING.sideMarginVp * 2;
+    return this.stageWidthVp + ART_VENN_ADAPTIVE.sideMarginVp * 2;
+  }
+
+  @Computed
+  get effectiveViewportHeightVp(): number {
+    return this.measuredHeightVp > 240 ? this.measuredHeightVp : ART_VENN_ADAPTIVE.windowHeightVp;
+  }
+
+  @Computed
+  get normalColumnCount(): number {
+    return ART_VENN_ADAPTIVE.resolveGridColumns(this.effectiveViewportWidthVp, 2, 3, 4);
+  }
+
+  @Computed
+  get normalColumnIndices(): number[] {
+    const cols = this.normalColumnCount;
+    if (cols === 4) {
+      return [0, 1, 2, 3];
+    }
+    if (cols === 3) {
+      return [0, 1, 2];
+    }
+    return [0, 1];
   }
 
   @Computed
   get normalColumnWidthVp(): number {
-    const innerW = Math.max(240, this.effectiveViewportWidthVp - HARMONY_SPACING.sideMarginVp * 2 - 12);
-    return Math.max(120, Math.floor(innerW / 2));
+    const cols = this.normalColumnCount;
+    const margin = ART_VENN_ADAPTIVE.sideMarginVp;
+    const innerW = Math.max(240, this.effectiveViewportWidthVp - margin * 2 - 12 * (cols - 1));
+    return Math.max(120, Math.floor(innerW / cols));
   }
 
-  @Computed
-  get normalLeftColumnTiles(): IndexedDiscoverTile[] {
-    return this.splitNormalMasonryColumns(0);
-  }
-
-  @Computed
-  get normalRightColumnTiles(): IndexedDiscoverTile[] {
-    return this.splitNormalMasonryColumns(1);
-  }
-
-  private splitNormalMasonryColumns(targetCol: number): IndexedDiscoverTile[] {
+  private buildNormalMasonryColumns(): IndexedDiscoverTile[][] {
+    const cols = this.normalColumnCount;
     const colW = this.normalColumnWidthVp;
     const gridStartYVp = ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4;
-    let leftH = 0;
-    let rightH = 0;
-    const left: IndexedDiscoverTile[] = [];
-    const right: IndexedDiscoverTile[] = [];
+    const heights: number[] = [];
+    const buckets: IndexedDiscoverTile[][] = [];
+    for (let c = 0; c < cols; c++) {
+      heights.push(0);
+      buckets.push([]);
+    }
     for (let i = 0; i < this.store.items.length; i++) {
       const it = this.store.items[i];
       const estH = this.clampCardFramingHeight(colW, it.media) + 62;
-      if (leftH <= rightH) {
-        const topY = gridStartYVp + leftH;
-        left.push({ item: it, index: i, topYVp: topY, bottomYVp: topY + estH });
-        leftH += estH + 12;
-      } else {
-        const topY = gridStartYVp + rightH;
-        right.push({ item: it, index: i, topYVp: topY, bottomYVp: topY + estH });
-        rightH += estH + 12;
+      let shortest = 0;
+      for (let c = 1; c < cols; c++) {
+        if (heights[c] < heights[shortest]) {
+          shortest = c;
+        }
       }
+      const topY = gridStartYVp + heights[shortest];
+      buckets[shortest].push({ item: it, index: i, topYVp: topY, bottomYVp: topY + estH });
+      heights[shortest] += estH + 12;
     }
-    return targetCol === 0 ? left : right;
+    return buckets;
+  }
+
+  private normalColumnTiles(colIdx: number): IndexedDiscoverTile[] {
+    const buckets = this.buildNormalMasonryColumns();
+    return colIdx >= 0 && colIdx < buckets.length ? buckets[colIdx] : [];
   }
 
   private syncNormalModePassedCards(): void {
@@ -966,21 +1026,15 @@ export struct DiscoverScreen {
       return;
     }
     let highestPassed = -1;
-    const left = this.normalLeftColumnTiles;
-    for (let i = 0; i < left.length; i++) {
-      if (left[i].bottomYVp <= yOff) {
-        this.store.markCardPassed(left[i].index);
-        if (left[i].index > highestPassed) {
-          highestPassed = left[i].index;
-        }
-      }
-    }
-    const right = this.normalRightColumnTiles;
-    for (let i = 0; i < right.length; i++) {
-      if (right[i].bottomYVp <= yOff) {
-        this.store.markCardPassed(right[i].index);
-        if (right[i].index > highestPassed) {
-          highestPassed = right[i].index;
+    const buckets = this.buildNormalMasonryColumns();
+    for (let c = 0; c < buckets.length; c++) {
+      const col = buckets[c];
+      for (let i = 0; i < col.length; i++) {
+        if (col[i].bottomYVp <= yOff) {
+          this.store.markCardPassed(col[i].index);
+          if (col[i].index > highestPassed) {
+            highestPassed = col[i].index;
+          }
         }
       }
     }
@@ -1055,7 +1109,9 @@ export struct DiscoverScreen {
             }
           },
           {
-            value: this.feedLayout === 'normal' ? '✓ 正常模式（双列览图）' : '正常模式（双列览图）',
+            value: this.feedLayout === 'normal'
+              ? (this.normalColumnCount > 2 ? '✓ 正常模式（多列览图）' : '✓ 正常模式（双列览图）')
+              : (this.normalColumnCount > 2 ? '正常模式（多列览图）' : '正常模式（双列览图）'),
             action: () => {
               if (this.feedLayout !== 'normal') {
                 ArtVennHaptics.trigger('selection_tick');
@@ -1119,8 +1175,7 @@ export struct DiscoverScreen {
         top: ART_VENN_WINDOW_INSETS.topBarPadVp,
         bottom: 4
       })
-      .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
-      .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
+      .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#F024231F' : '#F2F4F0E6'))
 
       // Soft 8vp HeldPaper scroll edge fade (no hard top divider rule!)
       Row()
@@ -1389,39 +1444,32 @@ export struct DiscoverScreen {
 
   @Builder
   NormalModeGrid() {
-    // Deterministic 2-Column `AlbumFeed` inside full-bleed `Scroll` (zero WaterFlow FlowItem width overlap,
-    // zero mid-air top/bottom padding clip, and persistent `DiscoverModeHeaderStrip` switcher at top!)
+    // Deterministic N-Column (`2` folded / `3` unfolded md / `4` wide lg) `AlbumFeed` inside full-bleed `Scroll`
     Scroll(this.normalScroller) {
       Column({ space: 8 }) {
         Row({ space: 12 }) {
-          Column({ space: 12 }) {
-            ForEach(
-              this.normalLeftColumnTiles,
-              (entry: IndexedDiscoverTile) => {
-                this.NormalWorkTileCard(entry)
-              },
-              (entry: IndexedDiscoverTile) => `nml_${entry.item.target.type}:${entry.item.target.id}_${entry.index}`
-            )
-          }
-          .layoutWeight(1)
-          .clip(true)
-
-          Column({ space: 12 }) {
-            ForEach(
-              this.normalRightColumnTiles,
-              (entry: IndexedDiscoverTile) => {
-                this.NormalWorkTileCard(entry)
-              },
-              (entry: IndexedDiscoverTile) => `nmr_${entry.item.target.type}:${entry.item.target.id}_${entry.index}`
-            )
-          }
-          .layoutWeight(1)
-          .clip(true)
+          ForEach(
+            this.normalColumnIndices,
+            (colIdx: number) => {
+              Column({ space: 12 }) {
+                ForEach(
+                  this.normalColumnTiles(colIdx),
+                  (entry: IndexedDiscoverTile) => {
+                    this.NormalWorkTileCard(entry)
+                  },
+                  (entry: IndexedDiscoverTile) => `nmc${colIdx}_${entry.item.target.type}:${entry.item.target.id}_${entry.index}`
+                )
+              }
+              .layoutWeight(1)
+              .clip(true)
+            },
+            (colIdx: number) => `disc_col_${this.normalColumnCount}_${colIdx}`
+          )
         }
         .width('100%')
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp
+          left: ART_VENN_ADAPTIVE.sideMarginVp,
+          right: ART_VENN_ADAPTIVE.sideMarginVp
         })
         .alignItems(VerticalAlign.Top)
 
@@ -1438,11 +1486,13 @@ export struct DiscoverScreen {
     .onAppear(() => {
       if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.store.items.length) {
         this.restoredScrollOnce = true;
-        const allTiles = this.normalLeftColumnTiles.concat(this.normalRightColumnTiles);
-        for (let i = 0; i < allTiles.length; i++) {
-          if (allTiles[i].index === this.initialScrollIndex) {
-            this.normalScroller.scrollTo({ xOffset: 0, yOffset: Math.max(0, allTiles[i].topYVp - 72) });
-            break;
+        const buckets = this.buildNormalMasonryColumns();
+        for (let c = 0; c < buckets.length; c++) {
+          for (let i = 0; i < buckets[c].length; i++) {
+            if (buckets[c][i].index === this.initialScrollIndex) {
+              this.normalScroller.scrollTo({ xOffset: 0, yOffset: Math.max(0, buckets[c][i].topYVp - 72) });
+              return;
+            }
           }
         }
       }
@@ -1538,7 +1588,9 @@ export struct DiscoverScreen {
                       qaShowcaseEnabled: this.qaShowcaseEnabled,
                       isSignedIn: this.isSignedIn,
                       currentAccountId: this.currentAccountId,
-                      stageWidthVp: Math.min(this.effectiveViewportWidthVp, 700),
+                      stageWidthVp: Math.min(this.effectiveViewportWidthVp, this.effectiveViewportWidthVp >= 800 ? 960 : 600),
+                      viewportHeightVp: this.effectiveViewportHeightVp,
+                      useWideFolioSpread: this.effectiveViewportWidthVp >= 800,
                       onOpenItem: (it: DiscoverItem, openCol: boolean, startInsc?: boolean) => {
                         this.onOpenItem(it, openCol, startInsc);
                       },
@@ -1552,12 +1604,12 @@ export struct DiscoverScreen {
                       Column() {
                         this.InterestPickerBody()
                       }
-                      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
+                      .padding({ left: ART_VENN_ADAPTIVE.sideMarginVp, right: ART_VENN_ADAPTIVE.sideMarginVp })
                     }
                   }
                   .width('100%')
                   .padding({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
-                  .constraintSize({ maxWidth: 700 })
+                  .constraintSize({ maxWidth: this.effectiveViewportWidthVp >= 800 ? 960 : 600 })
                   .bindContextMenu(this.CardQuickMenu(item), ResponseType.LongPress)
                 }
                 .width('100%')
@@ -1600,6 +1652,9 @@ export struct DiscoverScreen {
     }
     .bindSheet($$this.interestSheetOpen, this.InterestSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+      enableHoverMode: true,
+      hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
       title: { title: '兴趣方向' },
       backgroundColor: this.palette.paper,
       dragBar: true,
@@ -1611,8 +1666,12 @@ export struct DiscoverScreen {
     .height('100%')
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       const w = Number(newArea.width);
+      const h = Number(newArea.height);
       if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
         this.measuredWidthVp = w;
+      }
+      if (Number.isFinite(h) && h > 180 && Math.abs(h - this.measuredHeightVp) >= 1) {
+        this.measuredHeightVp = h;
       }
     })
   }

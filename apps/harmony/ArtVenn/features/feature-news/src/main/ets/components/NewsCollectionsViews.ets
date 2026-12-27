@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -80,10 +81,21 @@ export struct NewsArticlesListView {
   @Local private selectedExhibition: ExhibitionHighlight | undefined = undefined;
   @Local private exhibitionSheetOpen: boolean = false;
   @Local private calendarSavedIds: string[] = [];
+  @Local private measuredWidthVp: number = 0;
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get effectiveWidthVp(): number {
+    return this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
+  }
+
+  @Computed
+  get useEditorialSpread(): boolean {
+    return this.effectiveWidthVp >= 560;
   }
 
   private coverSrcOf(item: ArticleSummary): string {
@@ -136,34 +148,8 @@ export struct NewsArticlesListView {
   }
 
   @Builder
-  LeadCardView(item: ArticleSummary) {
-    Column({ space: 12 }) {
-      if (this.coverSrcOf(item).length > 0) {
-        Image(this.coverSrcOf(item))
-          .width('100%')
-          .aspectRatio(1.5)
-          .objectFit(ImageFit.Cover)
-          .borderRadius(14)
-          .backgroundColor(this.palette.mat)
-      } else if (this.qaShowcaseEnabled) {
-        Stack() {
-          ArtVennArtworkPlate({
-            itemId: item.id,
-            mediaId: this.coverMediaIdOf(item),
-            title: item.title,
-            subtitle: item.section ?? '',
-            isDark: this.isDark,
-            allowQaShowcase: this.qaShowcaseEnabled
-          })
-            .width('100%')
-            .height('100%')
-        }
-        .width('100%')
-        .aspectRatio(1.5)
-        .borderRadius(14)
-        .clip(true)
-      }
-
+  LeadCardTextBlock(item: ArticleSummary) {
+    Column({ space: 10 }) {
       Row({ space: 8 }) {
         Text(item.section ?? (item.presentation === 'academic' ? '研究专论' : '近闻要览'))
           .fontSize(12)
@@ -179,17 +165,19 @@ export struct NewsArticlesListView {
 
       Text(item.title)
         .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(24)
-        .lineHeight(32)
+        .fontSize(this.useEditorialSpread ? 22 : 24)
+        .lineHeight(this.useEditorialSpread ? 30 : 32)
         .fontColor(this.palette.ink)
         .textShadow(ArtVennFontRegistry.computeHairlineShadow(24, this.palette.ink))
+        .maxLines(3)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
 
       if (item.summary !== null && item.summary.length > 0) {
         Text(item.summary)
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(16)
-          .lineHeight(24)
+          .fontSize(15)
+          .lineHeight(23)
           .fontColor(this.palette.inkSecond)
           .maxLines(3)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -201,16 +189,102 @@ export struct NewsArticlesListView {
         .fontColor(this.palette.inkThird)
         .width('100%')
     }
+    .alignItems(HorizontalAlign.Start)
     .width('100%')
-    .padding(16)
-    .borderRadius(HDS_CARD_RADIUS_VP)
-    .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
-    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-    .onClick(() => {
-      ArtVennHaptics.trigger('selection_tick');
-      this.onOpenArticle(item.id);
-    })
+  }
+
+  @Builder
+  LeadCardView(item: ArticleSummary) {
+    if (this.useEditorialSpread && this.hasCover(item)) {
+      // Unfolded foldable / tablet Editorial Hero Spread: Cover Left + Typography Right
+      Row({ space: 18 }) {
+        Column() {
+          if (this.coverSrcOf(item).length > 0) {
+            Image(this.coverSrcOf(item))
+              .width('100%')
+              .aspectRatio(1.45)
+              .objectFit(ImageFit.Cover)
+              .borderRadius(14)
+              .backgroundColor(this.palette.mat)
+          } else if (this.qaShowcaseEnabled) {
+            Stack() {
+              ArtVennArtworkPlate({
+                itemId: item.id,
+                mediaId: this.coverMediaIdOf(item),
+                title: item.title,
+                subtitle: item.section ?? '',
+                isDark: this.isDark,
+                allowQaShowcase: this.qaShowcaseEnabled
+              })
+                .width('100%')
+                .height('100%')
+            }
+            .width('100%')
+            .aspectRatio(1.45)
+            .borderRadius(14)
+            .clip(true)
+          }
+        }
+        .layoutWeight(48)
+
+        Column() {
+          this.LeadCardTextBlock(item)
+        }
+        .layoutWeight(52)
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+      .padding(18)
+      .borderRadius(HDS_CARD_RADIUS_VP)
+      .backgroundColor(this.palette.raised)
+      .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+      .alignItems(VerticalAlign.Center)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+      .onClick(() => {
+        ArtVennHaptics.trigger('selection_tick');
+        this.onOpenArticle(item.id);
+      })
+    } else {
+      Column({ space: 12 }) {
+        if (this.coverSrcOf(item).length > 0) {
+          Image(this.coverSrcOf(item))
+            .width('100%')
+            .aspectRatio(1.5)
+            .objectFit(ImageFit.Cover)
+            .borderRadius(14)
+            .backgroundColor(this.palette.mat)
+        } else if (this.qaShowcaseEnabled) {
+          Stack() {
+            ArtVennArtworkPlate({
+              itemId: item.id,
+              mediaId: this.coverMediaIdOf(item),
+              title: item.title,
+              subtitle: item.section ?? '',
+              isDark: this.isDark,
+              allowQaShowcase: this.qaShowcaseEnabled
+            })
+              .width('100%')
+              .height('100%')
+          }
+          .width('100%')
+          .aspectRatio(1.5)
+          .borderRadius(14)
+          .clip(true)
+        }
+
+        this.LeadCardTextBlock(item)
+      }
+      .width('100%')
+      .padding(16)
+      .borderRadius(HDS_CARD_RADIUS_VP)
+      .backgroundColor(this.palette.raised)
+      .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+      .onClick(() => {
+        ArtVennHaptics.trigger('selection_tick');
+        this.onOpenArticle(item.id);
+      })
+    }
   }
 
   @Builder
@@ -555,19 +629,30 @@ export struct NewsArticlesListView {
           }
         }
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp
+          left: ART_VENN_ADAPTIVE.sideMarginVp,
+          right: ART_VENN_ADAPTIVE.sideMarginVp
         })
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
         .width('100%')
+        .constraintSize({ maxWidth: 960 })
         .layoutWeight(1)
       }
     }
     .width('100%')
     .height('100%')
+    .alignItems(HorizontalAlign.Center)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
     .bindSheet($$this.exhibitionSheetOpen, this.ExhibitionFactsSheet(), {
       height: SheetSize.MEDIUM,
+      preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+      enableHoverMode: true,
+      hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
       dragBar: true,
       title: { title: '展讯档案' },
       backgroundColor: this.palette.paper,
@@ -593,9 +678,17 @@ export struct CollectionsListView {
   @Param onOpenCollection: (collectionId: string) => void = () => {};
   @Param onEnableQaShowcase: (() => void) | undefined = undefined;
 
+  @Local private measuredWidthVp: number = 0;
+
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get collectionLaneCount(): number {
+    const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
+    return w >= 580 ? 2 : 1;
   }
 
   @Builder
@@ -702,8 +795,12 @@ export struct CollectionsListView {
         List({ space: 16 }) {
           ForEach(this.store.collections.slice(), (col: ArticleCollectionSummary, idx: number) => {
             ListItem() {
-              Row({ space: 16 }) {
-                this.BookCoverView(col, idx === 0 ? 118 : 94, idx === 0 ? 164 : 130)
+              Row({ space: 14 }) {
+                this.BookCoverView(
+                  col,
+                  this.collectionLaneCount > 1 ? 92 : (idx === 0 ? 118 : 94),
+                  this.collectionLaneCount > 1 ? 128 : (idx === 0 ? 164 : 130)
+                )
 
                 Column({ space: 8 }) {
                   Text(
@@ -718,8 +815,8 @@ export struct CollectionsListView {
 
                   Text(col.title)
                     .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(idx === 0 ? 22 : 19)
-                    .lineHeight(idx === 0 ? 30 : 26)
+                    .fontSize(this.collectionLaneCount > 1 ? 18 : (idx === 0 ? 22 : 19))
+                    .lineHeight(this.collectionLaneCount > 1 ? 25 : (idx === 0 ? 30 : 26))
                     .fontColor(this.palette.ink)
                     .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -731,7 +828,7 @@ export struct CollectionsListView {
                       .fontSize(14)
                       .lineHeight(21)
                       .fontColor(this.palette.inkSecond)
-                      .maxLines(idx === 0 ? 4 : 2)
+                      .maxLines(this.collectionLaneCount > 1 ? 2 : (idx === 0 ? 4 : 2))
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .width('100%')
                   }
@@ -755,7 +852,7 @@ export struct CollectionsListView {
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(this.palette.raised)
               .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
-              .margin({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
+              .margin({ top: idx < this.collectionLaneCount ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
               .alignItems(VerticalAlign.Top)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
@@ -763,7 +860,7 @@ export struct CollectionsListView {
                 this.onOpenCollection(col.id);
               })
             }
-          }, (col: ArticleCollectionSummary) => `col_${col.id}`)
+          }, (col: ArticleCollectionSummary) => `col_${col.id}_${this.collectionLaneCount}`)
 
           if (this.store.hasMoreCollections()) {
             ListItem() {
@@ -788,9 +885,10 @@ export struct CollectionsListView {
             Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
           }
         }
+        .lanes(this.collectionLaneCount, 14)
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp
+          left: ART_VENN_ADAPTIVE.sideMarginVp,
+          right: ART_VENN_ADAPTIVE.sideMarginVp
         })
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
@@ -800,5 +898,11 @@ export struct CollectionsListView {
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
   }
 }

@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -51,12 +52,31 @@ export struct ArticleReaderScreen {
 
   @Local private activeReaderPage: number = 0;
   @Local private readerSwipeProgress: number = 0;
+  @Local private measuredWidthVp: number = 0;
+  @Local private measuredHeightVp: number = 0;
   private readonly readerPagerController: SwiperController = new SwiperController();
   private loadedCommentsForArticleId: string = '';
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get effectiveWidthVp(): number {
+    return this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.windowWidthVp;
+  }
+
+  @Computed
+  get isHoverLayout(): boolean {
+    const hover = ART_VENN_ADAPTIVE.isHoverMode;
+    return this.isHalfFolded || hover;
+  }
+
+  /** Unfolded foldable / tablet side-by-side `左文右跋` split reading when comments/colophons open. */
+  @Computed
+  get useSideBySideComments(): boolean {
+    return !this.isHoverLayout && this.effectiveWidthVp >= 600;
   }
 
   @Computed
@@ -106,7 +126,9 @@ export struct ArticleReaderScreen {
     if (clamped === 1) {
       this.ensureArticleCommentsLoaded();
     }
-    this.readerPagerController.changeIndex(clamped, !this.reduceMotion);
+    if (!this.useSideBySideComments) {
+      this.readerPagerController.changeIndex(clamped, !this.reduceMotion);
+    }
   }
 
   private coverSrcOf(article: ArticleDetail): string {
@@ -307,6 +329,9 @@ export struct ArticleReaderScreen {
             isSignedIn: this.isSignedIn,
             isDark: this.isDark,
             qaShowcaseEnabled: this.qaShowcaseEnabled,
+            customColumnHeightVp: this.useSideBySideComments && this.measuredHeightVp >= 560
+              ? Math.min(500, Math.max(320, Math.round(this.measuredHeightVp - ART_VENN_WINDOW_INSETS.topBarContentOffsetVp - ART_VENN_WINDOW_INSETS.standaloneBottomPadVp - 120)))
+              : 0,
             resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
             onRequestSignIn: this.onRequireSignIn,
             onOpenAuthor: (authorId: string) => {
@@ -405,7 +430,7 @@ export struct ArticleReaderScreen {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.store.activeArticle !== undefined) {
-        if (this.isHalfFolded && this.activeReaderPage === 0) {
+        if (this.isHoverLayout && this.activeReaderPage === 0) {
           FolderStack({ upperItems: ['articleCoverStage'] }) {
             Column({ space: 10 }) {
               Text(this.store.activeArticle.title)
@@ -449,8 +474,43 @@ export struct ArticleReaderScreen {
           .autoHalfFold(true)
           .width('100%')
           .layoutWeight(1)
+        } else if (this.useSideBySideComments && this.activeReaderPage === 1) {
+          // Unfolded Book-Fold Side-by-Side Split Reading (`左文右跋` avoiding vertical center crease!)
+          Row({ space: 0 }) {
+            Column() {
+              this.ArticleBodyScroll(this.store.activeArticle)
+            }
+            .layoutWeight(Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
+            .height('100%')
+
+            Column() {
+              Column()
+                .width(0.6)
+                .height('100%')
+                .backgroundColor(this.palette.borderRule)
+            }
+            .width(ART_VENN_ADAPTIVE.verticalSpineGapVp)
+            .height('100%')
+            .alignItems(HorizontalAlign.Center)
+            .backgroundColor(this.palette.paper)
+
+            Column() {
+              this.ArticleCommentsPage()
+            }
+            .layoutWeight(100 - Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
+            .height('100%')
+            .backgroundColor(this.palette.raised)
+          }
+          .width('100%')
+          .layoutWeight(1)
+        } else if (this.useSideBySideComments) {
+          Column() {
+            this.ArticleBodyScroll(this.store.activeArticle)
+          }
+          .width('100%')
+          .layoutWeight(1)
         } else {
-          // 2-Page Horizontal Swiper: Page 0 = 正文, Page 1 = 题跋/评论 (left-swipe anywhere opens comments!)
+          // Compact Folded Phone: 2-Page Horizontal Swiper (`正文` <-> `题跋/评论`)
           Swiper(this.readerPagerController) {
             this.ArticleBodyScroll(this.store.activeArticle)
             this.ArticleCommentsPage()
@@ -461,7 +521,8 @@ export struct ArticleReaderScreen {
           .effectMode(EdgeEffect.Spring)
           .duration(260)
           .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
-            const frac = Math.max(-1, Math.min(1, -extraInfo.currentOffset / 360));
+            const w = Math.max(260, this.effectiveWidthVp);
+            const frac = Math.max(-1, Math.min(1, -extraInfo.currentOffset / w));
             this.readerSwipeProgress = Math.max(0, Math.min(1, index + frac));
           })
           .onChange((idx: number) => {
@@ -481,5 +542,15 @@ export struct ArticleReaderScreen {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.paper)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      const h = Number(newArea.height);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+      if (Number.isFinite(h) && h > 180 && Math.abs(h - this.measuredHeightVp) >= 1) {
+        this.measuredHeightVp = h;
+      }
+    })
   }
 }

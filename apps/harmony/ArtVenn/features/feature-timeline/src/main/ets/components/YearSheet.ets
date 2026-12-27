@@ -476,7 +476,7 @@ export struct YearSheet {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
                 .alignItems(HorizontalAlign.Start)
-                .width('23.5%')
+                .width(this.rulerWidthVp >= 460 ? '18.5%' : '23.5%')
                 .constraintSize({ minHeight: 48 })
                 .padding({ left: 8, right: 6, top: 8, bottom: 8 })
                 .margin({ right: '1.5%', bottom: 8 })

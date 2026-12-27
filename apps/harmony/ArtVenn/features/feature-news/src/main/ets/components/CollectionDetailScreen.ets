@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -266,15 +267,18 @@ export struct CollectionDetailScreen {
               }
             }, (member: ArticleCollectionMember, idx: number) => `cm_${member.kind}_${member.position}_${idx}`)
           }
+          .width('100%')
+          .constraintSize({ maxWidth: 880 })
           .padding({
-            left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp,
+            left: ART_VENN_ADAPTIVE.sideMarginVp,
+            right: ART_VENN_ADAPTIVE.sideMarginVp,
             top: 10,
             bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
           })
         }
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
+        .align(Alignment.Top)
         .width('100%')
         .layoutWeight(1)
       }

@@ -147,7 +147,7 @@ export function computeSteleWallRows(
   targetRowHeightVp: number = 240
 ): SteleWallRow[] {
   const safeWidth = Math.max(240, containerWidthVp);
-  const maxItemsPerRow = safeWidth >= 840 ? 4 : 3;
+  const maxItemsPerRow = safeWidth >= 860 ? 5 : (safeWidth >= 560 ? 4 : 3);
   const tallestVp = Math.max(STELE_WALL_TALLEST_VP, Math.round(targetRowHeightVp * 1.35));
   const rows: SteleWallRow[] = [];
   let cursor = 0;

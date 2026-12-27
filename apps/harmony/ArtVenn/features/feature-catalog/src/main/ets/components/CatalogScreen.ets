@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -136,14 +137,35 @@ export struct CatalogScreen {
   }
 
   @Computed
+  get gridColumnCount(): number {
+    return ART_VENN_ADAPTIVE.resolveGridColumns(this.effectiveWidthVp, 2, 3, 4);
+  }
+
+  @Computed
+  get gridColumnIndices(): number[] {
+    const cols = this.gridColumnCount;
+    if (cols === 4) {
+      return [0, 1, 2, 3];
+    }
+    if (cols === 3) {
+      return [0, 1, 2];
+    }
+    return [0, 1];
+  }
+
+  @Computed
   get twoColumnTileWidthVp(): number {
-    const avail = Math.max(240, this.effectiveWidthVp - HARMONY_SPACING.sideMarginVp * 2 - 12);
-    return Math.max(116, Math.floor(avail / 2));
+    const cols = this.gridColumnCount;
+    const margin = ART_VENN_ADAPTIVE.sideMarginVp;
+    const avail = Math.max(240, this.effectiveWidthVp - margin * 2 - 12 * (cols - 1));
+    return Math.max(116, Math.floor(avail / cols));
   }
 
   private steleRowsFor(tab: CatalogTabMode): SteleWallRow[] {
-    const contentWidth = Math.max(220, Math.floor(this.effectiveWidthVp - HARMONY_SPACING.sideMarginVp * 2));
-    return computeSteleWallRows(this.store.itemsForTab(tab), contentWidth, 12, 240);
+    const margin = ART_VENN_ADAPTIVE.sideMarginVp;
+    const contentWidth = Math.max(220, Math.floor(this.effectiveWidthVp - margin * 2));
+    const targetRowH = this.effectiveWidthVp >= 820 ? 252 : (this.effectiveWidthVp >= 560 ? 236 : 240);
+    return computeSteleWallRows(this.store.itemsForTab(tab), contentWidth, 12, targetRowH);
   }
 
   private twoColumnMediaHeightVp(item: CatalogSummaryItem): number {
@@ -155,24 +177,28 @@ export struct CatalogScreen {
     return Math.round(colW * 1.22);
   }
 
-  private splitTwoColumnItems(tab: CatalogTabMode, targetCol: number): CatalogSummaryItem[] {
+  private splitGridColumnItems(tab: CatalogTabMode, targetCol: number): CatalogSummaryItem[] {
     const list = this.store.itemsForTab(tab);
-    let leftH = 0;
-    let rightH = 0;
-    const left: CatalogSummaryItem[] = [];
-    const right: CatalogSummaryItem[] = [];
+    const cols = this.gridColumnCount;
+    const heights: number[] = [];
+    const buckets: CatalogSummaryItem[][] = [];
+    for (let c = 0; c < cols; c++) {
+      heights.push(0);
+      buckets.push([]);
+    }
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
       const estH = this.twoColumnMediaHeightVp(it) + 52;
-      if (leftH <= rightH) {
-        left.push(it);
-        leftH += estH + 18;
-      } else {
-        right.push(it);
-        rightH += estH + 18;
+      let shortest = 0;
+      for (let c = 1; c < cols; c++) {
+        if (heights[c] < heights[shortest]) {
+          shortest = c;
+        }
       }
+      buckets[shortest].push(it);
+      heights[shortest] += estH + 18;
     }
-    return targetCol === 0 ? left : right;
+    return targetCol >= 0 && targetCol < buckets.length ? buckets[targetCol] : [];
   }
 
   private resolveThumb(media: CatalogMediaItem | undefined, widthPx: number): string {
@@ -705,9 +731,10 @@ export struct CatalogScreen {
             }
           }
           .padding({
-            left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp
+            left: ART_VENN_ADAPTIVE.sideMarginVp,
+            right: ART_VENN_ADAPTIVE.sideMarginVp
           })
+          .lanes(this.effectiveWidthVp >= 580 ? 2 : 1, 16)
           .edgeEffect(EdgeEffect.Spring)
           .width('100%')
           .layoutWeight(1)
@@ -830,26 +857,24 @@ export struct CatalogScreen {
         }
 
         Row({ space: 12 }) {
-          Column({ space: 18 }) {
-            ForEach(this.splitTwoColumnItems(tab, 0), (item: CatalogSummaryItem) => {
-              this.TwoColumnItemCard(item)
-            }, (item: CatalogSummaryItem) => `tcl_${tab}_${item.id}`)
-          }
-          .layoutWeight(1)
-          .clip(true)
-
-          Column({ space: 18 }) {
-            ForEach(this.splitTwoColumnItems(tab, 1), (item: CatalogSummaryItem) => {
-              this.TwoColumnItemCard(item)
-            }, (item: CatalogSummaryItem) => `tcr_${tab}_${item.id}`)
-          }
-          .layoutWeight(1)
-          .clip(true)
+          ForEach(
+            this.gridColumnIndices,
+            (colIdx: number) => {
+              Column({ space: 18 }) {
+                ForEach(this.splitGridColumnItems(tab, colIdx), (item: CatalogSummaryItem) => {
+                  this.TwoColumnItemCard(item)
+                }, (item: CatalogSummaryItem) => `tc_${colIdx}_${tab}_${item.id}`)
+              }
+              .layoutWeight(1)
+              .clip(true)
+            },
+            (colIdx: number) => `cat_grid_col_${tab}_${this.gridColumnCount}_${colIdx}`
+          )
         }
         .width('100%')
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
+          left: ART_VENN_ADAPTIVE.sideMarginVp,
+          right: ART_VENN_ADAPTIVE.sideMarginVp,
           top: tab === 'calligraphy' ? 2 : (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4)
         })
         .alignItems(VerticalAlign.Top)
@@ -965,8 +990,8 @@ export struct CatalogScreen {
             }
             .width('100%')
             .padding({
-              left: HARMONY_SPACING.sideMarginVp,
-              right: HARMONY_SPACING.sideMarginVp,
+              left: ART_VENN_ADAPTIVE.sideMarginVp,
+              right: ART_VENN_ADAPTIVE.sideMarginVp,
               top: (tab === 'inscription' && rowIdx === 0) ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4) : 0
             })
             .alignItems(VerticalAlign.Bottom)
@@ -1068,7 +1093,9 @@ export struct CatalogScreen {
               symbol: this.store.displayMode === 'stele_wall'
                 ? $r('sys.symbol.square_grid_2x2')
                 : $r('sys.symbol.rectangle_split_3x1'),
-              label: this.store.displayMode === 'stele_wall' ? '双列模式' : '碑墙模式',
+              label: this.store.displayMode === 'stele_wall'
+                ? (this.gridColumnCount > 2 ? '多列模式' : '双列模式')
+                : '碑墙模式',
               isDark: this.isDark,
               highContrast: this.highContrast,
               buttonSizeVp: 36,
@@ -1087,8 +1114,7 @@ export struct CatalogScreen {
       }
       .width('100%')
       .padding({ top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 2 })
-      .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
-      .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
+      .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#F024231F' : '#F2F4F0E6'))
 
       Row()
         .width('100%')
@@ -1159,6 +1185,9 @@ export struct CatalogScreen {
     .height('100%')
     .bindSheet($$this.store.filterSheetOpen, this.WordCellFilterSheet(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+      enableHoverMode: true,
+      hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
       showClose: false,
       backgroundColor: this.palette.paper,
       dragBar: true,

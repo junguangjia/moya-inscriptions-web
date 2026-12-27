@@ -1,5 +1,6 @@
 import { curves } from '@kit.ArkUI';
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -79,6 +80,7 @@ export struct ProfileScreen {
   @Local private coverDimOpacity: number = 0;
   @Local private shelfSwipeProgress: number = 0;
   @Local private measuredWidthVp: number = 0;
+  @Local private coverFullscreenExpanded: boolean = false;
   private lastReportedProfileId: string = '';
   private lastReportedDarkCover: boolean = false;
   private readonly stageSwiperController: SwiperController = new SwiperController();
@@ -127,7 +129,10 @@ export struct ProfileScreen {
     if (this.onDarkCoverBackdropChange === undefined) {
       return;
     }
-    const darkCover = profile !== undefined && targetStageIndex === 0 && this.hasDarkCoverBackdrop(profile);
+    const darkCover = profile !== undefined &&
+      (!this.useTwoLeafSpread || this.coverFullscreenExpanded) &&
+      targetStageIndex === 0 &&
+      this.hasDarkCoverBackdrop(profile);
     if (force || darkCover !== this.lastReportedDarkCover) {
       this.lastReportedDarkCover = darkCover;
       this.onDarkCoverBackdropChange(darkCover);
@@ -195,21 +200,58 @@ export struct ProfileScreen {
     return this.measuredWidthVp > 180 ? this.measuredWidthVp : this.viewportWidthVp;
   }
 
+  /** Unfolded foldable / tablet Two-Leaf Studio Spread (`左封右架`) keeping cover & shelves simultaneously visible. */
+  @Computed
+  get useTwoLeafSpread(): boolean {
+    const hover = ART_VENN_ADAPTIVE.isHoverMode;
+    return !hover && this.effectiveWidthVp >= 560;
+  }
+
+  @Computed
+  get leftCoverLeafWidthVp(): number {
+    if (!this.useTwoLeafSpread) {
+      return this.effectiveWidthVp;
+    }
+    return Math.round(Math.max(248, Math.min(340, this.effectiveWidthVp * 0.42)));
+  }
+
+  @Computed
+  get activeShelfPaneWidthVp(): number {
+    if (this.useTwoLeafSpread && !this.coverFullscreenExpanded) {
+      return Math.max(260, this.effectiveWidthVp - this.leftCoverLeafWidthVp - 1);
+    }
+    return this.effectiveWidthVp;
+  }
+
   @Computed
   get shelfColumnCount(): number {
-    return this.effectiveWidthVp >= 720 ? 4 : 2;
+    const paneW = this.activeShelfPaneWidthVp;
+    if (paneW >= 780) {
+      return 4;
+    }
+    if (paneW >= 500) {
+      return 3;
+    }
+    return 2;
   }
 
   @Computed
   get shelfColumnIndices(): number[] {
-    return this.shelfColumnCount === 4 ? [0, 1, 2, 3] : [0, 1];
+    const cols = this.shelfColumnCount;
+    if (cols === 4) {
+      return [0, 1, 2, 3];
+    }
+    if (cols === 3) {
+      return [0, 1, 2];
+    }
+    return [0, 1];
   }
 
   @Computed
   get tileMediaHeightVp(): number {
     const cols = this.shelfColumnCount;
-    const availW = Math.max(220, this.effectiveWidthVp - HARMONY_SPACING.sideMarginVp * 2 - 12 * (cols - 1));
-    const colW = Math.max(110, availW / cols);
+    const availW = Math.max(220, this.activeShelfPaneWidthVp - HARMONY_SPACING.sideMarginVp * 2 - 12 * (cols - 1));
+    const colW = Math.max(106, availW / cols);
     return Math.round((colW * 4) / 3);
   }
 
@@ -361,7 +403,7 @@ export struct ProfileScreen {
   }
 
   @Builder
-  CoverPage(profile: AuthorProfile) {
+  CoverPage(profile: AuthorProfile, inTwoLeafSplit: boolean = false) {
     Stack({ alignContent: Alignment.BottomStart }) {
       // Full-viewport cover photo or museum calligraphy plate
       if (this.coverImageUrl(profile).length > 0) {
@@ -370,7 +412,17 @@ export struct ProfileScreen {
           .height('100%')
           .objectFit(ImageFit.Cover)
           .onClick(() => {
-            this.snapToStage(1.0);
+            if (inTwoLeafSplit) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.coverFullscreenExpanded = true;
+              this.notifyBackdropForStage(0, true);
+            } else if (this.useTwoLeafSpread && this.coverFullscreenExpanded) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.coverFullscreenExpanded = false;
+              this.notifyBackdropForStage(0, true);
+            } else {
+              this.snapToStage(1.0);
+            }
           })
       } else if (this.hasDarkCoverBackdrop(profile) && profile.background !== undefined) {
         ArtVennArtworkPlate({
@@ -384,7 +436,17 @@ export struct ProfileScreen {
           .width('100%')
           .height('100%')
           .onClick(() => {
-            this.snapToStage(1.0);
+            if (inTwoLeafSplit) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.coverFullscreenExpanded = true;
+              this.notifyBackdropForStage(0, true);
+            } else if (this.useTwoLeafSpread && this.coverFullscreenExpanded) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.coverFullscreenExpanded = false;
+              this.notifyBackdropForStage(0, true);
+            } else {
+              this.snapToStage(1.0);
+            }
           })
       } else {
         Column()
@@ -395,7 +457,9 @@ export struct ProfileScreen {
             colors: [[this.palette.mat, 0.0], [this.palette.paper, 1.0]]
           })
           .onClick(() => {
-            this.snapToStage(1.0);
+            if (!inTwoLeafSplit) {
+              this.snapToStage(1.0);
+            }
           })
       }
 
@@ -437,7 +501,31 @@ export struct ProfileScreen {
           })
         }
         Blank()
-        if (profile.isOwner) {
+        if (inTwoLeafSplit) {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
+            label: '全屏欣赏封面',
+            isDark: this.isDark,
+            onDarkMedia: this.hasDarkCoverBackdrop(profile),
+            onTap: () => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.coverFullscreenExpanded = true;
+              this.notifyBackdropForStage(0, true);
+            }
+          })
+        } else if (this.useTwoLeafSpread && this.coverFullscreenExpanded) {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.arrow_down_right_and_arrow_up_left'),
+            label: '返回双页主页',
+            isDark: this.isDark,
+            onDarkMedia: this.hasDarkCoverBackdrop(profile),
+            onTap: () => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.coverFullscreenExpanded = false;
+              this.notifyBackdropForStage(0, true);
+            }
+          })
+        } else if (profile.isOwner) {
           if (this.onOpenMessages !== undefined) {
             Stack({ alignContent: Alignment.TopEnd }) {
               HdsCircularIconButton({
@@ -503,16 +591,18 @@ export struct ProfileScreen {
       // Lower-Left Compact Identity Group (`PersonGroup`: single 16vp left axis, 72vp Avatar + WoodenPlaque)
       Column({ space: 12 }) {
         Column({ space: 10 }) {
-          Row({ space: 14 }) {
-            this.AvatarCircleView(profile, 72, 26, true)
+          Row({ space: inTwoLeafSplit ? 10 : 14 }) {
+            this.AvatarCircleView(profile, inTwoLeafSplit ? 56 : 72, inTwoLeafSplit ? 22 : 26, true)
 
             Column({ space: 5 }) {
-              Row({ space: 8 }) {
+              Row({ space: 6 }) {
                 Text(profile.displayName)
                   .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(22)
+                  .fontSize(inTwoLeafSplit ? 20 : 22)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                 if (profile.studioName !== undefined && profile.studioName.length > 0) {
                   ArtVennWoodenPlaque({
@@ -523,15 +613,21 @@ export struct ProfileScreen {
                   })
                 }
               }
+              .width('100%')
 
               Text(
                 `@${profile.handle}${profile.ipLocation !== undefined && profile.ipLocation.length > 0 ? ' · IP 属地：' + profile.ipLocation : ''}`
               )
-                .fontSize(12)
+                .fontSize(inTwoLeafSplit ? 11.5 : 12)
                 .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
             }
+            .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
           }
+          .width('100%')
 
           if (profile.bio.length > 0) {
             Text(profile.bio)
@@ -653,18 +749,20 @@ export struct ProfileScreen {
         }
         .width('100%')
 
-        // Bottom `⌃` upward cue to raise Artwork Shelves
-        Row() {
-          SymbolGlyph($r('sys.symbol.chevron_up'))
-            .fontSize(20)
-            .fontColor([this.hasDarkCoverBackdrop(profile) ? '#BFF4F0E6' : this.palette.inkThird])
+        // Bottom `⌃` upward cue ONLY on compact single-pane CoverPage (shelves are already visible in two-leaf spread!)
+        if (!inTwoLeafSplit && !(this.useTwoLeafSpread && this.coverFullscreenExpanded)) {
+          Row() {
+            SymbolGlyph($r('sys.symbol.chevron_up'))
+              .fontSize(20)
+              .fontColor([this.hasDarkCoverBackdrop(profile) ? '#BFF4F0E6' : this.palette.inkThird])
+          }
+          .width('100%')
+          .height(34)
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            this.snapToStage(1.0);
+          })
         }
-        .width('100%')
-        .height(34)
-        .justifyContent(FlexAlign.Center)
-        .onClick(() => {
-          this.snapToStage(1.0);
-        })
       }
       .width('100%')
       .constraintSize({ maxWidth: 520 })
@@ -672,7 +770,9 @@ export struct ProfileScreen {
       .padding({
         left: HARMONY_SPACING.sideMarginVp,
         right: HARMONY_SPACING.sideMarginVp,
-        bottom: this.onBack !== undefined ? ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 8 : ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4
+        bottom: (inTwoLeafSplit || this.onBack !== undefined)
+          ? ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 14
+          : ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4
       })
     }
     .width('100%')
@@ -1206,7 +1306,7 @@ export struct ProfileScreen {
       .effectMode(EdgeEffect.Spring)
       .duration(this.reduceMotion ? 0 : 250)
       .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
-        const w = Math.max(240, this.effectiveWidthVp);
+        const w = Math.max(240, this.activeShelfPaneWidthVp);
         this.shelfSwipeProgress = Math.max(0, Math.min(2, index - extraInfo.currentOffset / w));
       })
       .onAnimationStart((_index: number, targetIndex: number) => {
@@ -1509,74 +1609,96 @@ export struct ProfileScreen {
         .height('100%')
         .justifyContent(FlexAlign.Center)
       } else if (this.store.profile !== undefined) {
-        // Native 120fps Vertical Swiper (`Page 0`: Full-Screen CoverPage with 30% parallax <-> `Page 1`: Pre-mounted ShelvesPage)
-        Swiper(this.stageSwiperController) {
-          Stack({ alignContent: Alignment.TopStart }) {
-            this.CoverPage(this.store.profile)
-            if (this.coverDimOpacity > 0.005) {
-              Column()
-                .width('100%')
-                .height('100%')
-                .backgroundColor('#000000')
-                .opacity(this.coverDimOpacity)
-                .hitTestBehavior(HitTestMode.None)
+        if (this.useTwoLeafSpread && !this.coverFullscreenExpanded) {
+          // Unfolded Foldable / Tablet Two-Leaf Studio Spread (`左封右架`):
+          // Left leaf showcases the full-height cover portrait & identity; Right leaf presents live artwork shelves!
+          Row({ space: 0 }) {
+            Column() {
+              this.CoverPage(this.store.profile, true)
             }
-          }
-          .width('100%')
-          .height('100%')
-          .zIndex(0)
-          .translate({ y: this.coverParallaxOffsetY })
+            .width(this.leftCoverLeafWidthVp)
+            .height('100%')
+            .clip(true)
 
-          Column() {
-            this.ShelvesPage(this.store.profile)
+            Column()
+              .width(0.6)
+              .height('100%')
+              .backgroundColor(this.palette.borderRule)
+
+            Column() {
+              this.ShelvesPage(this.store.profile)
+            }
+            .layoutWeight(1)
+            .height('100%')
           }
           .width('100%')
           .height('100%')
-          .zIndex(1)
-          .shadow(!this.isDark ? ShadowStyle.OUTER_DEFAULT_MD : undefined)
+        } else if (this.useTwoLeafSpread && this.coverFullscreenExpanded) {
+          this.CoverPage(this.store.profile, false)
+        } else {
+          // Compact Folded Phone: Native 120fps Vertical Swiper (`Page 0`: Full-Screen CoverPage <-> `Page 1`: ShelvesPage)
+          Swiper(this.stageSwiperController) {
+            Stack({ alignContent: Alignment.TopStart }) {
+              this.CoverPage(this.store.profile, false)
+              if (this.coverDimOpacity > 0.005) {
+                Column()
+                  .width('100%')
+                  .height('100%')
+                  .backgroundColor('#000000')
+                  .opacity(this.coverDimOpacity)
+                  .hitTestBehavior(HitTestMode.None)
+              }
+            }
+            .width('100%')
+            .height('100%')
+            .zIndex(0)
+            .translate({ y: this.coverParallaxOffsetY })
+
+            Column() {
+              this.ShelvesPage(this.store.profile)
+            }
+            .width('100%')
+            .height('100%')
+            .zIndex(1)
+            .shadow(!this.isDark ? ShadowStyle.OUTER_DEFAULT_MD : undefined)
+          }
+          .vertical(true)
+          .index(this.stageIndex)
+          .loop(false)
+          .indicator(false)
+          .cachedCount(1)
+          .effectMode(EdgeEffect.Spring)
+          .duration(this.reduceMotion ? 0 : 320)
+          .curve(this.reduceMotion ? Curve.Linear : curves.interpolatingSpring(0, 1, 228, 30))
+          .onContentDidScroll((_selectedIndex: number, index: number, position: number, mainAxisLength: number) => {
+            if (index === 0 && mainAxisLength > 0) {
+              // Cancel 70% of Swiper's upward translation on Page 0 so CoverPage glides smoothly at 30% parallax behind ShelvesPage!
+              const clamped = Math.max(-1, Math.min(0, position));
+              this.coverParallaxOffsetY = -clamped * mainAxisLength * 0.70;
+              this.coverDimOpacity = -clamped * 0.24;
+            }
+          })
+          .onAnimationStart((_index: number, targetIndex: number) => {
+            if (this.stageIndex !== targetIndex) {
+              ArtVennHaptics.trigger('selection_tick');
+            }
+            this.stageIndex = targetIndex;
+            this.notifyBackdropForStage(targetIndex);
+          })
+          .onChange((idx: number) => {
+            if (this.stageIndex !== idx) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.stageIndex = idx;
+            }
+            if (idx === 0) {
+              this.coverParallaxOffsetY = 0;
+              this.coverDimOpacity = 0;
+            }
+            this.notifyBackdropForStage(idx);
+          })
+          .width('100%')
+          .height('100%')
         }
-        .vertical(true)
-        .index(this.stageIndex)
-        .loop(false)
-        .indicator(false)
-        .cachedCount(1)
-        .effectMode(EdgeEffect.Spring)
-        .duration(this.reduceMotion ? 0 : 320)
-        .curve(this.reduceMotion ? Curve.Linear : curves.interpolatingSpring(0, 1, 228, 30))
-        .onContentDidScroll((_selectedIndex: number, index: number, position: number, mainAxisLength: number) => {
-          if (index === 0 && mainAxisLength > 0) {
-            // Cancel 70% of Swiper's upward translation on Page 0 so CoverPage glides smoothly at 30% parallax behind ShelvesPage!
-            const clamped = Math.max(-1, Math.min(0, position));
-            this.coverParallaxOffsetY = -clamped * mainAxisLength * 0.70;
-            this.coverDimOpacity = -clamped * 0.24;
-          }
-        })
-        .onAnimationStart((_index: number, targetIndex: number) => {
-          if (this.stageIndex !== targetIndex) {
-            ArtVennHaptics.trigger('selection_tick');
-          }
-          this.stageIndex = targetIndex;
-          this.notifyBackdropForStage(targetIndex);
-        })
-        .onChange((idx: number) => {
-          if (this.stageIndex !== idx) {
-            ArtVennHaptics.trigger('selection_tick');
-            this.stageIndex = idx;
-          }
-          if (idx === 0) {
-            this.coverParallaxOffsetY = 0;
-            this.coverDimOpacity = 0;
-          }
-          this.notifyBackdropForStage(idx);
-        })
-        .width('100%')
-        .height('100%')
-        .onAreaChange((_oldArea: Area, newArea: Area) => {
-          const w = Number(newArea.width);
-          if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
-            this.measuredWidthVp = w;
-          }
-        })
       } else {
         Column() {
           HdsEmptyStateView({
@@ -1597,7 +1719,17 @@ export struct ProfileScreen {
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+        this.notifyBackdropForStage(this.stageIndex, true);
+      }
+    })
     .bindSheet($$this.modalSheetPresented, this.ActiveProfileSheetBuilder(), {
+      preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+      enableHoverMode: true,
+      hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       title: { title: this.activeProfileSheetTitle() },
       backgroundColor: this.palette.paper,

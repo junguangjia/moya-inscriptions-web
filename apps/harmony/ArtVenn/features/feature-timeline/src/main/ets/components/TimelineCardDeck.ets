@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -50,11 +51,22 @@ export struct TimelineCardDeck {
   @Param onOpenWork: (workId: string, titleHint: string) => void = () => {};
   @Param onPostToTimelineEntry: (entryId: string, entryTitle: string) => void = () => {};
 
+  @Local private measuredWidthVp: number = 0;
   private readonly deckSwiperController: SwiperController = new SwiperController();
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
+  }
+
+  @Computed
+  get deckSideMarginVp(): number {
+    const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
+    if (w >= 580) {
+      // Keep each mounted card around 380–420vp on unfolded foldables so flanking 9° cards peek symmetrically!
+      return Math.max(48, Math.round((w - Math.min(420, w * 0.62)) / 2));
+    }
+    return 22;
   }
 
   /**
@@ -432,8 +444,8 @@ export struct TimelineCardDeck {
       .loop(false)
       .indicator(false)
       .itemSpace(14)
-      .prevMargin(22)
-      .nextMargin(22)
+      .prevMargin(this.deckSideMarginVp)
+      .nextMargin(this.deckSideMarginVp)
       .effectMode(EdgeEffect.Spring)
       .curve(Curve.FastOutSlowIn)
       .duration(260)
@@ -500,5 +512,11 @@ export struct TimelineCardDeck {
     .height('100%')
     .backgroundColor(this.isDark ? '#D61B1A17' : '#DBF4F0E6')
     .backdropBlur(22)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
+        this.measuredWidthVp = w;
+      }
+    })
   }
 }

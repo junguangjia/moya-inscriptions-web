@@ -1,5 +1,6 @@
 import { describe, it, expect } from '@ohos/hypium';
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -17,7 +18,12 @@ import {
   INTERFACE_FONT_FAMILY,
   MIN_TOUCH_TARGET_VP,
   clampReadableFontScale,
+  classifyFoldDisplayModeCode,
+  classifyFoldStatusCode,
+  classifyHeightBreakpointRatio,
+  classifyWidthBreakpointVp,
   isAdequateTouchTarget,
+  resolveCreaseGeometry,
   resolveGlassSurface,
   resolveHarmonyPalette,
   resolveMaterialTier,
@@ -189,12 +195,92 @@ export default function designSystemUnitTest() {
       expect(ART_VENN_WINDOW_INSETS.standaloneBottomPadVp).assertEqual(28);
 
       // 3-button virtual navigation bar phone (38.9vp status bar, 0vp gesture, 48vp 3-button nav)
-      ART_VENN_WINDOW_INSETS.update(38.9, 0, 48, true);
+      ART_VENN_WINDOW_INSETS.update(38.9, 0, 48, true, 12, 10);
+      expect(ART_VENN_WINDOW_INSETS.leftVp).assertEqual(12);
+      expect(ART_VENN_WINDOW_INSETS.rightVp).assertEqual(10);
       expect(ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp).assertEqual(54);
       expect(ART_VENN_WINDOW_INSETS.actionBarBottomPadVp).assertEqual(50);
       expect(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp).assertEqual(110);
       expect(ART_VENN_WINDOW_INSETS.standaloneBottomPadVp).assertEqual(48);
+
+      // Left vertical rail on unfolded foldable collapses dead bottom tab-bar clearance cleanly
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(false);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp).assertEqual(62);
+      ART_VENN_WINDOW_INSETS.update(32, 22, 0, true);
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(false);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp).assertEqual(36);
       ART_VENN_WINDOW_INSETS.reset();
+    });
+
+    it('resolves_foldable_dual_axis_breakpoints_crease_avoidance_and_navigation_chrome', 0, () => {
+      ART_VENN_ADAPTIVE.reset();
+      expect(classifyWidthBreakpointVp(345)).assertEqual('sm');
+      expect(classifyWidthBreakpointVp(684)).assertEqual('md');
+      expect(classifyWidthBreakpointVp(1024)).assertEqual('lg');
+      expect(classifyHeightBreakpointRatio(684, 768)).assertEqual('md');
+      expect(classifyHeightBreakpointRatio(768, 520)).assertEqual('sm');
+      expect(classifyHeightBreakpointRatio(360, 800)).assertEqual('lg');
+
+      // Tri-fold API 15+ and standard FoldStatus codes
+      expect(classifyFoldStatusCode(1)).assertEqual('expanded');
+      expect(classifyFoldStatusCode(2)).assertEqual('folded');
+      expect(classifyFoldStatusCode(3)).assertEqual('half-folded');
+      expect(classifyFoldStatusCode(11)).assertEqual('tri-expanded');
+      expect(classifyFoldStatusCode(21)).assertEqual('half-folded');
+      expect(classifyFoldDisplayModeCode(1)).assertEqual('full');
+      expect(classifyFoldDisplayModeCode(2)).assertEqual('main');
+
+      // 1. Folded outer screen (360 x 835 vp): bottom floating capsule, single leaf
+      ART_VENN_ADAPTIVE.updateGeometry(360, 835);
+      ART_VENN_ADAPTIVE.updateFoldState(true, 'folded', 'main');
+      ART_VENN_ADAPTIVE.updateCreaseRects([]);
+      expect(ART_VENN_ADAPTIVE.navigationChrome).assertEqual('bottom-floating');
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertFalse();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(0);
+      expect(ART_VENN_ADAPTIVE.supportsTwoLeafLayout).assertFalse();
+      expect(ART_VENN_ADAPTIVE.supportsFullScreenTwoLeaf).assertFalse();
+      expect(ART_VENN_ADAPTIVE.isHoverMode).assertFalse();
+      expect(ART_VENN_ADAPTIVE.resolveGridColumns(360, 2, 3, 4)).assertEqual(2);
+
+      // 2. Book-fold unfolded square inner screen (684 x 768 vp) with vertical center hinge
+      ART_VENN_ADAPTIVE.updateGeometry(684, 768);
+      ART_VENN_ADAPTIVE.updateFoldState(true, 'expanded', 'full');
+      ART_VENN_ADAPTIVE.updateCreaseRects([{ left: 332, top: 0, width: 20, height: 768 }]);
+      expect(ART_VENN_ADAPTIVE.isSquareUnfolded).assertTrue();
+      expect(ART_VENN_ADAPTIVE.navigationChrome).assertEqual('left-rail-compact');
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertTrue();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(68);
+      expect(ART_VENN_ADAPTIVE.contentWidthVp).assertEqual(616);
+      expect(ART_VENN_ADAPTIVE.supportsTwoLeafLayout).assertTrue();
+      expect(ART_VENN_ADAPTIVE.supportsFullScreenTwoLeaf).assertTrue();
+      expect(ART_VENN_ADAPTIVE.creaseOrientation).assertEqual('vertical');
+      expect(ART_VENN_ADAPTIVE.verticalSpineGapVp).assertEqual(20);
+      expect(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio).assertEqual(0.5);
+      expect(ART_VENN_ADAPTIVE.resolveGridColumns(616, 2, 3, 4)).assertEqual(3);
+
+      // 3. Half-folded tabletop hover posture with horizontal hinge
+      ART_VENN_ADAPTIVE.updateGeometry(768, 684);
+      ART_VENN_ADAPTIVE.updateFoldState(true, 'half-folded', 'full');
+      ART_VENN_ADAPTIVE.updateCreaseRects([{ left: 0, top: 326, width: 768, height: 32 }]);
+      expect(ART_VENN_ADAPTIVE.isHoverMode).assertTrue();
+      expect(ART_VENN_ADAPTIVE.creaseOrientation).assertEqual('horizontal');
+      expect(ART_VENN_ADAPTIVE.hoverUpperHeightVp).assertEqual(326);
+      expect(ART_VENN_ADAPTIVE.hoverCreaseHeightVp).assertEqual(32);
+      expect(ART_VENN_ADAPTIVE.supportsFullScreenTwoLeaf).assertFalse();
+
+      // 4. Tri-fold / tablet wide display (1080 x 720 vp)
+      const emptyCrease = resolveCreaseGeometry([], 1080, 720);
+      expect(emptyCrease.orientation).assertEqual('none');
+      ART_VENN_ADAPTIVE.updateGeometry(1080, 720);
+      ART_VENN_ADAPTIVE.updateFoldState(true, 'tri-expanded', 'full');
+      ART_VENN_ADAPTIVE.updateCreaseRects([]);
+      expect(ART_VENN_ADAPTIVE.navigationChrome).assertEqual('left-rail-wide');
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(84);
+      expect(ART_VENN_ADAPTIVE.contentWidthVp).assertEqual(996);
+      expect(ART_VENN_ADAPTIVE.sideMarginVp).assertEqual(24);
+      expect(ART_VENN_ADAPTIVE.resolveGridColumns(996, 2, 3, 4)).assertEqual(4);
+
+      ART_VENN_ADAPTIVE.reset();
     });
   });
 }

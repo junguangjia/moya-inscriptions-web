@@ -58,6 +58,7 @@ export struct ColophonScrollView {
   @Param artworkMediaId: string = '';
   @Param artworkPreviewSrc: string = '';
   @Param fullHeightRoll: boolean = false;
+  @Param customColumnHeightVp: number = 0;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onRequestSignIn: () => void = () => {};
   @Param onOpenAuthor: (authorId: string) => void = () => {};
@@ -263,6 +264,9 @@ export struct ColophonScrollView {
   }
 
   private rollColumnHeight(): number {
+    if (this.customColumnHeightVp >= 240) {
+      return Math.round(this.customColumnHeightVp);
+    }
     return this.fullHeightRoll ? 430 : 356;
   }
 

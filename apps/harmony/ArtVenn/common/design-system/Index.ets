@@ -74,6 +74,26 @@ export {
 } from './src/main/ets/hds/ArtVennWindowInsets';
 
 export {
+  AdaptiveWidthBreakpoint,
+  AdaptiveHeightBreakpoint,
+  AdaptiveFoldPosture,
+  AdaptiveFoldDisplayMode,
+  AdaptiveCreaseOrientation,
+  AdaptiveNavigationChrome,
+  CreaseRectVp,
+  ResolvedCreaseGeometry,
+  sanitizeVp,
+  classifyWidthBreakpointVp,
+  classifyHeightBreakpointRatio,
+  mapSystemHeightBreakpointEnum,
+  classifyFoldStatusCode,
+  classifyFoldDisplayModeCode,
+  resolveCreaseGeometry,
+  ArtVennAdaptiveState,
+  ART_VENN_ADAPTIVE
+} from './src/main/ets/hds/ArtVennAdaptiveLayout';
+
+export {
   HDS_CARD_RADIUS_VP,
   HDS_INNER_RADIUS_VP,
   HDS_ICON_BUTTON_VP,

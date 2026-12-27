@@ -5,11 +5,16 @@ import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { KeyboardAvoidMode, display, window } from '@kit.ArkUI';
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
+  CreaseRectVp,
   DEFAULT_EDITORIAL_FONT,
-  clampReadableFontScale
+  clampReadableFontScale,
+  classifyFoldDisplayModeCode,
+  classifyFoldStatusCode,
+  mapSystemHeightBreakpointEnum
 } from '@artvenn/design-system';
 import { QaScenarioId } from '@artvenn/feature-qa';
 import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
@@ -29,24 +34,12 @@ import {
 const DOMAIN = 0x0000;
 const TAG = 'ArtVennHarmony';
 
-function describeFoldStatus(status: display.FoldStatus): string {
-  switch (status) {
-    case display.FoldStatus.FOLD_STATUS_EXPANDED:
-      return 'expanded';
-    case display.FoldStatus.FOLD_STATUS_FOLDED:
-      return 'folded';
-    case display.FoldStatus.FOLD_STATUS_HALF_FOLDED:
-      return 'half-folded';
-    default:
-      return 'unknown';
-  }
-}
-
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
   private windowSizeCallback: ((size: window.Size) => void) | undefined = undefined;
   private avoidAreaCallback: ((data: window.AvoidAreaOptions) => void) | undefined = undefined;
   private foldStatusCallback: ((status: display.FoldStatus) => void) | undefined = undefined;
+  private foldDisplayModeCallback: ((mode: display.FoldDisplayMode) => void) | undefined = undefined;
   private shellState: AppShellState | undefined = undefined;
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
@@ -261,6 +254,7 @@ export default class EntryAbility extends UIAbility {
       const refreshAvoidAreas = (edgeToEdge: boolean): void => {
         if (!edgeToEdge) {
           ART_VENN_WINDOW_INSETS.reset();
+          ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
           return;
         }
         try {
@@ -273,15 +267,66 @@ export default class EntryAbility extends UIAbility {
           );
           const gesturePx = navArea.bottomRect.height;
           const sysNavPx = sysArea.bottomRect.height;
+          const leftPx = Math.max(
+            sysArea.leftRect.width,
+            cutoutArea.leftRect.width > 0 ? cutoutArea.leftRect.left + cutoutArea.leftRect.width : 0
+          );
+          const rightPx = Math.max(sysArea.rightRect.width, cutoutArea.rightRect.width);
           ART_VENN_WINDOW_INSETS.update(
             uiContext.px2vp(topPx),
             uiContext.px2vp(gesturePx),
             uiContext.px2vp(sysNavPx),
-            true
+            true,
+            uiContext.px2vp(leftPx),
+            uiContext.px2vp(rightPx)
           );
+          ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
         } catch {
           // Keep current safe-area insets.
         }
+      };
+
+      const refreshCreaseGeometry = (): void => {
+        try {
+          if (!display.isFoldable()) {
+            ART_VENN_ADAPTIVE.updateCreaseRects([]);
+            return;
+          }
+          const winRect = win.getWindowProperties().windowRect;
+          const region = display.getCurrentFoldCreaseRegion();
+          const rects: CreaseRectVp[] = [];
+          if (region !== undefined && region.creaseRects !== undefined) {
+            for (let i = 0; i < region.creaseRects.length; i++) {
+              const r = region.creaseRects[i];
+              rects.push({
+                left: uiContext.px2vp(r.left - winRect.left),
+                top: uiContext.px2vp(r.top - winRect.top),
+                width: uiContext.px2vp(r.width),
+                height: uiContext.px2vp(r.height)
+              });
+            }
+          }
+          ART_VENN_ADAPTIVE.updateCreaseRects(rects);
+        } catch {
+          ART_VENN_ADAPTIVE.updateCreaseRects([]);
+        }
+      };
+
+      const syncWindowGeometry = (widthPx: number, heightPx: number): void => {
+        const nextW = uiContext.px2vp(widthPx);
+        const nextH = uiContext.px2vp(heightPx);
+        const nextWidthBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
+        let rawHeightBp = -1;
+        try {
+          rawHeightBp = uiContext.getWindowHeightBreakpoint() as number;
+        } catch {
+          rawHeightBp = -1;
+        }
+        const nextHeightBp = mapSystemHeightBreakpointEnum(rawHeightBp, nextW, nextH);
+        ART_VENN_ADAPTIVE.updateGeometry(nextW, nextH, nextWidthBp, nextHeightBp);
+        ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
+        state.updateWindowGeometry(nextW, nextH, nextWidthBp);
+        refreshCreaseGeometry();
       };
 
       win.setWindowLayoutFullScreen(true).then(() => {
@@ -300,34 +345,57 @@ export default class EntryAbility extends UIAbility {
       win.on('avoidAreaChange', this.avoidAreaCallback);
 
       const rect = win.getWindowProperties().windowRect;
-
-      const initialBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
-      state.updateWindowGeometry(uiContext.px2vp(rect.width), uiContext.px2vp(rect.height), initialBp);
+      syncWindowGeometry(rect.width, rect.height);
 
       this.windowSizeCallback = (size: window.Size) => {
-        const nextW = uiContext.px2vp(size.width);
-        const nextH = uiContext.px2vp(size.height);
-        const nextBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
-        state.updateWindowGeometry(nextW, nextH, nextBp);
+        syncWindowGeometry(size.width, size.height);
+        if (ART_VENN_WINDOW_INSETS.edgeToEdge) {
+          refreshAvoidAreas(true);
+        }
       };
       win.on('windowSizeChange', this.windowSizeCallback);
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, 'Failed to attach window observer: %{public}s', JSON.stringify(err));
-    }
 
-    try {
-      if (display.isFoldable()) {
-        state.updateFoldPosture(describeFoldStatus(display.getFoldStatus()));
-        this.foldStatusCallback = (status: display.FoldStatus) => {
-          state.updateFoldPosture(describeFoldStatus(status));
-        };
-        display.on('foldStatusChange', this.foldStatusCallback);
-      } else {
-        state.updateFoldPosture('non-foldable');
+      try {
+        if (display.isFoldable()) {
+          const initialPosture = classifyFoldStatusCode(display.getFoldStatus() as number);
+          let initialMode = classifyFoldDisplayModeCode(0);
+          try {
+            initialMode = classifyFoldDisplayModeCode(display.getFoldDisplayMode() as number);
+          } catch {
+            initialMode = classifyFoldDisplayModeCode(0);
+          }
+          ART_VENN_ADAPTIVE.updateFoldState(true, initialPosture, initialMode);
+          state.updateFoldPosture(initialPosture);
+          refreshCreaseGeometry();
+
+          this.foldStatusCallback = (status: display.FoldStatus) => {
+            const posture = classifyFoldStatusCode(status as number);
+            ART_VENN_ADAPTIVE.updateFoldState(true, posture, ART_VENN_ADAPTIVE.foldDisplayMode);
+            state.updateFoldPosture(posture);
+            refreshCreaseGeometry();
+          };
+          display.on('foldStatusChange', this.foldStatusCallback);
+
+          this.foldDisplayModeCallback = (mode: display.FoldDisplayMode) => {
+            const mapped = classifyFoldDisplayModeCode(mode as number);
+            ART_VENN_ADAPTIVE.updateFoldState(true, ART_VENN_ADAPTIVE.foldPosture, mapped);
+            refreshCreaseGeometry();
+            if (ART_VENN_WINDOW_INSETS.edgeToEdge) {
+              refreshAvoidAreas(true);
+            }
+          };
+          display.on('foldDisplayModeChange', this.foldDisplayModeCallback);
+        } else {
+          ART_VENN_ADAPTIVE.updateFoldState(false, 'non-foldable', 'unknown');
+          state.updateFoldPosture('non-foldable');
+        }
+      } catch (foldErr) {
+        hilog.warn(DOMAIN, TAG, 'Fold observer unavailable: %{public}s', JSON.stringify(foldErr));
+        ART_VENN_ADAPTIVE.updateFoldState(false, 'unknown', 'unknown');
+        state.updateFoldPosture('unavailable');
       }
     } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'Fold observer unavailable: %{public}s', JSON.stringify(err));
-      state.updateFoldPosture('unavailable');
+      hilog.error(DOMAIN, TAG, 'Failed to attach window observer: %{public}s', JSON.stringify(err));
     }
   }
 
@@ -350,6 +418,7 @@ export default class EntryAbility extends UIAbility {
     this.windowSizeCallback = undefined;
     this.mainWindow = undefined;
     ART_VENN_WINDOW_INSETS.reset();
+    ART_VENN_ADAPTIVE.reset();
 
     if (this.foldStatusCallback) {
       try {
@@ -359,5 +428,14 @@ export default class EntryAbility extends UIAbility {
       }
     }
     this.foldStatusCallback = undefined;
+
+    if (this.foldDisplayModeCallback) {
+      try {
+        display.off('foldDisplayModeChange', this.foldDisplayModeCallback);
+      } catch {
+        // Ignore detach errors.
+      }
+    }
+    this.foldDisplayModeCallback = undefined;
   }
 }

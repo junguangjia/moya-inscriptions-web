@@ -1,4 +1,5 @@
 import {
+  ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
@@ -1738,6 +1739,9 @@ export struct ArticleEditorScreen {
     .backgroundColor(this.palette.paper)
     .bindSheet($$this.modalSheetPresented, this.ActiveEditorSheetBuilder(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      preferType: ART_VENN_ADAPTIVE.sheetPreferType,
+      enableHoverMode: true,
+      hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
       title: { title: this.activeEditorSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
