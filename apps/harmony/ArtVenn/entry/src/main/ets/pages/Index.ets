@@ -359,6 +359,15 @@ struct Index {
     return false;
   }
 
+  @Computed
+  get isOverDarkOwnProfileCover(): boolean {
+    const navSnap: ReadonlyArray<ShellHistoryEntry> = this.shell.navHistory.snapshot();
+    return navSnap.length === 0 &&
+      this.shell.activeTab === 'me' &&
+      this.shell.isSignedIn() &&
+      this.ownProfileCoverDark;
+  }
+
   private syncSystemBarAppearance(): void {
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -381,7 +390,7 @@ struct Index {
           statusBarColor: '#00000000',
           navigationBarColor: '#00000000',
           statusBarContentColor: contentColor,
-          navigationBarContentColor: this.isDark ? '#E7E1D6' : '#27241F'
+          navigationBarContentColor: contentColor
         }).catch(() => {});
       }).catch(() => {});
     } catch {
@@ -1207,7 +1216,11 @@ struct Index {
     Column({ space: 2 }) {
       SymbolGlyph(this.shell.activeTab === tab.id ? tab.activeSymbol : tab.symbol)
         .fontSize(20)
-        .fontColor([this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkThird])
+        .fontColor([
+          this.shell.activeTab === tab.id
+            ? (this.isOverDarkOwnProfileCover && !this.isDark ? '#DD866B' : this.palette.seal)
+            : (this.isOverDarkOwnProfileCover && !this.isDark ? '#CFC8BC' : this.palette.inkThird)
+        ])
         .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         .symbolEffect(
           new BounceSymbolEffect(EffectScope.WHOLE, EffectDirection.UP),
@@ -1217,7 +1230,11 @@ struct Index {
         .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
         .fontSize(10)
         .fontWeight(this.shell.activeTab === tab.id ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkSecond)
+        .fontColor(
+          this.shell.activeTab === tab.id
+            ? (this.isOverDarkOwnProfileCover && !this.isDark ? '#DD866B' : this.palette.seal)
+            : (this.isOverDarkOwnProfileCover && !this.isDark ? '#E7E1D6' : this.palette.inkSecond)
+        )
     }
     .id(`tab_${tab.id}`)
     .accessibilityText(`${tab.label}标签页${this.shell.activeTab === tab.id ? '，已选中' : ''}`)
@@ -1266,14 +1283,18 @@ struct Index {
       .scrollable(false)
       .animationDuration(this.shell.reduceMotion ? 0 : 240)
       .blurStrategy(this.shell.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE)
-      .barBackgroundColor(this.shell.highContrast ? this.palette.paper : (this.isDark ? '#CC2B2925' : '#D9FCFAF5'))
+      .barBackgroundColor(
+        this.isOverDarkOwnProfileCover
+          ? (this.shell.highContrast ? '#1B1A17' : '#BA1B1A17')
+          : (this.shell.highContrast ? this.palette.paper : (this.isDark ? '#CC2B2925' : '#D9FCFAF5'))
+      )
       .barFloatingStyle({
         barSideMargin: 14,
         barBottomMargin: ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp,
         barOpacity: 0.96,
         lightColor: this.palette.seal,
         gradientMask: {
-          maskColor: this.palette.paper,
+          maskColor: this.isOverDarkOwnProfileCover ? '#1A1917' : this.palette.paper,
           maskHeight: Math.max(58, ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp + 46)
         },
         systemMaterialEffect: this.shell.highContrast

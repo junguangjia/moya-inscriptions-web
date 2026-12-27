@@ -102,6 +102,7 @@ export struct WorkPageScreen {
   private panStartY: number = 0;
 
   aboutToAppear(): void {
+    this.store.transcriptionMode = this.isCalligraphyMode ? 'vertical' : 'horizontal';
     this.syncSheetAndColophonPosition();
   }
 
@@ -483,6 +484,114 @@ export struct WorkPageScreen {
     ];
   }
 
+  private artworkTopClearanceVp(): number {
+    if (this.store.zoomScale > 1.05 || !this.store.chromeVisible || this.onColophonFinalPage) {
+      return 0;
+    }
+    if (this.pairedReadingOpen) {
+      return ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4;
+    }
+    return ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6;
+  }
+
+  private artworkBottomClearanceVp(): number {
+    if (this.store.zoomScale > 1.05 || !this.store.chromeVisible || this.onColophonFinalPage) {
+      return 0;
+    }
+    if (this.pairedReadingOpen) {
+      return 10;
+    }
+    return 118 + ART_VENN_WINDOW_INSETS.actionBarBottomPadVp;
+  }
+
+  private fitArtworkWidthVp(media: CatalogMediaItem): number {
+    const availW = Math.max(120, this.store.stageWidthVp - (this.store.zoomScale > 1.05 ? 0 : 20));
+    const availH = Math.max(120, this.store.stageHeightVp - this.artworkTopClearanceVp() - this.artworkBottomClearanceVp());
+    const ratio = media.width > 0 && media.height > 0
+      ? Math.max(0.45, Math.min(2.8, media.width / media.height))
+      : 0.85;
+    let w = availW;
+    const h = w / ratio;
+    if (h > availH) {
+      w = availH * ratio;
+    }
+    return Math.max(80, Math.round(w));
+  }
+
+  private fitArtworkHeightVp(media: CatalogMediaItem): number {
+    const availW = Math.max(120, this.store.stageWidthVp - (this.store.zoomScale > 1.05 ? 0 : 20));
+    const availH = Math.max(120, this.store.stageHeightVp - this.artworkTopClearanceVp() - this.artworkBottomClearanceVp());
+    const ratio = media.width > 0 && media.height > 0
+      ? Math.max(0.45, Math.min(2.8, media.width / media.height))
+      : 0.85;
+    let h = availW / ratio;
+    if (h > availH) {
+      h = availH;
+    }
+    return Math.max(80, Math.round(h));
+  }
+
+  private isTextOnlyPublishedNote(): boolean {
+    return this.store.mediaList().length === 0 &&
+      this.store.publishedWork !== undefined &&
+      this.store.publishedWork.text.length > 0;
+  }
+
+  private canToggleVerticalInRecordSheet(): boolean {
+    if (this.activeRecordPart === 'comments' || this.activeRecordPart === 'sources') {
+      return false;
+    }
+    if (this.activeRecordPart === 'transcription') {
+      return this.store.detail !== undefined || this.store.publishedWork !== undefined;
+    }
+    if (this.activeRecordPart === 'research') {
+      return this.store.detail !== undefined;
+    }
+    if (this.activeRecordPart === 'archive') {
+      return this.store.detail !== undefined &&
+        this.store.detail.description !== undefined &&
+        this.store.detail.description.length > 0;
+    }
+    return false;
+  }
+
+  private catalogResearchCombinedText(detail: CatalogDetail): string {
+    const parts: string[] = [];
+    if (detail.historicalContext !== undefined && detail.historicalContext.length > 0) {
+      parts.push(`【历史背景】\n${detail.historicalContext}`);
+    }
+    if (detail.scholarlyResearch !== undefined && detail.scholarlyResearch.length > 0) {
+      parts.push(`【学术研究与考辨】\n${detail.scholarlyResearch}`);
+    }
+    return parts.join('\n\n');
+  }
+
+  @Builder
+  OrientationToggleChip() {
+    Row({ space: 4 }) {
+      SymbolGlyph(
+        this.store.transcriptionMode === 'vertical'
+          ? $r('sys.symbol.text_alignright')
+          : $r('sys.symbol.text_alignleft')
+      )
+        .fontSize(12)
+        .fontColor([this.store.transcriptionMode === 'vertical' ? this.palette.seal : this.palette.inkSecond])
+      Text(this.store.transcriptionMode === 'vertical' ? '竖排' : '横排')
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.store.transcriptionMode === 'vertical' ? this.palette.seal : this.palette.ink)
+    }
+    .height(32)
+    .padding({ left: 10, right: 10 })
+    .borderRadius(HARMONY_RADII.capsuleVp)
+    .backgroundColor(this.store.transcriptionMode === 'vertical' ? this.palette.sealWash : this.palette.grouped)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+    .onClick(() => {
+      ArtVennHaptics.trigger('selection_tick');
+      this.store.toggleTranscriptionOrientation();
+    })
+  }
+
   @Builder
   FloatingTopBar() {
     Row({ space: 10 }) {
@@ -525,6 +634,10 @@ export struct WorkPageScreen {
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
 
+      if (this.isTextOnlyPublishedNote() && !this.pairedReadingOpen) {
+        this.OrientationToggleChip()
+      }
+
       Row() {
         HdsCircularIconButton({
           symbol: $r('sys.symbol.ellipsis_circle'),
@@ -542,16 +655,17 @@ export struct WorkPageScreen {
 
   @Builder
   BottomTitleAndActionBar() {
-    Column({ space: 10 }) {
-      // Bottom Title Overlay (shown at 1x zoom on artwork slides only when Paired Reading sheet is closed!)
+    Column({ space: 6 }) {
+      // Quiet paper-native caption strip strictly BELOW the unobstructed artwork frame (ZERO overlay on artwork!)
       if (this.store.mediaList().length > 0 && !this.onColophonFinalPage && !this.pairedReadingOpen && this.store.zoomScale <= 1.05) {
-        Column({ space: 5 }) {
+        Column({ space: 3 }) {
           Row({ space: 8 }) {
             Text(this.store.detail?.title ?? this.store.publishedWork?.title ?? this.store.titleHint)
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(22)
+              .fontSize(20)
+              .lineHeight(26)
               .fontColor(this.palette.ink)
-              .textShadow(ArtVennFontRegistry.computeHairlineShadow(22, this.palette.ink))
+              .textShadow(ArtVennFontRegistry.computeHairlineShadow(20, this.palette.ink))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
@@ -571,7 +685,7 @@ export struct WorkPageScreen {
           if (this.store.publishedWork !== undefined) {
             Row({ space: 8 }) {
               Text(this.store.publishedWork.authorName)
-                .fontSize(13)
+                .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.inkSecond)
               if (
@@ -582,24 +696,24 @@ export struct WorkPageScreen {
                   studioName: this.store.publishedWork.authorStudioName,
                   isDark: this.isDark,
                   vertical: false,
-                  fontSizeFp: 10.5
+                  fontSizeFp: 10
                 })
               }
               Blank()
-              Text('上滑展读正文 ⌃')
+              Text('上滑展读 ⌃')
                 .fontSize(11.5)
                 .fontColor(this.palette.inkThird)
             }
             .width('100%')
           } else if (this.resolvePlateSubtitle().length > 0) {
-            Row() {
+            Row({ space: 8 }) {
               Text(this.resolvePlateSubtitle())
-                .fontSize(12.5)
+                .fontSize(12)
                 .fontColor(this.palette.inkSecond)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
-              Text('上滑对读释文 ⌃')
+              Text('上滑对读 ⌃')
                 .fontSize(11.5)
                 .fontColor(this.palette.inkThird)
             }
@@ -607,11 +721,7 @@ export struct WorkPageScreen {
           }
         }
         .width('100%')
-        .padding({ left: 18, right: 18, top: 10, bottom: 8 })
-        .backgroundColor(this.isDark ? '#CC24231F' : '#CCF4F0E6')
-        .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_REGULAR)
-        .borderRadius(18)
-        .margin({ left: 16, right: 16 })
+        .padding({ left: 18, right: 18, top: 4, bottom: 2 })
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
           this.recordSheetExpanded = false;
@@ -748,7 +858,7 @@ export struct WorkPageScreen {
           curve: resolveHdsSpringCurve(this.reduceMotion)
         })
       } else {
-        // Frameless square-cornered high-DPI procedural calligraphy / rubbing plate on `paper`/`mat`
+        // Frameless square-cornered high-DPI procedural calligraphy / rubbing plate strictly fitted inside unobstructed stage
         Column() {
           ArtVennArtworkPlate({
             itemId: this.store.catalogId,
@@ -759,12 +869,8 @@ export struct WorkPageScreen {
             allowQaShowcase: this.qaShowcaseEnabled
           })
         }
-        .width(this.pairedReadingOpen ? '84%' : '94%')
-        .aspectRatio(
-          media.height > 0 && media.width > 0
-            ? Math.max(0.68, Math.min(1.48, media.width / media.height))
-            : 0.85
-        )
+        .width(this.fitArtworkWidthVp(media))
+        .height(this.fitArtworkHeightVp(media))
         .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
         .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
         .animation({
@@ -794,6 +900,16 @@ export struct WorkPageScreen {
     }
     .width('100%')
     .height('100%')
+    .padding({
+      left: this.store.zoomScale > 1.05 ? 0 : 10,
+      right: this.store.zoomScale > 1.05 ? 0 : 10,
+      top: this.artworkTopClearanceVp(),
+      bottom: this.artworkBottomClearanceVp()
+    })
+    .animation({
+      duration: this.reduceMotion ? 120 : 260,
+      curve: resolveHdsSpringCurve(this.reduceMotion)
+    })
     .gesture(
       GestureGroup(
         GestureMode.Exclusive,
@@ -801,7 +917,10 @@ export struct WorkPageScreen {
           this.store.toggleDoubleTapZoom();
         }),
         TapGesture({ count: 1 }).onAction(() => {
-          if (!this.pairedReadingOpen) {
+          if (this.pairedReadingOpen) {
+            ArtVennHaptics.trigger('selection_tick');
+            this.store.closeSheet();
+          } else {
             this.store.toggleChrome();
           }
         }),
@@ -826,10 +945,15 @@ export struct WorkPageScreen {
             }
           })
           .onActionEnd((event: GestureEvent) => {
-            if (this.store.zoomScale <= 1.05 && (event.offsetY < -28 || event.velocityY < -650)) {
-              ArtVennHaptics.trigger('selection_tick');
-              this.recordSheetExpanded = false;
-              this.store.openSheet('archive');
+            if (this.store.zoomScale <= 1.05) {
+              if (!this.pairedReadingOpen && (event.offsetY < -28 || event.velocityY < -650)) {
+                ArtVennHaptics.trigger('selection_tick');
+                this.recordSheetExpanded = false;
+                this.store.openSheet('archive');
+              } else if (this.pairedReadingOpen && (event.offsetY > 28 || event.velocityY > 650)) {
+                ArtVennHaptics.trigger('selection_tick');
+                this.store.closeSheet();
+              }
             }
           })
       )
@@ -896,13 +1020,29 @@ export struct WorkPageScreen {
                 }
               })
 
-              Text(this.store.publishedWork.text)
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(18)
-                .lineHeight(31)
-                .fontColor(this.palette.ink)
-                .copyOption(CopyOptions.LocalDevice)
-                .width('100%')
+              if (this.store.transcriptionMode === 'vertical') {
+                VerticalTextView({
+                  text: this.store.publishedWork.text,
+                  config: {
+                    fontSizeFp: 20,
+                    columnWidthVp: 38,
+                    maxColumnHeightVp: 356,
+                    glyphStepVp: 24,
+                    showColumnRules: true,
+                    indentTopChars: 0,
+                    showRuledFrame: false
+                  },
+                  isDark: this.isDark
+                })
+              } else {
+                Text(this.store.publishedWork.text)
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(18)
+                  .lineHeight(31)
+                  .fontColor(this.palette.ink)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .width('100%')
+              }
 
               Row() {
                 ArtVennPersonalSeal({
@@ -1082,18 +1222,8 @@ export struct WorkPageScreen {
           }
         })
 
-        if (this.activeRecordPart === 'transcription' && this.store.detail !== undefined) {
-          Text(this.store.transcriptionMode === 'vertical' ? '竖排界栏' : '横排标点')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.palette.grouped)
-            .onClick(() => {
-              ArtVennHaptics.trigger('selection_tick');
-              this.store.toggleTranscriptionOrientation();
-            })
+        if (this.canToggleVerticalInRecordSheet()) {
+          this.OrientationToggleChip()
         }
 
         Blank()
@@ -1149,7 +1279,7 @@ export struct WorkPageScreen {
                     config: {
                       fontSizeFp: 20,
                       columnWidthVp: 36,
-                      maxColumnHeightVp: this.recordSheetExpanded ? 420 : 256,
+                      maxColumnHeightVp: this.recordSheetExpanded ? 420 : 244,
                       glyphStepVp: 24,
                       showColumnRules: true,
                       indentTopChars: 0,
@@ -1167,12 +1297,28 @@ export struct WorkPageScreen {
                     .width('100%')
                 }
               } else {
-                Text(this.store.detail.description ?? this.store.detail.summary ?? '此碑帖暂未录入逐字释文。')
-                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(17)
-                  .lineHeight(30)
-                  .fontColor(this.palette.inkSecond)
-                  .width('100%')
+                if (this.store.transcriptionMode === 'vertical') {
+                  VerticalTextView({
+                    text: this.store.detail.description ?? this.store.detail.summary ?? '此碑帖暂未录入逐字释文。',
+                    config: {
+                      fontSizeFp: 19,
+                      columnWidthVp: 35,
+                      maxColumnHeightVp: this.recordSheetExpanded ? 420 : 244,
+                      glyphStepVp: 23,
+                      showColumnRules: true,
+                      indentTopChars: 0,
+                      showRuledFrame: true
+                    },
+                    isDark: this.isDark
+                  })
+                } else {
+                  Text(this.store.detail.description ?? this.store.detail.summary ?? '此碑帖暂未录入逐字释文。')
+                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                    .fontSize(17)
+                    .lineHeight(30)
+                    .fontColor(this.palette.inkSecond)
+                    .width('100%')
+                }
               }
               this.PullOnNextPartFooter()
             } else if (this.activeRecordPart === 'archive') {
@@ -1186,13 +1332,29 @@ export struct WorkPageScreen {
             }
           } else if (this.store.publishedWork !== undefined) {
             if (this.activeRecordPart === 'transcription') {
-              Text(this.store.publishedWork.text.length > 0 ? this.store.publishedWork.text : '作者未附文字札记。')
-                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                .fontSize(18)
-                .lineHeight(31)
-                .fontColor(this.palette.ink)
-                .copyOption(CopyOptions.LocalDevice)
-                .width('100%')
+              if (this.store.transcriptionMode === 'vertical') {
+                VerticalTextView({
+                  text: this.store.publishedWork.text.length > 0 ? this.store.publishedWork.text : '作者未附文字札记。',
+                  config: {
+                    fontSizeFp: 19,
+                    columnWidthVp: 36,
+                    maxColumnHeightVp: this.recordSheetExpanded ? 420 : 244,
+                    glyphStepVp: 23,
+                    showColumnRules: true,
+                    indentTopChars: 0,
+                    showRuledFrame: false
+                  },
+                  isDark: this.isDark
+                })
+              } else {
+                Text(this.store.publishedWork.text.length > 0 ? this.store.publishedWork.text : '作者未附文字札记。')
+                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                  .fontSize(18)
+                  .lineHeight(31)
+                  .fontColor(this.palette.ink)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .width('100%')
+              }
               this.PullOnNextPartFooter()
             } else {
               this.PublishedWorkArchivePartView(this.store.publishedWork)
@@ -1297,12 +1459,28 @@ export struct WorkPageScreen {
         Text(`收藏机构：${detail.currentCustodian}`).fontSize(14).fontColor(this.palette.inkSecond)
       }
       if (detail.description !== undefined && detail.description.length > 0) {
-        Text(detail.description)
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(16)
-          .lineHeight(27)
-          .fontColor(this.palette.ink)
-          .padding({ top: 6 })
+        if (this.store.transcriptionMode === 'vertical') {
+          VerticalTextView({
+            text: detail.description,
+            config: {
+              fontSizeFp: 18,
+              columnWidthVp: 34,
+              maxColumnHeightVp: this.recordSheetExpanded ? 320 : 200,
+              glyphStepVp: 22,
+              showColumnRules: true,
+              indentTopChars: 0,
+              showRuledFrame: true
+            },
+            isDark: this.isDark
+          })
+        } else {
+          Text(detail.description)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(16)
+            .lineHeight(27)
+            .fontColor(this.palette.ink)
+            .padding({ top: 6 })
+        }
       }
     }
     .width('100%')
@@ -1312,23 +1490,39 @@ export struct WorkPageScreen {
   @Builder
   CatalogResearchPartView(detail: CatalogDetail) {
     Column({ space: 14 }) {
-      if (detail.historicalContext !== undefined && detail.historicalContext.length > 0) {
-        HdsSectionHeader({ title: '历史背景', isDark: this.isDark })
-        Text(detail.historicalContext)
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(16.5)
-          .lineHeight(29)
-          .fontColor(this.palette.ink)
-          .width('100%')
-      }
-      if (detail.scholarlyResearch !== undefined && detail.scholarlyResearch.length > 0) {
-        HdsSectionHeader({ title: '学术研究与考辨', isDark: this.isDark })
-        Text(detail.scholarlyResearch)
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(16.5)
-          .lineHeight(29)
-          .fontColor(this.palette.ink)
-          .width('100%')
+      if (this.store.transcriptionMode === 'vertical' && this.catalogResearchCombinedText(detail).length > 0) {
+        VerticalTextView({
+          text: this.catalogResearchCombinedText(detail),
+          config: {
+            fontSizeFp: 18,
+            columnWidthVp: 34,
+            maxColumnHeightVp: this.recordSheetExpanded ? 420 : 244,
+            glyphStepVp: 22,
+            showColumnRules: true,
+            indentTopChars: 0,
+            showRuledFrame: false
+          },
+          isDark: this.isDark
+        })
+      } else {
+        if (detail.historicalContext !== undefined && detail.historicalContext.length > 0) {
+          HdsSectionHeader({ title: '历史背景', isDark: this.isDark })
+          Text(detail.historicalContext)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(16.5)
+            .lineHeight(29)
+            .fontColor(this.palette.ink)
+            .width('100%')
+        }
+        if (detail.scholarlyResearch !== undefined && detail.scholarlyResearch.length > 0) {
+          HdsSectionHeader({ title: '学术研究与考辨', isDark: this.isDark })
+          Text(detail.scholarlyResearch)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(16.5)
+            .lineHeight(29)
+            .fontColor(this.palette.ink)
+            .width('100%')
+        }
       }
     }
     .width('100%')
@@ -1586,7 +1780,10 @@ export struct WorkPageScreen {
 
         if (this.pairedReadingOpen) {
           this.PairedReadingRecordSheet()
-        } else if (this.store.chromeVisible) {
+        } else if (
+          this.store.chromeVisible &&
+          !(this.onColophonFinalPage && this.colophonStore !== undefined && this.colophonStore.composerOpen)
+        ) {
           this.BottomTitleAndActionBar()
         }
       }

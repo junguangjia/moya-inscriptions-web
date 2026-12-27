@@ -27,6 +27,8 @@ import {
 } from '@artvenn/vertical-text';
 import { ColophonStore } from '../state/ColophonStore';
 
+let nextColophonInputInstanceId: number = 0;
+
 /**
  * Dual-mode Colophon & Comments surface fused with iOS v0.3 Layout A 「界栏」 & HarmonyOS 6 HDS:
  * - Calligraphy mode (`ColophonRoll`):
@@ -68,7 +70,14 @@ export struct ColophonScrollView {
   private readonly rollScroller: Scroller = new Scroller();
   private readonly writePaperScroller: Scroller = new Scroller();
   private blinkTimerId: number = -1;
-  private readonly hiddenInputId: string = 'colophon_vertical_ime_input';
+  private focusTimerA: number = -1;
+  private focusTimerB: number = -1;
+  private focusTimerC: number = -1;
+  private inputHasFocus: boolean = false;
+  private readonly inputSeq: number = ++nextColophonInputInstanceId;
+  private readonly hiddenInputId: string = `colophon_v_ime_${this.inputSeq}`;
+  private readonly fallbackInputId: string = `colophon_h_ime_${this.inputSeq}`;
+  private readonly normalInputId: string = `colophon_n_ime_${this.inputSeq}`;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -77,12 +86,92 @@ export struct ColophonScrollView {
 
   aboutToAppear(): void {
     this.startCaretBlink();
+    if (this.store.composerOpen) {
+      this.requestComposerKeyboardFocus();
+    }
   }
 
   aboutToDisappear(): void {
     if (this.blinkTimerId >= 0) {
       clearInterval(this.blinkTimerId);
       this.blinkTimerId = -1;
+    }
+    this.clearFocusTimers();
+  }
+
+  private clearFocusTimers(): void {
+    if (this.focusTimerA >= 0) {
+      clearTimeout(this.focusTimerA);
+      this.focusTimerA = -1;
+    }
+    if (this.focusTimerB >= 0) {
+      clearTimeout(this.focusTimerB);
+      this.focusTimerB = -1;
+    }
+    if (this.focusTimerC >= 0) {
+      clearTimeout(this.focusTimerC);
+      this.focusTimerC = -1;
+    }
+  }
+
+  private activeComposerInputId(): string {
+    if (!this.isCalligraphyMode) {
+      return this.normalInputId;
+    }
+    return this.horizontalFallbackInput ? this.fallbackInputId : this.hiddenInputId;
+  }
+
+  private requestComposerKeyboardFocus(): void {
+    this.clearFocusTimers();
+    const targetId = this.activeComposerInputId();
+    const tryFocus = (): void => {
+      if (this.inputHasFocus) {
+        return;
+      }
+      try {
+        this.getUIContext().getFocusController().requestFocus(targetId);
+      } catch {
+        // Safe fallback in headless unit-test hosts
+      }
+    };
+    tryFocus();
+    this.focusTimerA = setTimeout(() => {
+      this.focusTimerA = -1;
+      if (this.store.composerOpen && !this.inputHasFocus) {
+        tryFocus();
+      }
+    }, 60);
+    this.focusTimerB = setTimeout(() => {
+      this.focusTimerB = -1;
+      if (this.store.composerOpen && !this.inputHasFocus) {
+        tryFocus();
+      }
+    }, 180);
+    this.focusTimerC = setTimeout(() => {
+      this.focusTimerC = -1;
+      if (this.store.composerOpen && !this.inputHasFocus) {
+        tryFocus();
+      }
+    }, 360);
+  }
+
+  @Monitor('store.composerOpen', 'store.replyingToRootId', 'store.replyingToCommentId', 'horizontalFallbackInput')
+  onComposerFocusTriggerChanged(): void {
+    if (this.store.composerOpen) {
+      this.inputHasFocus = false;
+      this.requestComposerKeyboardFocus();
+    } else {
+      this.inputHasFocus = false;
+      this.clearFocusTimers();
+    }
+  }
+
+  @Monitor('store.comments', 'store.loading', 'store.targetId')
+  onRollCommentsUpdated(): void {
+    if (this.isCalligraphyMode && !this.store.loading) {
+      setTimeout(() => {
+        this.rollScroller.scrollEdge(Edge.End);
+      }, 36);
     }
   }
 
@@ -505,7 +594,21 @@ export struct ColophonScrollView {
             .width('100%')
             .height(268)
             .opacity(0.01)
+            .focusable(true)
+            .defaultFocus(true)
+            .enableKeyboardOnFocus(true)
+            .caretColor(Color.Transparent)
+            .fontColor(Color.Transparent)
             .backgroundColor(Color.Transparent)
+            .onAppear(() => {
+              this.requestComposerKeyboardFocus();
+            })
+            .onFocus(() => {
+              this.inputHasFocus = true;
+            })
+            .onBlur(() => {
+              this.inputHasFocus = false;
+            })
             .onChange((v: string) => {
               this.store.composerText = v;
               this.caretBlinkOn = true;
@@ -585,7 +688,7 @@ export struct ColophonScrollView {
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
           .layoutWeight(1)
-          .height(260)
+          .height(this.horizontalFallbackInput ? 196 : 260)
           .opacity(this.artworkPeekExpanded ? 0.25 : 1.0)
           .animation({ duration: 280, curve: resolveHdsSpringCurve(false) })
           .onClick(() => {
@@ -593,11 +696,8 @@ export struct ColophonScrollView {
               this.artworkPeekExpanded = false;
             }
             if (!this.horizontalFallbackInput) {
-              try {
-                this.getUIContext().getFocusController().requestFocus(this.hiddenInputId);
-              } catch {
-                // Safe fallback in headless previewer
-              }
+              this.inputHasFocus = false;
+              this.requestComposerKeyboardFocus();
             }
           })
 
@@ -683,11 +783,25 @@ export struct ColophonScrollView {
           placeholder: '横写输入，上方宣纸实时竖排预览（支持 @书友）…',
           text: this.store.composerText
         })
+          .id(this.fallbackInputId)
           .height(68)
           .borderRadius(14)
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.ink)
+          .caretColor(this.palette.seal)
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .focusable(true)
+          .defaultFocus(true)
+          .enableKeyboardOnFocus(true)
+          .onAppear(() => {
+            this.requestComposerKeyboardFocus();
+          })
+          .onFocus(() => {
+            this.inputHasFocus = true;
+          })
+          .onBlur(() => {
+            this.inputHasFocus = false;
+          })
           .onChange((v: string) => {
             this.store.composerText = v;
             const atIdx = v.lastIndexOf('@');
@@ -864,12 +978,22 @@ export struct ColophonScrollView {
             : '写下评论…',
           text: this.store.composerText
         })
+          .id(this.normalInputId)
           .height(42)
           .layoutWeight(1)
           .borderRadius(21)
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.ink)
+          .caretColor(this.palette.seal)
           .padding({ left: 16, right: 16 })
+          .focusable(true)
+          .enableKeyboardOnFocus(true)
+          .onFocus(() => {
+            this.inputHasFocus = true;
+          })
+          .onBlur(() => {
+            this.inputHasFocus = false;
+          })
           .onChange((v: string) => {
             this.store.composerOpen = true;
             this.store.composerText = v;
@@ -1042,6 +1166,10 @@ export struct ColophonScrollView {
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
+        .nestedScroll({
+          scrollForward: NestedScrollMode.SELF_FIRST,
+          scrollBackward: NestedScrollMode.SELF_FIRST
+        })
         .width('100%')
         .onAppear(() => {
           setTimeout(() => {

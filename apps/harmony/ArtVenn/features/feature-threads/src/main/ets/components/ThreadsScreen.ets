@@ -124,12 +124,23 @@ export struct ThreadsScreen {
       }
 
       TextInput({ placeholder: '问题标题（以问句或议题收束，简洁明确）', text: this.store.proposeTitleInput })
+        .id('propose_thread_title_input')
         .height(48)
         .borderRadius(HARMONY_RADII.filterCellVp)
         .backgroundColor(this.palette.grouped)
         .fontColor(this.palette.ink)
         .caretColor(this.palette.seal)
         .padding({ left: 16, right: 16 })
+        .focusable(true)
+        .defaultFocus(true)
+        .enableKeyboardOnFocus(true)
+        .onAppear(() => {
+          try {
+            this.getUIContext().getFocusController().requestFocus('propose_thread_title_input');
+          } catch {
+            // Safe fallback in headless unit-test hosts
+          }
+        })
         .onChange((v: string) => {
           this.store.proposeTitleInput = v;
         })

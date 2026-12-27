@@ -38,6 +38,15 @@ export struct DirectChatScreen {
   @Local private isPullingTime: boolean = false;
   @Local private flashedMessageId: string = '';
   private readonly chatListScroller: Scroller = new Scroller();
+  private readonly chatInputId: string = 'direct_chat_composer_input';
+
+  private focusChatInput(): void {
+    try {
+      this.getUIContext().getFocusController().requestFocus(this.chatInputId);
+    } catch {
+      // Safe fallback in headless unit-test hosts
+    }
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -232,6 +241,7 @@ export struct DirectChatScreen {
                       if (!msg.removed) {
                         ArtVennHaptics.trigger('selection_tick');
                         this.store.setQuotedMessage(msg);
+                        this.focusChatInput();
                       }
                     })
                 }
@@ -355,6 +365,7 @@ export struct DirectChatScreen {
 
           Row({ space: 10 }) {
             TextInput({ placeholder: '写私信（左滑露时间，点气泡可引用回复）', text: this.store.composerText })
+              .id(this.chatInputId)
               .height(44)
               .layoutWeight(1)
               .borderRadius(HARMONY_RADII.inputFieldVp)
@@ -363,6 +374,8 @@ export struct DirectChatScreen {
               .placeholderColor(this.palette.inkThird)
               .caretColor(this.palette.seal)
               .padding({ left: 16, right: 16 })
+              .focusable(true)
+              .enableKeyboardOnFocus(true)
               .enterKeyType(EnterKeyType.Send)
               .onChange((v: string) => {
                 this.store.composerText = v;

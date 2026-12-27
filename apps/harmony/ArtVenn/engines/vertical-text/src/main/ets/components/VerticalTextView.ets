@@ -60,7 +60,7 @@ struct VerticalColumnChunkCanvas {
   private readonly ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private canvasReady: boolean = false;
 
-  @Monitor('isDark', 'columns')
+  @Monitor('isDark', 'columns', 'config')
   onRenderInputsChanged(): void {
     if (this.canvasReady) {
       this.drawColumns();
@@ -178,7 +178,7 @@ export struct VerticalTextView {
     return rev;
   }
 
-  @Monitor('text')
+  @Monitor('text', 'config')
   onTextChanged(): void {
     setTimeout(() => {
       this.rtlScroller.scrollEdge(Edge.End);
@@ -194,7 +194,7 @@ export struct VerticalTextView {
             config: this.config,
             isDark: this.isDark
           })
-        }, (chunk: VerticalColumn[], visualIdx: number) => `vchunk_${visualIdx}_${chunk.length}_${this.isDark ? 'd' : 'l'}`)
+        }, (chunk: VerticalColumn[], visualIdx: number) => `vchunk_${visualIdx}_${chunk.length}_${this.config.maxColumnHeightVp}_${this.isDark ? 'd' : 'l'}`)
       }
       .justifyContent(FlexAlign.End)
       .constraintSize({ minWidth: '100%' })
@@ -202,6 +202,10 @@ export struct VerticalTextView {
     .scrollable(ScrollDirection.Horizontal)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    .nestedScroll({
+      scrollForward: NestedScrollMode.SELF_FIRST,
+      scrollBackward: NestedScrollMode.SELF_FIRST
+    })
     .width('100%')
     .height(this.config.maxColumnHeightVp + this.config.glyphStepVp * 2 + 30)
     .onAppear(() => {

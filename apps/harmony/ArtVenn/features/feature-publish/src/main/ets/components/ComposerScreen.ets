@@ -1065,7 +1065,7 @@ export struct ComposerScreen {
             .width('100%')
           }
           .width('100%')
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 36 })
+          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 16 })
         }
         .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)

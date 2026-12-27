@@ -1,8 +1,3 @@
-import { SymbolGlyphModifier } from '@kit.ArkUI';
-import {
-  HdsNavigation,
-  HdsNavigationTitleMode
-} from '@kit.UIDesignKit';
 import {
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
@@ -10,13 +5,11 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
-  HARMONY_TYPOGRAPHY,
   HarmonyPalette,
   HdsCircularIconButton,
   HdsEmptyStateView,
   HdsSegmentOption,
   HdsStretchingTabStrip,
-  buildHdsTitleBarStyle,
   formatProvinceStageBadge,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
@@ -40,7 +33,6 @@ import {
 } from '../state/CatalogBrowseStore';
 
 const CATALOG_TABS: ReadonlyArray<HdsSegmentOption> = [
-  { id: 'all', label: '全部', symbol: $r('sys.symbol.square_grid_2x2') },
   { id: 'inscription', label: '碑刻', symbol: $r('sys.symbol.doc_plaintext') },
   { id: 'calligraphy', label: '书帖', symbol: $r('sys.symbol.paintbrush') }
 ];
@@ -50,10 +42,12 @@ const CATALOG_TABS: ReadonlyArray<HdsSegmentOption> = [
  * - Lookahead-5 justified `WallPlan` standing 100% uncropped steles, rubbings, and handscrolls
  *   side-by-side directly on `Color.paper` (`12vp` rounded artwork, top-right `ProvinceBadge`,
  *   quiet Song caption below — zero boxed card frames).
- * - Leading `HdsStretchingTabStrip` (`全部 · 碑刻 · 书帖`) with stretching 3vp vermilion mark.
+ * - Leading `HdsStretchingTabStrip` (`碑刻 · 书帖`) synced 1:1 with a native 2-page horizontal
+ *   `Swiper` so users swipe smoothly between `碑刻` and `书帖` with stretching 3vp vermilion mark.
  * - Clean One-Page Word-Cell Filter (`字格筛选`: `10vp` `ChoiceWord` cells on `Color.paper`,
  *   `Color.grouped` unselected -> solid `Color.seal` selected, conditional `重置`).
- * - Clean title-bar Search with recent search chips, `64×72vp` uncropped thumbnails, and zero debug badges.
+ * - Clean title-bar Search with automatic keyboard focus, recent search chips, `64×72vp`
+ *   uncropped thumbnails, and zero debug badges.
  */
 @ComponentV2
 export struct CatalogScreen {
@@ -72,11 +66,48 @@ export struct CatalogScreen {
 
   @Local private recentQueries: string[] = ['石门颂', '兰亭序', '颜真卿', '瘗鹤铭'];
   @Local private measuredWidthVp: number = 0;
+  @Local private catalogSwipeProgress: number = 0;
 
-  private readonly tabNavStack: NavPathStack = new NavPathStack();
-  private readonly steleScroller: Scroller = new Scroller();
-  private readonly gridScroller: Scroller = new Scroller();
+  private readonly catalogSwiperController: SwiperController = new SwiperController();
+  private readonly inscriptionSteleScroller: Scroller = new Scroller();
+  private readonly calligraphySteleScroller: Scroller = new Scroller();
+  private readonly inscriptionGridScroller: Scroller = new Scroller();
+  private readonly calligraphyGridScroller: Scroller = new Scroller();
+  private readonly searchInputId: string = 'catalog_search_input';
   private restoredScrollOnce: boolean = false;
+
+  aboutToAppear(): void {
+    this.catalogSwipeProgress = this.tabIndexForMode(this.store.activeTab);
+  }
+
+  @Monitor('store.activeTab')
+  onActiveTabChanged(): void {
+    const idx = this.tabIndexForMode(this.store.activeTab);
+    if (Math.abs(this.catalogSwipeProgress - idx) > 0.01) {
+      this.catalogSwipeProgress = idx;
+      this.catalogSwiperController.changeIndex(idx, !this.reduceMotion);
+    }
+  }
+
+  private tabIndexForMode(tab: CatalogTabMode): number {
+    return tab === 'calligraphy' ? 1 : 0;
+  }
+
+  private steleScrollerFor(tab: CatalogTabMode): Scroller {
+    return tab === 'calligraphy' ? this.calligraphySteleScroller : this.inscriptionSteleScroller;
+  }
+
+  private gridScrollerFor(tab: CatalogTabMode): Scroller {
+    return tab === 'calligraphy' ? this.calligraphyGridScroller : this.inscriptionGridScroller;
+  }
+
+  private focusSearchInput(): void {
+    try {
+      this.getUIContext().getFocusController().requestFocus(this.searchInputId);
+    } catch {
+      // Safe fallback in headless unit-test hosts
+    }
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -94,10 +125,9 @@ export struct CatalogScreen {
     return Math.max(116, Math.floor(avail / 2));
   }
 
-  @Computed
-  get steleRows(): SteleWallRow[] {
+  private steleRowsFor(tab: CatalogTabMode): SteleWallRow[] {
     const contentWidth = Math.max(220, Math.floor(this.effectiveWidthVp - HARMONY_SPACING.sideMarginVp * 2));
-    return computeSteleWallRows(this.store.items, contentWidth, 12, 240);
+    return computeSteleWallRows(this.store.itemsForTab(tab), contentWidth, 12, 240);
   }
 
   private twoColumnMediaHeightVp(item: CatalogSummaryItem): number {
@@ -109,13 +139,14 @@ export struct CatalogScreen {
     return Math.round(colW * 1.22);
   }
 
-  private splitTwoColumnItems(targetCol: number): CatalogSummaryItem[] {
+  private splitTwoColumnItems(tab: CatalogTabMode, targetCol: number): CatalogSummaryItem[] {
+    const list = this.store.itemsForTab(tab);
     let leftH = 0;
     let rightH = 0;
     const left: CatalogSummaryItem[] = [];
     const right: CatalogSummaryItem[] = [];
-    for (let i = 0; i < this.store.items.length; i++) {
-      const it = this.store.items[i];
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
       const estH = this.twoColumnMediaHeightVp(it) + 52;
       if (leftH <= rightH) {
         left.push(it);
@@ -246,6 +277,7 @@ export struct CatalogScreen {
           .fontSize(16)
           .fontColor([this.palette.inkThird])
         TextInput({ placeholder: '标题、别名、正文', text: this.store.searchInput })
+          .id(this.searchInputId)
           .fontSize(15)
           .fontColor(this.palette.ink)
           .placeholderColor(this.palette.inkThird)
@@ -253,7 +285,18 @@ export struct CatalogScreen {
           .backgroundColor(Color.Transparent)
           .layoutWeight(1)
           .height(38)
+          .focusable(true)
+          .defaultFocus(true)
+          .enableKeyboardOnFocus(true)
           .enterKeyType(EnterKeyType.Search)
+          .onAppear(() => {
+            this.focusSearchInput();
+            setTimeout(() => {
+              if (this.store.searchOpen) {
+                this.focusSearchInput();
+              }
+            }, 80);
+          })
           .onChange((val: string) => {
             this.store.updateSearchInput(val);
           })
@@ -427,7 +470,7 @@ export struct CatalogScreen {
             ArtVennHaptics.trigger('selection_tick');
             this.store.filterSheetOpen = false;
             this.store.loadCatalog(true);
-            this.steleScroller.scrollToIndex(0, false);
+            this.steleScrollerFor(this.store.activeTab).scrollToIndex(0, false);
           })
       }
       .width('100%')
@@ -755,22 +798,29 @@ export struct CatalogScreen {
   }
 
   @Builder
-  TwoColumnGrid() {
-    Scroll(this.gridScroller) {
+  TwoColumnGrid(tab: CatalogTabMode) {
+    Scroll(this.gridScrollerFor(tab)) {
       Column({ space: 0 }) {
+        if (tab === 'calligraphy') {
+          Column() {
+            this.CalligraphySubBar()
+          }
+          .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 })
+        }
+
         Row({ space: 12 }) {
           Column({ space: 18 }) {
-            ForEach(this.splitTwoColumnItems(0), (item: CatalogSummaryItem) => {
+            ForEach(this.splitTwoColumnItems(tab, 0), (item: CatalogSummaryItem) => {
               this.TwoColumnItemCard(item)
-            }, (item: CatalogSummaryItem) => `tcl_${item.id}`)
+            }, (item: CatalogSummaryItem) => `tcl_${tab}_${item.id}`)
           }
           .layoutWeight(1)
           .clip(true)
 
           Column({ space: 18 }) {
-            ForEach(this.splitTwoColumnItems(1), (item: CatalogSummaryItem) => {
+            ForEach(this.splitTwoColumnItems(tab, 1), (item: CatalogSummaryItem) => {
               this.TwoColumnItemCard(item)
-            }, (item: CatalogSummaryItem) => `tcr_${item.id}`)
+            }, (item: CatalogSummaryItem) => `tcr_${tab}_${item.id}`)
           }
           .layoutWeight(1)
           .clip(true)
@@ -779,7 +829,7 @@ export struct CatalogScreen {
         .padding({
           left: HARMONY_SPACING.sideMarginVp,
           right: HARMONY_SPACING.sideMarginVp,
-          top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + (this.store.activeTab === 'calligraphy' ? 42 : 4)
+          top: tab === 'calligraphy' ? 2 : (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4)
         })
         .alignItems(VerticalAlign.Top)
 
@@ -793,10 +843,143 @@ export struct CatalogScreen {
     .scrollBar(BarState.Off)
     .align(Alignment.Top)
     .width('100%')
-    .layoutWeight(1)
+    .height('100%')
     .onReachEnd(() => {
-      this.store.loadCatalog(false);
+      this.store.loadTab(tab, false);
     })
+  }
+
+  @Builder
+  CatalogTabPage(tab: CatalogTabMode) {
+    if (this.store.isLoadingTab(tab) && this.store.itemsForTab(tab).length === 0) {
+      Column({ space: 10 }) {
+        LoadingProgress().width(28).height(28).color(this.palette.seal)
+        Text(tab === 'calligraphy' ? '正在整列书帖…' : '正在整列碑刻…')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(14)
+          .fontColor(this.palette.inkThird)
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+    } else if (this.store.errorForTab(tab).length > 0 && this.store.itemsForTab(tab).length === 0) {
+      Column() {
+        HdsEmptyStateView({
+          symbol: $r('sys.symbol.exclamationmark_circle'),
+          headline: '碑帖目录暂不可用',
+          body: this.store.errorForTab(tab),
+          primaryActionLabel: '重试',
+          secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
+          isDark: this.isDark,
+          onPrimaryAction: () => {
+            this.store.loadTab(tab, true);
+          },
+          onSecondaryAction: () => {
+            if (this.onEnableQaShowcase !== undefined) {
+              this.onEnableQaShowcase();
+            }
+          }
+        })
+      }
+      .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+    } else if (this.store.itemsForTab(tab).length === 0) {
+      Column() {
+        if (tab === 'calligraphy') {
+          Column() {
+            this.CalligraphySubBar()
+          }
+          .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 })
+          .width('100%')
+        }
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.book'),
+            headline: tab === 'calligraphy' && this.store.calligraphySub === 'ink'
+              ? '暂无墨迹书帖'
+              : (tab === 'calligraphy' && this.store.calligraphySub === 'rubbing'
+                ? '暂无拓本书帖'
+                : (tab === 'calligraphy' ? '暂无符合条件的书帖' : '暂无符合条件的碑刻')),
+            body: '可放宽筛选条件或左右滑动切换碑刻与书帖。',
+            primaryActionLabel: this.store.activeFilterCount() > 0 ? '重置筛选' : (tab === 'calligraphy' && this.store.calligraphySub !== 'all' ? '查看全部书帖' : ''),
+            isDark: this.isDark,
+            onPrimaryAction: () => {
+              if (this.store.activeFilterCount() > 0) {
+                this.store.clearFilters();
+                this.store.loadCatalog(true);
+              } else if (tab === 'calligraphy' && this.store.calligraphySub !== 'all') {
+                this.store.selectCalligraphySub('all');
+              }
+            }
+          })
+        }
+        .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      }
+      .width('100%')
+      .height('100%')
+    } else if (this.store.displayMode === 'two_column') {
+      this.TwoColumnGrid(tab)
+    } else {
+      List({ space: 20, scroller: this.steleScrollerFor(tab) }) {
+        if (tab === 'calligraphy') {
+          ListItem() {
+            Column() {
+              this.CalligraphySubBar()
+            }
+            .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 })
+          }
+        }
+
+        ForEach(this.steleRowsFor(tab), (row: SteleWallRow, rowIdx: number) => {
+          ListItem() {
+            Row({ space: 12 }) {
+              ForEach(row.cells.slice(), (cell: SteleWallCell) => {
+                this.SteleWallTile(cell)
+              }, (cell: SteleWallCell) => `sw_${tab}_${cell.item.id}`)
+            }
+            .width('100%')
+            .padding({
+              left: HARMONY_SPACING.sideMarginVp,
+              right: HARMONY_SPACING.sideMarginVp,
+              top: (tab === 'inscription' && rowIdx === 0) ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4) : 0
+            })
+            .alignItems(VerticalAlign.Bottom)
+          }
+        }, (row: SteleWallRow) => `sw_row_${tab}_${row.rowIndex}_${row.cells.length}`)
+
+        ListItem() {
+          Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
+        }
+      }
+      .edgeEffect(EdgeEffect.Spring)
+      .scrollBar(BarState.Off)
+      .width('100%')
+      .height('100%')
+      .onAppear(() => {
+        if (
+          tab === 'inscription' &&
+          !this.restoredScrollOnce &&
+          this.initialScrollIndex > 0 &&
+          this.initialScrollIndex < this.steleRowsFor(tab).length
+        ) {
+          this.restoredScrollOnce = true;
+          this.steleScrollerFor(tab).scrollToIndex(this.initialScrollIndex, false);
+        }
+      })
+      .onScrollIndex((first: number) => {
+        if (tab === this.store.activeTab) {
+          this.onScrollIndexChanged(first);
+        }
+      })
+      .onReachEnd(() => {
+        this.store.loadTab(tab, false);
+      })
+    }
   }
 
   @Builder
@@ -810,12 +993,15 @@ export struct CatalogScreen {
             HdsStretchingTabStrip({
               options: CATALOG_TABS,
               selectedId: this.store.activeTab,
+              progress: this.catalogSwipeProgress,
               rightToLeft: false,
               isDark: this.isDark,
               reduceMotion: this.reduceMotion,
-              itemWidthVp: 60,
-              onSelect: (id: string) => {
+              itemWidthVp: 70,
+              onSelect: (id: string, logicalIdx: number) => {
+                this.catalogSwipeProgress = logicalIdx;
                 this.store.selectTab(id as CatalogTabMode);
+                this.catalogSwiperController.changeIndex(logicalIdx, !this.reduceMotion);
               }
             })
 
@@ -876,10 +1062,6 @@ export struct CatalogScreen {
             left: HARMONY_SPACING.sideMarginVp - 4,
             right: HARMONY_SPACING.sideMarginVp
           })
-
-          if (this.store.activeTab === 'calligraphy') {
-            this.CalligraphySubBar()
-          }
         }
       }
       .width('100%')
@@ -912,103 +1094,32 @@ export struct CatalogScreen {
           .width('100%')
           .layoutWeight(1)
           .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6 })
-        } else if (this.store.loading && this.store.items.length === 0) {
-          Column({ space: 10 }) {
-            LoadingProgress().width(28).height(28).color(this.palette.seal)
-            Text('正在整列碑帖…')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(14)
-              .fontColor(this.palette.inkThird)
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-        } else if (this.store.errorMessage.length > 0 && this.store.items.length === 0) {
-          Column() {
-            HdsEmptyStateView({
-              symbol: $r('sys.symbol.exclamationmark_circle'),
-              headline: '碑帖目录暂不可用',
-              body: this.store.errorMessage,
-              primaryActionLabel: '重试',
-              secondaryActionLabel: this.onEnableQaShowcase !== undefined ? '载入全量模拟内容' : '',
-              isDark: this.isDark,
-              onPrimaryAction: () => {
-                this.store.loadCatalog(true);
-              },
-              onSecondaryAction: () => {
-                if (this.onEnableQaShowcase !== undefined) {
-                  this.onEnableQaShowcase();
-                }
-              }
-            })
-          }
-          .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
-          .width('100%')
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-        } else if (this.store.items.length === 0) {
-          Column() {
-            HdsEmptyStateView({
-              symbol: $r('sys.symbol.book'),
-              headline: this.store.activeTab === 'calligraphy' && this.store.calligraphySub === 'ink'
-                ? '暂无墨迹书帖'
-                : (this.store.activeTab === 'calligraphy' && this.store.calligraphySub === 'rubbing'
-                  ? '暂无拓本书帖'
-                  : '暂无符合条件的碑帖'),
-              body: '可放宽筛选条件或切换门类查看。',
-              primaryActionLabel: this.store.activeFilterCount() > 0 ? '重置筛选' : '',
-              isDark: this.isDark,
-              onPrimaryAction: () => {
-                this.store.clearFilters();
-                this.store.loadCatalog(true);
-              }
-            })
-          }
-          .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
-          .width('100%')
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-        } else if (this.store.displayMode === 'two_column') {
-          this.TwoColumnGrid()
         } else {
-          List({ space: 20, scroller: this.steleScroller }) {
-            ForEach(this.steleRows, (row: SteleWallRow, rowIdx: number) => {
-              ListItem() {
-                Row({ space: 12 }) {
-                  ForEach(row.cells.slice(), (cell: SteleWallCell) => {
-                    this.SteleWallTile(cell)
-                  }, (cell: SteleWallCell) => `sw_${cell.item.id}`)
-                }
-                .width('100%')
-                .padding({ top: rowIdx === 0 ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + (this.store.activeTab === 'calligraphy' ? 42 : 4)) : 0 })
-                .alignItems(VerticalAlign.Bottom)
-              }
-            }, (row: SteleWallRow) => `sw_row_${row.rowIndex}_${row.cells.length}`)
-
-            ListItem() {
-              Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
-            }
+          // 2-page horizontal Swiper across `碑刻` (Page 0) <-> `书帖` (Page 1) driving stretching TabMark 1:1
+          Swiper(this.catalogSwiperController) {
+            this.CatalogTabPage('inscription')
+            this.CatalogTabPage('calligraphy')
           }
-          .padding({
-            left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp
+          .index(this.tabIndexForMode(this.store.activeTab))
+          .loop(false)
+          .indicator(false)
+          .cachedCount(1)
+          .effectMode(EdgeEffect.Spring)
+          .duration(this.reduceMotion ? 0 : 250)
+          .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
+            const w = Math.max(240, this.effectiveWidthVp);
+            this.catalogSwipeProgress = Math.max(0, Math.min(1, index - extraInfo.currentOffset / w));
           })
-          .edgeEffect(EdgeEffect.Spring)
-          .scrollBar(BarState.Off)
+          .onAnimationStart((_index: number, targetIndex: number) => {
+            this.catalogSwipeProgress = targetIndex;
+          })
+          .onChange((idx: number) => {
+            ArtVennHaptics.trigger('selection_tick');
+            this.catalogSwipeProgress = idx;
+            this.store.selectTab(idx === 1 ? 'calligraphy' : 'inscription');
+          })
           .width('100%')
           .layoutWeight(1)
-          .onAppear(() => {
-            if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.steleRows.length) {
-              this.restoredScrollOnce = true;
-              this.steleScroller.scrollToIndex(this.initialScrollIndex, false);
-            }
-          })
-          .onScrollIndex((first: number) => {
-            this.onScrollIndexChanged(first);
-          })
-          .onReachEnd(() => {
-            this.store.loadCatalog(false);
-          })
         }
       }
       .width('100%')

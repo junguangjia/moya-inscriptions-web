@@ -939,7 +939,7 @@ export struct DiscoverScreen {
 
   private splitNormalMasonryColumns(targetCol: number): IndexedDiscoverTile[] {
     const colW = this.normalColumnWidthVp;
-    const gridStartYVp = 96;
+    const gridStartYVp = ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4;
     let leftH = 0;
     let rightH = 0;
     const left: IndexedDiscoverTile[] = [];

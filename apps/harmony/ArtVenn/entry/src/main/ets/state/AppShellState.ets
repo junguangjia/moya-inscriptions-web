@@ -1250,7 +1250,7 @@ export class AppShellState {
       case 'catalog_all':
         this.workPageOpen = false;
         this.selectTab('catalog');
-        this.catalogStore.selectTab('all');
+        this.catalogStore.selectTab('inscription');
         break;
       case 'catalog_inscriptions':
         this.workPageOpen = false;

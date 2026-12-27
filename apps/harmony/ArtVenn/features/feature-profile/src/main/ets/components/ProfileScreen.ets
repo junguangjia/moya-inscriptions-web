@@ -1,3 +1,4 @@
+import { curves } from '@kit.ArkUI';
 import {
   ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
@@ -14,8 +15,7 @@ import {
   HdsStretchingTabStrip,
   formatProvinceStageBadge,
   formatQuietFeedDate,
-  resolveHarmonyPalette,
-  resolveHdsSpringCurve
+  resolveHarmonyPalette
 } from '@artvenn/design-system';
 import {
   AuthorProfile,
@@ -27,19 +27,19 @@ import { ProfileShelfTab, ProfileStore } from '../state/ProfileStore';
 
 /**
  * Pure HarmonyOS 6 HDS Two-Screen Profile fused with iOS v0.3 core ArtVenn interaction design:
- * - Visitor profile opens on Page 0 (Full-Screen Cover Photo, `stageProgress = 0.0`);
- *   Own `我` tab opens on Page 1 (Artwork Shelves, `stageProgress = 1.0`) with Page 0 pre-mounted
- *   behind it at 30% vertical parallax so pulling down at shelf top reveals the cover instantaneously!
+ * - Both Own `我` tab and Visitor profile default to Page 0 (Full-Screen Cover Photo, `stageIndex = 0`)
+ *   with Page 1 (Artwork Shelves) pre-mounted (`cachedCount(1)`) for zero-stutter entry.
  * - Page 0: Full-bleed cover photo + top/bottom legibility shades (NO frosted card, NO giant centered name) +
  *   lower-left `16vp`-aligned compact identity group (`72vp` Avatar, `22fp` Name, `ArtVennWoodenPlaque`,
  *   `@handle · IP 属地`, 2-line tappable Bio -> `关于某某` sheet, monospaced `关注/粉丝`, `编辑主页` menu
  *   or `私信` + seal-red `关注`, and bottom `⌃` chevron cue).
- * - Page 1: Cross-faded top profile bar (`22vp` Avatar + `Name ▾` menu + `消息` badge + `设置` + `+`) +
+ * - Page 1: Cross-faded top profile bar (`24vp` Avatar + `Name ▾` menu + `消息` badge + `设置` + `+`) +
  *   `HdsStretchingTabStrip` (`作品 · 收藏 · 喜欢`) + **2-Column `3:4` Full-Bleed `WorkTile` Artwork Grid**
  *   (4-column on wide `>= 720vp`, plus `草稿箱` tile on own `作品` shelf — NEVER tiny 54vp list rows!).
- * - True 1:1 Two-Stage Vertical Pull-Down Physics: `onScrollFrameBegin` hands off downward pull (`offset < 0`)
- *   the instant the shelf scroll reaches `yOffset <= 0.5`, dragging the entire `ShelvesPage` 1:1 with the
- *   finger over the 30%-parallax cover photo and snapping with a zero-bounce spring.
+ * - True 120fps Native Two-Stage Vertical Swipe: vertical `Swiper` (`cachedCount(1)`,
+ *   `onContentDidScroll` 30% cover parallax + subtle dim veil, interpolating spring) paired with
+ *   inner shelf `Scroll.nestedScroll(SELF_FIRST)` so swiping up from CoverPage or pulling down from
+ *   shelf top tracks the finger 1:1 with zero frame-1 hitch or gesture fighting.
  */
 interface ProfileGridSlot {
   readonly kind: 'draft' | 'work' | 'discover';
@@ -74,16 +74,14 @@ export struct ProfileScreen {
 
   @Local private modalSheetPresented: boolean = false;
   @Local private aboutSheetOpen: boolean = false;
-  @Local private stageProgress: number = 1.0;
+  @Local private stageIndex: number = 0;
+  @Local private coverParallaxOffsetY: number = 0;
+  @Local private coverDimOpacity: number = 0;
   @Local private shelfSwipeProgress: number = 0;
   @Local private measuredWidthVp: number = 0;
-  @Local private containerHeightVp: number = 820;
-  @Local private isDraggingStage: boolean = false;
-  private touchStartWindowX: number = 0;
-  private touchStartWindowY: number = 0;
-  private touchAnchorWindowY: number = 0;
-  private touchAnchorStageProgress: number = 1.0;
-  private touchAxisLock: 'none' | 'h' | 'v' = 'none';
+  private lastReportedProfileId: string = '';
+  private lastReportedDarkCover: boolean = false;
+  private readonly stageSwiperController: SwiperController = new SwiperController();
   private readonly shelfSwiperController: SwiperController = new SwiperController();
   private readonly worksScroller: Scroller = new Scroller();
   private readonly favoritesScroller: Scroller = new Scroller();
@@ -108,27 +106,52 @@ export struct ProfileScreen {
     this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
   }
 
-  @Monitor('stageProgress', 'store.profile')
-  onStageBackdropChanged(): void {
-    if (this.onDarkCoverBackdropChange !== undefined) {
-      const profile = this.store.profile;
-      const darkCover = profile !== undefined && this.stageProgress < 0.35 && this.hasDarkCoverBackdrop(profile);
+  @Monitor('store.profile')
+  onStoreProfileChanged(): void {
+    const nextId = this.store.profile?.id ?? '';
+    if (nextId.length > 0 && nextId !== this.lastReportedProfileId) {
+      // Switching to another author profile cleanly resets onto Page 0 (CoverPage).
+      this.stageIndex = 0;
+      this.coverParallaxOffsetY = 0;
+      this.coverDimOpacity = 0;
+      this.stageSwiperController.changeIndex(0, false);
+    }
+    this.notifyBackdropForStage(this.stageIndex, true);
+  }
+
+  private notifyBackdropForStage(targetStageIndex: number, force: boolean = false): void {
+    if (this.onDarkCoverBackdropChange === undefined) {
+      return;
+    }
+    const profile = this.store.profile;
+    const darkCover = profile !== undefined && targetStageIndex === 0 && this.hasDarkCoverBackdrop(profile);
+    if (profile !== undefined) {
+      this.lastReportedProfileId = profile.id;
+    }
+    if (force || darkCover !== this.lastReportedDarkCover) {
+      this.lastReportedDarkCover = darkCover;
       this.onDarkCoverBackdropChange(darkCover);
     }
   }
 
   aboutToAppear(): void {
-    // Visitor profile (`onBack !== undefined`) starts on Page 0 (Full-Screen Photo);
-    // Own `我` tab (`onBack === undefined`) starts on Page 1 (Shelves) with Page 0 ready above!
-    this.stageProgress = this.onBack !== undefined ? 0.0 : 1.0;
+    // Both Own `我` tab and Visitor profile open directly on Page 0 (Full-Screen Cover Photo)!
+    this.stageIndex = 0;
+    this.coverParallaxOffsetY = 0;
+    this.coverDimOpacity = 0;
     this.shelfSwipeProgress = this.shelfIndexForTab(this.store.activeShelf);
     this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
-    this.onStageBackdropChanged();
+    this.notifyBackdropForStage(0, true);
   }
 
   aboutToDisappear(): void {
     if (this.onDarkCoverBackdropChange !== undefined) {
-      this.onDarkCoverBackdropChange(false);
+      const activeId = this.store.profile?.id ?? '';
+      // Avoid clearing an active parent author_profile's cover state if a nested profile pops after store switch.
+      if (activeId.length === 0 || this.lastReportedProfileId.length === 0 || activeId === this.lastReportedProfileId) {
+        this.lastReportedDarkCover = false;
+        this.onDarkCoverBackdropChange(false);
+      }
     }
   }
 
@@ -160,10 +183,6 @@ export struct ProfileScreen {
       return this.likesScroller;
     }
     return this.worksScroller;
-  }
-
-  private activeShelfYOffset(): number {
-    return this.scrollerForShelf(this.store.activeShelf).currentOffset()?.yOffset ?? 0;
   }
 
   @Computed
@@ -230,12 +249,13 @@ export struct ProfileScreen {
   }
 
   private snapToStage(target: number): void {
-    const clamped = target >= 0.5 ? 1.0 : 0.0;
-    if (Math.abs(this.stageProgress - clamped) > 0.01) {
+    const targetIndex = target >= 0.5 ? 1 : 0;
+    if (this.stageIndex !== targetIndex) {
       ArtVennHaptics.trigger('selection_tick');
     }
-    this.isDraggingStage = false;
-    this.stageProgress = clamped;
+    this.stageIndex = targetIndex;
+    this.notifyBackdropForStage(targetIndex);
+    this.stageSwiperController.changeIndex(targetIndex, !this.reduceMotion);
   }
 
   private coverImageUrl(profile: AuthorProfile): string {
@@ -1143,18 +1163,14 @@ export struct ProfileScreen {
         }
         .width('100%')
       }
-      .edgeEffect(EdgeEffect.Spring)
+      .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
       .width('100%')
       .height('100%')
-      .onScrollFrameBegin((offset: number, _state: ScrollState) => {
-        const curY = this.scrollerForShelf(shelfTab).currentOffset()?.yOffset ?? 0;
-        // Freeze inner scroll at top whenever pulling down into CoverPage (`windowY` outer tracker drives stageProgress!)
-        if (this.isDraggingStage || (curY <= 0.5 && offset < 0) || this.stageProgress < 0.998) {
-          return { offsetRemain: 0 };
-        }
-        return { offsetRemain: offset };
+      .nestedScroll({
+        scrollForward: NestedScrollMode.SELF_FIRST,
+        scrollBackward: NestedScrollMode.SELF_FIRST
       })
     }
   }
@@ -1493,106 +1509,69 @@ export struct ProfileScreen {
         .height('100%')
         .justifyContent(FlexAlign.Center)
       } else if (this.store.profile !== undefined) {
-        // Two-Stage 30% Parallax Stack (`stageProgress = 0` Cover Photo <-> `stageProgress = 1` Shelves)
-        Stack({ alignContent: Alignment.TopStart }) {
-          Column() {
+        // Native 120fps Vertical Swiper (`Page 0`: Full-Screen CoverPage with 30% parallax <-> `Page 1`: Pre-mounted ShelvesPage)
+        Swiper(this.stageSwiperController) {
+          Stack({ alignContent: Alignment.TopStart }) {
             this.CoverPage(this.store.profile)
+            if (this.coverDimOpacity > 0.005) {
+              Column()
+                .width('100%')
+                .height('100%')
+                .backgroundColor('#000000')
+                .opacity(this.coverDimOpacity)
+                .hitTestBehavior(HitTestMode.None)
+            }
           }
           .width('100%')
           .height('100%')
-          .translate({ y: -this.stageProgress * this.containerHeightVp * 0.30 })
-          .hitTestBehavior(
-            this.stageProgress >= 0.999 && !this.isDraggingStage
-              ? HitTestMode.None
-              : HitTestMode.Default
-          )
-          .animation(
-            this.isDraggingStage
-              ? { duration: 0 }
-              : { duration: this.reduceMotion ? 120 : 360, curve: resolveHdsSpringCurve(this.reduceMotion) }
-          )
+          .zIndex(0)
+          .translate({ y: this.coverParallaxOffsetY })
 
           Column() {
             this.ShelvesPage(this.store.profile)
           }
           .width('100%')
           .height('100%')
-          .translate({
-            y: this.stageProgress <= 0.001 && !this.isDraggingStage
-              ? this.containerHeightVp + 48
-              : (1 - this.stageProgress) * this.containerHeightVp
-          })
-          .visibility(
-            this.stageProgress <= 0.001 && !this.isDraggingStage
-              ? Visibility.Hidden
-              : Visibility.Visible
-          )
-          .shadow(this.stageProgress > 0.01 && !this.isDark ? ShadowStyle.OUTER_DEFAULT_MD : undefined)
-          .animation(
-            this.isDraggingStage
-              ? { duration: 0 }
-              : { duration: this.reduceMotion ? 120 : 360, curve: resolveHdsSpringCurve(this.reduceMotion) }
-          )
+          .zIndex(1)
+          .shadow(!this.isDark ? ShadowStyle.OUTER_DEFAULT_MD : undefined)
         }
-        .width('100%')
-        .height('100%')
-        .clip(true)
-        .onTouch((event: TouchEvent) => {
-          if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-            if (this.isDraggingStage) {
-              if (this.touchAnchorStageProgress >= 0.5) {
-                this.snapToStage(this.stageProgress < 0.86 ? 0.0 : 1.0);
-              } else {
-                this.snapToStage(this.stageProgress > 0.14 ? 1.0 : 0.0);
-              }
-            }
-            this.touchAxisLock = 'none';
-            return;
-          }
-          if (event.touches.length === 0) {
-            return;
-          }
-          const t = event.touches[0];
-          const h = Math.max(320, this.containerHeightVp);
-          if (event.type === TouchType.Down) {
-            this.touchStartWindowX = t.windowX;
-            this.touchStartWindowY = t.windowY;
-            this.touchAnchorWindowY = t.windowY;
-            this.touchAnchorStageProgress = this.stageProgress;
-            this.touchAxisLock = 'none';
-          } else if (event.type === TouchType.Move) {
-            const dx = t.windowX - this.touchStartWindowX;
-            const dy = t.windowY - this.touchStartWindowY;
-            if (this.touchAxisLock === 'none' && Math.hypot(dx, dy) > 7) {
-              this.touchAxisLock = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'h' : 'v';
-            }
-            if (this.touchAxisLock === 'v') {
-              if (this.touchAnchorStageProgress < 0.5 && dy < 0) {
-                // On CoverPage pulling UP (`dy < 0`) in fixed window coordinates -> raises ShelvesPage 1:1
-                this.isDraggingStage = true;
-                this.stageProgress = Math.max(0, Math.min(1, this.touchAnchorStageProgress + (-dy) / h));
-              } else if (this.touchAnchorStageProgress >= 0.5) {
-                // On ShelvesPage at scroll top (`yOffset <= 0.5`) pulling DOWN -> lowers ShelvesPage 1:1 with zero coordinate jitter!
-                if (!this.isDraggingStage && this.activeShelfYOffset() <= 0.5 && dy > 6) {
-                  this.isDraggingStage = true;
-                  this.touchAnchorWindowY = t.windowY;
-                }
-                if (this.isDraggingStage) {
-                  const pullVp = Math.max(0, t.windowY - this.touchAnchorWindowY);
-                  this.stageProgress = Math.max(0, Math.min(1, 1 - pullVp / h));
-                }
-              }
-            }
+        .vertical(true)
+        .index(this.stageIndex)
+        .loop(false)
+        .indicator(false)
+        .cachedCount(1)
+        .effectMode(EdgeEffect.Spring)
+        .duration(this.reduceMotion ? 0 : 320)
+        .curve(this.reduceMotion ? Curve.Linear : curves.interpolatingSpring(0, 1, 228, 30))
+        .onContentDidScroll((_selectedIndex: number, index: number, position: number, mainAxisLength: number) => {
+          if (index === 0 && mainAxisLength > 0) {
+            // Cancel 70% of Swiper's upward translation on Page 0 so CoverPage glides smoothly at 30% parallax behind ShelvesPage!
+            const clamped = Math.max(-1, Math.min(0, position));
+            this.coverParallaxOffsetY = -clamped * mainAxisLength * 0.70;
+            this.coverDimOpacity = -clamped * 0.24;
           }
         })
+        .onAnimationStart((_index: number, targetIndex: number) => {
+          this.stageIndex = targetIndex;
+          this.notifyBackdropForStage(targetIndex);
+        })
+        .onChange((idx: number) => {
+          if (this.stageIndex !== idx) {
+            ArtVennHaptics.trigger('selection_tick');
+          }
+          this.stageIndex = idx;
+          if (idx === 0) {
+            this.coverParallaxOffsetY = 0;
+            this.coverDimOpacity = 0;
+          }
+          this.notifyBackdropForStage(idx);
+        })
+        .width('100%')
+        .height('100%')
         .onAreaChange((_oldArea: Area, newArea: Area) => {
           const w = Number(newArea.width);
-          const h = Number(newArea.height);
           if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
             this.measuredWidthVp = w;
-          }
-          if (Number.isFinite(h) && h > 240) {
-            this.containerHeightVp = h;
           }
         })
       } else {

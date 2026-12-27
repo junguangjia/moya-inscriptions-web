@@ -3,7 +3,7 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { text } from '@kit.ArkGraphics2D';
 import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { display, window } from '@kit.ArkUI';
+import { KeyboardAvoidMode, display, window } from '@kit.ArkUI';
 import {
   ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
@@ -242,6 +242,11 @@ export default class EntryAbility extends UIAbility {
       const win = windowStage.getMainWindowSync();
       this.mainWindow = win;
       const uiContext = win.getUIContext();
+      try {
+        uiContext.setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+      } catch {
+        // Safe fallback if window does not support resize keyboard avoid mode.
+      }
       if (this.loadedEditorialFontSrc !== undefined && this.loadedEditorialFontIndex === 0) {
         try {
           uiContext.getFont().registerFont({

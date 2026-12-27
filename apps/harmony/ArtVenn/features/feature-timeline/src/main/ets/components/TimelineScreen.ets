@@ -567,6 +567,7 @@ export struct TimelineScreen {
           .fontSize(16)
           .fontColor([this.palette.inkThird])
         TextInput({ placeholder: '检索词条、政权、年号或省份', text: this.timelineSearchQuery })
+          .id('timeline_search_input')
           .fontSize(15)
           .fontColor(this.palette.ink)
           .placeholderColor(this.palette.inkThird)
@@ -574,6 +575,16 @@ export struct TimelineScreen {
           .backgroundColor(Color.Transparent)
           .layoutWeight(1)
           .height(38)
+          .focusable(true)
+          .defaultFocus(true)
+          .enableKeyboardOnFocus(true)
+          .onAppear(() => {
+            try {
+              this.getUIContext().getFocusController().requestFocus('timeline_search_input');
+            } catch {
+              // Safe fallback in headless unit-test hosts
+            }
+          })
           .onChange((v: string) => {
             this.timelineSearchQuery = v;
           })

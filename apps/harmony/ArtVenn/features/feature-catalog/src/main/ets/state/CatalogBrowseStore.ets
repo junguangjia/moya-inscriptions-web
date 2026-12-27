@@ -21,7 +21,7 @@ import {
   isQaEnabledForEnvironment
 } from '@artvenn/feature-qa';
 
-export type CatalogTabMode = 'all' | 'inscription' | 'calligraphy';
+export type CatalogTabMode = 'inscription' | 'calligraphy';
 export type CatalogDisplayMode = 'stele_wall' | 'two_column';
 export type CatalogFilterDimension =
   | 'dynasty'
@@ -32,9 +32,22 @@ export type CatalogFilterDimension =
 
 @ObservedV2
 export class CatalogBrowseStore {
-  @Trace activeTab: CatalogTabMode = 'all';
+  @Trace activeTab: CatalogTabMode = 'inscription';
   @Trace calligraphySub: CalligraphySubCategory = 'all';
   @Trace displayMode: CatalogDisplayMode = 'stele_wall';
+
+  // Per-tab independent datasets so the 2-page horizontal Swiper (`碑刻` <-> `书帖`)
+  // renders live content on both sides during interactive drag without flash.
+  @Trace inscriptionItems: CatalogSummaryItem[] = [];
+  @Trace calligraphyItems: CatalogSummaryItem[] = [];
+  @Trace inscriptionLoading: boolean = false;
+  @Trace calligraphyLoading: boolean = false;
+  @Trace inscriptionHasMore: boolean = false;
+  @Trace calligraphyHasMore: boolean = false;
+  @Trace inscriptionError: string = '';
+  @Trace calligraphyError: string = '';
+
+  // Active-tab mirrors kept in sync for backward-compatible callers and unit tests.
   @Trace items: CatalogSummaryItem[] = [];
   @Trace loading: boolean = false;
   @Trace loadingMore: boolean = false;
@@ -55,9 +68,16 @@ export class CatalogBrowseStore {
   @Trace activeFilters: CatalogActiveFilters = EMPTY_ACTIVE_FILTERS;
   @Trace qaScenario: QaScenarioId = 'live_backend';
 
-  private page: number = 1;
-  private discoverSequence: string | undefined = undefined;
-  private discoverNextAfter: number = 0;
+  private inscriptionPage: number = 1;
+  private calligraphyPage: number = 1;
+  private inscriptionLoadingMore: boolean = false;
+  private calligraphyLoadingMore: boolean = false;
+  private inscriptionDiscoverSequence: string | undefined = undefined;
+  private calligraphyDiscoverSequence: string | undefined = undefined;
+  private inscriptionDiscoverNextAfter: number = 0;
+  private calligraphyDiscoverNextAfter: number = 0;
+  private inscriptionLoadedSignature: string = '';
+  private calligraphyLoadedSignature: string = '';
   private activeSearchToken: HttpCancellationToken | undefined = undefined;
   private readonly api: PublicApiClient;
 
@@ -71,20 +91,57 @@ export class CatalogBrowseStore {
       return;
     }
     this.qaScenario = scenario;
+    this.inscriptionLoadedSignature = '';
+    this.calligraphyLoadedSignature = '';
   }
 
   activeFilterCount(): number {
     return countActiveFilterSelections(this.activeFilters);
   }
 
+  itemsForTab(tab: CatalogTabMode): CatalogSummaryItem[] {
+    return tab === 'calligraphy' ? this.calligraphyItems : this.inscriptionItems;
+  }
+
+  isLoadingTab(tab: CatalogTabMode): boolean {
+    return tab === 'calligraphy' ? this.calligraphyLoading : this.inscriptionLoading;
+  }
+
+  errorForTab(tab: CatalogTabMode): string {
+    return tab === 'calligraphy' ? this.calligraphyError : this.inscriptionError;
+  }
+
+  private buildLoadSignature(tab: CatalogTabMode): string {
+    const f = this.activeFilters;
+    const regionPart = tab === 'inscription' ? f.originalRegion.join(',') : '';
+    const subPart = tab === 'calligraphy' ? this.calligraphySub : 'all';
+    return `${this.qaScenario}|${subPart}|${f.dynasty.join(',')}|${f.script.join(',')}|${regionPart}|${f.calligrapher.join(',')}|${f.textAuthor.join(',')}`;
+  }
+
+  private syncActiveTabMirrors(): void {
+    if (this.activeTab === 'calligraphy') {
+      this.items = this.calligraphyItems;
+      this.loading = this.calligraphyLoading;
+      this.loadingMore = this.calligraphyLoadingMore;
+      this.hasMore = this.calligraphyHasMore;
+      this.errorMessage = this.calligraphyError;
+    } else {
+      this.items = this.inscriptionItems;
+      this.loading = this.inscriptionLoading;
+      this.loadingMore = this.inscriptionLoadingMore;
+      this.hasMore = this.inscriptionHasMore;
+      this.errorMessage = this.inscriptionError;
+    }
+  }
+
   selectTab(tab: CatalogTabMode): void {
     if (this.activeTab === tab) {
+      if (this.itemsForTab(tab).length === 0 && !this.isLoadingTab(tab)) {
+        this.loadTab(tab, true);
+      }
       return;
     }
     this.activeTab = tab;
-    if (tab !== 'calligraphy') {
-      this.calligraphySub = 'all';
-    }
     // Only `inscription` accepts nonempty `originalRegion` in OpenAPI InscriptionFilters.
     if (tab === 'calligraphy' && this.activeFilters.originalRegion.length > 0) {
       this.activeFilters = {
@@ -95,13 +152,18 @@ export class CatalogBrowseStore {
         textAuthor: this.activeFilters.textAuthor
       };
     }
-    this.loadCatalog(true);
+    this.syncActiveTabMirrors();
+    const expectedSig = this.buildLoadSignature(tab);
+    const loadedSig = tab === 'calligraphy' ? this.calligraphyLoadedSignature : this.inscriptionLoadedSignature;
+    if (loadedSig !== expectedSig) {
+      this.loadTab(tab, true);
+    }
   }
 
   selectCalligraphySub(sub: CalligraphySubCategory): void {
     this.calligraphySub = sub;
     // Honest ink/rubbing sub-category state: never infer from title or image (HM05).
-    this.loadCatalog(true);
+    this.loadTab('calligraphy', true);
   }
 
   toggleDisplayMode(): void {
@@ -186,8 +248,8 @@ export class CatalogBrowseStore {
       return;
     }
 
-    const kindFilter: CatalogKind | undefined = this.activeTab === 'all' ? undefined : this.activeTab;
-    const res = await this.api.searchCatalog(check.normalized, kindFilter, 1, 24, cancelCtrl);
+    // Search spans both inscriptions and calligraphy so users find any work regardless of active tab.
+    const res = await this.api.searchCatalog(check.normalized, undefined, 1, 24, cancelCtrl);
     if (cancelCtrl.isCancelled() || res.cancelled) {
       return;
     }
@@ -249,66 +311,116 @@ export class CatalogBrowseStore {
   }
 
   async loadCatalog(reset: boolean = true): Promise<void> {
+    await this.loadTab(this.activeTab, reset);
+    if (reset) {
+      const sibling: CatalogTabMode = this.activeTab === 'inscription' ? 'calligraphy' : 'inscription';
+      const siblingSig = this.buildLoadSignature(sibling);
+      const loadedSig = sibling === 'calligraphy' ? this.calligraphyLoadedSignature : this.inscriptionLoadedSignature;
+      if (loadedSig !== siblingSig && !this.isLoadingTab(sibling)) {
+        // Warm the sibling tab so horizontal swiping immediately reveals populated steles/calligraphy.
+        this.loadTab(sibling, true);
+      }
+    }
+  }
+
+  async loadTab(tab: CatalogTabMode, reset: boolean = true): Promise<void> {
+    const sig = this.buildLoadSignature(tab);
+
     // Honest Calligraphy 墨迹/拓本 empty state: no backend category taxonomy yet -> never infer!
-    if (this.activeTab === 'calligraphy' && this.calligraphySub !== 'all') {
-      this.items = [];
-      this.hasMore = false;
-      this.loading = false;
-      this.errorMessage = '';
+    if (tab === 'calligraphy' && this.calligraphySub !== 'all') {
+      this.calligraphyItems = [];
+      this.calligraphyHasMore = false;
+      this.calligraphyLoading = false;
+      this.calligraphyLoadingMore = false;
+      this.calligraphyError = '';
+      this.calligraphyLoadedSignature = sig;
+      this.syncActiveTabMirrors();
       return;
     }
 
     if (this.qaScenario !== 'live_backend' && isQaEnabledForEnvironment(this.api.getConfig().environment)) {
-      this.applyQaCatalog();
+      this.applyQaCatalogForTab(tab, sig);
       return;
     }
 
     if (reset) {
-      this.page = 1;
-      this.loading = true;
-      this.errorMessage = '';
+      if (tab === 'calligraphy') {
+        this.calligraphyPage = 1;
+        this.calligraphyLoading = true;
+        this.calligraphyError = '';
+      } else {
+        this.inscriptionPage = 1;
+        this.inscriptionLoading = true;
+        this.inscriptionError = '';
+      }
+      this.syncActiveTabMirrors();
     } else {
-      if (this.loadingMore || !this.hasMore) {
+      const busyMore = tab === 'calligraphy' ? this.calligraphyLoadingMore : this.inscriptionLoadingMore;
+      const more = tab === 'calligraphy' ? this.calligraphyHasMore : this.inscriptionHasMore;
+      if (busyMore || !more) {
         return;
       }
-      this.loadingMore = true;
+      if (tab === 'calligraphy') {
+        this.calligraphyLoadingMore = true;
+      } else {
+        this.inscriptionLoadingMore = true;
+      }
+      this.syncActiveTabMirrors();
     }
 
-    // If word-cell filters are active, query scoped `/v1/community/discover` with filters.
-    // OpenAPI only accepts non-empty `filters` on `inscription` or `calligraphy`.
-    if (this.activeFilterCount() > 0) {
-      if (this.activeTab === 'all') {
-        // Keep the visible tab aligned with the inscription-scoped filter query.
-        this.activeTab = 'inscription';
-      }
-      const scopedKind: 'inscription' | 'calligraphy' =
-        this.activeTab === 'calligraphy' ? 'calligraphy' : 'inscription';
+    const effectiveFilters: CatalogActiveFilters = tab === 'calligraphy'
+      ? {
+          dynasty: this.activeFilters.dynasty,
+          script: this.activeFilters.script,
+          originalRegion: [],
+          calligrapher: this.activeFilters.calligrapher,
+          textAuthor: this.activeFilters.textAuthor
+        }
+      : this.activeFilters;
+
+    if (countActiveFilterSelections(effectiveFilters) > 0) {
       if (reset) {
-        this.discoverSequence = undefined;
-        this.discoverNextAfter = 0;
+        if (tab === 'calligraphy') {
+          this.calligraphyDiscoverSequence = undefined;
+          this.calligraphyDiscoverNextAfter = 0;
+        } else {
+          this.inscriptionDiscoverSequence = undefined;
+          this.inscriptionDiscoverNextAfter = 0;
+        }
       }
+      const seq = tab === 'calligraphy' ? this.calligraphyDiscoverSequence : this.inscriptionDiscoverSequence;
+      const after = tab === 'calligraphy' ? this.calligraphyDiscoverNextAfter : this.inscriptionDiscoverNextAfter;
       const scoped = await this.api.discoverContent({
-        kind: scopedKind,
+        kind: tab,
         pageSize: 24,
-        sequence: reset ? undefined : this.discoverSequence,
-        after: reset ? 0 : this.discoverNextAfter,
-        filters: this.activeFilters
+        sequence: reset ? undefined : seq,
+        after: reset ? 0 : after,
+        filters: effectiveFilters
       });
-      this.loading = false;
-      this.loadingMore = false;
+      if (tab === 'calligraphy') {
+        this.calligraphyLoading = false;
+        this.calligraphyLoadingMore = false;
+      } else {
+        this.inscriptionLoading = false;
+        this.inscriptionLoadingMore = false;
+      }
       if (!scoped.ok || scoped.data === undefined) {
-        this.errorMessage = scoped.errorMessage ?? '碑帖目录暂时无法载入，请重试。';
+        const msg = scoped.errorMessage ?? '碑帖目录暂时无法载入，请重试。';
+        if (tab === 'calligraphy') {
+          this.calligraphyError = msg;
+        } else {
+          this.inscriptionError = msg;
+        }
+        this.syncActiveTabMirrors();
         return;
       }
-      this.discoverSequence = scoped.data.sequence.length > 0 ? scoped.data.sequence : this.discoverSequence;
-      this.discoverNextAfter = scoped.data.nextAfter;
       const mapped: CatalogSummaryItem[] = [];
       for (let i = 0; i < scoped.data.items.length; i++) {
         const it = scoped.data.items[i];
         if (it.target.type === 'catalog') {
           mapped.push({
             id: it.target.id,
-            kind: it.kind ?? 'unknown',
+            kind: it.kind ?? tab,
             title: it.title,
             aliases: it.aliases,
             contributors: it.contributors,
@@ -322,49 +434,99 @@ export class CatalogBrowseStore {
           });
         }
       }
-      this.items = reset ? mapped : this.items.concat(mapped);
-      this.hasMore = scoped.data.hasMore;
+      if (tab === 'calligraphy') {
+        this.calligraphyDiscoverSequence = scoped.data.sequence.length > 0 ? scoped.data.sequence : this.calligraphyDiscoverSequence;
+        this.calligraphyDiscoverNextAfter = scoped.data.nextAfter;
+        this.calligraphyItems = reset ? mapped : this.calligraphyItems.concat(mapped);
+        this.calligraphyHasMore = scoped.data.hasMore;
+        this.calligraphyLoadedSignature = sig;
+      } else {
+        this.inscriptionDiscoverSequence = scoped.data.sequence.length > 0 ? scoped.data.sequence : this.inscriptionDiscoverSequence;
+        this.inscriptionDiscoverNextAfter = scoped.data.nextAfter;
+        this.inscriptionItems = reset ? mapped : this.inscriptionItems.concat(mapped);
+        this.inscriptionHasMore = scoped.data.hasMore;
+        this.inscriptionLoadedSignature = sig;
+      }
+      this.syncActiveTabMirrors();
       return;
     }
 
-    const kindParam: CatalogKind | undefined = this.activeTab === 'all' ? undefined : this.activeTab;
-    const res = await this.api.listCatalog(kindParam, this.page, 24);
-    this.loading = false;
-    this.loadingMore = false;
+    const currentPage = tab === 'calligraphy' ? this.calligraphyPage : this.inscriptionPage;
+    const res = await this.api.listCatalog(tab as CatalogKind, currentPage, 24);
+    if (tab === 'calligraphy') {
+      this.calligraphyLoading = false;
+      this.calligraphyLoadingMore = false;
+    } else {
+      this.inscriptionLoading = false;
+      this.inscriptionLoadingMore = false;
+    }
     if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '碑帖目录暂时无法载入，请重试。';
+      const msg = res.errorMessage ?? '碑帖目录暂时无法载入，请重试。';
+      if (tab === 'calligraphy') {
+        this.calligraphyError = msg;
+      } else {
+        this.inscriptionError = msg;
+      }
+      this.syncActiveTabMirrors();
       return;
     }
-    this.items = reset ? res.data.items.slice() : this.items.concat(res.data.items);
-    this.hasMore = res.data.page < res.data.totalPages;
-    this.page = res.data.page + 1;
+    if (tab === 'calligraphy') {
+      this.calligraphyItems = reset ? res.data.items.slice() : this.calligraphyItems.concat(res.data.items);
+      this.calligraphyHasMore = res.data.page < res.data.totalPages;
+      this.calligraphyPage = res.data.page + 1;
+      this.calligraphyLoadedSignature = sig;
+    } else {
+      this.inscriptionItems = reset ? res.data.items.slice() : this.inscriptionItems.concat(res.data.items);
+      this.inscriptionHasMore = res.data.page < res.data.totalPages;
+      this.inscriptionPage = res.data.page + 1;
+      this.inscriptionLoadedSignature = sig;
+    }
+    this.syncActiveTabMirrors();
   }
 
-  private applyQaCatalog(): void {
-    this.loading = false;
-    this.loadingMore = false;
-    this.hasMore = false;
+  private applyQaCatalogForTab(tab: CatalogTabMode, sig: string): void {
+    let nextItems: CatalogSummaryItem[] = [];
+    let nextError: string = '';
+
     if (this.qaScenario === 'unavailable') {
-      this.items = [];
-      this.errorMessage = '网络连接不可用，请检查网络后重试。';
-      return;
-    }
-    if (this.qaScenario === 'unexpected_error') {
-      this.items = [];
-      this.errorMessage = '目录服务异常，请稍后重试。';
-      return;
-    }
-    if (
+      nextError = '网络连接不可用，请检查网络后重试。';
+    } else if (this.qaScenario === 'unexpected_error') {
+      nextError = '目录服务异常，请稍后重试。';
+    } else if (
       (this.qaScenario === 'calligraphy_ink_empty' || this.qaScenario === 'calligraphy_rubbing_empty') &&
-      this.activeTab === 'calligraphy'
+      tab === 'calligraphy'
     ) {
-      this.items = [];
-      this.errorMessage = '';
-      return;
+      nextItems = [];
+    } else {
+      const effectiveFilters: CatalogActiveFilters | undefined = this.activeFilterCount() > 0
+        ? (tab === 'calligraphy'
+          ? {
+              dynasty: this.activeFilters.dynasty,
+              script: this.activeFilters.script,
+              originalRegion: [],
+              calligrapher: this.activeFilters.calligrapher,
+              textAuthor: this.activeFilters.textAuthor
+            }
+          : this.activeFilters)
+        : undefined;
+      nextItems = buildQaCatalogItems(this.qaScenario, tab as CatalogKind, undefined, effectiveFilters);
     }
-    const kind: CatalogKind | undefined = this.activeTab === 'all' ? undefined : this.activeTab;
-    const filters = this.activeFilterCount() > 0 ? this.activeFilters : undefined;
-    this.items = buildQaCatalogItems(this.qaScenario, kind, undefined, filters);
-    this.errorMessage = '';
+
+    if (tab === 'calligraphy') {
+      this.calligraphyLoading = false;
+      this.calligraphyLoadingMore = false;
+      this.calligraphyHasMore = false;
+      this.calligraphyItems = nextItems;
+      this.calligraphyError = nextError;
+      this.calligraphyLoadedSignature = sig;
+    } else {
+      this.inscriptionLoading = false;
+      this.inscriptionLoadingMore = false;
+      this.inscriptionHasMore = false;
+      this.inscriptionItems = nextItems;
+      this.inscriptionError = nextError;
+      this.inscriptionLoadedSignature = sig;
+    }
+    this.syncActiveTabMirrors();
   }
 }

@@ -73,6 +73,8 @@ export default function catalogUnitTest() {
       const api = new PublicApiClient(DEFAULT_DEV_NETWORK_CONFIG, mock);
       const store = new CatalogBrowseStore(api);
 
+      expect(store.activeTab).assertEqual('inscription');
+
       for (let i = 1; i <= 30; i++) {
         store.toggleFilterValue('dynasty', `朝代_${i}`);
       }
@@ -81,8 +83,9 @@ export default function catalogUnitTest() {
       expect(store.activeFilterCount()).assertEqual(0);
 
       // Honest empty state for ink/rubbing without guessing from titles.
-      store.activeTab = 'calligraphy';
+      store.selectTab('calligraphy');
       store.selectCalligraphySub('ink');
+      expect(store.itemsForTab('calligraphy').length).assertEqual(0);
       expect(store.items.length).assertEqual(0);
     });
 
