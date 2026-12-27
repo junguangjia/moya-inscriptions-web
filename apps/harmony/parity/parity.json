@@ -1397,6 +1397,51 @@
     "evidence": "#538; FeatureThreadsTest"
   },
   {
+    "id": "readThreadAnswers",
+    "kind": "api",
+    "source": "GET /v1/community/threads/{threadId}/answers",
+    "summary": "Read Thread Answers",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later HarmonyOS task."
+  },
+  {
+    "id": "submitThreadAnswer",
+    "kind": "api",
+    "source": "POST /v1/community/threads/{threadId}/answers",
+    "summary": "Submit Thread Answer",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later HarmonyOS task."
+  },
+  {
+    "id": "locateThreadAnswer",
+    "kind": "api",
+    "source": "GET /v1/community/threads/{threadId}/answers/locate/{commentId}",
+    "summary": "Locate Thread Answer",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later HarmonyOS task."
+  },
+  {
+    "id": "readThreadAnswerReplies",
+    "kind": "api",
+    "source": "GET /v1/community/threads/{threadId}/answers/replies/{rootId}",
+    "summary": "Read Thread Answer Replies",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later HarmonyOS task."
+  },
+  {
+    "id": "submitThreadAnswerReply",
+    "kind": "api",
+    "source": "POST /v1/community/threads/{threadId}/answers/replies/{rootId}",
+    "summary": "Submit Thread Answer Reply",
+    "status": "pending",
+    "increment": "unassigned",
+    "reason": "Assign a delivery increment in a later HarmonyOS task."
+  },
+  {
     "id": "readTimeline",
     "kind": "api",
     "source": "GET /v1/community/timeline",

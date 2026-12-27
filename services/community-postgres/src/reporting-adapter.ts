@@ -1,3 +1,4 @@
+import { moderationTable } from "./discussion-tables.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   CommunityConflictError,
@@ -534,8 +535,8 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
           target_type: CommunityReportTarget["type"];
           target_id: string;
         }>(
-          `SELECT c.id,c.author_id,c.text,c.id AS root_id,NULL::text AS parent_text,NULL::text AS parent_author,c.target_type,c.catalog_id AS target_id FROM community.catalog_comments c WHERE c.id=$1 AND c.moderation='visible' AND c.body_deleted_at IS NULL AND c.thread_removed_at IS NULL AND community.accounts_can_interact($2,c.author_id)
-        UNION ALL SELECT r.id,r.author_id,r.text,c.id,c.text,c.author_id,c.target_type,c.catalog_id FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id WHERE r.id=$1 AND r.moderation='visible' AND r.body_deleted_at IS NULL AND c.moderation='visible' AND c.body_deleted_at IS NULL AND c.thread_removed_at IS NULL AND community.accounts_can_interact($2,r.author_id) AND community.accounts_can_interact($2,c.author_id)`,
+          `SELECT c.id,c.author_id,c.text,c.id AS root_id,NULL::text AS parent_text,NULL::text AS parent_author,c.target_type,c.catalog_id AS target_id FROM community.discussion_roots c WHERE c.id=$1 AND c.moderation='visible' AND c.body_deleted_at IS NULL AND c.thread_removed_at IS NULL AND community.accounts_can_interact($2,c.author_id)
+        UNION ALL SELECT r.id,r.author_id,r.text,c.id,c.text,c.author_id,c.target_type,c.catalog_id FROM community.discussion_replies r JOIN community.discussion_roots c ON c.id=r.root_comment_id WHERE r.id=$1 AND r.moderation='visible' AND r.body_deleted_at IS NULL AND c.moderation='visible' AND c.body_deleted_at IS NULL AND c.thread_removed_at IS NULL AND community.accounts_can_interact($2,r.author_id) AND community.accounts_can_interact($2,c.author_id)`,
           [id, actor],
         )
       ).rows[0];
@@ -1753,6 +1754,8 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
   ): Promise<string | null> {
     const s = this.subject(row, action);
     if (!s) return null;
+    if (s.kind === "comment" || s.kind === "reply")
+      s.table = await moderationTable(db, s.id, s.kind);
     const key = `${s.kind}:${s.id}`;
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
       key,
@@ -1823,6 +1826,12 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
     ).rows[0];
     if (!h) return;
     const s = this.subjectFromHead(h);
+    if (
+      s.kind === "comment" ||
+      s.kind === "reply" ||
+      s.kind === "comment_thread"
+    )
+      s.table = await moderationTable(db, s.id, s.kind);
     const current = (
       await db.query<{ revision: string }>(
         `SELECT ${this.revisionColumn(s)}::text AS revision FROM ${s.table} WHERE id=$1 FOR UPDATE`,

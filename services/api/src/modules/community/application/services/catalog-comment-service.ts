@@ -294,7 +294,7 @@ const legacyReply = (r: DiscussionReply): CatalogCommentReply => ({
   ...(r.replyTo ? { replyTo: r.replyTo } : {}),
 });
 const legacyRoot = (
-  r: DiscussionComment,
+  r: Omit<DiscussionComment, "target">,
   catalogId: CatalogId,
 ): CatalogComment => ({
   ...legacyReply(r),

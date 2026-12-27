@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { test } from "node:test";
 import {
   checkHarmonyParity,
@@ -36,14 +37,28 @@ const readSource = (file) =>
 const check = (rows, openApi = doc) =>
   checkHarmonyParity(rows, openApi, readSource);
 
-test("the tracked HarmonyOS matrix covers all 159 published operations, valid headings, and fresh PublicApiContract.ets", () => {
+test("the tracked HarmonyOS matrix covers all 164 published operations, valid headings, and fresh PublicApiContract.ets", () => {
   const { rows, errors, expectedContract } = loadHarmonyParity();
   assert.deepEqual(errors, []);
   const summary = summarizeHarmonyParity(rows);
-  assert.equal(summary.api, 159);
+  assert.equal(summary.api, 164);
   assert.ok(summary.behavior >= 120);
-  assert.match(expectedContract, /OPENAPI_OPERATION_COUNT: number = 159/u);
+  assert.match(expectedContract, /OPENAPI_OPERATION_COUNT: number = 164/u);
   assert.match(expectedContract, /PUBLIC_API_OPERATIONS:/u);
+  const answers = rows.filter((row) =>
+    row.source.includes("/threads/{threadId}/answers"),
+  );
+  assert.deepEqual(answers.map(({ id }) => id).sort(), [
+    "locateThreadAnswer",
+    "readThreadAnswerReplies",
+    "readThreadAnswers",
+    "submitThreadAnswer",
+    "submitThreadAnswerReply",
+  ]);
+  for (const row of answers) {
+    assert.equal(row.status, "pending");
+    assert.equal(row.increment, "unassigned");
+  }
 });
 
 test("generatePublicApiContractSource pins exact SHA-256 and every operation descriptor", () => {

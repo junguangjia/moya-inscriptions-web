@@ -237,6 +237,9 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
         "/v1/community/editorial/collections/{collectionId}",
         "/v1/community/threads",
         "/v1/community/threads/{threadId}",
+        "/v1/community/threads/{threadId}/answers",
+        "/v1/community/threads/{threadId}/answers/locate/{commentId}",
+        "/v1/community/threads/{threadId}/answers/replies/{rootId}",
         "/v1/community/threads/{threadId}/posts",
         "/v1/community/threads/{threadId}/read",
         "/v1/community/messages",
@@ -351,6 +354,12 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
       "/v1/community/editorial/collections/{collectionId}": ["get"],
       "/v1/community/threads": ["get", "post"],
       "/v1/community/threads/{threadId}": ["get"],
+      "/v1/community/threads/{threadId}/answers": ["get", "post"],
+      "/v1/community/threads/{threadId}/answers/locate/{commentId}": ["get"],
+      "/v1/community/threads/{threadId}/answers/replies/{rootId}": [
+        "get",
+        "post",
+      ],
       "/v1/community/threads/{threadId}/posts": ["get"],
       "/v1/community/threads/{threadId}/read": ["post"],
       "/v1/community/messages": ["get", "post"],
@@ -1127,6 +1136,12 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(
       ((proposal.parameters ?? []) as unknown[]).map(asObject),
     ).toMatchObject([
+      {
+        name: "x-yoyi-thread-answers",
+        in: "header",
+        required: false,
+        schema: { type: "string", enum: ["1"] },
+      },
       { name: "x-author-account", in: "header", required: false },
     ]);
     expect(
@@ -1148,7 +1163,12 @@ describe("inscription-first OpenAPI 3.1.1 contract", () => {
     expect(
       asObject(asObject(asObject(responses["201"]).content)["application/json"])
         .schema,
-    ).toEqual({ $ref: "#/components/schemas/ThreadSummary" });
+    ).toEqual({
+      anyOf: [
+        { $ref: "#/components/schemas/ThreadSummary" },
+        { $ref: "#/components/schemas/ThreadWithAnswers" },
+      ],
+    });
     const refusals = String(asObject(responses["422"]).description);
     expect(refusals).toContain("thread_text_invalid");
     expect(refusals).toContain("thread_proposal_restricted");

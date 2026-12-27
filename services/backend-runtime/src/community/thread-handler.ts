@@ -3,12 +3,15 @@ import {
   isCommunityIdempotencyConflictError,
   isCommunityInputError,
   isCommunityNotFoundError,
+  CommunityNotFoundError,
   isCommunityStoreUnavailableError,
 } from "@moya/api";
 import {
   authorListQuerySchema,
   proposeThreadCommandSchema,
   threadListQuerySchema,
+  threadWithAnswersSchema,
+  threadPageWithAnswersSchema,
   threadProposalFailureCodeSchema,
 } from "@moya/contracts/schemas";
 import { sendApiError } from "../http/api-error-response.js";
@@ -16,7 +19,8 @@ import { JsonBodyError, readJsonBody } from "../http/json-body.js";
 import { sendJson } from "../http/json-response.js";
 import { collectTransportQuery } from "../http/transport-query.js";
 
-import type { ThreadService } from "@moya/api";
+import type { ThreadSummary } from "@moya/contracts";
+import type { ThreadService, DiscussionPort } from "@moya/api";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { decodePathSegment } from "../http/request-boundary.js";
 
@@ -81,7 +85,20 @@ export const handleThreadRequest = async (
   service: ThreadService,
   viewer: string | null,
   requireActor: () => string,
+  discussion?: DiscussionPort,
 ): Promise<void> => {
+  const headers = { ...noStore, vary: "Authorization, X-Yoyi-Thread-Answers" };
+  const include = async (item: ThreadSummary, proposal = false) => {
+    if (!discussion?.threadAnswerPreviews) return item;
+    const meta = await discussion.threadAnswerPreviews([item.id], viewer);
+    const fields = meta.get(item.id);
+    // A proposal receipt survives a later hide. No answer is disclosed on replay.
+    if (!fields && !proposal) throw new CommunityNotFoundError();
+    return threadWithAnswersSchema.parse({
+      ...item,
+      ...(fields ?? { answerCount: 0, leadingAnswer: null, ownAnswerId: null }),
+    });
+  };
   const url = new URL(request.url ?? "/", "http://request.invalid");
   const query = collectTransportQuery(url.searchParams);
   const method = request.method ?? "GET";
@@ -100,7 +117,12 @@ export const handleThreadRequest = async (
           sendApiError(response, "INVALID_INPUT", proposalRefusal(body));
           return;
         }
-        sendJson(response, 201, await service.propose(actor, input), noStore);
+        sendJson(
+          response,
+          201,
+          await include(await service.propose(actor, input), true),
+          headers,
+        );
         return;
       }
       if (method !== "GET") {
@@ -117,7 +139,27 @@ export const handleThreadRequest = async (
         sendApiError(response, "INVALID_QUERY", "Invalid thread query");
         return;
       }
-      sendJson(response, 200, await service.list(viewer, input), noStore);
+      const page = await service.list(viewer, input);
+      if (!discussion?.threadAnswerPreviews)
+        sendJson(response, 200, page, headers);
+      else {
+        const info = await discussion.threadAnswerPreviews(
+          page.items.map((t) => t.id),
+          viewer,
+          page.anchor,
+        );
+        const items = page.items.map((item) => {
+          const fields = info.get(item.id);
+          if (!fields) throw new CommunityNotFoundError();
+          return { ...item, ...fields };
+        });
+        sendJson(
+          response,
+          200,
+          threadPageWithAnswersSchema.parse({ ...page, items }),
+          headers,
+        );
+      }
       return;
     }
     const id = decodePathSegment(path[0]!);
@@ -139,7 +181,12 @@ export const handleThreadRequest = async (
         sendApiError(response, "INVALID_QUERY", "Invalid thread query");
         return;
       }
-      sendJson(response, 200, await service.read(id, viewer), noStore);
+      sendJson(
+        response,
+        200,
+        await include(await service.read(id, viewer)),
+        headers,
+      );
       return;
     }
     if (path.length === 2 && path[1] === "posts" && method === "GET") {

@@ -186,10 +186,26 @@ export const applyCommentModerationSql = `
         moderated_at = $4::timestamptz
     WHERE id = $1::text AND moderation = ANY($5::text[]) AND body_deleted_at IS NULL AND EXISTS(SELECT 1 FROM community.catalog_comments parent WHERE parent.id=root_comment_id AND parent.thread_removed_at IS NULL)
     RETURNING id, moderation
+  ), answer AS (
+    UPDATE community.thread_answers
+    SET moderation = $2::text, moderated_by = $3::text,
+        moderated_at = $4::timestamptz
+    WHERE id = $1::text AND moderation = ANY($5::text[]) AND body_deleted_at IS NULL AND thread_removed_at IS NULL
+    RETURNING id, moderation
+  ), answer_reply AS (
+    UPDATE community.thread_answer_replies
+    SET moderation = $2::text, moderated_by = $3::text,
+        moderated_at = $4::timestamptz
+    WHERE id = $1::text AND moderation = ANY($5::text[]) AND body_deleted_at IS NULL AND EXISTS(SELECT 1 FROM community.thread_answers parent WHERE parent.id=root_comment_id AND parent.thread_removed_at IS NULL)
+    RETURNING id, moderation
   )
   SELECT id, moderation, 'comment' AS kind FROM root
   UNION ALL
   SELECT id, moderation, 'reply' AS kind FROM reply
+  UNION ALL
+  SELECT id, moderation, 'comment' AS kind FROM answer
+  UNION ALL
+  SELECT id, moderation, 'reply' AS kind FROM answer_reply
 `;
 
 /**
@@ -199,7 +215,9 @@ export const applyCommentModerationSql = `
  */
 const withThreadAffectedCount = (pageSql: string): string => `
   SELECT page.*,
-         (1 + (SELECT COUNT(*) FROM community.catalog_comment_replies siblings
+         (SELECT t.title FROM community.threads t
+           WHERE page.target_type='thread' AND t.id=page.catalog_id) AS thread_title,
+         (1 + (SELECT COUNT(*) FROM community.discussion_replies siblings
                WHERE siblings.root_comment_id = COALESCE(page.root_comment_id, page.id)))::integer
            AS thread_affected_count
   FROM (${pageSql}) page

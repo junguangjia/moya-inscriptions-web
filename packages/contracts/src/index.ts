@@ -289,3 +289,10 @@ export type {
   FeedbackReceipt,
   FeedbackImageVariant,
 } from "./schemas.js";
+
+export type {
+  AnswerAwareTarget,
+  ThreadAnswerPreview,
+  ThreadAnswerPage,
+  OwnThreadAnswer,
+} from "./schemas.ts";

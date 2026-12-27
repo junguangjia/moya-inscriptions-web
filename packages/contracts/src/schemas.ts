@@ -12,6 +12,8 @@ import {
 } from "./auth-schemas.ts";
 import { z } from "zod";
 import {
+  commentImageInputSchema,
+  commentImageSchema,
   commentImageInputsSchema,
   commentImagesSchema,
   validCommentImageOffsets,
@@ -2444,6 +2446,89 @@ export const threadReadResultSchema = z.strictObject({
   observedActivityAt: z.iso.datetime({ offset: true }).nullable(),
 });
 export type ThreadReadResult = z.infer<typeof threadReadResultSchema>;
+
+// Opt-in question and answer extension. The public V1 comment and thread schemas
+// stay exact. Only top-level answers receive the longer text and offset limits.
+export const THREAD_ANSWER_MAXIMUM = 5000;
+export const threadAnswerTargetSchema = z.strictObject({
+  type: z.literal("thread"),
+  id: threadIdSchema,
+});
+export const answerAwareTargetSchema = z.union([
+  discussionTargetSchema,
+  threadAnswerTargetSchema,
+]);
+export type AnswerAwareTarget = z.infer<typeof answerAwareTargetSchema>;
+const answerOffset = z.number().int().nonnegative().max(THREAD_ANSWER_MAXIMUM);
+const answerImageSchema = commentImageSchema.extend({ offset: answerOffset });
+export const createThreadAnswerSchema = z
+  .strictObject({
+    text: z
+      .string()
+      .max(THREAD_ANSWER_MAXIMUM)
+      .refine(
+        (text) =>
+          text === text.trim() &&
+          !text.includes("\0") &&
+          !/[\uD800-\uDFFF]/u.test(text),
+      ),
+    requestId,
+    images: z
+      .array(commentImageInputSchema.extend({ offset: answerOffset }))
+      .max(6)
+      .optional(),
+    mentions: mentionReferencesSchema.optional(),
+  })
+  .refine(
+    ({ text, mentions, images }) =>
+      (text.length > 0 || !!images?.length) &&
+      validMentionReferences(text, mentions ?? []) &&
+      validCommentImageOffsets(text, images ?? []),
+  );
+export const threadAnswerItemSchema = discussionReplySchema.extend({
+  text: z.string().max(THREAD_ANSWER_MAXIMUM),
+  images: z.array(answerImageSchema).max(6).optional(),
+});
+export const threadAnswerSchema = discussionCommentSchema.extend({
+  ...threadAnswerItemSchema.shape,
+  target: threadAnswerTargetSchema,
+});
+export const threadAnswerPageSchema = discussionPageSchema.extend({
+  hot: z.array(threadAnswerSchema).max(3),
+  items: z.array(threadAnswerSchema).max(50),
+});
+export const threadAnswerSubmitResultSchema =
+  discussionSubmitResultSchema.extend({
+    item: threadAnswerItemSchema,
+  });
+export const ownThreadAnswerSchema = ownCommentSchema.extend({
+  target: threadAnswerTargetSchema.nullable(),
+  images: z.array(answerImageSchema).max(6).optional(),
+});
+export const ownCommentPageWithAnswersSchema = ownCommentPageSchema.extend({
+  items: z.array(z.union([ownCommentSchema, ownThreadAnswerSchema])),
+});
+export const createThreadAnswerReplySchema =
+  createCatalogCommentReplyRequestSchema.safeExtend({
+    text: commentTextSchema.refine(
+      (text) => !text.includes("\0") && !/[\uD800-\uDFFF]/u.test(text),
+    ),
+    requestId: z.uuid(),
+  });
+export const threadAnswerPreviewSchema = z.strictObject({
+  answerCount: z.number().int().nonnegative(),
+  leadingAnswer: threadAnswerItemSchema.nullable(),
+  ownAnswerId: catalogCommentIdSchema.nullable(),
+});
+export const threadWithAnswersSchema = threadSummarySchema.extend(
+  threadAnswerPreviewSchema.shape,
+);
+export const threadPageWithAnswersSchema = threadPageSchema.extend({
+  items: z.array(threadWithAnswersSchema).max(THREAD_PAGE_SIZE_MAXIMUM),
+});
+export type ThreadAnswerPreview = z.infer<typeof threadAnswerPreviewSchema>;
+export type ThreadAnswerPage = z.infer<typeof threadAnswerPageSchema>;
+export type OwnThreadAnswer = z.infer<typeof ownThreadAnswerSchema>;
 
 // ---------------------------------------------------------------------------
 // contextual-publish-entry-v1 (Issue #390 r2, amendment 2026-11-29): a

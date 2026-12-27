@@ -774,3 +774,25 @@ BEGIN
       current_setting('moya.runtime_app_role'));
   END IF;
 END $$;
+
+-- Thread answers and replies are separate relations. Historical upgrade
+-- targets can run the grant file before the answer migration is present.
+DO $$
+BEGIN
+  IF to_regclass('community.thread_answers') IS NOT NULL THEN
+    EXECUTE format(
+      'GRANT SELECT, INSERT, UPDATE (text, moderation, moderated_at, moderated_by,
+        body_deleted_at, author_deleted_at, thread_removed_at)
+       ON TABLE community.thread_answers TO %I',
+      current_setting('moya.runtime_app_role'));
+    -- The invoker trigger also records publication on existing replies.
+    EXECUTE format(
+      'GRANT SELECT, INSERT, UPDATE (text, moderation, moderated_at, moderated_by,
+        body_deleted_at, author_deleted_at, was_public)
+       ON TABLE community.thread_answer_replies TO %I',
+      current_setting('moya.runtime_app_role'));
+    EXECUTE format(
+      'GRANT SELECT ON TABLE community.discussion_roots, community.discussion_replies TO %I',
+      current_setting('moya.runtime_app_role'));
+  END IF;
+END $$;

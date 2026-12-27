@@ -6,223 +6,223 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     "comments ai newest all": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
-      "4cda471641f3 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
-      "f25ec0866c7a ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true,7,14]",
+      "e73015ffaabd ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
+      "129f6b4bd238 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
+      "1b8f6b3ca566 ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest authorId": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true]",
-      "4cda471641f3 [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true]",
-      "f25ec0866c7a [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true,7,14]",
+      "e73015ffaabd [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true]",
+      "129f6b4bd238 [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true]",
+      "1b8f6b3ca566 [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest catalogId": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f [null,null,"catalog-golden",null,null,null,null,true]",
-      "4cda471641f3 [null,null,"catalog-golden",null,null,null,null,true]",
-      "f25ec0866c7a [null,null,"catalog-golden",null,null,null,null,true,7,14]",
+      "e73015ffaabd [null,null,"catalog-golden",null,null,null,null,true]",
+      "129f6b4bd238 [null,null,"catalog-golden",null,null,null,null,true]",
+      "1b8f6b3ca566 [null,null,"catalog-golden",null,null,null,null,true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest from": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true]",
-      "4cda471641f3 [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true]",
-      "f25ec0866c7a [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true,7,14]",
+      "e73015ffaabd [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true]",
+      "129f6b4bd238 [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true]",
+      "1b8f6b3ca566 [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest kind": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f [null,"reply",null,null,null,null,null,true]",
-      "4cda471641f3 [null,"reply",null,null,null,null,null,true]",
-      "f25ec0866c7a [null,"reply",null,null,null,null,null,true,7,14]",
+      "e73015ffaabd [null,"reply",null,null,null,null,null,true]",
+      "129f6b4bd238 [null,"reply",null,null,null,null,null,true]",
+      "1b8f6b3ca566 [null,"reply",null,null,null,null,null,true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest moderation": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f ["pending",null,null,null,null,null,null,true]",
-      "4cda471641f3 [null,null,null,null,null,null,null,true]",
-      "f25ec0866c7a ["pending",null,null,null,null,null,null,true,7,14]",
+      "e73015ffaabd ["pending",null,null,null,null,null,null,true]",
+      "129f6b4bd238 [null,null,null,null,null,null,null,true]",
+      "1b8f6b3ca566 ["pending",null,null,null,null,null,null,true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest none": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f [null,null,null,null,null,null,null,true]",
-      "4cda471641f3 [null,null,null,null,null,null,null,true]",
-      "f25ec0866c7a [null,null,null,null,null,null,null,true,7,14]",
+      "e73015ffaabd [null,null,null,null,null,null,null,true]",
+      "129f6b4bd238 [null,null,null,null,null,null,null,true]",
+      "1b8f6b3ca566 [null,null,null,null,null,null,null,true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest search": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true]",
-      "4cda471641f3 [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true]",
-      "f25ec0866c7a [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true,7,14]",
+      "e73015ffaabd [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true]",
+      "129f6b4bd238 [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true]",
+      "1b8f6b3ca566 [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai newest to": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true]",
-      "4cda471641f3 [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true]",
-      "f25ec0866c7a [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true,7,14]",
+      "e73015ffaabd [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true]",
+      "129f6b4bd238 [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true]",
+      "1b8f6b3ca566 [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments ai oldest all": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "b330ab08515f ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
-      "4cda471641f3 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
-      "c5f89565c453 ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true,7,14]",
+      "e73015ffaabd ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
+      "129f6b4bd238 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
+      "01db149e9fac ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest all": [
       "884b307eaf68 []",
-      "b330ab08515f ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
-      "4cda471641f3 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
-      "f25ec0866c7a ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false,7,14]",
+      "e73015ffaabd ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
+      "129f6b4bd238 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
+      "1b8f6b3ca566 ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest authorId": [
       "884b307eaf68 []",
-      "b330ab08515f [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,false]",
-      "4cda471641f3 [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,false]",
-      "f25ec0866c7a [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,false,7,14]",
+      "e73015ffaabd [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,false]",
+      "129f6b4bd238 [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,false]",
+      "1b8f6b3ca566 [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest catalogId": [
       "884b307eaf68 []",
-      "b330ab08515f [null,null,"catalog-golden",null,null,null,null,false]",
-      "4cda471641f3 [null,null,"catalog-golden",null,null,null,null,false]",
-      "f25ec0866c7a [null,null,"catalog-golden",null,null,null,null,false,7,14]",
+      "e73015ffaabd [null,null,"catalog-golden",null,null,null,null,false]",
+      "129f6b4bd238 [null,null,"catalog-golden",null,null,null,null,false]",
+      "1b8f6b3ca566 [null,null,"catalog-golden",null,null,null,null,false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest from": [
       "884b307eaf68 []",
-      "b330ab08515f [null,null,null,null,null,"2026-01-01T00:00:00Z",null,false]",
-      "4cda471641f3 [null,null,null,null,null,"2026-01-01T00:00:00Z",null,false]",
-      "f25ec0866c7a [null,null,null,null,null,"2026-01-01T00:00:00Z",null,false,7,14]",
+      "e73015ffaabd [null,null,null,null,null,"2026-01-01T00:00:00Z",null,false]",
+      "129f6b4bd238 [null,null,null,null,null,"2026-01-01T00:00:00Z",null,false]",
+      "1b8f6b3ca566 [null,null,null,null,null,"2026-01-01T00:00:00Z",null,false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest kind": [
       "884b307eaf68 []",
-      "b330ab08515f [null,"reply",null,null,null,null,null,false]",
-      "4cda471641f3 [null,"reply",null,null,null,null,null,false]",
-      "f25ec0866c7a [null,"reply",null,null,null,null,null,false,7,14]",
+      "e73015ffaabd [null,"reply",null,null,null,null,null,false]",
+      "129f6b4bd238 [null,"reply",null,null,null,null,null,false]",
+      "1b8f6b3ca566 [null,"reply",null,null,null,null,null,false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest moderation": [
       "884b307eaf68 []",
-      "b330ab08515f ["pending",null,null,null,null,null,null,false]",
-      "4cda471641f3 [null,null,null,null,null,null,null,false]",
-      "f25ec0866c7a ["pending",null,null,null,null,null,null,false,7,14]",
+      "e73015ffaabd ["pending",null,null,null,null,null,null,false]",
+      "129f6b4bd238 [null,null,null,null,null,null,null,false]",
+      "1b8f6b3ca566 ["pending",null,null,null,null,null,null,false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest none": [
       "884b307eaf68 []",
-      "b330ab08515f [null,null,null,null,null,null,null,false]",
-      "4cda471641f3 [null,null,null,null,null,null,null,false]",
-      "f25ec0866c7a [null,null,null,null,null,null,null,false,7,14]",
+      "e73015ffaabd [null,null,null,null,null,null,null,false]",
+      "129f6b4bd238 [null,null,null,null,null,null,null,false]",
+      "1b8f6b3ca566 [null,null,null,null,null,null,null,false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest search": [
       "884b307eaf68 []",
-      "b330ab08515f [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,false]",
-      "4cda471641f3 [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,false]",
-      "f25ec0866c7a [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,false,7,14]",
+      "e73015ffaabd [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,false]",
+      "129f6b4bd238 [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,false]",
+      "1b8f6b3ca566 [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner newest to": [
       "884b307eaf68 []",
-      "b330ab08515f [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",false]",
-      "4cda471641f3 [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",false]",
-      "f25ec0866c7a [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",false,7,14]",
+      "e73015ffaabd [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",false]",
+      "129f6b4bd238 [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",false]",
+      "1b8f6b3ca566 [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",false,7,14]",
       "79663c1d3b43 []",
     ],
     "comments owner oldest all": [
       "884b307eaf68 []",
-      "b330ab08515f ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
-      "4cda471641f3 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
-      "c5f89565c453 ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false,7,14]",
+      "e73015ffaabd ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
+      "129f6b4bd238 [null,"reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false]",
+      "01db149e9fac ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",false,7,14]",
       "79663c1d3b43 []",
     ],
     "count comments all": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
+      "da2a616a83c8 ["pending","reply","catalog-golden","%墨 50\\\\%\\\\_\\\\\\\\x%","user-04f8996da763b7a969b1028ee3007569","2026-01-01T00:00:00Z","2026-02-01T00:00:00+08:00",true]",
       "79663c1d3b43 []",
     ],
     "count comments authorId": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true]",
+      "da2a616a83c8 [null,null,null,null,"user-04f8996da763b7a969b1028ee3007569",null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments by kind": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "58c33bdb887c [null,null,null,null,null,null,null,true]",
+      "b44a18010382 [null,null,null,null,null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments by moderation": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "70f478d238f0 [null,null,null,null,null,null,null,true]",
+      "b825d2962761 [null,null,null,null,null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments by targetType": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "4e0487ab5003 [null,null,null,null,null,null,null,true]",
+      "fdc511f42635 [null,null,null,null,null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments catalogId": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e [null,null,"catalog-golden",null,null,null,null,true]",
+      "da2a616a83c8 [null,null,"catalog-golden",null,null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments from": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true]",
+      "da2a616a83c8 [null,null,null,null,null,"2026-01-01T00:00:00Z",null,true]",
       "79663c1d3b43 []",
     ],
     "count comments kind": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e [null,"reply",null,null,null,null,null,true]",
+      "da2a616a83c8 [null,"reply",null,null,null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments moderation": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e ["pending",null,null,null,null,null,null,true]",
+      "da2a616a83c8 ["pending",null,null,null,null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments none": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e [null,null,null,null,null,null,null,true]",
+      "da2a616a83c8 [null,null,null,null,null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments search": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true]",
+      "da2a616a83c8 [null,null,null,"%墨 50\\\\%\\\\_\\\\\\\\x%",null,null,null,true]",
       "79663c1d3b43 []",
     ],
     "count comments to": [
       "d85f85aa1fb0 []",
       "668ed1c068d5 []",
-      "68061837704e [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true]",
+      "da2a616a83c8 [null,null,null,null,null,null,"2026-02-01T00:00:00+08:00",true]",
       "79663c1d3b43 []",
     ],
     "count jobs all": [
@@ -504,14 +504,14 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     "moderation summary ai": [
       "884b307eaf68 []",
       "b6eea702352d []",
-      "4cda471641f3 [null,null,null,null,null,null,null,true]",
+      "129f6b4bd238 [null,null,null,null,null,null,null,true]",
       "685e45fffd9f ["2026-01-01T00:00:00.000Z","2026-01-31T16:00:00.000Z",true]",
       "bcb255aa5246 [10,true]",
       "79663c1d3b43 []",
     ],
     "moderation summary owner": [
       "884b307eaf68 []",
-      "4cda471641f3 [null,null,null,null,null,null,null,false]",
+      "129f6b4bd238 [null,null,null,null,null,null,null,false]",
       "685e45fffd9f ["2026-01-01T00:00:00.000Z","2026-01-31T16:00:00.000Z",false]",
       "bcb255aa5246 [10,false]",
       "79663c1d3b43 []",
@@ -860,6 +860,84 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     ],
   },
   "texts": {
+    "01db149e9fac": "
+  
+  SELECT page.*,
+         (SELECT t.title FROM community.threads t
+           WHERE page.target_type='thread' AND t.id=page.catalog_id) AS thread_title,
+         (1 + (SELECT COUNT(*) FROM community.discussion_replies siblings
+               WHERE siblings.root_comment_id = COALESCE(page.root_comment_id, page.id)))::integer
+           AS thread_affected_count
+  FROM (
+    SELECT * FROM (
+  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
+         NULL::text AS reply_to_reply_id,
+         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_roots c
+  JOIN community.public_users u ON u.id = c.author_id
+  UNION ALL
+  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
+         r.reply_to_reply_id,
+         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
+  JOIN community.public_users u ON u.id = r.author_id
+) entries
+    
+  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
+    AND ($2::text IS NULL OR entries.kind = $2::text)
+    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
+    AND (
+      $4::text IS NULL
+      OR entries.text ILIKE $4::text ESCAPE '\\'
+      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
+      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
+    )
+    AND ($5::text IS NULL OR entries.author_id = $5::text)
+    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
+    AND NOT (
+      $8::boolean
+      AND entries.target_type = 'work'
+      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
+    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
+    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
+    )
+
+    ORDER BY entries.created_at ASC, entries.id ASC
+    LIMIT $9::integer OFFSET $10::bigint
+  ) page
+
+  ORDER BY page.created_at ASC, page.id ASC
+",
     "03163fbc9e67": "SELECT COUNT(*)::integer AS total FROM community.works w JOIN community.public_users u ON u.id=w.author_id LEFT JOIN community.work_revisions ar ON ar.id=w.author_revision_id AND ar.requested_visibility='public'
   WHERE ($1='' OR position(lower($1) in lower(w.id||' '||w.title||' '||w.text||' '||COALESCE(ar.title,'')||' '||COALESCE(ar.body,'')||' '||u.display_name||' '||u.handle))>0)
   AND ($2::text IS NULL OR (w.author_id=$2 AND w.deleted_at IS NULL AND EXISTS(SELECT 1 FROM community.work_revisions r WHERE r.work_id=w.id AND r.disposition<>'not_required')))
@@ -917,6 +995,151 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     AND ($5::text IS NULL OR c.target_id=$5)
     AND ($6::text IS NULL OR c.affected_user_id=$6)
     AND ($7::text IS NULL OR c.reporter_id=$7) ORDER BY c.urgent DESC,c.created_at,c.id LIMIT $8 OFFSET $9",
+    "129f6b4bd238": "
+  SELECT entries.moderation, COUNT(*)::text AS total
+  FROM (
+  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
+         NULL::text AS reply_to_reply_id,
+         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_roots c
+  JOIN community.public_users u ON u.id = c.author_id
+  UNION ALL
+  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
+         r.reply_to_reply_id,
+         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
+  JOIN community.public_users u ON u.id = r.author_id
+) entries
+  
+  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
+    AND ($2::text IS NULL OR entries.kind = $2::text)
+    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
+    AND (
+      $4::text IS NULL
+      OR entries.text ILIKE $4::text ESCAPE '\\'
+      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
+      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
+    )
+    AND ($5::text IS NULL OR entries.author_id = $5::text)
+    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
+    AND NOT (
+      $8::boolean
+      AND entries.target_type = 'work'
+      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
+    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
+    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
+    )
+
+  GROUP BY entries.moderation
+",
+    "1b8f6b3ca566": "
+  
+  SELECT page.*,
+         (SELECT t.title FROM community.threads t
+           WHERE page.target_type='thread' AND t.id=page.catalog_id) AS thread_title,
+         (1 + (SELECT COUNT(*) FROM community.discussion_replies siblings
+               WHERE siblings.root_comment_id = COALESCE(page.root_comment_id, page.id)))::integer
+           AS thread_affected_count
+  FROM (
+    SELECT * FROM (
+  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
+         NULL::text AS reply_to_reply_id,
+         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_roots c
+  JOIN community.public_users u ON u.id = c.author_id
+  UNION ALL
+  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
+         r.reply_to_reply_id,
+         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
+  JOIN community.public_users u ON u.id = r.author_id
+) entries
+    
+  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
+    AND ($2::text IS NULL OR entries.kind = $2::text)
+    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
+    AND (
+      $4::text IS NULL
+      OR entries.text ILIKE $4::text ESCAPE '\\'
+      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
+      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
+    )
+    AND ($5::text IS NULL OR entries.author_id = $5::text)
+    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
+    AND NOT (
+      $8::boolean
+      AND entries.target_type = 'work'
+      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
+    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
+    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
+    )
+
+    ORDER BY entries.created_at DESC, entries.id DESC
+    LIMIT $9::integer OFFSET $10::bigint
+  ) page
+
+  ORDER BY page.created_at DESC, page.id DESC
+",
     "230ed5f2a3b4": "SELECT COUNT(*)::integer AS total FROM community.public_users u WHERE ($1='' OR position(lower($1) in lower(u.id||' '||u.handle||' '||u.display_name))>0)
   AND ($2::text IS NULL OR u.id=$2)",
     "287f0843e19f": "SELECT r.disposition AS value,count(*)::integer AS count,min(r.submitted_at) AS oldest FROM community.work_revisions r
@@ -947,199 +1170,6 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   AND NOT ($6::boolean AND ((w.visibility='self' AND w.deleted_at IS NULL) OR (w.deleted_at IS NOT NULL AND (w.title<>'' OR w.text<>'' OR cardinality(w.media_ids)>0
     OR w.public_revision_id IS NOT NULL OR w.author_revision_id IS NOT NULL
     OR w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))",
-    "4cda471641f3": "
-  SELECT entries.moderation, COUNT(*)::text AS total
-  FROM (
-  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
-         NULL::text AS reply_to_reply_id,
-         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
-  JOIN community.public_users u ON u.id = c.author_id
-  UNION ALL
-  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
-         r.reply_to_reply_id,
-         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
-  JOIN community.public_users u ON u.id = r.author_id
-) entries
-  
-  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
-    AND ($2::text IS NULL OR entries.kind = $2::text)
-    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
-    AND (
-      $4::text IS NULL
-      OR entries.text ILIKE $4::text ESCAPE '\\'
-      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
-      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
-    )
-    AND ($5::text IS NULL OR entries.author_id = $5::text)
-    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
-    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
-    AND NOT (
-      $8::boolean
-      AND entries.target_type = 'work'
-      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
-    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
-    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
-    )
-
-  GROUP BY entries.moderation
-",
-    "4e0487ab5003": "SELECT entries.target_type AS value,count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
-  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
-         NULL::text AS reply_to_reply_id,
-         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
-  JOIN community.public_users u ON u.id = c.author_id
-  UNION ALL
-  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
-         r.reply_to_reply_id,
-         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
-  JOIN community.public_users u ON u.id = r.author_id
-) entries 
-  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
-    AND ($2::text IS NULL OR entries.kind = $2::text)
-    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
-    AND (
-      $4::text IS NULL
-      OR entries.text ILIKE $4::text ESCAPE '\\'
-      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
-      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
-    )
-    AND ($5::text IS NULL OR entries.author_id = $5::text)
-    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
-    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
-    AND NOT (
-      $8::boolean
-      AND entries.target_type = 'work'
-      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
-    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
-    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
-    )
-
-                 GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
-    "58c33bdb887c": "SELECT entries.kind AS value,count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
-  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
-         NULL::text AS reply_to_reply_id,
-         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
-  JOIN community.public_users u ON u.id = c.author_id
-  UNION ALL
-  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
-         r.reply_to_reply_id,
-         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
-  JOIN community.public_users u ON u.id = r.author_id
-) entries 
-  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
-    AND ($2::text IS NULL OR entries.kind = $2::text)
-    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
-    AND (
-      $4::text IS NULL
-      OR entries.text ILIKE $4::text ESCAPE '\\'
-      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
-      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
-    )
-    AND ($5::text IS NULL OR entries.author_id = $5::text)
-    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
-    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
-    AND NOT (
-      $8::boolean
-      AND entries.target_type = 'work'
-      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
-    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
-    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
-    )
-
-                 GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
     "5df0235292ad": "SELECT c.kind AS value,count(*)::integer AS count,min(c.created_at) AS oldest FROM community.report_cases c WHERE ($1::text IS NULL OR c.status=$1)
     AND ($2::boolean IS NULL OR c.urgent=$2)
     AND ($3::boolean IS NULL OR c.status<>'resolved')
@@ -1171,68 +1201,6 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
     OR EXISTS(SELECT 1 FROM community.work_revisions hc WHERE hc.work_id=so_w.id) OR EXISTS(SELECT 1 FROM community.work_drafts hc WHERE hc.work_id=so_w.id) OR EXISTS(SELECT 1 FROM community.work_draft_snapshots hc WHERE hc.work_id=so_w.id) OR EXISTS(SELECT 1 FROM community.work_edit_drafts hc WHERE hc.work_id=so_w.id)))))))))",
     "668ed1c068d5": "SET LOCAL statement_timeout='2000ms'",
-    "68061837704e": "SELECT count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
-  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
-         NULL::text AS reply_to_reply_id,
-         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
-  JOIN community.public_users u ON u.id = c.author_id
-  UNION ALL
-  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
-         r.reply_to_reply_id,
-         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
-  JOIN community.public_users u ON u.id = r.author_id
-) entries 
-  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
-    AND ($2::text IS NULL OR entries.kind = $2::text)
-    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
-    AND (
-      $4::text IS NULL
-      OR entries.text ILIKE $4::text ESCAPE '\\'
-      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
-      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
-    )
-    AND ($5::text IS NULL OR entries.author_id = $5::text)
-    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
-    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
-    AND NOT (
-      $8::boolean
-      AND entries.target_type = 'work'
-      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
-    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
-    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
-    )
-",
     "685e45fffd9f": "
   SELECT action, COUNT(*)::text AS total
   FROM community.moderation_events
@@ -1251,69 +1219,6 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     )
   GROUP BY action
 ",
-    "70f478d238f0": "SELECT entries.moderation AS value,count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
-  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
-         NULL::text AS reply_to_reply_id,
-         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
-  JOIN community.public_users u ON u.id = c.author_id
-  UNION ALL
-  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
-         r.reply_to_reply_id,
-         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
-  JOIN community.public_users u ON u.id = r.author_id
-) entries 
-  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
-    AND ($2::text IS NULL OR entries.kind = $2::text)
-    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
-    AND (
-      $4::text IS NULL
-      OR entries.text ILIKE $4::text ESCAPE '\\'
-      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
-      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
-    )
-    AND ($5::text IS NULL OR entries.author_id = $5::text)
-    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
-    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
-    AND NOT (
-      $8::boolean
-      AND entries.target_type = 'work'
-      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
-    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
-    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
-    )
-
-                 GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
     "75eb1508f6a4": "SELECT count(*) AS total FROM community.publishing_jobs WHERE ($1::text IS NULL OR state=$1::text) AND ($2::text IS NULL OR kind=$2::text) AND ($3::text IS NULL OR subject_id=$3::text) AND ($4::text IS NULL OR id=$4::text)",
     "79663c1d3b43": "COMMIT",
     "884b307eaf68": "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
@@ -1460,9 +1365,7 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   AND NOT ($4::boolean AND ((w.visibility='self' AND w.deleted_at IS NULL) OR (w.deleted_at IS NOT NULL AND (w.title<>'' OR w.text<>'' OR cardinality(w.media_ids)>0
     OR w.public_revision_id IS NOT NULL OR w.author_revision_id IS NOT NULL
     OR EXISTS(SELECT 1 FROM community.work_revisions hc WHERE hc.work_id=w.id) OR EXISTS(SELECT 1 FROM community.work_drafts hc WHERE hc.work_id=w.id) OR EXISTS(SELECT 1 FROM community.work_draft_snapshots hc WHERE hc.work_id=w.id) OR EXISTS(SELECT 1 FROM community.work_edit_drafts hc WHERE hc.work_id=w.id)))))",
-    "b330ab08515f": "
-  SELECT COUNT(*)::text AS total
-  FROM (
+    "b44a18010382": "SELECT entries.kind AS value,count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
   SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
          NULL::text AS reply_to_reply_id,
          c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
@@ -1480,7 +1383,7 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   ),'[]'::jsonb) END AS images,
          u.id AS author_id, u.handle AS author_handle,
          u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
+  FROM community.discussion_roots c
   JOIN community.public_users u ON u.id = c.author_id
   UNION ALL
   SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
@@ -1500,11 +1403,10 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   ),'[]'::jsonb) END AS images,
          u.id AS author_id, u.handle AS author_handle,
          u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
   JOIN community.public_users u ON u.id = r.author_id
-) entries
-  
+) entries 
   WHERE ($1::text IS NULL OR entries.moderation = $1::text)
     AND ($2::text IS NULL OR entries.kind = $2::text)
     AND ($3::text IS NULL OR entries.catalog_id = $3::text)
@@ -1525,8 +1427,71 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
     )
 
-",
+                 GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
     "b6eea702352d": "SET LOCAL statement_timeout='4000ms'",
+    "b825d2962761": "SELECT entries.moderation AS value,count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
+  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
+         NULL::text AS reply_to_reply_id,
+         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_roots c
+  JOIN community.public_users u ON u.id = c.author_id
+  UNION ALL
+  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
+         r.reply_to_reply_id,
+         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
+  JOIN community.public_users u ON u.id = r.author_id
+) entries 
+  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
+    AND ($2::text IS NULL OR entries.kind = $2::text)
+    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
+    AND (
+      $4::text IS NULL
+      OR entries.text ILIKE $4::text ESCAPE '\\'
+      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
+      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
+    )
+    AND ($5::text IS NULL OR entries.author_id = $5::text)
+    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
+    AND NOT (
+      $8::boolean
+      AND entries.target_type = 'work'
+      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
+    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
+    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
+    )
+
+                 GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
     "bcb255aa5246": "
   SELECT 
   id, occurred_at, operator_label, action, subject_kind, subject_id, detail
@@ -1548,82 +1513,6 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   LIMIT $1::integer
 ",
     "c3364b94e306": "SELECT id,kind,subject_id,state,attempts,max_attempts,run_after,lease_expires_at,last_error_code,created_at,updated_at,finished_at FROM community.publishing_jobs WHERE ($1::text IS NULL OR state=$1::text) AND ($2::text IS NULL OR kind=$2::text) AND ($3::text IS NULL OR subject_id=$3::text) AND ($4::text IS NULL OR id=$4::text) ORDER BY updated_at DESC,id DESC LIMIT $5 OFFSET $6",
-    "c5f89565c453": "
-  
-  SELECT page.*,
-         (1 + (SELECT COUNT(*) FROM community.catalog_comment_replies siblings
-               WHERE siblings.root_comment_id = COALESCE(page.root_comment_id, page.id)))::integer
-           AS thread_affected_count
-  FROM (
-    SELECT * FROM (
-  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
-         NULL::text AS reply_to_reply_id,
-         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
-  JOIN community.public_users u ON u.id = c.author_id
-  UNION ALL
-  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
-         r.reply_to_reply_id,
-         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
-  JOIN community.public_users u ON u.id = r.author_id
-) entries
-    
-  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
-    AND ($2::text IS NULL OR entries.kind = $2::text)
-    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
-    AND (
-      $4::text IS NULL
-      OR entries.text ILIKE $4::text ESCAPE '\\'
-      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
-      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
-    )
-    AND ($5::text IS NULL OR entries.author_id = $5::text)
-    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
-    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
-    AND NOT (
-      $8::boolean
-      AND entries.target_type = 'work'
-      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
-    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
-    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
-    )
-
-    ORDER BY entries.created_at ASC, entries.id ASC
-    LIMIT $9::integer OFFSET $10::bigint
-  ) page
-
-  ORDER BY page.created_at ASC, page.id ASC
-",
     "d24bebf97d66": "SELECT ri.revision_id,ri.position,ri.item_id,ri.edit,i.kind,i.quality_mode,i.state,i.presentation,k.edit_key,
         (i.quality_mode='legacy' AND i.state='ready' AND k.edit_key='base' AND i.owner_id=r.author_id AND EXISTS (
           SELECT 1 FROM community.user_media m WHERE m.id=i.legacy_media_id AND m.owner_id=i.owner_id
@@ -1676,6 +1565,68 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
     OR EXISTS(SELECT 1 FROM community.work_revisions hc WHERE hc.work_id=so_w.id) OR EXISTS(SELECT 1 FROM community.work_drafts hc WHERE hc.work_id=so_w.id) OR EXISTS(SELECT 1 FROM community.work_draft_snapshots hc WHERE hc.work_id=so_w.id) OR EXISTS(SELECT 1 FROM community.work_edit_drafts hc WHERE hc.work_id=so_w.id)))))))))",
     "d85f85aa1fb0": "BEGIN READ ONLY",
+    "da2a616a83c8": "SELECT count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
+  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
+         NULL::text AS reply_to_reply_id,
+         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_roots c
+  JOIN community.public_users u ON u.id = c.author_id
+  UNION ALL
+  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
+         r.reply_to_reply_id,
+         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
+  JOIN community.public_users u ON u.id = r.author_id
+) entries 
+  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
+    AND ($2::text IS NULL OR entries.kind = $2::text)
+    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
+    AND (
+      $4::text IS NULL
+      OR entries.text ILIKE $4::text ESCAPE '\\'
+      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
+      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
+    )
+    AND ($5::text IS NULL OR entries.author_id = $5::text)
+    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
+    AND NOT (
+      $8::boolean
+      AND entries.target_type = 'work'
+      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
+    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
+    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
+    )
+",
     "df43cfeb1781": "SELECT w.operator_state AS value,count(*)::integer AS count,min(COALESCE(w.first_published_at,w.first_submitted_at,w.updated_at)) AS oldest FROM community.works w JOIN community.public_users u ON u.id=w.author_id LEFT JOIN community.work_revisions ar ON ar.id=w.author_revision_id AND ar.requested_visibility='public'
   WHERE ($1='' OR position(lower($1) in lower(w.id||' '||w.title||' '||w.text||' '||COALESCE(ar.title,'')||' '||COALESCE(ar.body,'')||' '||u.display_name||' '||u.handle))>0)
   AND ($2::text IS NULL OR (w.author_id=$2 AND w.deleted_at IS NULL AND EXISTS(SELECT 1 FROM community.work_revisions r WHERE r.work_id=w.id AND r.disposition<>'not_required')))
@@ -1686,6 +1637,72 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     OR w.public_revision_id IS NOT NULL OR w.author_revision_id IS NOT NULL
     OR w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
                  GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
+    "e73015ffaabd": "
+  SELECT COUNT(*)::text AS total
+  FROM (
+  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
+         NULL::text AS reply_to_reply_id,
+         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_roots c
+  JOIN community.public_users u ON u.id = c.author_id
+  UNION ALL
+  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
+         r.reply_to_reply_id,
+         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
+  JOIN community.public_users u ON u.id = r.author_id
+) entries
+  
+  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
+    AND ($2::text IS NULL OR entries.kind = $2::text)
+    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
+    AND (
+      $4::text IS NULL
+      OR entries.text ILIKE $4::text ESCAPE '\\'
+      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
+      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
+    )
+    AND ($5::text IS NULL OR entries.author_id = $5::text)
+    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
+    AND NOT (
+      $8::boolean
+      AND entries.target_type = 'work'
+      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
+    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
+    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
+    )
+
+",
     "e85fb5a6aded": "SELECT r.id,r.work_id,r.sequence,r.origin,r.author_id,u.handle,u.display_name,
   u.status AS author_status,r.title,r.body,r.authorship_kind,r.reference_title,r.original_author,r.source_note,
   r.cover_item_id,r.cover_crop,r.disposition,r.id=w.author_revision_id AS latest,w.operator_state,
@@ -1709,82 +1726,6 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   AND NOT ($4::boolean AND ((w.visibility='self' AND w.deleted_at IS NULL) OR (w.deleted_at IS NOT NULL AND (w.title<>'' OR w.text<>'' OR cardinality(w.media_ids)>0
     OR w.public_revision_id IS NOT NULL OR w.author_revision_id IS NOT NULL
     OR EXISTS(SELECT 1 FROM community.work_revisions hc WHERE hc.work_id=w.id) OR EXISTS(SELECT 1 FROM community.work_drafts hc WHERE hc.work_id=w.id) OR EXISTS(SELECT 1 FROM community.work_draft_snapshots hc WHERE hc.work_id=w.id) OR EXISTS(SELECT 1 FROM community.work_edit_drafts hc WHERE hc.work_id=w.id)))))",
-    "f25ec0866c7a": "
-  
-  SELECT page.*,
-         (1 + (SELECT COUNT(*) FROM community.catalog_comment_replies siblings
-               WHERE siblings.root_comment_id = COALESCE(page.root_comment_id, page.id)))::integer
-           AS thread_affected_count
-  FROM (
-    SELECT * FROM (
-  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
-         NULL::text AS reply_to_reply_id,
-         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
-  JOIN community.public_users u ON u.id = c.author_id
-  UNION ALL
-  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
-         r.reply_to_reply_id,
-         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
-    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
-      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
-      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
-        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
-    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
-    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
-      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
-    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
-    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
-    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
-      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
-  ),'[]'::jsonb) END AS images,
-         u.id AS author_id, u.handle AS author_handle,
-         u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
-  JOIN community.public_users u ON u.id = r.author_id
-) entries
-    
-  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
-    AND ($2::text IS NULL OR entries.kind = $2::text)
-    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
-    AND (
-      $4::text IS NULL
-      OR entries.text ILIKE $4::text ESCAPE '\\'
-      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
-      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
-    )
-    AND ($5::text IS NULL OR entries.author_id = $5::text)
-    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
-    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
-    AND NOT (
-      $8::boolean
-      AND entries.target_type = 'work'
-      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
-    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
-    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
-    )
-
-    ORDER BY entries.created_at DESC, entries.id DESC
-    LIMIT $9::integer OFFSET $10::bigint
-  ) page
-
-  ORDER BY page.created_at DESC, page.id DESC
-",
     "f77191cb100d": "SELECT count(*)::integer AS count,min(created_at) AS oldest FROM community.publishing_jobs WHERE ($1::text IS NULL OR state=$1::text) AND ($2::text IS NULL OR kind=$2::text) AND ($3::text IS NULL OR subject_id=$3::text) AND ($4::text IS NULL OR id=$4::text)",
     "fa77b11fc9c7": "SELECT w.*,u.display_name,u.status AS author_status,
   json_build_object('enabled',COALESCE(f.enabled,fu.enabled,FALSE),
@@ -1806,6 +1747,69 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   AND NOT ($6::boolean AND ((w.visibility='self' AND w.deleted_at IS NULL) OR (w.deleted_at IS NOT NULL AND (w.title<>'' OR w.text<>'' OR cardinality(w.media_ids)>0
     OR w.public_revision_id IS NOT NULL OR w.author_revision_id IS NOT NULL
     OR w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL))))) ORDER BY COALESCE(w.first_published_at,w.first_submitted_at,w.updated_at) DESC,w.id LIMIT $7 OFFSET $8",
+    "fdc511f42635": "SELECT entries.target_type AS value,count(*)::integer AS count,min(entries.created_at) AS oldest FROM (
+  SELECT c.id, 'comment' AS kind, c.catalog_id,c.target_type,c.body_deleted_at,c.thread_removed_at, NULL::text AS root_comment_id,
+         NULL::text AS reply_to_reply_id,
+         c.text, c.created_at, c.moderation, CASE WHEN c.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||c.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(c.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=c.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_roots c
+  JOIN community.public_users u ON u.id = c.author_id
+  UNION ALL
+  SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
+         r.reply_to_reply_id,
+         r.text, r.created_at, r.moderation, CASE WHEN r.body_deleted_at IS NOT NULL  THEN '[]'::jsonb ELSE COALESCE((
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',i.id,'offset',(ref.value->>'offset')::integer,
+      'width',d.width,'height',d.height,'thumbSrc','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'thumb','src','/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'display',
+      'fullSrc',CASE WHEN EXISTS (SELECT 1 FROM community.media_renditions f JOIN community.media_blobs fb ON fb.id=f.blob_id AND fb.state='committed'
+        WHERE f.item_id=i.id AND f.role='full' AND f.edit_key='base' AND f.state='ready' AND f.content_type='image/webp' AND (f.role<>'full' OR GREATEST(f.width,f.height)<=8192 OR (GREATEST(f.width,f.height)+0.5>2.5*(LEAST(f.width,f.height)-0.5) AND GREATEST(f.width,f.height)<=16000 AND (f.width-0.5)*(f.height-0.5)<=40000000))) THEN '/api/community-moderation/comment-media/'||r.id||'/'||i.id||'/'||'full' END)) ORDER BY ref.ordinality)
+    FROM jsonb_array_elements(r.image_refs) WITH ORDINALITY ref(value,ordinality)
+    JOIN community.media_items i ON i.id=ref.value->>'itemId' AND i.owner_id=r.author_id AND i.purpose='comment'
+      AND i.state='ready' AND i.cancelled_at IS NULL AND i.purged_at IS NULL
+    JOIN community.media_renditions d ON d.item_id=i.id AND d.role='display' AND d.edit_key='base' AND d.state='ready' AND d.content_type='image/webp'
+    JOIN community.media_blobs b ON b.id=d.blob_id AND b.state='committed'
+    WHERE EXISTS (SELECT 1 FROM community.media_renditions t JOIN community.media_blobs tb ON tb.id=t.blob_id AND tb.state='committed'
+      WHERE t.item_id=i.id AND t.role='thumb' AND t.edit_key='base' AND t.state='ready' AND t.content_type='image/webp')
+  ),'[]'::jsonb) END AS images,
+         u.id AS author_id, u.handle AS author_handle,
+         u.display_name AS author_display_name, u.status AS author_status
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
+  JOIN community.public_users u ON u.id = r.author_id
+) entries 
+  WHERE ($1::text IS NULL OR entries.moderation = $1::text)
+    AND ($2::text IS NULL OR entries.kind = $2::text)
+    AND ($3::text IS NULL OR entries.catalog_id = $3::text)
+    AND (
+      $4::text IS NULL
+      OR entries.text ILIKE $4::text ESCAPE '\\'
+      OR entries.author_handle ILIKE $4::text ESCAPE '\\'
+      OR entries.author_display_name ILIKE $4::text ESCAPE '\\'
+    )
+    AND ($5::text IS NULL OR entries.author_id = $5::text)
+    AND ($6::timestamptz IS NULL OR entries.created_at >= $6::timestamptz)
+    AND ($7::timestamptz IS NULL OR entries.created_at <= $7::timestamptz)
+    AND NOT (
+      $8::boolean
+      AND entries.target_type = 'work'
+      AND entries.catalog_id IN (SELECT so_w.id FROM community.works so_w WHERE ((so_w.visibility='self' AND so_w.deleted_at IS NULL) OR (so_w.deleted_at IS NOT NULL AND (so_w.title<>'' OR so_w.text<>'' OR cardinality(so_w.media_ids)>0
+    OR so_w.public_revision_id IS NOT NULL OR so_w.author_revision_id IS NOT NULL
+    OR so_w.id IN (SELECT hc.work_id FROM community.work_revisions hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_drafts hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_draft_snapshots hc WHERE hc.work_id IS NOT NULL) OR so_w.id IN (SELECT hc.work_id FROM community.work_edit_drafts hc WHERE hc.work_id IS NOT NULL)))))
+    )
+
+                 GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
     "fe746ba61897": "SELECT state AS value,count(*)::integer AS count,min(created_at) AS oldest FROM community.publishing_jobs WHERE ($1::text IS NULL OR state=$1::text) AND ($2::text IS NULL OR kind=$2::text) AND ($3::text IS NULL OR subject_id=$3::text) AND ($4::text IS NULL OR id=$4::text)
                  GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
   },

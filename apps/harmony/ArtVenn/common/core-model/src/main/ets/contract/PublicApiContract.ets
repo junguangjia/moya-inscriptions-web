@@ -21,9 +21,9 @@ export interface PublicApiOperationDescriptor {
 }
 
 export const OPENAPI_CONTRACT_VERSION: string = "1.0.0";
-export const OPENAPI_CONTRACT_SHA256: string = "cb7076f306cb32964cc558442dcbe3987eb203a6b7b6726ddca98be7fc323e09";
-export const OPENAPI_PATH_COUNT: number = 145;
-export const OPENAPI_OPERATION_COUNT: number = 159;
+export const OPENAPI_CONTRACT_SHA256: string = "b9f1a7742079d91f07d4773cacfec5fe04580382d04d193c844bd96bd7575684";
+export const OPENAPI_PATH_COUNT: number = 148;
+export const OPENAPI_OPERATION_COUNT: number = 164;
 
 export const X_AUTHOR_ACCOUNT_HEADER: string = 'x-author-account';
 export const X_YOYI_COMMENT_IMAGES_HEADER: string = 'x-yoyi-comment-images';
@@ -214,6 +214,11 @@ export const PUBLIC_API_OPERATIONS: ReadonlyArray<PublicApiOperationDescriptor> 
   { id: "listThreads", method: 'GET', path: "/v1/community/threads", summary: "List Threads" },
   { id: "proposeThread", method: 'POST', path: "/v1/community/threads", summary: "Propose Thread" },
   { id: "readThread", method: 'GET', path: "/v1/community/threads/{threadId}", summary: "Read Thread" },
+  { id: "readThreadAnswers", method: 'GET', path: "/v1/community/threads/{threadId}/answers", summary: "Read Thread Answers" },
+  { id: "submitThreadAnswer", method: 'POST', path: "/v1/community/threads/{threadId}/answers", summary: "Submit Thread Answer" },
+  { id: "locateThreadAnswer", method: 'GET', path: "/v1/community/threads/{threadId}/answers/locate/{commentId}", summary: "Locate Thread Answer" },
+  { id: "readThreadAnswerReplies", method: 'GET', path: "/v1/community/threads/{threadId}/answers/replies/{rootId}", summary: "Read Thread Answer Replies" },
+  { id: "submitThreadAnswerReply", method: 'POST', path: "/v1/community/threads/{threadId}/answers/replies/{rootId}", summary: "Submit Thread Answer Reply" },
   { id: "listThreadPosts", method: 'GET', path: "/v1/community/threads/{threadId}/posts", summary: "List Thread Posts" },
   { id: "markThreadRead", method: 'POST', path: "/v1/community/threads/{threadId}/read", summary: "Mark Thread Read" },
   { id: "readTimeline", method: 'GET', path: "/v1/community/timeline", summary: "Read Timeline" },
