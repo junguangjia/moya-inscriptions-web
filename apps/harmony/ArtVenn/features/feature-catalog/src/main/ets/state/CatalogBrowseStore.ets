@@ -78,6 +78,8 @@ export class CatalogBrowseStore {
   private calligraphyDiscoverNextAfter: number = 0;
   private inscriptionLoadedSignature: string = '';
   private calligraphyLoadedSignature: string = '';
+  private inscriptionInflightSignature: string = '';
+  private calligraphyInflightSignature: string = '';
   private inscriptionLoadGen: number = 0;
   private calligraphyLoadGen: number = 0;
   private activeSearchToken: HttpCancellationToken | undefined = undefined;
@@ -170,7 +172,8 @@ export class CatalogBrowseStore {
     this.syncActiveTabMirrors();
     const expectedSig = this.buildLoadSignature(tab);
     const loadedSig = tab === 'calligraphy' ? this.calligraphyLoadedSignature : this.inscriptionLoadedSignature;
-    if (loadedSig !== expectedSig) {
+    const inflightSig = tab === 'calligraphy' ? this.calligraphyInflightSignature : this.inscriptionInflightSignature;
+    if (loadedSig !== expectedSig && !(this.isLoadingTab(tab) && inflightSig === expectedSig)) {
       this.loadTab(tab, true);
     }
   }
@@ -358,6 +361,7 @@ export class CatalogBrowseStore {
       this.calligraphyHasMore = false;
       this.calligraphyLoading = false;
       this.calligraphyLoadingMore = false;
+      this.calligraphyInflightSignature = '';
       this.calligraphyError = '';
       this.calligraphyLoadedSignature = sig;
       this.syncActiveTabMirrors();
@@ -374,19 +378,23 @@ export class CatalogBrowseStore {
         this.calligraphyPage = 1;
         this.calligraphyLoading = true;
         this.calligraphyLoadingMore = false;
+        this.calligraphyInflightSignature = sig;
         this.calligraphyError = '';
       } else {
         this.inscriptionPage = 1;
         this.inscriptionLoading = true;
         this.inscriptionLoadingMore = false;
+        this.inscriptionInflightSignature = sig;
         this.inscriptionError = '';
       }
       this.syncActiveTabMirrors();
     } else {
       if (tab === 'calligraphy') {
         this.calligraphyLoadingMore = true;
+        this.calligraphyInflightSignature = sig;
       } else {
         this.inscriptionLoadingMore = true;
+        this.inscriptionInflightSignature = sig;
       }
       this.syncActiveTabMirrors();
     }
@@ -420,15 +428,21 @@ export class CatalogBrowseStore {
         after: reset ? 0 : after,
         filters: effectiveFilters
       });
-      if (gen !== this.currentLoadGen(tab) || this.buildLoadSignature(tab) !== sig) {
+      if (gen !== this.currentLoadGen(tab)) {
         return;
       }
       if (tab === 'calligraphy') {
         this.calligraphyLoading = false;
         this.calligraphyLoadingMore = false;
+        this.calligraphyInflightSignature = '';
       } else {
         this.inscriptionLoading = false;
         this.inscriptionLoadingMore = false;
+        this.inscriptionInflightSignature = '';
+      }
+      if (this.buildLoadSignature(tab) !== sig) {
+        this.syncActiveTabMirrors();
+        return;
       }
       if (!scoped.ok || scoped.data === undefined) {
         const msg = scoped.errorMessage ?? '碑帖目录暂时无法载入，请重试。';
@@ -479,15 +493,21 @@ export class CatalogBrowseStore {
 
     const currentPage = tab === 'calligraphy' ? this.calligraphyPage : this.inscriptionPage;
     const res = await this.api.listCatalog(tab as CatalogKind, currentPage, 24);
-    if (gen !== this.currentLoadGen(tab) || this.buildLoadSignature(tab) !== sig) {
+    if (gen !== this.currentLoadGen(tab)) {
       return;
     }
     if (tab === 'calligraphy') {
       this.calligraphyLoading = false;
       this.calligraphyLoadingMore = false;
+      this.calligraphyInflightSignature = '';
     } else {
       this.inscriptionLoading = false;
       this.inscriptionLoadingMore = false;
+      this.inscriptionInflightSignature = '';
+    }
+    if (this.buildLoadSignature(tab) !== sig) {
+      this.syncActiveTabMirrors();
+      return;
     }
     if (!res.ok || res.data === undefined) {
       const msg = res.errorMessage ?? '碑帖目录暂时无法载入，请重试。';

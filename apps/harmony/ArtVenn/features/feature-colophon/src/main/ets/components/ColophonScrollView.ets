@@ -616,9 +616,7 @@ export struct ColophonScrollView {
             if (ok) {
               this.artworkPeekExpanded = false;
               ArtVennHaptics.trigger('rigid_send_or_stamp');
-              setTimeout(() => {
-                this.rollScroller.scrollEdge(Edge.End);
-              }, 32);
+              this.scheduleRollEndAnchor(32);
             }
           })
       }

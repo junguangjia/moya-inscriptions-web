@@ -13,12 +13,14 @@ import { CatalogBrowseStore } from '../main/ets/state/CatalogBrowseStore';
 import { computeSteleWallRows } from '../main/ets/layout/SteleWallLayout';
 
 class DeferredCalligraphyTransport implements HttpTransport {
-  private pendingCalligraphyResolve: ((resp: HttpResponseData) => void) | undefined = undefined;
+  private readonly pendingCalligraphyResolvers: Array<(resp: HttpResponseData) => void> = [];
+  calligraphyRequestCount: number = 0;
 
   async send(request: HttpRequestSpec, _cancelToken?: HttpCancellationToken): Promise<HttpResponseData> {
     if (request.url.includes('kind=calligraphy')) {
+      this.calligraphyRequestCount += 1;
       return new Promise<HttpResponseData>((resolve: (resp: HttpResponseData) => void) => {
-        this.pendingCalligraphyResolve = resolve;
+        this.pendingCalligraphyResolvers.push(resolve);
       });
     }
     return {
@@ -30,11 +32,10 @@ class DeferredCalligraphyTransport implements HttpTransport {
     };
   }
 
-  resolveStaleCalligraphy(): void {
-    if (this.pendingCalligraphyResolve !== undefined) {
-      const fn = this.pendingCalligraphyResolve;
-      this.pendingCalligraphyResolve = undefined;
-      fn({
+  resolveAllStaleCalligraphy(): number {
+    const queue = this.pendingCalligraphyResolvers.splice(0, this.pendingCalligraphyResolvers.length);
+    for (let i = 0; i < queue.length; i++) {
+      queue[i]({
         statusCode: 200,
         bodyText: '{"items":[{"id":"cat-cal-stale","kind":"calligraphy","title":"兰亭序"}],"page":1,"pageSize":24,"total":1,"totalPages":1}',
         isNetworkError: false,
@@ -42,6 +43,7 @@ class DeferredCalligraphyTransport implements HttpTransport {
         errorCategory: undefined
       });
     }
+    return queue.length;
   }
 
   close(): void {}
@@ -186,19 +188,27 @@ export default function catalogUnitTest() {
       // Loads inscription and fires concurrent calligraphy sibling warm-load.
       await store.loadCatalog(true);
       expect(store.itemsForTab('inscription').length).assertEqual(1);
+      expect(deferred.calligraphyRequestCount).assertEqual(1);
 
-      // User swipes to calligraphy and selects `墨迹` before the warm-load resolves.
+      // User swipes to calligraphy while warm-load is already in-flight (must not duplicate request)
+      // and selects `墨迹` before the warm-load resolves.
       store.selectTab('calligraphy');
+      expect(deferred.calligraphyRequestCount).assertEqual(1);
       store.selectCalligraphySub('ink');
       expect(store.itemsForTab('calligraphy').length).assertEqual(0);
 
-      // Late warm-load resolves after `墨迹` selection -> MUST be dropped cleanly (HM05).
-      deferred.resolveStaleCalligraphy();
-      await Promise.resolve();
-      await Promise.resolve();
+      // Late warm-load resolves after `墨迹` selection -> drain full async chain & verify it was dropped (HM05).
+      const resolvedCount = deferred.resolveAllStaleCalligraphy();
+      expect(resolvedCount).assertEqual(1);
+      await new Promise<void>((resolve: () => void) => {
+        setTimeout(() => {
+          resolve();
+        }, 25);
+      });
       expect(store.calligraphySub).assertEqual('ink');
       expect(store.itemsForTab('calligraphy').length).assertEqual(0);
       expect(store.items.length).assertEqual(0);
+      expect(store.isLoadingTab('calligraphy')).assertFalse();
     });
   });
 }
