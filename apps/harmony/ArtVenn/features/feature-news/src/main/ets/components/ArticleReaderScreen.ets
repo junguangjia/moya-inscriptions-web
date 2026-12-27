@@ -474,38 +474,39 @@ export struct ArticleReaderScreen {
           .autoHalfFold(true)
           .width('100%')
           .layoutWeight(1)
-        } else if (this.useSideBySideComments && this.activeReaderPage === 1) {
-          // Unfolded Book-Fold Side-by-Side Split Reading (`左文右跋` avoiding vertical center crease!)
+        } else if (this.useSideBySideComments) {
+          // Unfolded Book-Fold Persistent Split Reading (`左文右跋` avoiding vertical center crease!)
+          // Keeps ArticleBodyScroll mounted in one persistent Row so toggling `题跋` preserves exact scroll offset.
           Row({ space: 0 }) {
             Column() {
               this.ArticleBodyScroll(this.store.activeArticle)
             }
-            .layoutWeight(Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
+            .layoutWeight(
+              this.activeReaderPage === 1
+                ? Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100)
+                : 100
+            )
             .height('100%')
 
-            Column() {
-              Column()
-                .width(0.6)
-                .height('100%')
-                .backgroundColor(this.palette.borderRule)
-            }
-            .width(ART_VENN_ADAPTIVE.verticalSpineGapVp)
-            .height('100%')
-            .alignItems(HorizontalAlign.Center)
-            .backgroundColor(this.palette.paper)
+            if (this.activeReaderPage === 1) {
+              Column() {
+                Column()
+                  .width(0.6)
+                  .height('100%')
+                  .backgroundColor(this.palette.borderRule)
+              }
+              .width(ART_VENN_ADAPTIVE.verticalSpineGapVp)
+              .height('100%')
+              .alignItems(HorizontalAlign.Center)
+              .backgroundColor(this.palette.paper)
 
-            Column() {
-              this.ArticleCommentsPage()
+              Column() {
+                this.ArticleCommentsPage()
+              }
+              .layoutWeight(100 - Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
+              .height('100%')
+              .backgroundColor(this.palette.raised)
             }
-            .layoutWeight(100 - Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
-            .height('100%')
-            .backgroundColor(this.palette.raised)
-          }
-          .width('100%')
-          .layoutWeight(1)
-        } else if (this.useSideBySideComments) {
-          Column() {
-            this.ArticleBodyScroll(this.store.activeArticle)
           }
           .width('100%')
           .layoutWeight(1)

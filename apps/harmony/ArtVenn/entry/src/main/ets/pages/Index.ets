@@ -2084,7 +2084,7 @@ struct Index {
           isDark: this.isDark,
           highContrast: this.shell.highContrast,
           qaShowcaseEnabled: this.isDebugQaShowcase,
-          isHalfFolded: ART_VENN_ADAPTIVE.isHoverMode || this.shell.isHalfFolded(),
+          isHalfFolded: ART_VENN_ADAPTIVE.isHoverMode,
           reduceMotion: this.shell.reduceMotion,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onBack: () => {
@@ -2127,7 +2127,7 @@ struct Index {
           isDark: this.isDark,
           reduceMotion: this.shell.reduceMotion,
           qaShowcaseEnabled: this.isDebugQaShowcase,
-          viewportWidthVp: this.contentPaneWidthVp,
+          viewportWidthVp: this.metrics.widthVp,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
           onOpenDirectMessageToAuthor: (author: AuthorProfile) => {
             this.shell.openDirectMessageToAuthor(author.id);
@@ -2155,7 +2155,7 @@ struct Index {
           isCalligraphyMode: this.shell.feedLayout === 'calligraphy',
           isSignedIn: this.shell.isSignedIn(),
           isDark: this.isDark,
-          isHalfFolded: ART_VENN_ADAPTIVE.isHoverMode || this.shell.isHalfFolded(),
+          isHalfFolded: ART_VENN_ADAPTIVE.isHoverMode,
           reduceMotion: this.shell.reduceMotion,
           qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),

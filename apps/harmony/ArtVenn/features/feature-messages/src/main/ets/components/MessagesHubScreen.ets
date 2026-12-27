@@ -39,6 +39,21 @@ export struct MessagesHubScreen {
   @Local topMode: MessagesTopMode = 'notifications';
   @Local private measuredWidthVp: number = 0;
 
+  private syncDirectModeIfActive(): void {
+    if (this.dmStore.activeConversation !== undefined || this.dmStore.pendingRecipientId.length > 0) {
+      this.topMode = 'direct';
+    }
+  }
+
+  aboutToAppear(): void {
+    this.syncDirectModeIfActive();
+  }
+
+  @Monitor('dmStore.activeConversation', 'dmStore.pendingRecipientId')
+  onDirectTargetChanged(): void {
+    this.syncDirectModeIfActive();
+  }
+
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);

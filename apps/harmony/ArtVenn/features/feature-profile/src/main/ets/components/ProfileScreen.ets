@@ -457,7 +457,11 @@ export struct ProfileScreen {
             colors: [[this.palette.mat, 0.0], [this.palette.paper, 1.0]]
           })
           .onClick(() => {
-            if (!inTwoLeafSplit) {
+            if (this.useTwoLeafSpread && this.coverFullscreenExpanded) {
+              ArtVennHaptics.trigger('selection_tick');
+              this.coverFullscreenExpanded = false;
+              this.notifyBackdropForStage(0, true);
+            } else if (!inTwoLeafSplit) {
               this.snapToStage(1.0);
             }
           })
@@ -513,6 +517,31 @@ export struct ProfileScreen {
               this.notifyBackdropForStage(0, true);
             }
           })
+          if (!profile.isOwner) {
+            Row() {
+              HdsCircularIconButton({
+                symbol: $r('sys.symbol.ellipsis_circle'),
+                label: '更多操作',
+                isDark: this.isDark,
+                onDarkMedia: this.hasDarkCoverBackdrop(profile),
+                onTap: () => {}
+              })
+            }
+            .bindMenu([
+              {
+                value: '关于此作者',
+                action: () => {
+                  this.aboutSheetOpen = true;
+                }
+              },
+              {
+                value: '屏蔽此账户',
+                action: () => {
+                  this.store.setBlockState(profile.id, true);
+                }
+              }
+            ])
+          }
         } else if (this.useTwoLeafSpread && this.coverFullscreenExpanded) {
           HdsCircularIconButton({
             symbol: $r('sys.symbol.arrow_down_right_and_arrow_up_left'),
@@ -525,6 +554,31 @@ export struct ProfileScreen {
               this.notifyBackdropForStage(0, true);
             }
           })
+          if (!profile.isOwner) {
+            Row() {
+              HdsCircularIconButton({
+                symbol: $r('sys.symbol.ellipsis_circle'),
+                label: '更多操作',
+                isDark: this.isDark,
+                onDarkMedia: this.hasDarkCoverBackdrop(profile),
+                onTap: () => {}
+              })
+            }
+            .bindMenu([
+              {
+                value: '关于此作者',
+                action: () => {
+                  this.aboutSheetOpen = true;
+                }
+              },
+              {
+                value: '屏蔽此账户',
+                action: () => {
+                  this.store.setBlockState(profile.id, true);
+                }
+              }
+            ])
+          }
         } else if (profile.isOwner) {
           if (this.onOpenMessages !== undefined) {
             Stack({ alignContent: Alignment.TopEnd }) {
@@ -984,7 +1038,7 @@ export struct ProfileScreen {
       // Cross-faded Profile Header (`24vp` Avatar + `Name ▾` menu + `消息` + `设置` + prominent seal-red `+`)
       // Zero fake modal-sheet gray grabber bar!
       Row({ space: 8 }) {
-        if (this.onBack !== undefined) {
+        if (this.onBack !== undefined && !(this.useTwoLeafSpread && !this.coverFullscreenExpanded)) {
           HdsCircularIconButton({
             symbol: $r('sys.symbol.chevron_left'),
             label: '返回',
@@ -1019,7 +1073,13 @@ export struct ProfileScreen {
                 {
                   value: '查看主页封面照片',
                   action: () => {
-                    this.snapToStage(0.0);
+                    if (this.useTwoLeafSpread) {
+                      ArtVennHaptics.trigger('selection_tick');
+                      this.coverFullscreenExpanded = true;
+                      this.notifyBackdropForStage(0, true);
+                    } else {
+                      this.snapToStage(0.0);
+                    }
                   }
                 },
                 {
@@ -1055,13 +1115,25 @@ export struct ProfileScreen {
                 {
                   value: '查看主页封面照片',
                   action: () => {
-                    this.snapToStage(0.0);
+                    if (this.useTwoLeafSpread) {
+                      ArtVennHaptics.trigger('selection_tick');
+                      this.coverFullscreenExpanded = true;
+                      this.notifyBackdropForStage(0, true);
+                    } else {
+                      this.snapToStage(0.0);
+                    }
                   }
                 },
                 {
                   value: '关于此作者',
                   action: () => {
                     this.aboutSheetOpen = true;
+                  }
+                },
+                {
+                  value: '屏蔽此账户',
+                  action: () => {
+                    this.store.setBlockState(profile.id, true);
                   }
                 }
               ]

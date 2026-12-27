@@ -121,6 +121,26 @@ export struct TimelineScreen {
     return list[0];
   }
 
+  private ensureSplitEntryPostsLoaded(): void {
+    if (!this.useSplitChronology) {
+      return;
+    }
+    const entry = this.splitSelectedEntry;
+    if (entry !== undefined && this.lastLoadedSplitEntryId !== entry.id) {
+      this.lastLoadedSplitEntryId = entry.id;
+      this.store.loadDeckEntryPosts(entry.id, true);
+    }
+  }
+
+  aboutToAppear(): void {
+    this.ensureSplitEntryPostsLoaded();
+  }
+
+  @Monitor('useSplitChronology', 'store.entries.length')
+  onSplitChronologyReady(): void {
+    this.ensureSplitEntryPostsLoaded();
+  }
+
   private selectEntryFromTimeline(entry: TimelineEntry): void {
     ArtVennHaptics.trigger('selection_tick');
     if (this.useSplitChronology) {
@@ -908,7 +928,11 @@ export struct TimelineScreen {
             Divider().color(this.palette.borderRule)
             Row() {
               Text(
-                timelinePostCountText(Math.max(this.store.deckPostsTotal, this.store.postCountFor(entry.id))) ?? '书友临习与考记'
+                timelinePostCountText(
+                  this.lastLoadedSplitEntryId === entry.id
+                    ? Math.max(this.store.deckPostsTotal, this.store.postCountFor(entry.id))
+                    : this.store.postCountFor(entry.id)
+                ) ?? '书友临习与考记'
               )
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                 .fontSize(15)

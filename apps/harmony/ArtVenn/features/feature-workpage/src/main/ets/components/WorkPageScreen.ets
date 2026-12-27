@@ -2006,9 +2006,9 @@ export struct WorkPageScreen {
         .autoHalfFold(true)
         .width('100%')
         .height('100%')
-      } else if (this.useSideBySidePairedReading && this.pairedReadingOpen) {
-        // Unfolded Book-Fold Two-Leaf Paired Reading (`左右双页对读` — physical center hinge = book spine!):
-        // Left leaf = full-height unobstructed artwork + ActionBar; Right leaf = docked full-height 释文/档案/研究/题跋!
+      } else if (this.useSideBySidePairedReading) {
+        // Unfolded Book-Fold Persistent Two-Leaf Paired Reading (`左右双页对读` — physical center hinge = book spine!):
+        // Keeps MediaStage mounted in one persistent Row so opening/closing paired reading preserves exact zoom/slide state.
         Row({ space: 0 }) {
           Stack({ alignContent: Alignment.Bottom }) {
             Stack({ alignContent: Alignment.Top }) {
@@ -2024,55 +2024,65 @@ export struct WorkPageScreen {
               this.store.chromeVisible &&
               !(this.onColophonFinalPage && this.colophonStore !== undefined && this.colophonStore.composerOpen)
             ) {
-              Column() {
-                HdsActionBar({
-                  primaryButton: this.buildPrimaryActionButton(),
-                  startButtons: this.buildStartActionButtons(),
-                  endButtons: this.buildEndActionButtons(),
-                  actionBarStyle: new ActionBarStyle({
-                    backgroundBlurStyle: this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK,
-                    backgroundColor: this.highContrast ? this.safeColorMetrics(this.palette.raised) : undefined,
-                    isHorizontal: true
-                  }),
-                  isExpand: true,
-                  blurStrategy: this.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE
-                })
+              if (this.pairedReadingOpen) {
+                Column() {
+                  HdsActionBar({
+                    primaryButton: this.buildPrimaryActionButton(),
+                    startButtons: this.buildStartActionButtons(),
+                    endButtons: this.buildEndActionButtons(),
+                    actionBarStyle: new ActionBarStyle({
+                      backgroundBlurStyle: this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK,
+                      backgroundColor: this.highContrast ? this.safeColorMetrics(this.palette.raised) : undefined,
+                      isHorizontal: true
+                    }),
+                    isExpand: true,
+                    blurStrategy: this.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE
+                  })
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Center)
+                .padding({ bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp })
+              } else {
+                this.BottomTitleAndActionBar()
               }
-              .width('100%')
-              .alignItems(HorizontalAlign.Center)
-              .padding({ bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp })
             }
           }
           .layoutWeight(
-            this.recordSheetExpanded
-              ? 40
-              : Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100)
+            this.pairedReadingOpen
+              ? (
+                  this.recordSheetExpanded
+                    ? 40
+                    : Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100)
+                )
+              : 100
           )
           .height('100%')
 
-          // Book spine avoiding any vertical physical fold crease
-          Column() {
-            Column()
-              .width(0.6)
-              .height('100%')
-              .backgroundColor(this.palette.borderRule)
-          }
-          .width(ART_VENN_ADAPTIVE.verticalSpineGapVp)
-          .height('100%')
-          .alignItems(HorizontalAlign.Center)
-          .backgroundColor(this.palette.paper)
+          if (this.pairedReadingOpen) {
+            // Book spine avoiding any vertical physical fold crease
+            Column() {
+              Column()
+                .width(0.6)
+                .height('100%')
+                .backgroundColor(this.palette.borderRule)
+            }
+            .width(ART_VENN_ADAPTIVE.verticalSpineGapVp)
+            .height('100%')
+            .alignItems(HorizontalAlign.Center)
+            .backgroundColor(this.palette.paper)
 
-          Column({ space: 0 }) {
-            this.PairedReadingHeaderBar(true)
-            this.PairedReadingBodyScroll()
+            Column({ space: 0 }) {
+              this.PairedReadingHeaderBar(true)
+              this.PairedReadingBodyScroll()
+            }
+            .layoutWeight(
+              this.recordSheetExpanded
+                ? 60
+                : (100 - Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
+            )
+            .height('100%')
+            .backgroundColor(this.palette.raised)
           }
-          .layoutWeight(
-            this.recordSheetExpanded
-              ? 60
-              : (100 - Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
-          )
-          .height('100%')
-          .backgroundColor(this.palette.raised)
         }
         .width('100%')
         .height('100%')

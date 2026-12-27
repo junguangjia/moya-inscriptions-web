@@ -52,12 +52,12 @@ export struct ThreadsScreen {
   @Computed
   get useSplitQa(): boolean {
     const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
-    return !ART_VENN_ADAPTIVE.isHoverMode && w >= 580;
+    return !ART_VENN_ADAPTIVE.isHoverMode && w >= 560;
   }
 
   private ensureSplitThreadSelected(): void {
     if (this.useSplitQa && this.store.selectedThread === undefined && this.store.threads.length > 0) {
-      this.store.openThread(this.store.threads[0].id);
+      this.store.openThread(this.store.threads[0].id, this.isSignedIn);
     }
   }
 
@@ -230,7 +230,7 @@ export struct ThreadsScreen {
   }
 
   @Builder
-  FocusedAnswerReaderView(answer: PublishedWorkItem) {
+  FocusedAnswerReaderView(answer: PublishedWorkItem, inSplitPane: boolean) {
     Column() {
       // Tappable 16fp Song question back-header
       Row({ space: 10 }) {
@@ -254,7 +254,12 @@ export struct ThreadsScreen {
           })
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: inSplitPane ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4) : ART_VENN_WINDOW_INSETS.topBarPadVp,
+        bottom: 6
+      })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
       Scroll() {
@@ -726,7 +731,7 @@ export struct ThreadsScreen {
   SelectedThreadDetailPane(inSplitPane: boolean) {
     if (this.store.selectedThread !== undefined) {
       if (this.store.focusedAnswerIndex >= 0 && this.store.focusedAnswerIndex < this.sortedThreadPosts.length) {
-        this.FocusedAnswerReaderView(this.sortedThreadPosts[this.store.focusedAnswerIndex])
+        this.FocusedAnswerReaderView(this.sortedThreadPosts[this.store.focusedAnswerIndex], inSplitPane)
       } else {
         // TopicScreen: Unfoldable Question Header + Sort Bar + AnswerCards + Bottom `写回答`
         Column() {
