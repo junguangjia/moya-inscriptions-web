@@ -5,6 +5,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   DEFAULT_EDITORIAL_FONT,
@@ -44,6 +45,7 @@ function describeFoldStatus(status: display.FoldStatus): string {
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
   private windowSizeCallback: ((size: window.Size) => void) | undefined = undefined;
+  private avoidAreaCallback: ((data: window.AvoidAreaOptions) => void) | undefined = undefined;
   private foldStatusCallback: ((status: display.FoldStatus) => void) | undefined = undefined;
   private shellState: AppShellState | undefined = undefined;
 
@@ -250,6 +252,36 @@ export default class EntryAbility extends UIAbility {
           hilog.warn(DOMAIN, TAG, 'UIContext registerFont notice: %{public}s', JSON.stringify(fontErr));
         }
       }
+
+      const refreshAvoidAreas = (edgeToEdge: boolean): void => {
+        try {
+          const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+          const cutoutArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+          const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+          const topPx = Math.max(
+            sysArea.topRect.height,
+            cutoutArea.topRect.height > 0 ? cutoutArea.topRect.top + cutoutArea.topRect.height : 0
+          );
+          const bottomPx = Math.max(navArea.bottomRect.height, sysArea.bottomRect.height);
+          ART_VENN_WINDOW_INSETS.update(uiContext.px2vp(topPx), uiContext.px2vp(bottomPx), edgeToEdge);
+        } catch {
+          // Keep current safe-area insets.
+        }
+      };
+
+      win.setWindowLayoutFullScreen(true).then(() => {
+        refreshAvoidAreas(true);
+      }).catch((fsErr: Object) => {
+        hilog.warn(DOMAIN, TAG, 'setWindowLayoutFullScreen fallback: %{public}s', JSON.stringify(fsErr));
+        ART_VENN_WINDOW_INSETS.reset();
+      });
+      refreshAvoidAreas(true);
+
+      this.avoidAreaCallback = (_data: window.AvoidAreaOptions) => {
+        refreshAvoidAreas(ART_VENN_WINDOW_INSETS.edgeToEdge);
+      };
+      win.on('avoidAreaChange', this.avoidAreaCallback);
+
       const rect = win.getWindowProperties().windowRect;
 
       const initialBp = mapSystemWidthBreakpoint(uiContext.getWindowWidthBreakpoint());
@@ -290,6 +322,14 @@ export default class EntryAbility extends UIAbility {
         // Ignore detach errors.
       }
     }
+    if (this.mainWindow && this.avoidAreaCallback) {
+      try {
+        this.mainWindow.off('avoidAreaChange', this.avoidAreaCallback);
+      } catch {
+        // Ignore detach errors.
+      }
+    }
+    this.avoidAreaCallback = undefined;
     this.windowSizeCallback = undefined;
     this.mainWindow = undefined;
 

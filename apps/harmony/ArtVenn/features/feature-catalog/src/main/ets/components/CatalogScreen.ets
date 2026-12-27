@@ -4,6 +4,7 @@ import {
   HdsNavigationTitleMode
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -638,7 +639,7 @@ export struct CatalogScreen {
             }, (hit: CatalogSearchItem) => `sr_${hit.summary.id}`)
 
             ListItem() {
-              Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+              Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
             }
           }
           .padding({
@@ -780,13 +781,13 @@ export struct CatalogScreen {
         .padding({
           left: HARMONY_SPACING.sideMarginVp,
           right: HARMONY_SPACING.sideMarginVp,
-          top: this.store.activeTab === 'calligraphy' ? 136 : 98
+          top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + (this.store.activeTab === 'calligraphy' ? 42 : 4)
         })
         .alignItems(VerticalAlign.Top)
 
         Row()
           .width('100%')
-          .height(HDS_FLOATING_TAB_CLEARANCE_VP)
+          .height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
       }
       .width('100%')
     }
@@ -884,17 +885,17 @@ export struct CatalogScreen {
         }
       }
       .width('100%')
-      .padding({ top: 40, bottom: 4 })
+      .padding({ top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 2 })
       .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
       .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
 
       Row()
         .width('100%')
-        .height(12)
+        .height(8)
         .linearGradient({
           angle: 180,
           colors: [
-            [this.isDark ? '#9924231F' : '#99F4F0E6', 0.0],
+            [this.isDark ? '#8824231F' : '#88F4F0E6', 0.0],
             [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
           ]
         })
@@ -912,7 +913,7 @@ export struct CatalogScreen {
           }
           .width('100%')
           .layoutWeight(1)
-          .padding({ top: 96 })
+          .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6 })
         } else if (this.store.loading && this.store.items.length === 0) {
           Column({ space: 10 }) {
             LoadingProgress().width(28).height(28).color(this.palette.seal)
@@ -943,7 +944,7 @@ export struct CatalogScreen {
               }
             })
           }
-          .padding({ left: 20, right: 20, top: 96, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+          .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
@@ -965,7 +966,7 @@ export struct CatalogScreen {
               }
             })
           }
-          .padding({ left: 20, right: 20, top: 96, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+          .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
@@ -981,13 +982,13 @@ export struct CatalogScreen {
                   }, (cell: SteleWallCell) => `sw_${cell.item.id}`)
                 }
                 .width('100%')
-                .padding({ top: rowIdx === 0 ? (this.store.activeTab === 'calligraphy' ? 136 : 98) : 0 })
+                .padding({ top: rowIdx === 0 ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + (this.store.activeTab === 'calligraphy' ? 42 : 4)) : 0 })
                 .alignItems(VerticalAlign.Bottom)
               }
             }, (row: SteleWallRow) => `sw_row_${row.rowIndex}_${row.cells.length}`)
 
             ListItem() {
-              Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+              Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
             }
           }
           .padding({

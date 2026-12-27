@@ -18,6 +18,7 @@ import {
   hdsMaterial
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennBrandMark,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -167,6 +168,7 @@ struct Index {
   @Local private tabBounceCounters: number[] = [0, 0, 0, 0, 0];
   @Local private sideBarVisible: boolean = true;
   @Local private discussionSwipeProgress: number = 0;
+  @Local private profileCoverDarkStatusBar: boolean = false;
 
   private readonly navPathStack: NavPathStack = new NavPathStack();
   private readonly hdsTabsController: HdsTabsController = new HdsTabsController();
@@ -248,7 +250,7 @@ struct Index {
     return resolveHarmonyPalette(this.isDark);
   }
 
-  @Monitor('isDark', 'shell.themePreference')
+  @Monitor('isDark', 'shell.themePreference', 'shell.activeTab', 'profileCoverDarkStatusBar')
   onThemeModeChanged(): void {
     this.syncSystemBarAppearance();
   }
@@ -369,11 +371,14 @@ struct Index {
             ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
             : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT)
       );
-      const contentColor = this.isDark ? '#E7E1D6' : '#27241F';
+      const overDarkProfileCover = this.shell.activeTab === 'me' && this.profileCoverDarkStatusBar;
+      const contentColor = (this.isDark || overDarkProfileCover) ? '#E7E1D6' : '#27241F';
       window.getLastWindow(ctx).then((win: window.Window) => {
         win.setWindowSystemBarProperties({
+          statusBarColor: '#00000000',
+          navigationBarColor: '#00000000',
           statusBarContentColor: contentColor,
-          navigationBarContentColor: contentColor
+          navigationBarContentColor: this.isDark ? '#E7E1D6' : '#27241F'
         }).catch(() => {});
       }).catch(() => {});
     } catch {
@@ -594,7 +599,7 @@ struct Index {
         .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_SM)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 60 })
+      .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6 })
       .hitTestBehavior(HitTestMode.Transparent)
     }
   }
@@ -791,19 +796,19 @@ struct Index {
           .padding({
             left: HARMONY_SPACING.sideMarginVp - 4,
             right: HARMONY_SPACING.sideMarginVp,
-            top: 40,
-            bottom: 4
+            top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+            bottom: 2
           })
           .backgroundColor(this.shell.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
           .backgroundBlurStyle(this.shell.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
 
           Row()
             .width('100%')
-            .height(12)
+            .height(8)
             .linearGradient({
               angle: 180,
               colors: [
-                [this.isDark ? '#9924231F' : '#99F4F0E6', 0.0],
+                [this.isDark ? '#8824231F' : '#88F4F0E6', 0.0],
                 [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
               ]
             })
@@ -882,6 +887,9 @@ struct Index {
         },
         onOpenAuthor: (authorId: string) => {
           this.shell.openAuthorProfile(authorId);
+        },
+        onDarkCoverBackdropChange: (overDark: boolean) => {
+          this.profileCoverDarkStatusBar = overDark;
         }
       })
     } else {
@@ -1053,8 +1061,8 @@ struct Index {
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
-            top: HDS_HEADER_CLEARANCE_VP,
-            bottom: HDS_FLOATING_TAB_CLEARANCE_VP + 16
+            top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 12,
+            bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp
           })
         }
         .width('100%')
@@ -1193,9 +1201,9 @@ struct Index {
 
   @Builder
   FloatingTabItem(tab: TabNavSpec, idx: number) {
-    Column({ space: 3 }) {
+    Column({ space: 2 }) {
       SymbolGlyph(this.shell.activeTab === tab.id ? tab.activeSymbol : tab.symbol)
-        .fontSize(22)
+        .fontSize(20)
         .fontColor([this.shell.activeTab === tab.id ? this.palette.seal : this.palette.inkThird])
         .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         .symbolEffect(
@@ -1211,7 +1219,7 @@ struct Index {
     .id(`tab_${tab.id}`)
     .accessibilityText(`${tab.label}标签页${this.shell.activeTab === tab.id ? '，已选中' : ''}`)
     .width('100%')
-    .height(52)
+    .height(46)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
@@ -1251,19 +1259,19 @@ struct Index {
         .tabBar(this.FloatingTabItem(PRIMARY_TABS[4], 4))
       }
       .barOverlap(true)
-      .barHeight(56)
+      .barHeight(50)
       .scrollable(false)
       .animationDuration(this.shell.reduceMotion ? 0 : 240)
       .blurStrategy(this.shell.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE)
       .barBackgroundColor(this.shell.highContrast ? this.palette.paper : (this.isDark ? '#CC2B2925' : '#D9FCFAF5'))
       .barFloatingStyle({
-        barSideMargin: 16,
-        barBottomMargin: 12,
+        barSideMargin: 14,
+        barBottomMargin: Math.max(14, Math.round(ART_VENN_WINDOW_INSETS.bottomVp - 12)),
         barOpacity: 0.96,
         lightColor: this.palette.seal,
         gradientMask: {
           maskColor: this.palette.paper,
-          maskHeight: 88
+          maskHeight: 62
         },
         systemMaterialEffect: this.shell.highContrast
           ? { materialType: hdsMaterial.MaterialType.NONE }

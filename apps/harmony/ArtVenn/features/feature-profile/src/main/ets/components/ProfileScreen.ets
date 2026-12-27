@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -70,6 +71,7 @@ export struct ProfileScreen {
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
   @Param onOpenAuthor: (authorId: string) => void = () => {};
   @Param onBack: (() => void) | undefined = undefined;
+  @Param onDarkCoverBackdropChange: ((overDark: boolean) => void) | undefined = undefined;
 
   @Local private modalSheetPresented: boolean = false;
   @Local private aboutSheetOpen: boolean = false;
@@ -107,12 +109,22 @@ export struct ProfileScreen {
     this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
   }
 
+  @Monitor('stageProgress', 'store.profile')
+  onStageBackdropChanged(): void {
+    if (this.onDarkCoverBackdropChange !== undefined) {
+      const profile = this.store.profile;
+      const darkCover = profile !== undefined && this.stageProgress < 0.35 && this.hasDarkCoverBackdrop(profile);
+      this.onDarkCoverBackdropChange(darkCover);
+    }
+  }
+
   aboutToAppear(): void {
     // Visitor profile (`onBack !== undefined`) starts on Page 0 (Full-Screen Photo);
     // Own `我` tab (`onBack === undefined`) starts on Page 1 (Shelves) with Page 0 ready above!
     this.stageProgress = this.onBack !== undefined ? 0.0 : 1.0;
     this.shelfSwipeProgress = this.shelfIndexForTab(this.store.activeShelf);
     this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
+    this.onStageBackdropChanged();
   }
 
   private shelfIndexForTab(tab: ProfileShelfTab): number {
@@ -460,7 +472,7 @@ export struct ProfileScreen {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 48 })
+      .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp + 2 })
       .position({ x: 0, y: 0 })
 
       // Lower-Left Compact Identity Group (`PersonGroup`: single 16vp left axis, 72vp Avatar + WoodenPlaque)
@@ -635,7 +647,7 @@ export struct ProfileScreen {
       .padding({
         left: HARMONY_SPACING.sideMarginVp,
         right: HARMONY_SPACING.sideMarginVp,
-        bottom: this.onBack !== undefined ? 20 : HDS_FLOATING_TAB_CLEARANCE_VP - 14
+        bottom: this.onBack !== undefined ? ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 8 : ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4
       })
     }
     .width('100%')
@@ -1026,7 +1038,7 @@ export struct ProfileScreen {
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
     }
     .width('100%')
-    .padding({ top: 40 })
+    .padding({ top: ART_VENN_WINDOW_INSETS.topBarPadVp })
     .backgroundColor(this.palette.paper)
   }
 
@@ -1122,7 +1134,7 @@ export struct ProfileScreen {
 
           Row()
             .width('100%')
-            .height(HDS_FLOATING_TAB_CLEARANCE_VP + 16)
+            .height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
         }
         .width('100%')
       }

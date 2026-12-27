@@ -4,6 +4,7 @@ import {
   HdsNavigationTitleMode
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -631,7 +632,7 @@ export struct TimelineScreen {
     .padding({
       left: HARMONY_SPACING.sideMarginVp,
       right: HARMONY_SPACING.sideMarginVp,
-      bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+      bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp
     })
   }
 
@@ -640,7 +641,7 @@ export struct TimelineScreen {
     if (count === 0) {
       return;
     }
-    const usableH = Math.max(120, this.railHeightVp - HDS_FLOATING_TAB_CLEARANCE_VP - 14);
+    const usableH = Math.max(120, this.railHeightVp - ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 8);
     const idx = Math.max(0, Math.min(count - 1, Math.floor((localY - 8) / (usableH / count))));
     if (idx !== this.lastScrubbedRailIdx) {
       this.lastScrubbedRailIdx = idx;
@@ -705,8 +706,8 @@ export struct TimelineScreen {
         .padding({
           left: HARMONY_SPACING.sideMarginVp,
           right: HARMONY_SPACING.sideMarginVp,
-          top: 40,
-          bottom: 4
+          top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+          bottom: 2
         })
 
         // Inline partial-fallback retry banner
@@ -768,7 +769,7 @@ export struct TimelineScreen {
                   }
                 })
               }
-              .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+              .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
               .width('100%')
               .height('100%')
               .justifyContent(FlexAlign.Center)
@@ -777,8 +778,8 @@ export struct TimelineScreen {
                 ForEach(this.store.rows.slice(), (row: TimelineRow, rowIdx: number) => {
                   ListItem() {
                     if (rowIdx === 0 && row.kind === 'head') {
-                      // First era heading is displayed by the pinned 28fp HeldPaper DynastyHeader directly above
-                      Row().width('100%').height(52)
+                      // First era heading is displayed by the pinned 26fp HeldPaper DynastyHeader directly above
+                      Row().width('100%').height(42)
                     } else {
                       this.TimelineRowBuilder(row)
                     }
@@ -786,7 +787,7 @@ export struct TimelineScreen {
                 }, (row: TimelineRow, rowIdx: number) => `${rowIdx}_${row.key}_${row.groupExpanded ? '1' : '0'}`)
 
                 ListItem() {
-                  Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+                  Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
                 }
               }
               .width('100%')
@@ -800,15 +801,15 @@ export struct TimelineScreen {
                 this.store.updateVisibleRow(this.store.activeRowIndex, Date.now(), true);
               })
 
-              // Pinned 28fp SongBold DynastyHeader backed by HeldPaper linear fade (zero hard rule!)
+              // Pinned 26fp SongBold DynastyHeader backed by HeldPaper linear fade (zero hard rule!)
               if (this.store.rows.length > 0) {
                 Column() {
                   Row({ space: 10 }) {
                     Text(this.store.pinnedEraInfo().name)
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                      .fontSize(28)
+                      .fontSize(26)
                       .fontColor(this.palette.ink)
-                      .textShadow(ArtVennFontRegistry.computeHairlineShadow(28, this.palette.ink))
+                      .textShadow(ArtVennFontRegistry.computeHairlineShadow(26, this.palette.ink))
                     Text(
                       formatTimelineYearRange(
                         this.store.pinnedEraInfo().startYear,
@@ -817,16 +818,16 @@ export struct TimelineScreen {
                     )
                       .fontSize(12)
                       .fontColor(this.palette.inkThird)
-                      .margin({ top: 8 })
+                      .margin({ top: 6 })
                   }
                   .width('100%')
-                  .padding({ left: HARMONY_SPACING.sideMarginVp, right: 32, top: 4, bottom: 4 })
+                  .padding({ left: HARMONY_SPACING.sideMarginVp, right: 32, top: 2, bottom: 2 })
                   .backgroundColor(this.palette.paper)
 
-                  // 20vp soft HeldPaper fade (`paper -> clear`)
+                  // 12vp soft HeldPaper fade (`paper -> clear`)
                   Row()
                     .width('100%')
-                    .height(20)
+                    .height(12)
                     .linearGradient({
                       angle: 180,
                       colors: [
@@ -867,7 +868,7 @@ export struct TimelineScreen {
                         })
                     }, (cell: TimelineRailCell) => `rail_g_${cell.glyph}`)
                   }
-                  .padding({ top: 10, bottom: HDS_FLOATING_TAB_CLEARANCE_VP, right: 3 })
+                  .padding({ top: 4, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4, right: 2 })
                   .height('100%')
                   .justifyContent(FlexAlign.SpaceBetween)
                   .onAreaChange((_oldArea: Area, newArea: Area) => {

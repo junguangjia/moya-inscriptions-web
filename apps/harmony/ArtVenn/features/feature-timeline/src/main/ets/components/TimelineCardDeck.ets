@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -412,8 +413,8 @@ export struct TimelineCardDeck {
       .padding({
         left: HARMONY_SPACING.sideMarginVp,
         right: HARMONY_SPACING.sideMarginVp,
-        top: 48,
-        bottom: 12
+        top: ART_VENN_WINDOW_INSETS.topBarPadVp + 2,
+        bottom: 8
       })
 
       // 1-Card-Per-Flick Mounted Deck Swiper (RTL in 书法模式, LTR in 正常模式)

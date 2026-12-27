@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -59,7 +60,7 @@ export struct CollectionDetailScreen {
         Row().width(40).height(40)
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 40, bottom: 10 })
+      .padding({ left: 14, right: 14, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
 
       if (this.store.collectionDetailLoading && this.store.activeCollection === undefined) {
         Column({ space: 10 }) {

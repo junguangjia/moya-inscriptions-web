@@ -391,13 +391,13 @@ export struct HdsStretchingTabStrip {
   }
 
   build() {
-    Column({ space: 2 }) {
+    Column({ space: 1 }) {
       Row({ space: 0 }) {
         ForEach(this.visualOptions, (opt: HdsSegmentOption, vIdx: number) => {
           Row({ space: 4 }) {
             if (opt.symbol !== undefined && this.nearWeightForVisualIndex(vIdx) > 0.15) {
               SymbolGlyph(opt.symbol)
-                .fontSize(15)
+                .fontSize(14)
                 .fontColor([this.nearWeightForVisualIndex(vIdx) > 0.55 ? this.palette.seal : this.palette.inkThird])
                 .opacity(this.nearWeightForVisualIndex(vIdx))
                 .scale({
@@ -407,13 +407,13 @@ export struct HdsStretchingTabStrip {
             }
             Text(opt.label)
               .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
-              .fontSize(16)
+              .fontSize(15.5)
               .fontWeight(this.nearWeightForVisualIndex(vIdx) > 0.55 ? FontWeight.Bold : FontWeight.Medium)
               .fontColor(this.nearWeightForVisualIndex(vIdx) > 0.55 ? this.palette.ink : this.palette.inkThird)
               .maxLines(1)
           }
           .width(this.itemWidthVp)
-          .height(38)
+          .height(34)
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
           .onClick(() => {

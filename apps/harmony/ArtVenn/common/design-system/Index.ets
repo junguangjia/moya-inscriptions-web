@@ -69,6 +69,11 @@ export {
 } from './src/main/ets/accessibility/AccessibilityRuntime';
 
 export {
+  ArtVennWindowInsetsState,
+  ART_VENN_WINDOW_INSETS
+} from './src/main/ets/hds/ArtVennWindowInsets';
+
+export {
   HDS_CARD_RADIUS_VP,
   HDS_INNER_RADIUS_VP,
   HDS_ICON_BUTTON_VP,

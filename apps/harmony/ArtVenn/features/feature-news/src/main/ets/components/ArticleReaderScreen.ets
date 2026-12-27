@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -373,7 +374,7 @@ export struct ArticleReaderScreen {
         })
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 40, bottom: 6 })
+      .padding({ left: 14, right: 14, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 4 })
 
       if (this.store.articleDetailLoading && this.store.activeArticle === undefined) {
         Column({ space: 10 }) {

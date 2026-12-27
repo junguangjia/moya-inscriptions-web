@@ -1,5 +1,6 @@
 import { describe, it, expect } from '@ohos/hypium';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   DEFAULT_EDITORIAL_FONT,
@@ -167,6 +168,22 @@ export default function designSystemUnitTest() {
       expect(resolveArtworkPlateStyle(true, 'qa-synthetic-shimen', 'qa-m-shimen-1')).assertEqual('rubbing_cliff');
       expect(resolveArtworkPlateStyle(true, 'qa-synthetic-lanting', 'qa-m-lanting-2')).assertEqual('scroll_ink');
       expect(resolveArtworkPlateStyle(true, 'qa-synthetic-caocuan', 'qa-m-cao-1')).assertEqual('rubbing_obsidian');
+    });
+
+    it('tracks_edge_to_edge_window_insets_without_double_padding', 0, () => {
+      ART_VENN_WINDOW_INSETS.reset();
+      expect(ART_VENN_WINDOW_INSETS.topVp).assertEqual(0);
+      expect(ART_VENN_WINDOW_INSETS.bottomVp).assertEqual(0);
+      expect(ART_VENN_WINDOW_INSETS.edgeToEdge).assertFalse();
+      expect(ART_VENN_WINDOW_INSETS.topBarPadVp).assertEqual(2);
+
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, true);
+      expect(ART_VENN_WINDOW_INSETS.edgeToEdge).assertTrue();
+      expect(ART_VENN_WINDOW_INSETS.topBarPadVp).assertEqual(40.9);
+      expect(ART_VENN_WINDOW_INSETS.topBarContentOffsetVp).assertEqual(84.9);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp).assertEqual(82);
+      expect(ART_VENN_WINDOW_INSETS.standaloneBottomPadVp).assertEqual(28);
+      ART_VENN_WINDOW_INSETS.reset();
     });
   });
 }

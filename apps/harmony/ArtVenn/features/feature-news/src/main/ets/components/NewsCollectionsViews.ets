@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -514,12 +515,12 @@ export struct NewsArticlesListView {
                   Column() {
                     this.LeadCardView(item)
                   }
-                  .padding({ top: idx === 0 ? 100 : 0 })
+                  .padding({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
                 } else {
                   Column() {
                     this.StoryCardView(item)
                   }
-                  .padding({ top: idx === 0 ? 100 : 0 })
+                  .padding({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
                 }
 
                 // Directly below Card 0 sits the horizontal QA showcase ExhibitionShelf (`展览`) strictly in Debug QA mode
@@ -551,7 +552,7 @@ export struct NewsArticlesListView {
           }
 
           ListItem() {
-            Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+            Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
           }
         }
         .padding({
@@ -755,7 +756,7 @@ export struct CollectionsListView {
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(this.palette.raised)
               .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
-              .margin({ top: idx === 0 ? 100 : 0 })
+              .margin({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
               .alignItems(VerticalAlign.Top)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
@@ -785,7 +786,7 @@ export struct CollectionsListView {
           }
 
           ListItem() {
-            Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+            Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
           }
         }
         .padding({

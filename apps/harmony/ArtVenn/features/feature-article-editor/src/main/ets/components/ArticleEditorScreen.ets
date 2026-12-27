@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -415,8 +416,8 @@ export struct ArticleEditorScreen {
     .padding({
       left: 10,
       right: HARMONY_SPACING.sideMarginVp,
-      top: 40,
-      bottom: 8
+      top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+      bottom: 6
     })
   }
 

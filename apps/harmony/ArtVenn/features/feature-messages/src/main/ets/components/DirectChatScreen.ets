@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   ArtVennWoodenPlaque,
@@ -150,7 +151,7 @@ export struct DirectChatScreen {
         }
       }
       .width('100%')
-      .padding({ left: 12, right: HARMONY_SPACING.sideMarginVp, top: 40, bottom: 8 })
+      .padding({ left: 12, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
       if (this.store.errorMessage.length > 0) {

@@ -4,6 +4,7 @@ import {
   HdsNavigationTitleMode
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -268,7 +269,7 @@ struct DiscoverCalligraphyPostRow {
         }
       }
       .width('100%')
-      .constraintSize({ minHeight: 50 })
+      .constraintSize({ minHeight: 42 })
       .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
     }
   }
@@ -515,18 +516,18 @@ struct DiscoverCalligraphyPostRow {
           text: this.cleanExcerptText().length > 0 ? this.cleanExcerptText() : this.item.title,
           fontSizeFp: this.cleanExcerptText().length < 48 ? 24 : 20,
           columnWidthVp: this.cleanExcerptText().length < 48 ? 44 : 38,
-          columnHeightVp: 276,
-          glyphStepVp: this.cleanExcerptText().length < 48 ? 28 : 23,
+          columnHeightVp: 244,
+          glyphStepVp: this.cleanExcerptText().length < 48 ? 27 : 22,
           firstColumnTopInsetVp: 8,
           maxColumns: 8,
           isDark: this.isDark
         })
       }
       .width('100%')
-      .height(312)
+      .height(276)
       .justifyContent(FlexAlign.End)
       .alignItems(VerticalAlign.Center)
-      .padding({ left: 24, right: 24 })
+      .padding({ left: 22, right: 22 })
 
       Row() {
         ArtVennPersonalSeal({
@@ -535,10 +536,10 @@ struct DiscoverCalligraphyPostRow {
           isDark: this.isDark
         })
       }
-      .padding({ left: 22, bottom: 18 })
+      .padding({ left: 20, bottom: 14 })
     }
     .width('100%')
-    .height(312)
+    .height(276)
     .backgroundColor(this.palette.mat)
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
@@ -1091,8 +1092,8 @@ export struct DiscoverScreen {
           label: '搜索碑帖',
           isDark: this.isDark,
           highContrast: this.highContrast,
-          buttonSizeVp: 38,
-          iconSizeFp: 18,
+          buttonSizeVp: 36,
+          iconSizeFp: 17,
           onTap: () => {
             if (this.onOpenCatalogSearch !== undefined) {
               this.onOpenCatalogSearch();
@@ -1106,8 +1107,8 @@ export struct DiscoverScreen {
           isDark: this.isDark,
           highContrast: this.highContrast,
           prominent: true,
-          buttonSizeVp: 38,
-          iconSizeFp: 18,
+          buttonSizeVp: 36,
+          iconSizeFp: 17,
           onTap: () => {
             this.onOpenComposer();
           }
@@ -1117,20 +1118,20 @@ export struct DiscoverScreen {
       .padding({
         left: HARMONY_SPACING.sideMarginVp,
         right: HARMONY_SPACING.sideMarginVp,
-        top: 40,
-        bottom: 6
+        top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+        bottom: 4
       })
       .backgroundColor(this.highContrast ? this.palette.paper : (this.isDark ? '#D924231F' : '#D9F4F0E6'))
       .backgroundBlurStyle(this.highContrast ? BlurStyle.NONE : BlurStyle.BACKGROUND_THICK)
 
-      // Soft 14vp HeldPaper scroll edge fade (no hard top divider rule!)
+      // Soft 8vp HeldPaper scroll edge fade (no hard top divider rule!)
       Row()
         .width('100%')
-        .height(14)
+        .height(8)
         .linearGradient({
           angle: 180,
           colors: [
-            [this.isDark ? '#9924231F' : '#99F4F0E6', 0.0],
+            [this.isDark ? '#8824231F' : '#88F4F0E6', 0.0],
             [this.isDark ? '#0024231F' : '#00F4F0E6', 1.0]
           ]
         })
@@ -1426,10 +1427,10 @@ export struct DiscoverScreen {
         })
         .alignItems(VerticalAlign.Top)
 
-        this.FeedFooter(HDS_FLOATING_TAB_CLEARANCE_VP)
+        this.FeedFooter(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
       }
       .width('100%')
-      .padding({ top: 96 })
+      .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 })
     }
     .edgeEffect(EdgeEffect.Spring)
     .scrollBar(BarState.Off)
@@ -1499,7 +1500,7 @@ export struct DiscoverScreen {
         }
         .width('100%')
         .height('100%')
-        .padding({ left: 20, right: 20, top: 100, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 8, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
         .justifyContent(FlexAlign.Center)
       } else if (this.store.loadState === 'empty') {
         Column() {
@@ -1516,19 +1517,19 @@ export struct DiscoverScreen {
         }
         .width('100%')
         .height('100%')
-        .padding({ left: 20, right: 20, top: 100, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 8, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
         .justifyContent(FlexAlign.Center)
       } else {
         Refresh({ refreshing: this.store.refreshing }) {
           if (this.feedLayout === 'normal') {
             this.NormalModeGrid()
           } else {
-            // 书法模式: `计白当黑` `36vp` pure whitespace between posts on `Color.paper`, max width 700vp.
-            // Content starts 12vp under the single unified top bar and glides behind its frosted scroll edge!
-            List({ space: HARMONY_SPACING.postGapVp, scroller: this.listScroller }) {
+            // 书法模式: `计白当黑` `28vp` pure whitespace between posts on `Color.paper`, max width 700vp.
+            // Content starts directly beneath the single unified top bar and glides behind its frosted scroll edge!
+            List({ space: 28, scroller: this.listScroller }) {
               ForEach(this.store.items, (item: DiscoverItem, idx: number) => {
                 ListItem() {
-                  Column({ space: 28 }) {
+                  Column({ space: 24 }) {
                     DiscoverCalligraphyPostRow({
                       item: item,
                       store: this.store,
@@ -1557,7 +1558,7 @@ export struct DiscoverScreen {
                     }
                   }
                   .width('100%')
-                  .padding({ top: idx === 0 ? 96 : 0 })
+                  .padding({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
                   .constraintSize({ maxWidth: 700 })
                   .bindContextMenu(this.CardQuickMenu(item), ResponseType.LongPress)
                 }
@@ -1566,7 +1567,7 @@ export struct DiscoverScreen {
               }, (item: DiscoverItem, idx: number) => `${item.target.type}:${item.target.id}_${idx}`)
 
               ListItem() {
-                this.FeedFooter(HDS_FLOATING_TAB_CLEARANCE_VP)
+                this.FeedFooter(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
               }
             }
             .width('100%')

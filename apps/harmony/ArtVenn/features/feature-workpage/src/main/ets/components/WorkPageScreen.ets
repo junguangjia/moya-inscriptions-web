@@ -6,6 +6,7 @@ import {
   HdsActionBar
 } from '@kit.UIDesignKit';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -536,7 +537,7 @@ export struct WorkPageScreen {
       .bindMenu(this.moreMenuItems())
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 40, bottom: 8 })
+    .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 4 })
   }
 
   @Builder
@@ -644,7 +645,7 @@ export struct WorkPageScreen {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)
-    .padding({ bottom: 18 })
+    .padding({ bottom: Math.max(4, Math.round(ART_VENN_WINDOW_INSETS.bottomVp - 16)) })
   }
 
   @Builder
@@ -674,7 +675,7 @@ export struct WorkPageScreen {
               }
             })
           }
-          .padding({ top: 94, bottom: 96 })
+          .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 72 })
         }
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
@@ -914,7 +915,7 @@ export struct WorkPageScreen {
               .padding({ top: 8 })
             }
             .width('100%')
-            .padding({ left: 22, right: 22, top: 98, bottom: 116 })
+            .padding({ left: 22, right: 22, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 82 })
           }
           .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)

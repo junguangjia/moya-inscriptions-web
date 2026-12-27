@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -563,7 +564,7 @@ export struct ComposerScreen {
             })
         }
         .width('100%')
-        .padding({ left: 10, right: HARMONY_SPACING.sideMarginVp, top: 40, bottom: 8 })
+        .padding({ left: 10, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
 
         Scroll() {
           Column({ space: 18 }) {

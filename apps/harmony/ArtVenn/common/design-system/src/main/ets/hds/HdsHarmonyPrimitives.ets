@@ -16,9 +16,9 @@ import { ArtVennHaptics } from '../haptics/ArtVennHaptics';
 
 export const HDS_CARD_RADIUS_VP: number = 20;
 export const HDS_INNER_RADIUS_VP: number = 14;
-export const HDS_ICON_BUTTON_VP: number = 40;
-export const HDS_FLOATING_TAB_CLEARANCE_VP: number = 112;
-export const HDS_HEADER_CLEARANCE_VP: number = 152;
+export const HDS_ICON_BUTTON_VP: number = 38;
+export const HDS_FLOATING_TAB_CLEARANCE_VP: number = 78;
+export const HDS_HEADER_CLEARANCE_VP: number = 96;
 
 export interface HdsSegmentOption {
   readonly id: string;

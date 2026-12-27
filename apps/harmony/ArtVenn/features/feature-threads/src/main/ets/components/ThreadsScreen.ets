@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -194,7 +195,7 @@ export struct ThreadsScreen {
           })
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 42, bottom: 8 })
+      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
       Scroll() {
@@ -566,7 +567,7 @@ export struct ThreadsScreen {
               })
             }
             .width('100%')
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 42, bottom: 6 })
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
 
             Scroll() {
               Column({ space: 14 }) {
@@ -695,7 +696,7 @@ export struct ThreadsScreen {
                 left: HARMONY_SPACING.sideMarginVp,
                 right: HARMONY_SPACING.sideMarginVp,
                 top: 10,
-                bottom: HDS_FLOATING_TAB_CLEARANCE_VP - 12
+                bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 8
               })
               .backgroundColor(this.palette.paper)
               .border({ width: { top: 0.5 }, color: this.palette.borderRule })
@@ -710,7 +711,7 @@ export struct ThreadsScreen {
           Text(this.store.statusMessage)
             .fontSize(12)
             .fontColor(this.palette.inkSecond)
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 100, bottom: 6 })
+            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4, bottom: 6 })
             .width('100%')
         }
 
@@ -740,7 +741,7 @@ export struct ThreadsScreen {
               }
             })
           }
-          .padding({ left: 20, right: 20, top: 96, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+          .padding({ left: 20, right: 20, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
@@ -792,7 +793,7 @@ export struct ThreadsScreen {
                 }
                 .width('100%')
                 .padding(16)
-                .margin({ top: idx === 0 && this.store.statusMessage.length === 0 ? 100 : 0 })
+                .margin({ top: idx === 0 && this.store.statusMessage.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
                 .borderRadius(HDS_CARD_RADIUS_VP)
                 .backgroundColor(this.palette.raised)
                 .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
@@ -809,7 +810,7 @@ export struct ThreadsScreen {
             }, (thread: ThreadSummary) => `${thread.id}_${thread.unread === true ? 'u' : 'r'}`)
 
             ListItem() {
-              Row().width('100%').height(HDS_FLOATING_TAB_CLEARANCE_VP)
+              Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
             }
           }
           .padding({
