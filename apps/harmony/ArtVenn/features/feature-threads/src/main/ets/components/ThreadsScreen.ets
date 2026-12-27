@@ -45,6 +45,22 @@ export struct ThreadsScreen {
 
   @Local private questionExpanded: boolean = false;
   @Local private answerSortLatest: boolean = false;
+  private proposeFocusTimer: number = -1;
+
+  aboutToDisappear(): void {
+    if (this.proposeFocusTimer >= 0) {
+      clearTimeout(this.proposeFocusTimer);
+      this.proposeFocusTimer = -1;
+    }
+  }
+
+  private focusProposeTitleInput(): void {
+    try {
+      this.getUIContext().getFocusController().requestFocus('propose_thread_title_input');
+    } catch {
+      // Safe fallback in headless unit-test hosts
+    }
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -135,11 +151,16 @@ export struct ThreadsScreen {
         .defaultFocus(true)
         .enableKeyboardOnFocus(true)
         .onAppear(() => {
-          try {
-            this.getUIContext().getFocusController().requestFocus('propose_thread_title_input');
-          } catch {
-            // Safe fallback in headless unit-test hosts
+          this.focusProposeTitleInput();
+          if (this.proposeFocusTimer >= 0) {
+            clearTimeout(this.proposeFocusTimer);
           }
+          this.proposeFocusTimer = setTimeout(() => {
+            this.proposeFocusTimer = -1;
+            if (this.store.proposeSheetOpen) {
+              this.focusProposeTitleInput();
+            }
+          }, 120);
         })
         .onChange((v: string) => {
           this.store.proposeTitleInput = v;

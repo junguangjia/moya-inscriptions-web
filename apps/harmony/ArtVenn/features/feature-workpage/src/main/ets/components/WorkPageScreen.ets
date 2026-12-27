@@ -568,23 +568,29 @@ export struct WorkPageScreen {
 
   @Builder
   OrientationToggleChip() {
-    Row({ space: 4 }) {
-      SymbolGlyph(
-        this.store.transcriptionMode === 'vertical'
-          ? $r('sys.symbol.text_alignright')
-          : $r('sys.symbol.text_alignleft')
-      )
-        .fontSize(12)
-        .fontColor([this.store.transcriptionMode === 'vertical' ? this.palette.seal : this.palette.inkSecond])
-      Text(this.store.transcriptionMode === 'vertical' ? '竖排' : '横排')
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.store.transcriptionMode === 'vertical' ? this.palette.seal : this.palette.ink)
+    // 44vp accessible touch hit target wrapping the sleek 32vp visual pill (`behavior-accessibility-pass`)
+    Row() {
+      Row({ space: 4 }) {
+        SymbolGlyph(
+          this.store.transcriptionMode === 'vertical'
+            ? $r('sys.symbol.text_alignright')
+            : $r('sys.symbol.text_alignleft')
+        )
+          .fontSize(12)
+          .fontColor([this.store.transcriptionMode === 'vertical' ? this.palette.seal : this.palette.inkSecond])
+        Text(this.store.transcriptionMode === 'vertical' ? '竖排' : '横排')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.store.transcriptionMode === 'vertical' ? this.palette.seal : this.palette.ink)
+      }
+      .height(32)
+      .padding({ left: 10, right: 10 })
+      .borderRadius(HARMONY_RADII.capsuleVp)
+      .backgroundColor(this.store.transcriptionMode === 'vertical' ? this.palette.sealWash : this.palette.grouped)
     }
-    .height(32)
-    .padding({ left: 10, right: 10 })
-    .borderRadius(HARMONY_RADII.capsuleVp)
-    .backgroundColor(this.store.transcriptionMode === 'vertical' ? this.palette.sealWash : this.palette.grouped)
+    .height(44)
+    .alignItems(VerticalAlign.Center)
+    .accessibilityText(this.store.transcriptionMode === 'vertical' ? '当前竖排，轻点切换横排' : '当前横排，轻点切换竖排')
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');

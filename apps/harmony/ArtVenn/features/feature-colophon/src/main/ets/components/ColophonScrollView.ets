@@ -73,7 +73,12 @@ export struct ColophonScrollView {
   private focusTimerA: number = -1;
   private focusTimerB: number = -1;
   private focusTimerC: number = -1;
+  private rollAnchorTimer: number = -1;
   private inputHasFocus: boolean = false;
+  private lastAnchoredTargetId: string = '';
+  private lastAnchoredRootCount: number = -1;
+  private lastAnchoredHeadId: string = '';
+  private wasRollLoading: boolean = false;
   private readonly inputSeq: number = ++nextColophonInputInstanceId;
   private readonly hiddenInputId: string = `colophon_v_ime_${this.inputSeq}`;
   private readonly fallbackInputId: string = `colophon_h_ime_${this.inputSeq}`;
@@ -86,6 +91,10 @@ export struct ColophonScrollView {
 
   aboutToAppear(): void {
     this.startCaretBlink();
+    this.wasRollLoading = this.store.loading;
+    this.lastAnchoredTargetId = this.store.targetId;
+    this.lastAnchoredRootCount = this.store.comments.length;
+    this.lastAnchoredHeadId = this.store.comments.length > 0 ? this.store.comments[0].id : '';
     if (this.store.composerOpen) {
       this.requestComposerKeyboardFocus();
     }
@@ -97,6 +106,24 @@ export struct ColophonScrollView {
       this.blinkTimerId = -1;
     }
     this.clearFocusTimers();
+    this.clearRollAnchorTimer();
+  }
+
+  private clearRollAnchorTimer(): void {
+    if (this.rollAnchorTimer >= 0) {
+      clearTimeout(this.rollAnchorTimer);
+      this.rollAnchorTimer = -1;
+    }
+  }
+
+  private scheduleRollEndAnchor(delayMs: number = 36): void {
+    this.clearRollAnchorTimer();
+    this.rollAnchorTimer = setTimeout(() => {
+      this.rollAnchorTimer = -1;
+      if (this.isCalligraphyMode) {
+        this.rollScroller.scrollEdge(Edge.End);
+      }
+    }, delayMs);
   }
 
   private clearFocusTimers(): void {
@@ -168,10 +195,23 @@ export struct ColophonScrollView {
 
   @Monitor('store.comments', 'store.loading', 'store.targetId')
   onRollCommentsUpdated(): void {
-    if (this.isCalligraphyMode && !this.store.loading) {
-      setTimeout(() => {
-        this.rollScroller.scrollEdge(Edge.End);
-      }, 36);
+    if (this.store.loading) {
+      this.wasRollLoading = true;
+      return;
+    }
+    const headId = this.store.comments.length > 0 ? this.store.comments[0].id : '';
+    const shouldAnchor =
+      this.store.targetId !== this.lastAnchoredTargetId ||
+      this.wasRollLoading ||
+      this.store.comments.length !== this.lastAnchoredRootCount ||
+      headId !== this.lastAnchoredHeadId;
+    this.wasRollLoading = false;
+    this.lastAnchoredTargetId = this.store.targetId;
+    this.lastAnchoredRootCount = this.store.comments.length;
+    this.lastAnchoredHeadId = headId;
+    // Preserve reading position on in-place Like toggles or reply expansions; only re-anchor on target switch, fresh load, or new root post.
+    if (this.isCalligraphyMode && shouldAnchor) {
+      this.scheduleRollEndAnchor(36);
     }
   }
 
@@ -1172,9 +1212,7 @@ export struct ColophonScrollView {
         })
         .width('100%')
         .onAppear(() => {
-          setTimeout(() => {
-            this.rollScroller.scrollEdge(Edge.End);
-          }, 24);
+          this.scheduleRollEndAnchor(24);
         })
       } else {
         // Normal mode horizontal `评论` list (`36vp` avatar, WoodenPlaque, continuous 1vp vertical reply hairline at x=18vp)

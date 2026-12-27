@@ -361,11 +361,17 @@ struct Index {
 
   @Computed
   get isOverDarkOwnProfileCover(): boolean {
-    const navSnap: ReadonlyArray<ShellHistoryEntry> = this.shell.navHistory.snapshot();
-    return navSnap.length === 0 &&
-      this.shell.activeTab === 'me' &&
-      this.shell.isSignedIn() &&
-      this.ownProfileCoverDark;
+    // Read all @Trace/@Local dependencies unconditionally BEFORE short-circuiting so ArkUI V2 tracks every state change.
+    const navRev = this.shell.navHistory.revision;
+    const acct = this.shell.activeAccount;
+    const tab = this.shell.activeTab;
+    const darkCover = this.ownProfileCoverDark;
+    return navRev >= 0 &&
+      this.shell.navHistory.snapshot().length === 0 &&
+      tab === 'me' &&
+      acct !== undefined &&
+      acct.status === 'active' &&
+      darkCover;
   }
 
   private syncSystemBarAppearance(): void {

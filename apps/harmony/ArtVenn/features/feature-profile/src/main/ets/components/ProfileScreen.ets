@@ -120,14 +120,14 @@ export struct ProfileScreen {
   }
 
   private notifyBackdropForStage(targetStageIndex: number, force: boolean = false): void {
-    if (this.onDarkCoverBackdropChange === undefined) {
-      return;
-    }
     const profile = this.store.profile;
-    const darkCover = profile !== undefined && targetStageIndex === 0 && this.hasDarkCoverBackdrop(profile);
     if (profile !== undefined) {
       this.lastReportedProfileId = profile.id;
     }
+    if (this.onDarkCoverBackdropChange === undefined) {
+      return;
+    }
+    const darkCover = profile !== undefined && targetStageIndex === 0 && this.hasDarkCoverBackdrop(profile);
     if (force || darkCover !== this.lastReportedDarkCover) {
       this.lastReportedDarkCover = darkCover;
       this.onDarkCoverBackdropChange(darkCover);
@@ -1552,14 +1552,17 @@ export struct ProfileScreen {
           }
         })
         .onAnimationStart((_index: number, targetIndex: number) => {
+          if (this.stageIndex !== targetIndex) {
+            ArtVennHaptics.trigger('selection_tick');
+          }
           this.stageIndex = targetIndex;
           this.notifyBackdropForStage(targetIndex);
         })
         .onChange((idx: number) => {
           if (this.stageIndex !== idx) {
             ArtVennHaptics.trigger('selection_tick');
+            this.stageIndex = idx;
           }
-          this.stageIndex = idx;
           if (idx === 0) {
             this.coverParallaxOffsetY = 0;
             this.coverDimOpacity = 0;

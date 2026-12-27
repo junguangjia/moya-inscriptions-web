@@ -166,6 +166,36 @@ export struct VerticalTextView {
   @Param columnsPerChunk: number = 10;
 
   private readonly rtlScroller: Scroller = new Scroller();
+  private anchorTimerId: number = -1;
+  private lastLayoutSignature: string = '';
+
+  private buildLayoutSignature(): string {
+    const c = this.config;
+    return `${this.text.length}|${this.text.slice(0, 12)}|${this.text.slice(-12)}|${c.fontSizeFp}|${c.columnWidthVp}|${c.maxColumnHeightVp}|${c.glyphStepVp}|${c.indentTopChars}|${c.showRuledFrame === true ? '1' : '0'}`;
+  }
+
+  private clearAnchorTimer(): void {
+    if (this.anchorTimerId >= 0) {
+      clearTimeout(this.anchorTimerId);
+      this.anchorTimerId = -1;
+    }
+  }
+
+  private scheduleEndAnchor(): void {
+    this.clearAnchorTimer();
+    this.anchorTimerId = setTimeout(() => {
+      this.anchorTimerId = -1;
+      this.rtlScroller.scrollEdge(Edge.End);
+    }, 16);
+  }
+
+  aboutToAppear(): void {
+    this.lastLayoutSignature = this.buildLayoutSignature();
+  }
+
+  aboutToDisappear(): void {
+    this.clearAnchorTimer();
+  }
 
   @Computed
   get reversedChunks(): VerticalColumn[][] {
@@ -180,9 +210,11 @@ export struct VerticalTextView {
 
   @Monitor('text', 'config')
   onTextChanged(): void {
-    setTimeout(() => {
-      this.rtlScroller.scrollEdge(Edge.End);
-    }, 16);
+    const nextSig = this.buildLayoutSignature();
+    if (nextSig !== this.lastLayoutSignature) {
+      this.lastLayoutSignature = nextSig;
+      this.scheduleEndAnchor();
+    }
   }
 
   build() {
@@ -194,7 +226,7 @@ export struct VerticalTextView {
             config: this.config,
             isDark: this.isDark
           })
-        }, (chunk: VerticalColumn[], visualIdx: number) => `vchunk_${visualIdx}_${chunk.length}_${this.config.maxColumnHeightVp}_${this.isDark ? 'd' : 'l'}`)
+        }, (chunk: VerticalColumn[], visualIdx: number) => `vchunk_${visualIdx}_${chunk.length}_${this.text.length}_${this.text.slice(0, 4)}_${this.config.maxColumnHeightVp}_${this.isDark ? 'd' : 'l'}`)
       }
       .justifyContent(FlexAlign.End)
       .constraintSize({ minWidth: '100%' })
@@ -209,9 +241,7 @@ export struct VerticalTextView {
     .width('100%')
     .height(this.config.maxColumnHeightVp + this.config.glyphStepVp * 2 + 30)
     .onAppear(() => {
-      setTimeout(() => {
-        this.rtlScroller.scrollEdge(Edge.End);
-      }, 16);
+      this.scheduleEndAnchor();
     })
   }
 }

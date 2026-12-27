@@ -74,10 +74,26 @@ export struct CatalogScreen {
   private readonly inscriptionGridScroller: Scroller = new Scroller();
   private readonly calligraphyGridScroller: Scroller = new Scroller();
   private readonly searchInputId: string = 'catalog_search_input';
+  private searchFocusTimer: number = -1;
   private restoredScrollOnce: boolean = false;
 
   aboutToAppear(): void {
     this.catalogSwipeProgress = this.tabIndexForMode(this.store.activeTab);
+  }
+
+  aboutToDisappear(): void {
+    if (this.searchFocusTimer >= 0) {
+      clearTimeout(this.searchFocusTimer);
+      this.searchFocusTimer = -1;
+    }
+  }
+
+  private steleRowKey(tab: CatalogTabMode, row: SteleWallRow): string {
+    const ids: string[] = [];
+    for (let i = 0; i < row.cells.length; i++) {
+      ids.push(row.cells[i].item.id);
+    }
+    return `sw_row_${tab}_${row.rowIndex}_${ids.join(',')}`;
   }
 
   @Monitor('store.activeTab')
@@ -291,7 +307,11 @@ export struct CatalogScreen {
           .enterKeyType(EnterKeyType.Search)
           .onAppear(() => {
             this.focusSearchInput();
-            setTimeout(() => {
+            if (this.searchFocusTimer >= 0) {
+              clearTimeout(this.searchFocusTimer);
+            }
+            this.searchFocusTimer = setTimeout(() => {
+              this.searchFocusTimer = -1;
               if (this.store.searchOpen) {
                 this.focusSearchInput();
               }
@@ -471,6 +491,7 @@ export struct CatalogScreen {
             this.store.filterSheetOpen = false;
             this.store.loadCatalog(true);
             this.steleScrollerFor(this.store.activeTab).scrollToIndex(0, false);
+            this.gridScrollerFor(this.store.activeTab).scrollEdge(Edge.Top);
           })
       }
       .width('100%')
@@ -950,7 +971,7 @@ export struct CatalogScreen {
             })
             .alignItems(VerticalAlign.Bottom)
           }
-        }, (row: SteleWallRow) => `sw_row_${tab}_${row.rowIndex}_${row.cells.length}`)
+        }, (row: SteleWallRow) => this.steleRowKey(tab, row))
 
         ListItem() {
           Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)

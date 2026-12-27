@@ -78,11 +78,26 @@ export class CatalogBrowseStore {
   private calligraphyDiscoverNextAfter: number = 0;
   private inscriptionLoadedSignature: string = '';
   private calligraphyLoadedSignature: string = '';
+  private inscriptionLoadGen: number = 0;
+  private calligraphyLoadGen: number = 0;
   private activeSearchToken: HttpCancellationToken | undefined = undefined;
   private readonly api: PublicApiClient;
 
   constructor(api: PublicApiClient) {
     this.api = api;
+  }
+
+  private nextLoadGen(tab: CatalogTabMode): number {
+    if (tab === 'calligraphy') {
+      this.calligraphyLoadGen += 1;
+      return this.calligraphyLoadGen;
+    }
+    this.inscriptionLoadGen += 1;
+    return this.inscriptionLoadGen;
+  }
+
+  private currentLoadGen(tab: CatalogTabMode): number {
+    return tab === 'calligraphy' ? this.calligraphyLoadGen : this.inscriptionLoadGen;
   }
 
   setQaScenario(scenario: QaScenarioId): void {
@@ -326,6 +341,17 @@ export class CatalogBrowseStore {
   async loadTab(tab: CatalogTabMode, reset: boolean = true): Promise<void> {
     const sig = this.buildLoadSignature(tab);
 
+    if (!reset) {
+      const busyMore = tab === 'calligraphy' ? this.calligraphyLoadingMore : this.inscriptionLoadingMore;
+      const busyInitial = this.isLoadingTab(tab);
+      const more = tab === 'calligraphy' ? this.calligraphyHasMore : this.inscriptionHasMore;
+      if (busyMore || busyInitial || !more) {
+        return;
+      }
+    }
+
+    const gen = this.nextLoadGen(tab);
+
     // Honest Calligraphy 墨迹/拓本 empty state: no backend category taxonomy yet -> never infer!
     if (tab === 'calligraphy' && this.calligraphySub !== 'all') {
       this.calligraphyItems = [];
@@ -347,19 +373,16 @@ export class CatalogBrowseStore {
       if (tab === 'calligraphy') {
         this.calligraphyPage = 1;
         this.calligraphyLoading = true;
+        this.calligraphyLoadingMore = false;
         this.calligraphyError = '';
       } else {
         this.inscriptionPage = 1;
         this.inscriptionLoading = true;
+        this.inscriptionLoadingMore = false;
         this.inscriptionError = '';
       }
       this.syncActiveTabMirrors();
     } else {
-      const busyMore = tab === 'calligraphy' ? this.calligraphyLoadingMore : this.inscriptionLoadingMore;
-      const more = tab === 'calligraphy' ? this.calligraphyHasMore : this.inscriptionHasMore;
-      if (busyMore || !more) {
-        return;
-      }
       if (tab === 'calligraphy') {
         this.calligraphyLoadingMore = true;
       } else {
@@ -397,6 +420,9 @@ export class CatalogBrowseStore {
         after: reset ? 0 : after,
         filters: effectiveFilters
       });
+      if (gen !== this.currentLoadGen(tab) || this.buildLoadSignature(tab) !== sig) {
+        return;
+      }
       if (tab === 'calligraphy') {
         this.calligraphyLoading = false;
         this.calligraphyLoadingMore = false;
@@ -453,6 +479,9 @@ export class CatalogBrowseStore {
 
     const currentPage = tab === 'calligraphy' ? this.calligraphyPage : this.inscriptionPage;
     const res = await this.api.listCatalog(tab as CatalogKind, currentPage, 24);
+    if (gen !== this.currentLoadGen(tab) || this.buildLoadSignature(tab) !== sig) {
+      return;
+    }
     if (tab === 'calligraphy') {
       this.calligraphyLoading = false;
       this.calligraphyLoadingMore = false;

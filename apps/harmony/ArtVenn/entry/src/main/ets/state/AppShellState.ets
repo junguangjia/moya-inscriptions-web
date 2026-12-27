@@ -860,10 +860,12 @@ export class AppShellState {
     } else if (kind === 'composer') {
       this.composerOpen = false;
     } else if (kind === 'article_reader') {
+      this.colophonStore.cancelComposer();
       this.newsStore.closeArticleReader();
     } else if (kind === 'collection_detail') {
       this.newsStore.closeCollectionDetail();
     } else if (kind === 'work_page') {
+      this.colophonStore.cancelComposer();
       this.workPageOpen = false;
       this.guestFavoriteKeys = this.prefs.getGuestFavorites();
       if (this.workPageStore.catalogId.length > 0) {

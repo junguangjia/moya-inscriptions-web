@@ -2,11 +2,50 @@ import { describe, it, expect } from '@ohos/hypium';
 import { CatalogSummaryItem } from '@artvenn/core-model';
 import {
   DEFAULT_DEV_NETWORK_CONFIG,
+  HttpCancellationToken,
+  HttpRequestSpec,
+  HttpResponseData,
+  HttpTransport,
   InMemoryMockTransport,
   PublicApiClient
 } from '@artvenn/core-network';
 import { CatalogBrowseStore } from '../main/ets/state/CatalogBrowseStore';
 import { computeSteleWallRows } from '../main/ets/layout/SteleWallLayout';
+
+class DeferredCalligraphyTransport implements HttpTransport {
+  private pendingCalligraphyResolve: ((resp: HttpResponseData) => void) | undefined = undefined;
+
+  async send(request: HttpRequestSpec, _cancelToken?: HttpCancellationToken): Promise<HttpResponseData> {
+    if (request.url.includes('kind=calligraphy')) {
+      return new Promise<HttpResponseData>((resolve: (resp: HttpResponseData) => void) => {
+        this.pendingCalligraphyResolve = resolve;
+      });
+    }
+    return {
+      statusCode: 200,
+      bodyText: '{"items":[{"id":"cat-ins-1","kind":"inscription","title":"石门颂"}],"page":1,"pageSize":24,"total":1,"totalPages":1}',
+      isNetworkError: false,
+      cancelled: false,
+      errorCategory: undefined
+    };
+  }
+
+  resolveStaleCalligraphy(): void {
+    if (this.pendingCalligraphyResolve !== undefined) {
+      const fn = this.pendingCalligraphyResolve;
+      this.pendingCalligraphyResolve = undefined;
+      fn({
+        statusCode: 200,
+        bodyText: '{"items":[{"id":"cat-cal-stale","kind":"calligraphy","title":"兰亭序"}],"page":1,"pageSize":24,"total":1,"totalPages":1}',
+        isNetworkError: false,
+        cancelled: false,
+        errorCategory: undefined
+      });
+    }
+  }
+
+  close(): void {}
+}
 
 function makeSummary(id: string, w: number, h: number): CatalogSummaryItem {
   return {
@@ -137,6 +176,29 @@ export default function catalogUnitTest() {
       expect(store.activeTab).assertEqual('inscription');
       expect(store.items.length).assertEqual(1);
       expect(store.items[0].id).assertEqual('cat-filtered-1');
+    });
+
+    it('drops_stale_inflight_calligraphy_warmload_after_switching_to_honest_empty_ink_subcategory', 0, async () => {
+      const deferred = new DeferredCalligraphyTransport();
+      const api = new PublicApiClient(DEFAULT_DEV_NETWORK_CONFIG, deferred);
+      const store = new CatalogBrowseStore(api);
+
+      // Loads inscription and fires concurrent calligraphy sibling warm-load.
+      await store.loadCatalog(true);
+      expect(store.itemsForTab('inscription').length).assertEqual(1);
+
+      // User swipes to calligraphy and selects `墨迹` before the warm-load resolves.
+      store.selectTab('calligraphy');
+      store.selectCalligraphySub('ink');
+      expect(store.itemsForTab('calligraphy').length).assertEqual(0);
+
+      // Late warm-load resolves after `墨迹` selection -> MUST be dropped cleanly (HM05).
+      deferred.resolveStaleCalligraphy();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(store.calligraphySub).assertEqual('ink');
+      expect(store.itemsForTab('calligraphy').length).assertEqual(0);
+      expect(store.items.length).assertEqual(0);
     });
   });
 }
