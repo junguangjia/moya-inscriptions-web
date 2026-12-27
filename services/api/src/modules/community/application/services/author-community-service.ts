@@ -31,7 +31,7 @@ import type {
   ContentIdentity,
   ContentRelationUpdate,
   ContentTimelineEntry,
-  DiscussionTarget,
+  AnswerAwareTarget as DiscussionTarget,
   Timeline,
   TimelinePostCounts,
 } from "@moya/contracts";
@@ -400,7 +400,10 @@ export class AuthorCommunityService {
     target: DiscussionTarget,
     viewer: string | null,
   ): Promise<void> {
-    if (target.type === "catalog") {
+    if (target.type === "thread") {
+      if (this.threads === undefined) throw new CommunityNotFoundError();
+      await this.threads.read(target.id, viewer);
+    } else if (target.type === "catalog") {
       if (!(await this.catalog.isPublished(target.id as CatalogId)))
         throw new CommunityNotFoundError();
     } else if (target.type === "article") {

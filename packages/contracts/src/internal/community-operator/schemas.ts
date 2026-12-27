@@ -12,6 +12,8 @@ import {
 
 import {
   contentIdentitySchema,
+  THREAD_ANSWER_MAXIMUM,
+  threadIdSchema,
   catalogCommentIdSchema,
   catalogIdSchema,
   publicUserHandleSchema,
@@ -195,6 +197,13 @@ export const operatorCommentImagesSchema = z
     }),
   )
   .max(COMMENT_IMAGE_LIMITS.maxImages);
+export const operatorThreadAnswerImagesSchema = z
+  .array(
+    operatorCommentImagesSchema.element.extend({
+      offset: z.number().int().nonnegative().max(THREAD_ANSWER_MAXIMUM),
+    }),
+  )
+  .max(COMMENT_IMAGE_LIMITS.maxImages);
 export const operatorCommentMediaRequestSchema = z.strictObject({
   commentId: catalogCommentIdSchema.refine((value) =>
     /^comment-[0-9a-f]{32}$/u.test(value),
@@ -208,6 +217,7 @@ export const operatorCommentSchema = z.strictObject({
   kind: operatorCommentKindSchema,
   catalogId: catalogIdSchema.nullable(),
   target: contentIdentitySchema.optional(),
+  answerThreadId: threadIdSchema.optional(),
   contentTitle: z.string().nullable().optional(),
   bodyDeleted: z.boolean().optional(),
   threadRemoved: z.boolean().optional(),
@@ -223,6 +233,20 @@ export const operatorCommentSchema = z.strictObject({
   moderation: commentModerationStateSchema,
 });
 
+// Keep the original object composable for legacy projections. Only answer
+// roots expand the body and image-offset bounds, never replies or comments.
+const operatorDiscussionSchema = z.union([
+  operatorCommentSchema,
+  operatorCommentSchema.extend({
+    kind: z.literal("comment"),
+    answerThreadId: threadIdSchema,
+    catalogId: z.null(),
+    target: z.never().optional(),
+    text: z.string().max(THREAD_ANSWER_MAXIMUM),
+    images: operatorThreadAnswerImagesSchema.optional(),
+  }),
+]);
+
 const operatorPageSizeSchema = z.number().int().min(1).max(50);
 
 /** Counts for the status tabs, under the same search and filters as the page. */
@@ -234,7 +258,7 @@ export const operatorQueueCountsSchema = z.strictObject({
 });
 
 export const operatorCommentPageSchema = z.strictObject({
-  items: z.array(operatorCommentSchema),
+  items: z.array(operatorDiscussionSchema),
   counts: operatorQueueCountsSchema,
   total: z.number().int().min(0),
   page: z.number().int().min(1),
@@ -367,9 +391,9 @@ export const commentAnalysisStateSchema = z.union([
 
 /** Item detail: full text, thread context, stored state, history, analysis state. */
 export const operatorCommentDetailSchema = z.strictObject({
-  item: operatorCommentSchema,
-  root: operatorCommentSchema.nullable(),
-  replyTo: operatorCommentSchema.nullable(),
+  item: operatorDiscussionSchema,
+  root: operatorDiscussionSchema.nullable(),
+  replyTo: operatorDiscussionSchema.nullable(),
   parentRestriction: parentRestrictionSchema,
   history: z.array(moderationEventSchema).max(50),
   analysis: commentAnalysisStateSchema,

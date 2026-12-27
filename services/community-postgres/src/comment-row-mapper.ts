@@ -1,4 +1,7 @@
-import { operatorCommentImagesSchema } from "@moya/contracts/internal/community-operator";
+import {
+  operatorCommentImagesSchema,
+  operatorThreadAnswerImagesSchema,
+} from "@moya/contracts/internal/community-operator";
 import { validCommentImageOffsets } from "@moya/contracts/schemas";
 import type {
   CatalogCommentRecord,
@@ -32,6 +35,7 @@ export interface CommentRow extends QueryResultRow {
 export interface OperatorCommentRow extends CommentRow {
   readonly kind: unknown;
   readonly target_type?: unknown;
+  readonly thread_title?: unknown;
   readonly body_deleted_at?: unknown;
   readonly thread_removed_at?: unknown;
   readonly thread_affected_count?: unknown;
@@ -63,11 +67,11 @@ type Moderation = (typeof moderationStates)[number];
 const asCommentId = (value: unknown): string =>
   typeof value === "string" && commentIdPattern.test(value) ? value : invalid();
 
-const asText = (value: unknown, allowEmpty = false): string =>
+const asText = (value: unknown, allowEmpty = false, limit = 1000): string =>
   typeof value === "string" &&
   value.trim() === value &&
   (allowEmpty || value.length >= 1) &&
-  value.length <= 1_000
+  value.length <= limit
     ? value
     : invalid();
 
@@ -192,10 +196,14 @@ export const mapOperatorCommentRow = (
   // irreversible body deletion carries only its existing tombstone marker.
   const images = row.body_deleted_at
     ? []
-    : operatorCommentImagesSchema.parse(row.images ?? []);
+    : (row.target_type === "thread" && kind === "comment"
+        ? operatorThreadAnswerImagesSchema
+        : operatorCommentImagesSchema
+      ).parse(row.images ?? []);
   const text = asText(
     row.text,
     Boolean(row.body_deleted_at) || images.length > 0,
+    row.target_type === "thread" && kind === "comment" ? 5000 : 1000,
   );
   if (
     !validCommentImageOffsets(
@@ -208,9 +216,17 @@ export const mapOperatorCommentRow = (
     id: asCommentId(row.id) as OperatorCommentRecord["id"],
     kind,
     catalogId:
-      row.target_type === "work"
+      row.target_type === "work" || row.target_type === "thread"
         ? null
         : (asCatalogId(row.catalog_id) as OperatorCommentRecord["catalogId"]),
+    ...(row.target_type === "thread"
+      ? {
+          contentTitle:
+            typeof row.thread_title === "string" ? row.thread_title : null,
+          answerThreadId:
+            row.catalog_id as OperatorCommentRecord["answerThreadId"],
+        }
+      : {}),
     ...(row.target_type === "work"
       ? {
           target: {

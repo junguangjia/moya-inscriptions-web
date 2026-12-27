@@ -19,7 +19,7 @@ export const replyAudience = `r.author_deleted_at IS NULL AND community.accounts
  AND (((${rootPublic}) AND r.moderation='visible' AND (r.body_deleted_at IS NULL OR r.was_public)) OR (r.author_id=$3 AND ru.status='active'))`;
 
 /** FROM clause of the roots this reader may see on the target. */
-export const rootFrom = `FROM community.catalog_comments c JOIN community.public_users u ON u.id=c.author_id
+export const rootFrom = `FROM community.discussion_roots c JOIN community.public_users u ON u.id=c.author_id
  WHERE c.target_type=$1 AND c.catalog_id=$2 AND ${rootEligible}`;
 
 /**
@@ -31,8 +31,8 @@ export const rootFrom = `FROM community.catalog_comments c JOIN community.public
  */
 export const visibleDiscussionCountSql = `SELECT
   (SELECT count(*) ${rootFrom} AND ${rootPublic} AND c.body_deleted_at IS NULL)
-  + (SELECT count(*) FROM community.catalog_comment_replies r
-     JOIN community.catalog_comments c ON c.id=r.root_comment_id
+  + (SELECT count(*) FROM community.discussion_replies r
+     JOIN community.discussion_roots c ON c.id=r.root_comment_id
      JOIN community.public_users u ON u.id=c.author_id
      JOIN community.public_users ru ON ru.id=r.author_id
      WHERE c.target_type=$1 AND c.catalog_id=$2 AND ${rootEligible}

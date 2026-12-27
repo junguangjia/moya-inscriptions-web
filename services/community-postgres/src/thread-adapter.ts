@@ -105,16 +105,22 @@ const activityItems = (anchor: string) => `
   WITH ew AS (${eligibleWorks(anchor)}),
   roots AS (
     SELECT ew.thread_id, c.id, c.created_at
-    FROM ew JOIN community.catalog_comments c
+    FROM ew JOIN community.discussion_roots c
       ON c.target_type = 'work' AND c.catalog_id = ew.work_id
     JOIN community.public_users cu ON cu.id = c.author_id
     WHERE c.moderation = 'visible' AND c.body_deleted_at IS NULL
       AND c.thread_removed_at IS NULL AND c.author_deleted_at IS NULL
       AND cu.status = 'active'
-      AND c.created_at <= ${anchor}),
+      AND c.created_at <= ${anchor}
+    UNION ALL
+    SELECT c.catalog_id,c.id,c.created_at FROM community.discussion_roots c
+    JOIN community.threads t ON t.id=c.catalog_id AND t.hidden_at IS NULL
+    JOIN community.public_users cu ON cu.id=c.author_id AND cu.status='active'
+    WHERE c.target_type='thread' AND c.moderation='visible' AND c.body_deleted_at IS NULL
+      AND c.thread_removed_at IS NULL AND c.author_deleted_at IS NULL AND c.created_at<=${anchor}),
   replies AS (
     SELECT roots.thread_id, r.id, r.created_at
-    FROM roots JOIN community.catalog_comment_replies r ON r.root_comment_id = roots.id
+    FROM roots JOIN community.discussion_replies r ON r.root_comment_id = roots.id
     JOIN community.public_users ru ON ru.id = r.author_id
     WHERE r.moderation = 'visible' AND r.body_deleted_at IS NULL
       AND r.author_deleted_at IS NULL

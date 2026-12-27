@@ -35,6 +35,7 @@ export {
   operatorCommentSchema,
   operatorCommentMediaRequestSchema,
   operatorCommentImagesSchema,
+  operatorThreadAnswerImagesSchema,
   operatorLabelSchema,
   operatorQueueCountsSchema,
   parentRestrictionSchema,

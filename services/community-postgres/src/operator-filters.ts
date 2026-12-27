@@ -58,7 +58,7 @@ const operatorCommentUnion = `
          c.text, c.created_at, c.moderation, ${commentImagesSql("c", true)} AS images,
          u.id AS author_id, u.handle AS author_handle,
          u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comments c
+  FROM community.discussion_roots c
   JOIN community.public_users u ON u.id = c.author_id
   UNION ALL
   SELECT r.id, 'reply' AS kind, c.catalog_id,c.target_type,r.body_deleted_at,c.thread_removed_at,r.root_comment_id,
@@ -66,8 +66,8 @@ const operatorCommentUnion = `
          r.text, r.created_at, r.moderation, ${commentImagesSql("r", true)} AS images,
          u.id AS author_id, u.handle AS author_handle,
          u.display_name AS author_display_name, u.status AS author_status
-  FROM community.catalog_comment_replies r
-  JOIN community.catalog_comments c ON c.id = r.root_comment_id
+  FROM community.discussion_replies r
+  JOIN community.discussion_roots c ON c.id = r.root_comment_id
   JOIN community.public_users u ON u.id = r.author_id
 `;
 

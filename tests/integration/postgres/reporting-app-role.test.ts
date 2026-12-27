@@ -14,6 +14,7 @@ import { CosReportingEvidenceStore } from "@moya/backend-production/internal/rep
 import type { PublishingCosTransport } from "@moya/backend-production/internal/publishing-media-store";
 import type {
   PublicUserId,
+  ThreadId,
   CatalogCommentId,
   ArticleId,
 } from "@moya/contracts";
@@ -524,6 +525,124 @@ describe("complete reporting runtime through the canonical non-owner App role", 
     expect(methods.filter((method) => method === "deleteObject")).toHaveLength(
       1,
     );
+  });
+
+  it("keeps visible answer counts and attribution in sync when the author is suspended or deleted", async () => {
+    const id = opaque("thread") as ThreadId;
+    const author = await seedUser();
+    const answer = opaque("comment");
+    await setup!.query(
+      "INSERT INTO community.threads(id,title,description,created_by) VALUES($1,'合成话题','说明','owner')",
+      [id],
+    );
+    await setup!.query(
+      "INSERT INTO community.thread_answers(id,thread_id,author_id,text,moderation) VALUES($1,$2,$3,'合成回答','visible')",
+      [answer, id, author],
+    );
+    for (const state of ["active", "suspended", "active", "deleted"]) {
+      await setup!.query(
+        "UPDATE community.public_users SET status=$2 WHERE id=$1",
+        [author, state],
+      );
+      const preview = (await comments.threadAnswerPreviews([id], null)).get(id);
+      const page = await comments.readDiscussion({ type: "thread", id }, null, {
+        page: 1,
+        pageSize: 10,
+      });
+      expect(preview?.answerCount).toBe(1);
+      expect(preview?.answerCount).toBe(page.visibleTotal);
+      expect(preview?.leadingAnswer?.id).toBe(answer);
+      expect(preview?.leadingAnswer?.author).toEqual(page.items[0]?.author);
+      expect(preview?.leadingAnswer?.author.deleted).toBe(
+        state === "deleted" ? true : undefined,
+      );
+    }
+  });
+
+  it("records moderation against the matching answer or reply under the restricted runtime role", async () => {
+    const author = await seedUser();
+    const thread = opaque("thread");
+    const answer = opaque("comment") as CatalogCommentId;
+    const reply = opaque("comment") as CatalogCommentId;
+    await setup!.query(
+      "INSERT INTO community.threads(id,title,description,created_by) VALUES($1,'合成话题','说明','owner')",
+      [thread],
+    );
+    await setup!.query(
+      "INSERT INTO community.thread_answers(id,thread_id,author_id,text,moderation) VALUES($1,$2,$3,'合成回答','visible')",
+      [answer, thread, author],
+    );
+    await setup!.query(
+      "INSERT INTO community.thread_answer_replies(id,root_comment_id,author_id,text,moderation) VALUES($1,$2,$3,'合成回复','visible')",
+      [reply, answer, author],
+    );
+    for (const [id, kind] of [
+      [reply, "reply"],
+      [answer, "comment"],
+    ] as const) {
+      const at = new Date();
+      expect(
+        await comments.applyCommentModeration(
+          id,
+          "hidden",
+          ["visible"],
+          "owner",
+          at,
+          {
+            id: opaque("moderation"),
+            operatorLabel: "owner",
+            occurredAt: at,
+            action: "hide",
+            reason: "Synthetic answer moderation",
+          },
+        ),
+      ).toMatchObject({ id, kind, moderation: "hidden" });
+      const heads = await app!.query(
+        "SELECT restriction_key FROM community.report_restriction_heads WHERE subject_id=$1",
+        [id],
+      );
+      expect(heads.rows).toEqual([{ restriction_key: `${kind}:${id}` }]);
+    }
+  });
+
+  it("limits answer writes to their own relations and exposes read-only invoker views", async () => {
+    const edits = [
+      "author_deleted_at",
+      "body_deleted_at",
+      "moderated_at",
+      "moderated_by",
+      "moderation",
+      "text",
+    ];
+    const privileges: Record<string, string[]> = {
+      thread_answers: [...edits, "thread_removed_at"],
+      thread_answer_replies: [...edits, "was_public"],
+      discussion_roots: [],
+      discussion_replies: [],
+    };
+    for (const [relation, updates] of Object.entries(privileges)) {
+      const table = `community.${relation}`;
+      const view = updates.length === 0;
+      const access = await app!.query(
+        `SELECT has_table_privilege(current_user, $1, 'SELECT') AS read,
+          has_table_privilege(current_user, $1, 'INSERT') AS insert,
+          has_table_privilege(current_user, $1, 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS extra,
+          coalesce('security_invoker=true' = ANY(reloptions), false) AS invoker
+          FROM pg_class WHERE oid=$1::text::regclass`,
+        [table],
+      );
+      expect(access.rows).toEqual([
+        { read: true, insert: !view, extra: false, invoker: view },
+      ]);
+      const columns = await app!.query<{ column_name: string }>(
+        `SELECT attname AS column_name FROM pg_attribute
+         WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped
+         AND has_column_privilege(current_user,attrelid,attnum,'UPDATE')
+         ORDER BY attname`,
+        [table],
+      );
+      expect(columns.rows.map((row) => row.column_name)).toEqual(updates);
+    }
   });
 
   it("pins the exact ten-table read/write plan, five DELETE permissions, role attributes and reapply stability", async () => {

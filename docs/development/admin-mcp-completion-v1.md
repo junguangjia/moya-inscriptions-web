@@ -696,10 +696,12 @@ true. The `community.timeline_entries` row (Issue #384 r3) reads null, not an
 error, on a database that the timeline migration `20261105235900` has not
 reached; the timeline reads wait for that migration. The
 `community.timeline_entry_posts` row (timeline-posts-v1) does the same before
-migration `20261107010000`. This preflight checks reads only. The timeline
-writes also need column `INSERT` and `UPDATE` and no `DELETE`, which the
-preflight in [`home-timeline-v1.md`](home-timeline-v1.md#production-order)
-checks:
+migration `20261107010000`. The answer and reply tables and their two
+security-invoker views follow the same rule until migration `20261227001000`.
+The moderation queue needs SELECT on all four relations. This preflight checks
+reads only. The timeline writes also need column `INSERT` and `UPDATE` and no
+`DELETE`, which the preflight in
+[`home-timeline-v1.md`](home-timeline-v1.md#production-order) checks:
 
 ```sql
 SELECT rel, priv, has_table_privilege(:'app_role', rel, priv) AS granted
@@ -730,7 +732,10 @@ UNION ALL
 SELECT rel, priv, CASE WHEN to_regclass(rel) IS NOT NULL
   THEN has_table_privilege(:'app_role', rel, priv) END
 FROM (VALUES ('community.timeline_entries','SELECT'),
-  ('community.timeline_entry_posts','SELECT')) AS needed(rel, priv)
+  ('community.timeline_entry_posts','SELECT'),
+  ('community.thread_answers','SELECT'), ('community.thread_answer_replies','SELECT'),
+  ('community.discussion_roots','SELECT'), ('community.discussion_replies','SELECT')
+) AS needed(rel, priv)
 UNION ALL
 SELECT fn, 'EXECUTE', has_function_privilege(:'app_role', fn, 'EXECUTE')
 FROM (VALUES ('community.work_is_public(community.works)')) AS needed(fn);

@@ -15,6 +15,9 @@ import {
   discoverQueueRequestSchema,
   contentIdentitySchema,
   discussionTargetSchema,
+  threadAnswerTargetSchema,
+  createThreadAnswerSchema,
+  createThreadAnswerReplySchema,
   commentLikeUpdateSchema,
   createCatalogCommentReplyRequestSchema,
   catalogCommentIdSchema,
@@ -160,8 +163,12 @@ export const handleAuthorRequest = async (
       );
       return;
     }
+    // A new client opts into answers without changing old thread or own-comments DTOs.
+    const wantsAnswers =
+      request.headers["x-yoyi-thread-answers"] === "1" &&
+      !!service.discussion?.threadAnswerPreviews;
     // content-community-completion-v1: Threads over Works.
-    if (path[0] === "threads") {
+    if (path[0] === "threads" && path[2] !== "answers") {
       if (service.threads === undefined) {
         sendJson(response, 404, {
           error: { status: 404, message: "Not Found" },
@@ -175,14 +182,19 @@ export const handleAuthorRequest = async (
         service.threads,
         viewer,
         requireActor,
+        wantsAnswers ? service.discussion : undefined,
       );
       return;
     }
     const method = request.method;
+    const responseHeaders =
+      path[0] === "threads" || path.join("/") === "me/comments"
+        ? { ...noStore, vary: "Authorization, X-Yoyi-Thread-Answers" }
+        : noStore;
     const reply = (value: unknown, status = 200) =>
-      sendJson(response, status, value, noStore);
+      sendJson(response, status, value, responseHeaders);
     const commentReply = (value: unknown, status = 200) =>
-      sendCommentJson(request, response, status, value, noStore);
+      sendCommentJson(request, response, status, value, responseHeaders);
     const query = (params = url.searchParams) => {
       if (
         [...params.keys()].some((key) => key !== "page" && key !== "pageSize")
@@ -203,6 +215,84 @@ export const handleAuthorRequest = async (
       if (url.search) throw new InvalidInput();
       return readJsonBody(request, 100000);
     };
+    if (path[0] === "threads" && path[2] === "answers") {
+      const discussion = service.discussion;
+      if (!wantsAnswers || !discussion || !service.threads)
+        throw new CommunityNotFoundError();
+      const target = parsed(threadAnswerTargetSchema, {
+        type: "thread",
+        id: path[1],
+      });
+      await service.assertTarget(target, viewer);
+      if (path.length === 3 && method === "GET") {
+        commentReply(
+          await discussion.readDiscussion(target, viewer, listing()),
+        );
+        return;
+      }
+      if (path.length === 3 && method === "POST") {
+        const actor = requireActor();
+        const input = parsed(createThreadAnswerSchema, await body());
+        commentReply(
+          await discussion.submitDiscussion(
+            target,
+            actor,
+            input.text,
+            undefined,
+            undefined,
+            input.mentions,
+            input.images,
+            input.requestId,
+          ),
+          201,
+        );
+        return;
+      }
+      if (path.length === 5 && path[3] === "replies") {
+        const root = parsed(catalogCommentIdSchema, path[4]);
+        if (method === "GET") {
+          commentReply(
+            await discussion.readDiscussionReplies(
+              target,
+              root,
+              viewer,
+              query(),
+            ),
+          );
+          return;
+        }
+        if (method === "POST") {
+          const actor = requireActor();
+          const input = parsed(createThreadAnswerReplySchema, await body());
+          commentReply(
+            await discussion.submitDiscussion(
+              target,
+              actor,
+              input.text,
+              root,
+              input.replyTo,
+              input.mentions,
+              input.images,
+              input.requestId,
+            ),
+            201,
+          );
+          return;
+        }
+      }
+      if (path.length === 5 && path[3] === "locate" && method === "GET") {
+        reply(
+          await discussion.locateDiscussion(
+            target,
+            parsed(catalogCommentIdSchema, path[4]),
+            requireActor(),
+            listing(),
+          ),
+        );
+        return;
+      }
+      throw new CommunityNotFoundError();
+    }
     if (method === "POST" && path.join("/") === "discover/queue") {
       const input = parsed(discoverQueueRequestSchema, await body());
       reply(await service.queuePage(viewer, input));
@@ -513,7 +603,12 @@ export const handleAuthorRequest = async (
       }
     }
     if (method === "GET" && path.join("/") === "me/comments") {
-      commentReply(await service.ownComments(requireActor(), query()));
+      commentReply(
+        await service.ownComments(requireActor(), {
+          ...query(),
+          ...(wantsAnswers ? { includeAnswers: true } : {}),
+        }),
+      );
       return;
     }
     if (method === "GET" && path[0] === "authors" && path[1]) {

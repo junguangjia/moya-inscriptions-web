@@ -114,6 +114,7 @@ const workPublishingMigrations = [
   "20261205010000",
   "20261206010000",
   "20261211010000",
+  "20261227001000",
 ];
 const backfillMigration = "20260914092000";
 const bridgeMigration = "20260914093000";
@@ -347,6 +348,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
       "20261205010000",
       "20261206010000",
       "20261211010000",
+      "20261227001000",
     ]);
     for (const [index, user] of users.entries())
       expect(
@@ -1772,6 +1774,7 @@ describe("work publishing migrations on dedicated synthetic databases", () => {
         "20261205010000",
         "20261206010000",
         "20261211010000",
+        "20261227001000",
       ]);
 
       // Declared submissions: stored hashes unchanged and still exactly what

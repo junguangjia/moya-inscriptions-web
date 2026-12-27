@@ -1,3 +1,4 @@
+import { discussionTables, moderationTable } from "./discussion-tables.js";
 import { randomUUID } from "node:crypto";
 import { CommunityConflictError, CommunityInputError } from "@moya/api";
 import type {
@@ -94,30 +95,32 @@ export async function captureStaffSubject(
 ): Promise<StaffCapture | null> {
   const text = staffModerationReason(reason);
   if (text === null) return null;
-  let kind: "work" | "user_status" | "comment" | "reply" =
-    target.type === "user" ? "user_status" : target.type;
+  let kind: "work" | "user_status" | "comment" | "reply";
+  let table: string;
   if (target.type === "comment") {
+    // Resolve the lock key and its physical relation in a single lookup per
+    // subject. The relation name comes only from the fixed table mapping.
     const located = (
-      await db.query<{ kind: "comment" | "reply" }>(
-        "SELECT 'comment'::text AS kind FROM community.catalog_comments WHERE id=$1 UNION ALL SELECT 'reply'::text AS kind FROM community.catalog_comment_replies WHERE id=$1",
+      await db.query<{ kind: "comment" | "reply"; answer: boolean }>(
+        `SELECT 'comment'::text AS kind, false AS answer FROM community.catalog_comments WHERE id=$1
+         UNION ALL SELECT 'reply', false FROM community.catalog_comment_replies WHERE id=$1
+         UNION ALL SELECT 'comment', true FROM community.thread_answers WHERE id=$1
+         UNION ALL SELECT 'reply', true FROM community.thread_answer_replies WHERE id=$1`,
         [target.id],
       )
     ).rows[0];
     if (!located) return null;
     kind = located.kind;
+    const tables = discussionTables(located.answer ? "thread" : "catalog");
+    table = kind === "comment" ? tables.roots : tables.replies;
+  } else {
+    kind = target.type === "work" ? "work" : "user_status";
+    table = kind === "work" ? "community.works" : "community.public_users";
   }
   const key = `${kind}:${target.id}`;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
     key,
   ]);
-  const table =
-    kind === "work"
-      ? "community.works"
-      : kind === "user_status"
-        ? "community.public_users"
-        : kind === "comment"
-          ? "community.catalog_comments"
-          : "community.catalog_comment_replies";
   const column =
     kind === "work"
       ? "operator_state"
@@ -137,7 +140,7 @@ export async function captureStaffSubject(
       catalog_id?: string;
       root_comment_id?: string;
     }>(
-      `SELECT *,${kind === "user_status" ? "id" : "author_id"} AS author_id,${column} AS state,reporting_revision::text AS revision FROM ${table} WHERE id=$1 FOR UPDATE`,
+      `SELECT *${table === "community.thread_answers" ? ",thread_id AS catalog_id,'thread'::text AS target_type" : ""},${kind === "user_status" ? "id" : "author_id"} AS author_id,${column} AS state,reporting_revision::text AS revision FROM ${table} WHERE id=$1 FOR UPDATE`,
       [target.id],
     )
   ).rows[0];
@@ -159,7 +162,7 @@ export async function captureStaffSubject(
               target_type: string;
               catalog_id: string;
             }>(
-              "SELECT id,text,author_id,target_type,catalog_id FROM community.catalog_comments WHERE id=$1",
+              "SELECT id,text,author_id,target_type,catalog_id FROM community.discussion_roots WHERE id=$1",
               [row.root_comment_id],
             )
           ).rows[0]
@@ -208,6 +211,7 @@ export async function captureStaffThread(
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
     key,
   ]);
+  const table = await moderationTable(db, rootId, "comment_thread");
   const root = (
     await db.query<{
       author_id: string;
@@ -216,7 +220,7 @@ export async function captureStaffThread(
       thread_removed_at: Date | null;
       revision: string;
     }>(
-      "SELECT author_id,target_type,catalog_id,thread_removed_at,reporting_thread_revision::text AS revision FROM community.catalog_comments WHERE id=$1 FOR UPDATE",
+      `SELECT author_id,${table === "community.thread_answers" ? "'thread'::text AS target_type,thread_id AS catalog_id" : "target_type,catalog_id"},thread_removed_at,reporting_thread_revision::text AS revision FROM ${table} WHERE id=$1 FOR UPDATE`,
       [rootId],
     )
   ).rows[0];
@@ -234,7 +238,7 @@ export async function captureStaffThread(
     restriction: {
       key,
       kind: "comment_thread",
-      table: "community.catalog_comments",
+      table,
       column: "thread_removed_at",
       prior: root.thread_removed_at,
       revision: root.revision,

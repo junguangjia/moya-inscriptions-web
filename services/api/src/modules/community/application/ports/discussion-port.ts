@@ -1,7 +1,10 @@
 import type { MentionReference, CommentImageInput } from "@moya/contracts";
 import type { PublishingMediaReadTarget } from "./work-publishing-port.js";
 import type {
-  DiscussionTarget,
+  AnswerAwareTarget as DiscussionTarget,
+  ThreadAnswerPage,
+  ThreadAnswerPreview,
+  OwnThreadAnswer,
   DiscussionPage,
   DiscussionReply,
   DiscussionReplyPage,
@@ -12,14 +15,20 @@ export interface DiscussionQuery {
   readonly page: number;
   readonly pageSize: number;
   readonly pinned?: readonly string[];
+  readonly includeAnswers?: boolean;
 }
 export interface DiscussionPort {
+  threadAnswerPreviews?(
+    ids: readonly string[],
+    viewer: string | null,
+    anchor?: string,
+  ): Promise<ReadonlyMap<string, ThreadAnswerPreview>>;
   discussionTarget(id: string): Promise<DiscussionTarget>;
   readDiscussion(
     target: DiscussionTarget,
     viewer: string | null,
     query: DiscussionQuery,
-  ): Promise<DiscussionPage>;
+  ): Promise<DiscussionPage | ThreadAnswerPage>;
   readDiscussionReplies(
     target: DiscussionTarget,
     rootId: string,
@@ -75,7 +84,7 @@ export interface DiscussionPort {
   ownComments(
     actor: string,
     query: DiscussionQuery,
-  ): Promise<AuthorPage<OwnComment>>;
+  ): Promise<AuthorPage<OwnComment | OwnThreadAnswer>>;
   locateDiscussion(
     target: DiscussionTarget,
     id: string,

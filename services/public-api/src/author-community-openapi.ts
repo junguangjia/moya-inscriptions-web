@@ -262,6 +262,22 @@ function readResponse(name: string, output: string) {
   };
 }
 
+const answerHeader = {
+  in: "header",
+  name: "x-yoyi-thread-answers",
+  required: false,
+  schema: { type: "string", enum: ["1"] },
+  description:
+    "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+};
+const negotiated = (base: string, extended: string) => ({
+  ...response(base),
+  content: {
+    "application/json": {
+      schema: { anyOf: [reference(base), reference(extended)] },
+    },
+  },
+});
 const operation = (
   name: string,
   path: string,
@@ -303,6 +319,7 @@ const operation = (
           },
         ]
       : []),
+    ...(name === "readOwnComments" ? [answerHeader] : []),
     ...(name === "readOwnComments" || name === "locateOwnDiscussion"
       ? [optionalAccountAssertion]
       : []),
@@ -371,7 +388,9 @@ const operation = (
       ? {}
       : {
           [output === "DiscussionSubmitResult" ? "201" : "200"]: output
-            ? readResponse(name, output)
+            ? name === "readOwnComments"
+              ? negotiated(output, "OwnCommentPageWithAnswers")
+              : readResponse(name, output)
             : { description: "Mutation and audit committed." },
         }),
     "401":
@@ -1063,10 +1082,16 @@ const threadOperation = (
       schema: pathSchema(m[1]!),
     })),
     ...parameters,
+    ...(["ThreadPage", "ThreadSummary"].includes(output) ? [answerHeader] : []),
     ...(method === "post" ? [optionalAccountAssertion] : []),
   ],
   responses: {
-    "200": response(output),
+    "200":
+      output === "ThreadPage"
+        ? negotiated(output, "ThreadPageWithAnswers")
+        : output === "ThreadSummary"
+          ? negotiated(output, "ThreadWithAnswers")
+          : response(output),
     "400": failure("Invalid query. ApiErrorCode INVALID_QUERY."),
     "401": method === "post" ? accountRequired : optionalSessionRefused,
     "403": closedBetaRestricted,
@@ -1081,6 +1106,7 @@ const proposeThreadOperation = {
     "Proposes a Thread as the session account, which is always the proposer (never a body field). The title is 1-120 UTF-16 code units on one line and the description 0-2,000, both after CRLF and CR become LF and outer whitespace is trimmed; NUL, lone surrogates, control characters other than the description's line breaks, the zero width space, direction marks, bidi controls and the line and paragraph separators are refused. Operator fields (tags, position, status, hidden) are refused. The Thread is public at once: open, at position 0, without tags, ranked by the existing heat rule with no boost; no public read names its proposer. There is no frequency limit. Idempotent per account and requestId: the same text answers the same Thread with 201, also once an operator has hidden it; other text answers 409. An operator withdraws a Thread by hiding it and may restore it; a report decision may also hide it, and only that case reverses it. Responses are private, no-store.",
   security: [{ session: [] }],
   parameters: [
+    answerHeader,
     {
       name: "x-author-account",
       in: "header",
@@ -1095,7 +1121,7 @@ const proposeThreadOperation = {
     },
   },
   responses: {
-    "201": response("ThreadSummary"),
+    "201": negotiated("ThreadSummary", "ThreadWithAnswers"),
     "400": failure("Unexpected query parameters"),
     "401": failure(
       "A valid session is required, and x-author-account, when sent, must name its account",
@@ -1153,6 +1179,89 @@ authorCommunityPaths["/v1/community/threads/{threadId}/read"] = {
     [],
     "post",
   ),
+};
+
+const answersPath = "/v1/community/threads/{threadId}/answers";
+function answerOperation(
+  path: string,
+  operationId: string,
+  output: string,
+  input?: string,
+) {
+  const locating = operationId === "locateThreadAnswer";
+  const protectedRoute = !!input || locating;
+  return {
+    operationId,
+    description:
+      "Answers belong to the question. No work is created. Closed questions permit only replies to existing answers. Hidden questions are unavailable. Retry only the unchanged request with its original requestId. Counts and media are filtered for the reader.",
+    security: protectedRoute ? [{ session: [] }] : [{}, { session: [] }],
+    parameters: [
+      ...[...path.matchAll(/\{([^}]+)\}/gu)].map((m) => ({
+        name: m[1],
+        in: "path",
+        required: true,
+        schema: pathSchema(m[1]!),
+      })),
+      { ...answerHeader, required: true },
+      {
+        name: "x-yoyi-comment-images",
+        in: "header",
+        required: false,
+        schema: { type: "string", enum: ["1"] },
+      },
+      ...(protectedRoute ? [optionalAccountAssertion] : []),
+      ...(input
+        ? []
+        : path.includes("/replies/")
+          ? listParameters
+          : discussionParameters),
+    ],
+    ...(input
+      ? {
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: reference(input) } },
+          },
+        }
+      : {}),
+    responses: {
+      [input ? "201" : "200"]: response(output),
+      "400": failure("Invalid query"),
+      "401": protectedRoute ? accountRequired : optionalSessionRefused,
+      "403": closedBetaRestricted,
+      "404": failure("Question, answer or reply unavailable"),
+      "409": failure("Question closed or submission conflict"),
+      "422": failure("Invalid request"),
+      "503": failure("Service unavailable"),
+    },
+  };
+}
+const replyPath = answersPath + "/replies/{rootId}";
+const locatePath = answersPath + "/locate/{commentId}";
+authorCommunityPaths[answersPath] = {
+  get: answerOperation(answersPath, "readThreadAnswers", "ThreadAnswerPage"),
+  post: answerOperation(
+    answersPath,
+    "submitThreadAnswer",
+    "ThreadAnswerSubmitResult",
+    "CreateThreadAnswer",
+  ),
+};
+authorCommunityPaths[replyPath] = {
+  get: answerOperation(
+    replyPath,
+    "readThreadAnswerReplies",
+    "DiscussionReplyPage",
+  ),
+  post: answerOperation(
+    replyPath,
+    "submitThreadAnswerReply",
+    "DiscussionSubmitResult",
+    "CreateThreadAnswerReply",
+  ),
+};
+authorCommunityPaths[locatePath] = {
+  get: answerOperation(locatePath, "locateThreadAnswer", "DiscussionLocation"),
 };
 
 // content-community-completion-v1: one-to-one direct messages (Development only).

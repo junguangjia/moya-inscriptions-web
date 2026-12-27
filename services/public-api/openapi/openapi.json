@@ -21248,6 +21248,144 @@
         "required": ["requestId", "workId"],
         "type": "object"
       },
+      "CreateThreadAnswer": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "images": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "itemId": {
+                  "pattern": "^media-item-[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                "offset": {
+                  "maximum": 5000,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": ["itemId", "offset"],
+              "type": "object"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "mentions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "integer"
+                },
+                "handle": {
+                  "pattern": "^[a-z][a-z0-9-]{2,31}$",
+                  "type": "string"
+                },
+                "start": {
+                  "maximum": 100000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "userId": {
+                  "pattern": "^user-[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              },
+              "required": ["userId", "handle", "start", "end"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "requestId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 5000,
+            "type": "string"
+          }
+        },
+        "required": ["text", "requestId"],
+        "type": "object"
+      },
+      "CreateThreadAnswerReply": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "images": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "itemId": {
+                  "pattern": "^media-item-[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                "offset": {
+                  "maximum": 1000,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": ["itemId", "offset"],
+              "type": "object"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "mentions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "integer"
+                },
+                "handle": {
+                  "pattern": "^[a-z][a-z0-9-]{2,31}$",
+                  "type": "string"
+                },
+                "start": {
+                  "maximum": 100000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "userId": {
+                  "pattern": "^user-[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              },
+              "required": ["userId", "handle", "start", "end"],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "replyTo": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": ["text", "requestId"],
+        "type": "object"
+      },
       "DeleteArticleDraftCommand": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -26484,6 +26622,293 @@
               "type": "object"
             },
             "maxItems": 50,
+            "type": "array"
+          },
+          "page": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "pageSize": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totalPages": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["items", "total", "page", "pageSize", "totalPages"],
+        "type": "object"
+      },
+      "OwnCommentPageWithAnswers": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                      "type": "string"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "images": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "fullSrc": {
+                            "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                            "type": "string"
+                          },
+                          "height": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "id": {
+                            "pattern": "^media-item-[0-9a-f]{32}$",
+                            "type": "string"
+                          },
+                          "offset": {
+                            "maximum": 1000,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "src": {
+                            "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                            "type": "string"
+                          },
+                          "thumbSrc": {
+                            "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                            "type": "string"
+                          },
+                          "width": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "offset",
+                          "width",
+                          "height",
+                          "thumbSrc",
+                          "src"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 6,
+                      "type": "array"
+                    },
+                    "rootId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "target": {
+                      "anyOf": [
+                        {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "pattern": "^\\S+$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "catalog",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["type", "id"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "pattern": "^work-[0-9a-f]{32}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "work",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["type", "id"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "pattern": "^article-[0-9a-f]{32}$",
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "const": "article",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["type", "id"],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "rootId",
+                    "text",
+                    "createdAt",
+                    "deleted",
+                    "target"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                      "type": "string"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "images": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "fullSrc": {
+                            "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                            "type": "string"
+                          },
+                          "height": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "id": {
+                            "pattern": "^media-item-[0-9a-f]{32}$",
+                            "type": "string"
+                          },
+                          "offset": {
+                            "maximum": 5000,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "src": {
+                            "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                            "type": "string"
+                          },
+                          "thumbSrc": {
+                            "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                            "type": "string"
+                          },
+                          "width": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "offset",
+                          "width",
+                          "height",
+                          "thumbSrc",
+                          "src"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 6,
+                      "type": "array"
+                    },
+                    "rootId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "target": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "pattern": "^thread-[0-9a-f]{32}$",
+                              "type": "string"
+                            },
+                            "type": {
+                              "const": "thread",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["type", "id"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "rootId",
+                    "text",
+                    "createdAt",
+                    "deleted",
+                    "target"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
             "type": "array"
           },
           "page": {
@@ -35323,6 +35748,844 @@
         "required": ["submissionId", "message"],
         "type": "object"
       },
+      "ThreadAnswerPage": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "hot": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "studioName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "displayName"],
+                  "type": "object"
+                },
+                "createdAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                  "type": "string"
+                },
+                "deleted": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^\\S+$",
+                  "type": "string"
+                },
+                "images": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "fullSrc": {
+                        "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                        "type": "string"
+                      },
+                      "height": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "id": {
+                        "pattern": "^media-item-[0-9a-f]{32}$",
+                        "type": "string"
+                      },
+                      "offset": {
+                        "maximum": 5000,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "src": {
+                        "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                        "type": "string"
+                      },
+                      "thumbSrc": {
+                        "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                        "type": "string"
+                      },
+                      "width": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "offset",
+                      "width",
+                      "height",
+                      "thumbSrc",
+                      "src"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 6,
+                  "type": "array"
+                },
+                "likeCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "liked": {
+                  "type": "boolean"
+                },
+                "replies": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "author": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "deleted": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "displayName": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^\\S+$",
+                            "type": "string"
+                          },
+                          "studioName": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "displayName"],
+                        "type": "object"
+                      },
+                      "createdAt": {
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                        "type": "string"
+                      },
+                      "deleted": {
+                        "type": "boolean"
+                      },
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^\\S+$",
+                        "type": "string"
+                      },
+                      "images": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "fullSrc": {
+                              "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                              "type": "string"
+                            },
+                            "height": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            "id": {
+                              "pattern": "^media-item-[0-9a-f]{32}$",
+                              "type": "string"
+                            },
+                            "offset": {
+                              "maximum": 1000,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "src": {
+                              "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                              "type": "string"
+                            },
+                            "thumbSrc": {
+                              "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                              "type": "string"
+                            },
+                            "width": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "offset",
+                            "width",
+                            "height",
+                            "thumbSrc",
+                            "src"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 6,
+                        "type": "array"
+                      },
+                      "likeCount": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "liked": {
+                        "type": "boolean"
+                      },
+                      "replyTo": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "deleted": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "displayName": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^\\S+$",
+                            "type": "string"
+                          },
+                          "studioName": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "displayName"],
+                        "type": "object"
+                      },
+                      "text": {
+                        "maxLength": 1000,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "author",
+                      "text",
+                      "createdAt",
+                      "likeCount",
+                      "liked",
+                      "deleted"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "replyPageTotal": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replyTo": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "studioName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "displayName"],
+                  "type": "object"
+                },
+                "replyTotal": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "target": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "pattern": "^thread-[0-9a-f]{32}$",
+                      "type": "string"
+                    },
+                    "type": {
+                      "const": "thread",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "id"],
+                  "type": "object"
+                },
+                "text": {
+                  "maxLength": 5000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "author",
+                "text",
+                "createdAt",
+                "likeCount",
+                "liked",
+                "deleted",
+                "target",
+                "replies",
+                "replyTotal",
+                "replyPageTotal"
+              ],
+              "type": "object"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "studioName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "displayName"],
+                  "type": "object"
+                },
+                "createdAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                  "type": "string"
+                },
+                "deleted": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^\\S+$",
+                  "type": "string"
+                },
+                "images": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "fullSrc": {
+                        "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                        "type": "string"
+                      },
+                      "height": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "id": {
+                        "pattern": "^media-item-[0-9a-f]{32}$",
+                        "type": "string"
+                      },
+                      "offset": {
+                        "maximum": 5000,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "src": {
+                        "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                        "type": "string"
+                      },
+                      "thumbSrc": {
+                        "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                        "type": "string"
+                      },
+                      "width": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "offset",
+                      "width",
+                      "height",
+                      "thumbSrc",
+                      "src"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 6,
+                  "type": "array"
+                },
+                "likeCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "liked": {
+                  "type": "boolean"
+                },
+                "replies": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "author": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "deleted": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "displayName": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^\\S+$",
+                            "type": "string"
+                          },
+                          "studioName": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "displayName"],
+                        "type": "object"
+                      },
+                      "createdAt": {
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                        "type": "string"
+                      },
+                      "deleted": {
+                        "type": "boolean"
+                      },
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^\\S+$",
+                        "type": "string"
+                      },
+                      "images": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "fullSrc": {
+                              "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                              "type": "string"
+                            },
+                            "height": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            "id": {
+                              "pattern": "^media-item-[0-9a-f]{32}$",
+                              "type": "string"
+                            },
+                            "offset": {
+                              "maximum": 1000,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "src": {
+                              "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                              "type": "string"
+                            },
+                            "thumbSrc": {
+                              "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                              "type": "string"
+                            },
+                            "width": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "offset",
+                            "width",
+                            "height",
+                            "thumbSrc",
+                            "src"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 6,
+                        "type": "array"
+                      },
+                      "likeCount": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "liked": {
+                        "type": "boolean"
+                      },
+                      "replyTo": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "deleted": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "displayName": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^\\S+$",
+                            "type": "string"
+                          },
+                          "studioName": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "displayName"],
+                        "type": "object"
+                      },
+                      "text": {
+                        "maxLength": 1000,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "author",
+                      "text",
+                      "createdAt",
+                      "likeCount",
+                      "liked",
+                      "deleted"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "replyPageTotal": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replyTo": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deleted": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    "studioName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "displayName"],
+                  "type": "object"
+                },
+                "replyTotal": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "target": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "pattern": "^thread-[0-9a-f]{32}$",
+                      "type": "string"
+                    },
+                    "type": {
+                      "const": "thread",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "id"],
+                  "type": "object"
+                },
+                "text": {
+                  "maxLength": 5000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "author",
+                "text",
+                "createdAt",
+                "likeCount",
+                "liked",
+                "deleted",
+                "target",
+                "replies",
+                "replyTotal",
+                "replyPageTotal"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "page": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "pageSize": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totalPages": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "visibleTotal": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visibleTotal",
+          "hot",
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "ThreadAnswerSubmitResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "awaitingApproval": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "item": {
+            "additionalProperties": false,
+            "properties": {
+              "author": {
+                "additionalProperties": false,
+                "properties": {
+                  "deleted": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "displayName": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "studioName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "displayName"],
+                "type": "object"
+              },
+              "createdAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                "type": "string"
+              },
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              "images": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fullSrc": {
+                      "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                      "type": "string"
+                    },
+                    "height": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    "id": {
+                      "pattern": "^media-item-[0-9a-f]{32}$",
+                      "type": "string"
+                    },
+                    "offset": {
+                      "maximum": 5000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "src": {
+                      "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                      "type": "string"
+                    },
+                    "thumbSrc": {
+                      "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                      "type": "string"
+                    },
+                    "width": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "offset",
+                    "width",
+                    "height",
+                    "thumbSrc",
+                    "src"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 6,
+                "type": "array"
+              },
+              "likeCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "liked": {
+                "type": "boolean"
+              },
+              "replyTo": {
+                "additionalProperties": false,
+                "properties": {
+                  "deleted": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "displayName": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "studioName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "displayName"],
+                "type": "object"
+              },
+              "text": {
+                "maxLength": 5000,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "author",
+              "text",
+              "createdAt",
+              "likeCount",
+              "liked",
+              "deleted"
+            ],
+            "type": "object"
+          },
+          "rootId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          }
+        },
+        "required": ["id", "rootId", "item", "awaitingApproval"],
+        "type": "object"
+      },
       "ThreadPage": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -35410,6 +36673,298 @@
                 "latestActivityAt",
                 "createdAt",
                 "unread"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "page": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pageSize": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totalPages": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "anchor"
+        ],
+        "type": "object"
+      },
+      "ThreadPageWithAnswers": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "anchor": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "answerCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "createdAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                  "type": "string"
+                },
+                "description": {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                "heat": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "id": {
+                  "pattern": "^thread-[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                "latestActivityAt": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "leadingAnswer": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "author": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "deleted": {
+                              "const": true,
+                              "type": "boolean"
+                            },
+                            "displayName": {
+                              "maxLength": 40,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "pattern": "^\\S+$",
+                              "type": "string"
+                            },
+                            "studioName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "displayName"],
+                          "type": "object"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                          "type": "string"
+                        },
+                        "deleted": {
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "pattern": "^\\S+$",
+                          "type": "string"
+                        },
+                        "images": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fullSrc": {
+                                "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                                "type": "string"
+                              },
+                              "height": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "id": {
+                                "pattern": "^media-item-[0-9a-f]{32}$",
+                                "type": "string"
+                              },
+                              "offset": {
+                                "maximum": 5000,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "src": {
+                                "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                                "type": "string"
+                              },
+                              "thumbSrc": {
+                                "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                                "type": "string"
+                              },
+                              "width": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "offset",
+                              "width",
+                              "height",
+                              "thumbSrc",
+                              "src"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 6,
+                          "type": "array"
+                        },
+                        "likeCount": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "liked": {
+                          "type": "boolean"
+                        },
+                        "replyTo": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "deleted": {
+                              "const": true,
+                              "type": "boolean"
+                            },
+                            "displayName": {
+                              "maxLength": 40,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "pattern": "^\\S+$",
+                              "type": "string"
+                            },
+                            "studioName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "displayName"],
+                          "type": "object"
+                        },
+                        "text": {
+                          "maxLength": 5000,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "author",
+                        "text",
+                        "createdAt",
+                        "likeCount",
+                        "liked",
+                        "deleted"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "ownAnswerId": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\S+$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "status": {
+                  "enum": ["open", "closed"],
+                  "type": "string"
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 24,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 6,
+                  "type": "array"
+                },
+                "title": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "unread": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "description",
+                "tags",
+                "status",
+                "heat",
+                "postCount",
+                "latestActivityAt",
+                "createdAt",
+                "unread",
+                "answerCount",
+                "leadingAnswer",
+                "ownAnswerId"
               ],
               "type": "object"
             },
@@ -35545,6 +37100,255 @@
           "latestActivityAt",
           "createdAt",
           "unread"
+        ],
+        "type": "object"
+      },
+      "ThreadWithAnswers": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "answerCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "heat": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "id": {
+            "pattern": "^thread-[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "latestActivityAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leadingAnswer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "author": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "deleted": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "displayName": {
+                        "maxLength": 40,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^\\S+$",
+                        "type": "string"
+                      },
+                      "studioName": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "displayName"],
+                    "type": "object"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "deleted": {
+                    "type": "boolean"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "images": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "fullSrc": {
+                          "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/full$",
+                          "type": "string"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "id": {
+                          "pattern": "^media-item-[0-9a-f]{32}$",
+                          "type": "string"
+                        },
+                        "offset": {
+                          "maximum": 5000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "src": {
+                          "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/display$",
+                          "type": "string"
+                        },
+                        "thumbSrc": {
+                          "pattern": "^\\/api\\/community\\/discussion\\/images\\/comment-[0-9a-f]{32}\\/media-item-[0-9a-f]{32}\\/thumb$",
+                          "type": "string"
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "offset",
+                        "width",
+                        "height",
+                        "thumbSrc",
+                        "src"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 6,
+                    "type": "array"
+                  },
+                  "likeCount": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "liked": {
+                    "type": "boolean"
+                  },
+                  "replyTo": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "deleted": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "displayName": {
+                        "maxLength": 40,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^\\S+$",
+                        "type": "string"
+                      },
+                      "studioName": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "displayName"],
+                    "type": "object"
+                  },
+                  "text": {
+                    "maxLength": 5000,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "author",
+                  "text",
+                  "createdAt",
+                  "likeCount",
+                  "liked",
+                  "deleted"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ownAnswerId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "postCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "enum": ["open", "closed"],
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 24,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "unread": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "tags",
+          "status",
+          "heat",
+          "postCount",
+          "latestActivityAt",
+          "createdAt",
+          "unread",
+          "answerCount",
+          "leadingAnswer",
+          "ownAnswerId"
         ],
         "type": "object"
       },
@@ -47081,6 +48885,16 @@
         "operationId": "readOwnComments",
         "parameters": [
           {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
             "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
             "in": "header",
             "name": "x-author-account",
@@ -47125,7 +48939,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OwnCommentPage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OwnCommentPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OwnCommentPageWithAnswers"
+                    }
+                  ]
                 }
               }
             },
@@ -54228,6 +56049,16 @@
               "format": "date-time",
               "type": "string"
             }
+          },
+          {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54235,7 +56066,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ThreadPage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ThreadPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ThreadPageWithAnswers"
+                    }
+                  ]
                 }
               }
             },
@@ -54304,6 +56142,16 @@
         "operationId": "proposeThread",
         "parameters": [
           {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "x-author-account",
             "required": false,
@@ -54327,7 +56175,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ThreadSummary"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ThreadSummary"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ThreadWithAnswers"
+                    }
+                  ]
                 }
               }
             },
@@ -54424,6 +56279,16 @@
               "pattern": "^thread-[0-9a-f]{32}$",
               "type": "string"
             }
+          },
+          {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54431,7 +56296,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ThreadSummary"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ThreadSummary"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ThreadWithAnswers"
+                    }
+                  ]
                 }
               }
             },
@@ -54490,6 +56362,768 @@
         },
         "security": [
           {},
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/threads/{threadId}/answers": {
+      "get": {
+        "description": "Answers belong to the question. No work is created. Closed questions permit only replies to existing answers. Hidden questions are unavailable. Retry only the unchanged request with its original requestId. Counts and media are filtered for the reader.",
+        "operationId": "readThreadAnswers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "threadId",
+            "required": true,
+            "schema": {
+              "pattern": "^thread-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": true,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Up to 3 distinct root comment IDs separated by commas. Omission selects current hot roots; an explicitly empty string pins none. Reuse the same IDs for paging and location.",
+            "in": "query",
+            "name": "pinned",
+            "schema": {
+              "maxLength": 387,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadAnswerPage"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question, answer or reply unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question closed or submission conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Answers belong to the question. No work is created. Closed questions permit only replies to existing answers. Hidden questions are unavailable. Retry only the unchanged request with its original requestId. Counts and media are filtered for the reader.",
+        "operationId": "submitThreadAnswer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "threadId",
+            "required": true,
+            "schema": {
+              "pattern": "^thread-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": true,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateThreadAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadAnswerSubmitResult"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question, answer or reply unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question closed or submission conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/threads/{threadId}/answers/locate/{commentId}": {
+      "get": {
+        "description": "Answers belong to the question. No work is created. Closed questions permit only replies to existing answers. Hidden questions are unavailable. Retry only the unchanged request with its original requestId. Counts and media are filtered for the reader.",
+        "operationId": "locateThreadAnswer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "threadId",
+            "required": true,
+            "schema": {
+              "pattern": "^thread-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "commentId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CatalogCommentId"
+            }
+          },
+          {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": true,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Up to 3 distinct root comment IDs separated by commas. Omission selects current hot roots; an explicitly empty string pins none. Reuse the same IDs for paging and location.",
+            "in": "query",
+            "name": "pinned",
+            "schema": {
+              "maxLength": 387,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscussionLocation"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question, answer or reply unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question closed or submission conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/community/threads/{threadId}/answers/replies/{rootId}": {
+      "get": {
+        "description": "Answers belong to the question. No work is created. Closed questions permit only replies to existing answers. Hidden questions are unavailable. Retry only the unchanged request with its original requestId. Counts and media are filtered for the reader.",
+        "operationId": "readThreadAnswerReplies",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "threadId",
+            "required": true,
+            "schema": {
+              "pattern": "^thread-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rootId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CatalogCommentId"
+            }
+          },
+          {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": true,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscussionReplyPage"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Supplied session is invalid, or a valid session is required in closed beta. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question, answer or reply unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question closed or submission conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Answers belong to the question. No work is created. Closed questions permit only replies to existing answers. Hidden questions are unavailable. Retry only the unchanged request with its original requestId. Counts and media are filtered for the reader.",
+        "operationId": "submitThreadAnswerReply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "threadId",
+            "required": true,
+            "schema": {
+              "pattern": "^thread-[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rootId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CatalogCommentId"
+            }
+          },
+          {
+            "description": "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+            "in": "header",
+            "name": "x-yoyi-thread-answers",
+            "required": true,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-yoyi-comment-images",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional assertion of the authenticated account. Mismatch returns 401 UNAUTHENTICATED. This header grants no authority.",
+            "in": "header",
+            "name": "x-author-account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateThreadAnswerReply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscussionSubmitResult"
+                }
+              }
+            },
+            "description": "Committed result; private responses are never cached."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid query"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing or invalid session, or a mismatched x-author-account. ApiErrorCode UNAUTHENTICATED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Valid session whose account is not admitted to closed beta. ApiErrorCode ACCESS_RESTRICTED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question, answer or reply unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Question closed or submission conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
           {
             "session": []
           }
