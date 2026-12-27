@@ -493,7 +493,7 @@ export struct TimelineCardDeck {
         left: HARMONY_SPACING.sideMarginVp + 6,
         right: HARMONY_SPACING.sideMarginVp + 6,
         top: 10,
-        bottom: 34
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12
       })
     }
     .width('100%')

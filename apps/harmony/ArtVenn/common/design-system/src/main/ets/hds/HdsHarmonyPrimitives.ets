@@ -13,6 +13,7 @@ import {
 } from '../tokens/GeneratedHarmonyTokens';
 import { ArtVennFontRegistry } from '../typography/ArtVennFontRegistry';
 import { ArtVennHaptics } from '../haptics/ArtVennHaptics';
+import { MIN_TOUCH_TARGET_VP } from '../accessibility/AccessibilityRuntime';
 
 export const HDS_CARD_RADIUS_VP: number = 20;
 export const HDS_INNER_RADIUS_VP: number = 14;
@@ -183,7 +184,12 @@ export struct HdsCircularIconButton {
     )
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
     .accessibilityText(this.label)
-    .responseRegion({ x: -2, y: -2, width: this.buttonSizeVp + 4, height: this.buttonSizeVp + 4 })
+    .responseRegion({
+      x: -Math.max(2, Math.ceil((MIN_TOUCH_TARGET_VP - this.buttonSizeVp) / 2)),
+      y: -Math.max(2, Math.ceil((MIN_TOUCH_TARGET_VP - this.buttonSizeVp) / 2)),
+      width: Math.max(this.buttonSizeVp + 4, MIN_TOUCH_TARGET_VP),
+      height: Math.max(this.buttonSizeVp + 4, MIN_TOUCH_TARGET_VP)
+    })
     .onClick(() => {
       this.bounceTrigger += 1;
       ArtVennHaptics.trigger('selection_tick');

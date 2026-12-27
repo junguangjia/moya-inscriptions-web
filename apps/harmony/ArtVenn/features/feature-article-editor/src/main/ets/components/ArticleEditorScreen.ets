@@ -1304,7 +1304,7 @@ export struct ArticleEditorScreen {
         .justifyContent(FlexAlign.Center)
       }
       .width('100%')
-      .padding({ left: 6, right: 6, top: 4, bottom: 8 })
+      .padding({ left: 6, right: 6, top: 4, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp })
       .backgroundColor(this.palette.paper)
       .border({ width: { top: 0.6 }, color: this.palette.borderRule })
     }

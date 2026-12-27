@@ -10,8 +10,6 @@ import {
   ArtVennHaptics,
   HARMONY_RADII,
   HARMONY_SPACING,
-  HDS_FLOATING_TAB_CLEARANCE_VP,
-  HDS_HEADER_CLEARANCE_VP,
   HDS_INNER_RADIUS_VP,
   HarmonyPalette,
   HdsCircularIconButton,

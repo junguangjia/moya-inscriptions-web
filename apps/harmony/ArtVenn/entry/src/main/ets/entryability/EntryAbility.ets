@@ -254,6 +254,10 @@ export default class EntryAbility extends UIAbility {
       }
 
       const refreshAvoidAreas = (edgeToEdge: boolean): void => {
+        if (!edgeToEdge) {
+          ART_VENN_WINDOW_INSETS.reset();
+          return;
+        }
         try {
           const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
           const cutoutArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
@@ -262,8 +266,14 @@ export default class EntryAbility extends UIAbility {
             sysArea.topRect.height,
             cutoutArea.topRect.height > 0 ? cutoutArea.topRect.top + cutoutArea.topRect.height : 0
           );
-          const bottomPx = Math.max(navArea.bottomRect.height, sysArea.bottomRect.height);
-          ART_VENN_WINDOW_INSETS.update(uiContext.px2vp(topPx), uiContext.px2vp(bottomPx), edgeToEdge);
+          const gesturePx = navArea.bottomRect.height;
+          const sysNavPx = sysArea.bottomRect.height;
+          ART_VENN_WINDOW_INSETS.update(
+            uiContext.px2vp(topPx),
+            uiContext.px2vp(gesturePx),
+            uiContext.px2vp(sysNavPx),
+            true
+          );
         } catch {
           // Keep current safe-area insets.
         }
@@ -273,12 +283,14 @@ export default class EntryAbility extends UIAbility {
         refreshAvoidAreas(true);
       }).catch((fsErr: Object) => {
         hilog.warn(DOMAIN, TAG, 'setWindowLayoutFullScreen fallback: %{public}s', JSON.stringify(fsErr));
-        ART_VENN_WINDOW_INSETS.reset();
+        refreshAvoidAreas(false);
       });
       refreshAvoidAreas(true);
 
       this.avoidAreaCallback = (_data: window.AvoidAreaOptions) => {
-        refreshAvoidAreas(ART_VENN_WINDOW_INSETS.edgeToEdge);
+        if (ART_VENN_WINDOW_INSETS.edgeToEdge) {
+          refreshAvoidAreas(true);
+        }
       };
       win.on('avoidAreaChange', this.avoidAreaCallback);
 
@@ -332,6 +344,7 @@ export default class EntryAbility extends UIAbility {
     this.avoidAreaCallback = undefined;
     this.windowSizeCallback = undefined;
     this.mainWindow = undefined;
+    ART_VENN_WINDOW_INSETS.reset();
 
     if (this.foldStatusCallback) {
       try {

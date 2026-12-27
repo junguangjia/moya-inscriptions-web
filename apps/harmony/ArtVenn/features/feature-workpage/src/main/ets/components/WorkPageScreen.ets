@@ -645,7 +645,7 @@ export struct WorkPageScreen {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)
-    .padding({ bottom: Math.max(4, Math.round(ART_VENN_WINDOW_INSETS.bottomVp - 16)) })
+    .padding({ bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp })
   }
 
   @Builder
@@ -1199,7 +1199,7 @@ export struct WorkPageScreen {
             }
           }
         }
-        .padding({ left: 16, right: 16, top: 12, bottom: 32 })
+        .padding({ left: 16, right: 16, top: 12, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 16 })
       }
       .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Off)

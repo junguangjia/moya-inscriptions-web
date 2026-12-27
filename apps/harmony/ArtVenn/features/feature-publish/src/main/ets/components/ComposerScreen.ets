@@ -492,7 +492,7 @@ export struct ComposerScreen {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 24, right: 24, top: 24, bottom: 34 })
+    .padding({ left: 24, right: 24, top: 24, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12 })
     .borderRadius({ topLeft: 26, topRight: 26 })
     .backgroundColor(this.palette.paper)
     .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_MD)

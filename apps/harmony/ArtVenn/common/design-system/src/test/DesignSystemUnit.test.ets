@@ -176,13 +176,24 @@ export default function designSystemUnitTest() {
       expect(ART_VENN_WINDOW_INSETS.bottomVp).assertEqual(0);
       expect(ART_VENN_WINDOW_INSETS.edgeToEdge).assertFalse();
       expect(ART_VENN_WINDOW_INSETS.topBarPadVp).assertEqual(2);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp).assertEqual(8);
 
-      ART_VENN_WINDOW_INSETS.update(38.9, 28, true);
+      // Gesture-indicator phone (38.9vp status bar, 28vp gesture indicator, 0vp 3-button nav)
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, 0, true);
       expect(ART_VENN_WINDOW_INSETS.edgeToEdge).assertTrue();
       expect(ART_VENN_WINDOW_INSETS.topBarPadVp).assertEqual(40.9);
       expect(ART_VENN_WINDOW_INSETS.topBarContentOffsetVp).assertEqual(84.9);
-      expect(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp).assertEqual(82);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp).assertEqual(16);
+      expect(ART_VENN_WINDOW_INSETS.actionBarBottomPadVp).assertEqual(18);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp).assertEqual(72);
       expect(ART_VENN_WINDOW_INSETS.standaloneBottomPadVp).assertEqual(28);
+
+      // 3-button virtual navigation bar phone (38.9vp status bar, 0vp gesture, 48vp 3-button nav)
+      ART_VENN_WINDOW_INSETS.update(38.9, 0, 48, true);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp).assertEqual(54);
+      expect(ART_VENN_WINDOW_INSETS.actionBarBottomPadVp).assertEqual(50);
+      expect(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp).assertEqual(110);
+      expect(ART_VENN_WINDOW_INSETS.standaloneBottomPadVp).assertEqual(48);
       ART_VENN_WINDOW_INSETS.reset();
     });
   });

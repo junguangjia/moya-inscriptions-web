@@ -25,8 +25,6 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
-  HDS_FLOATING_TAB_CLEARANCE_VP,
-  HDS_HEADER_CLEARANCE_VP,
   HarmonyPalette,
   HdsCircularIconButton,
   HdsSectionHeader,
@@ -168,7 +166,8 @@ struct Index {
   @Local private tabBounceCounters: number[] = [0, 0, 0, 0, 0];
   @Local private sideBarVisible: boolean = true;
   @Local private discussionSwipeProgress: number = 0;
-  @Local private profileCoverDarkStatusBar: boolean = false;
+  @Local private ownProfileCoverDark: boolean = false;
+  @Local private visitorProfileCoverDark: boolean = false;
 
   private readonly navPathStack: NavPathStack = new NavPathStack();
   private readonly hdsTabsController: HdsTabsController = new HdsTabsController();
@@ -250,7 +249,7 @@ struct Index {
     return resolveHarmonyPalette(this.isDark);
   }
 
-  @Monitor('isDark', 'shell.themePreference', 'shell.activeTab', 'profileCoverDarkStatusBar')
+  @Monitor('isDark', 'shell.themePreference', 'shell.activeTab', 'shell.navHistory.revision', 'shell.activeAccount', 'ownProfileCoverDark', 'visitorProfileCoverDark')
   onThemeModeChanged(): void {
     this.syncSystemBarAppearance();
   }
@@ -371,7 +370,11 @@ struct Index {
             ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
             : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT)
       );
-      const overDarkProfileCover = this.shell.activeTab === 'me' && this.profileCoverDarkStatusBar;
+      const navSnap: ReadonlyArray<ShellHistoryEntry> = this.shell.navHistory.snapshot();
+      const topDestKind: string = navSnap.length > 0 ? navSnap[navSnap.length - 1].kind : '';
+      const overDarkProfileCover =
+        (topDestKind === 'author_profile' && this.visitorProfileCoverDark) ||
+        (topDestKind.length === 0 && this.shell.activeTab === 'me' && this.shell.isSignedIn() && this.ownProfileCoverDark);
       const contentColor = (this.isDark || overDarkProfileCover) ? '#E7E1D6' : '#27241F';
       window.getLastWindow(ctx).then((win: window.Window) => {
         win.setWindowSystemBarProperties({
@@ -889,7 +892,7 @@ struct Index {
           this.shell.openAuthorProfile(authorId);
         },
         onDarkCoverBackdropChange: (overDark: boolean) => {
-          this.profileCoverDarkStatusBar = overDark;
+          this.ownProfileCoverDark = overDark;
         }
       })
     } else {
@@ -1061,7 +1064,7 @@ struct Index {
           .padding({
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
-            top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 12,
+            top: ART_VENN_WINDOW_INSETS.topVp + 64,
             bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp
           })
         }
@@ -1072,7 +1075,7 @@ struct Index {
         .align(Alignment.Top)
       }
       .mode(NavigationMode.Stack)
-      .titleMode(HdsNavigationTitleMode.FREE)
+      .titleMode(HdsNavigationTitleMode.MINI)
       .bindToScrollable([this.meGuestScroller])
       .titleBar({
         style: buildHdsTitleBarStyle(this.palette, this.isDark, this.shell.highContrast),
@@ -1266,12 +1269,12 @@ struct Index {
       .barBackgroundColor(this.shell.highContrast ? this.palette.paper : (this.isDark ? '#CC2B2925' : '#D9FCFAF5'))
       .barFloatingStyle({
         barSideMargin: 14,
-        barBottomMargin: Math.max(14, Math.round(ART_VENN_WINDOW_INSETS.bottomVp - 12)),
+        barBottomMargin: ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp,
         barOpacity: 0.96,
         lightColor: this.palette.seal,
         gradientMask: {
           maskColor: this.palette.paper,
-          maskHeight: 62
+          maskHeight: Math.max(58, ART_VENN_WINDOW_INSETS.floatingTabBottomMarginVp + 46)
         },
         systemMaterialEffect: this.shell.highContrast
           ? { materialType: hdsMaterial.MaterialType.NONE }
@@ -1307,7 +1310,7 @@ struct Index {
           .fontColor(this.palette.ink)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 24, bottom: 8 })
+      .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp + 6, bottom: 8 })
 
       HdsSideMenu({
         items: this.buildSideMenuItems(),
@@ -2169,6 +2172,9 @@ struct Index {
           },
           onBack: () => {
             this.shell.closeAuthorProfile();
+          },
+          onDarkCoverBackdropChange: (overDark: boolean) => {
+            this.visitorProfileCoverDark = overDark;
           }
         })
       } else if (name === 'article_reader') {

@@ -11,8 +11,6 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
-  HDS_FLOATING_TAB_CLEARANCE_VP,
-  HDS_HEADER_CLEARANCE_VP,
   HarmonyPalette,
   HdsCircularIconButton,
   HdsEmptyStateView,

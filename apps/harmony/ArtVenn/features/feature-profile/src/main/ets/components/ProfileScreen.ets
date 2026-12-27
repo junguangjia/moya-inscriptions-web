@@ -7,7 +7,6 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
-  HDS_FLOATING_TAB_CLEARANCE_VP,
   HarmonyPalette,
   HdsCircularIconButton,
   HdsEmptyStateView,
@@ -125,6 +124,12 @@ export struct ProfileScreen {
     this.shelfSwipeProgress = this.shelfIndexForTab(this.store.activeShelf);
     this.modalSheetPresented = this.activeProfileSheetKind.length > 0;
     this.onStageBackdropChanged();
+  }
+
+  aboutToDisappear(): void {
+    if (this.onDarkCoverBackdropChange !== undefined) {
+      this.onDarkCoverBackdropChange(false);
+    }
   }
 
   private shelfIndexForTab(tab: ProfileShelfTab): number {
@@ -1059,7 +1064,7 @@ export struct ProfileScreen {
           isDark: this.isDark
         })
       }
-      .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+      .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
       .width('100%')
       .height('100%')
       .justifyContent(FlexAlign.Center)
@@ -1076,7 +1081,7 @@ export struct ProfileScreen {
           isDark: this.isDark
         })
       }
-      .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+      .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
       .width('100%')
       .height('100%')
       .justifyContent(FlexAlign.Center)
@@ -1092,7 +1097,7 @@ export struct ProfileScreen {
           isDark: this.isDark
         })
       }
-      .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+      .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
       .width('100%')
       .height('100%')
       .justifyContent(FlexAlign.Center)

@@ -14,8 +14,6 @@ import {
   HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
   HDS_CARD_RADIUS_VP,
-  HDS_FLOATING_TAB_CLEARANCE_VP,
-  HDS_HEADER_CLEARANCE_VP,
   HarmonyPalette,
   HdsCircularIconButton,
   HdsEmptyStateView,

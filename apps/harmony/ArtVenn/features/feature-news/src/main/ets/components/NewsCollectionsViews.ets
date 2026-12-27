@@ -6,7 +6,6 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
-  HDS_FLOATING_TAB_CLEARANCE_VP,
   HarmonyPalette,
   HdsEmptyStateView,
   resolveHarmonyPalette
@@ -489,7 +488,7 @@ export struct NewsArticlesListView {
             }
           })
         }
-        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
@@ -502,7 +501,7 @@ export struct NewsArticlesListView {
             isDark: this.isDark
           })
         }
-        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
@@ -682,7 +681,7 @@ export struct CollectionsListView {
             }
           })
         }
-        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
@@ -695,7 +694,7 @@ export struct CollectionsListView {
             isDark: this.isDark
           })
         }
-        .padding({ left: 20, right: 20, bottom: HDS_FLOATING_TAB_CLEARANCE_VP })
+        .padding({ left: 20, right: 20, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp })
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)

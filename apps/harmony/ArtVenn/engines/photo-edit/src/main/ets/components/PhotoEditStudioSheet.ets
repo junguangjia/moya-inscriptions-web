@@ -662,7 +662,7 @@ export struct PhotoEditStudioSheet {
         .height(50)
         .borderRadius(25)
         .backgroundColor(this.palette.grouped)
-        .margin({ bottom: 18 })
+        .margin({ bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 6 })
       }
       .width('100%')
       .alignItems(HorizontalAlign.Center)

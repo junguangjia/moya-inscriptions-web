@@ -286,7 +286,7 @@ export struct ArticleReaderScreen {
         left: HARMONY_SPACING.sideMarginVp + 2,
         right: HARMONY_SPACING.sideMarginVp + 2,
         top: 12,
-        bottom: 48
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
       })
     }
     .edgeEffect(EdgeEffect.Spring)

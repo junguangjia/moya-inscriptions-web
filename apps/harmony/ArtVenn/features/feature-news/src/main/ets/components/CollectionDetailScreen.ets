@@ -270,7 +270,7 @@ export struct CollectionDetailScreen {
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
             top: 10,
-            bottom: 44
+            bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
           })
         }
         .edgeEffect(EdgeEffect.Spring)

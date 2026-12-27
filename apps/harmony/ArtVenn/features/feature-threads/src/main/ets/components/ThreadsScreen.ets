@@ -7,7 +7,6 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
-  HDS_FLOATING_TAB_CLEARANCE_VP,
   HarmonyPalette,
   HdsCircularIconButton,
   HdsEmptyStateView,
@@ -281,7 +280,7 @@ export struct ThreadsScreen {
           left: HARMONY_SPACING.sideMarginVp,
           right: HARMONY_SPACING.sideMarginVp,
           top: 14,
-          bottom: HDS_FLOATING_TAB_CLEARANCE_VP
+          bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp
         })
       }
       .edgeEffect(EdgeEffect.Spring)
