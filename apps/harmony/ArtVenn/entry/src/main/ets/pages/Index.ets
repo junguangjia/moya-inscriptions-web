@@ -2013,6 +2013,7 @@ struct Index {
       isDark: this.isDark,
       onFinished: () => {
         this.shell.accountDeletionSheetOpen = false;
+        this.shell.accountDeletionStore.reset();
       }
     })
   }
@@ -2108,6 +2109,7 @@ struct Index {
       this.shell.agentOAuthSheetOpen = false;
     } else if (kind === 'account_deletion') {
       this.shell.accountDeletionSheetOpen = false;
+      this.shell.accountDeletionStore.reset();
     } else if (kind === 'appeal_sign_in') {
       this.shell.appealSignInSheetOpen = false;
     } else if (kind === 'report') {

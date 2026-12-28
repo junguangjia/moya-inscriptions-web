@@ -322,7 +322,8 @@ export class AppShellState {
         this.cache.clearAllAccountScopedCaches();
         this.syncAccountHeaderState();
         const nextAcct = this.sessionStore.activeAccountSlot();
-        this.resetAllAccountScopedRuntimeState(nextAcct?.accountId ?? '');
+        // Preserve Step-6 deletion receipt sheet (secrets already scrubbed in AccountDeletionStore) until user taps 完成/dismisses.
+        this.resetAllAccountScopedRuntimeState(nextAcct?.accountId ?? '', true);
         this.discoverStore.loadInitial(true);
         this.timelineStore.refreshPostCounts();
         if (nextAcct !== undefined && nextAcct.status === 'active') {
@@ -350,7 +351,10 @@ export class AppShellState {
     return this.sessionStore.activeSessionCredential() !== undefined;
   }
 
-  private resetAllAccountScopedRuntimeState(nextAccountId: string): void {
+  private resetAllAccountScopedRuntimeState(
+    nextAccountId: string,
+    preserveDeletionConfirmation: boolean = false
+  ): void {
     this.inboxStore.resetForAccountChange();
     this.dmStore.resetForAccountChange();
     this.ownProfileStore.resetForAccountChange();
@@ -360,7 +364,9 @@ export class AppShellState {
     this.composerStore.resetForAccountChange();
     this.moderationStore.resetForAccountChange();
     this.appealSessionStore.resetForAccountChange();
-    this.accountDeletionStore.reset();
+    if (!preserveDeletionConfirmation) {
+      this.accountDeletionStore.reset();
+    }
     this.feedbackStore.resetForAccountChange();
     this.colophonStore.resetForAccountChange();
     this.threadsStore.resetForAccountChange(nextAccountId.length > 0 ? nextAccountId : 'guest');
@@ -378,7 +384,9 @@ export class AppShellState {
     this.appealSignInSheetOpen = false;
     this.avatarEditorOpen = false;
     this.coverEditorOpen = false;
-    this.accountDeletionSheetOpen = false;
+    if (!preserveDeletionConfirmation) {
+      this.accountDeletionSheetOpen = false;
+    }
     this.articleEditorOpen = false;
     this.agentOAuthSheetOpen = false;
     this.workPageOpen = false;

@@ -145,6 +145,7 @@ export class ModerationStore {
       this.errorMessage = '举报对象无效。';
       return false;
     }
+    const gen = this.accountGen;
     this.submitting = true;
     this.errorMessage = '';
     let req: CreateReportRequest;
@@ -186,7 +187,6 @@ export class ModerationStore {
         };
       }
 
-      const gen = this.accountGen;
       const res = await this.client.createReport(req);
       if (gen !== this.accountGen) {
         return false;
@@ -206,7 +206,9 @@ export class ModerationStore {
       this.statusMessage = '已收到举报并立案，可在「我的举报与申诉」查看进度。';
       return true;
     } finally {
-      this.submitting = false;
+      if (gen === this.accountGen) {
+        this.submitting = false;
+      }
     }
   }
 

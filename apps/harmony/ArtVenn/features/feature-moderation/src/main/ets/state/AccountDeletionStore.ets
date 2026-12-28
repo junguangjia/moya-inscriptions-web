@@ -247,7 +247,12 @@ export class AccountDeletionStore {
       // Remove ONLY the deleted account from the local device vault; preserve all other held accounts!
       this.sessionStore.removeAccount(deletedId);
       this.otherAccountsPreservedCount = this.sessionStore.listAccounts().length;
+      // Scrub all transient secrets immediately while keeping Step 6 receipt (`step`, `deletedAt`, `otherAccountsPreservedCount`).
       this.reauthSecret = '';
+      this.continuationSecret = '';
+      this.challengeId = '';
+      this.verifyCodeInput = '';
+      this.deletionIdempotencyKey = '';
       this.step = 6;
       this.onAccountDeleted(deletedId);
       return true;

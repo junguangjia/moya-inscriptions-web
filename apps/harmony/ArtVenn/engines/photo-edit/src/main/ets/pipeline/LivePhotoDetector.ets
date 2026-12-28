@@ -118,6 +118,9 @@ export function detectMotionPhotoContainer(containerBytes: Uint8Array): MotionPh
       if (containerBytes[i] === 0xff && containerBytes[i + 1] === 0xd9) {
         // Keep advancing to the LAST EOI that still precedes an `ftyp` box so EXIF thumbnail EOIs before XMP are skipped!
         const nextFtyp = findAsciiSequence(containerBytes, 'ftyp', i + 2);
+        if (nextFtyp < 0) {
+          break;
+        }
         if (nextFtyp >= i + 6) {
           lastEoiAfterStart = i + 2;
         }

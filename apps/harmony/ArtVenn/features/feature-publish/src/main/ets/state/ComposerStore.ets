@@ -782,12 +782,16 @@ export class ComposerStore {
   }
 
   async ensureHolder(): Promise<PublishingHolder | undefined> {
+    const gen = this.accountGen;
     if (this.noSaveMode) {
       if (this.activeSession === undefined) {
         const res = await this.publishClient.createPublishingSession(
           generateRequestUuid(),
           this.editWorkId.length > 0 ? this.editWorkId : null
         );
+        if (gen !== this.accountGen) {
+          return undefined;
+        }
         if (!res.ok || res.data === undefined) {
           this.errorMessage = res.errorMessage ?? '无法建立临时上传会话。';
           return undefined;
@@ -804,6 +808,9 @@ export class ComposerStore {
         content,
         this.deviceClass
       );
+      if (gen !== this.accountGen) {
+        return undefined;
+      }
       if (!createRes.ok || createRes.data === undefined) {
         this.errorMessage = createRes.errorMessage ?? '无法创建作品草稿。';
         return undefined;
@@ -1030,6 +1037,9 @@ export class ComposerStore {
         entry.rawContainerBytes,
         false
       );
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!pkgRes.ok) {
         this.markPhotoFailed(key, pkgRes.errorMessage, serverItem.id, serverItem);
         return false;
@@ -1603,10 +1613,11 @@ export class ComposerStore {
       return false;
     }
 
+    const gen = this.accountGen;
     this.busy = true;
     try {
       const holder = await this.ensureHolder();
-      if (holder === undefined) {
+      if (holder === undefined || gen !== this.accountGen) {
         return false;
       }
 
@@ -1617,6 +1628,9 @@ export class ComposerStore {
           const upOk = photo.uploadState === 'failed'
             ? await this.retryPhoto(photo.key)
             : await this.uploadPhoto(photo.key);
+          if (gen !== this.accountGen) {
+            return false;
+          }
           if (!upOk) {
             this.errorMessage = '有图片尚未上传成功，请重试后再发布。';
             return false;
@@ -1628,6 +1642,9 @@ export class ComposerStore {
       const readyRes = holder.draftId !== undefined
         ? await this.publishClient.checkPublishingDraftReadiness(holder.draftId, draftContent)
         : await this.publishClient.checkPublishingSessionReadiness(holder.sessionId ?? '', draftContent);
+      if (gen !== this.accountGen) {
+        return false;
+      }
 
       if (!readyRes.ok || readyRes.data === undefined) {
         this.errorMessage = readyRes.errorMessage ?? '无法校验作品就绪状态。';
@@ -1645,7 +1662,9 @@ export class ComposerStore {
       this.sealConfirmOpen = true;
       return true;
     } finally {
-      this.busy = false;
+      if (gen === this.accountGen) {
+        this.busy = false;
+      }
     }
   }
 
@@ -1658,11 +1677,12 @@ export class ComposerStore {
     if (this.busy) {
       return false;
     }
+    const gen = this.accountGen;
     this.busy = true;
     this.errorMessage = '';
     try {
       const holder = await this.ensureHolder();
-      if (holder === undefined) {
+      if (holder === undefined || gen !== this.accountGen) {
         return false;
       }
       if (this.pendingSubmissionRequestId === undefined) {
@@ -1670,7 +1690,6 @@ export class ComposerStore {
         this.persistLocalComposerRecovery();
       }
 
-      const gen = this.accountGen;
       const draftContent = this.buildDraftContent();
       const submissionContent = buildSubmissionContentFromDraft(draftContent);
       const res = await this.publishClient.submitWork({
@@ -1720,7 +1739,9 @@ export class ComposerStore {
       this.statusMessage = '已落款用印，作品发布成功。';
       return true;
     } finally {
-      this.busy = false;
+      if (gen === this.accountGen) {
+        this.busy = false;
+      }
     }
   }
 
@@ -1755,11 +1776,19 @@ export class ComposerStore {
     if (this.busy) {
       return false;
     }
+    const startGen = this.accountGen;
     await this.openNew(accountId, !useDraft);
+    if (startGen !== this.accountGen) {
+      return false;
+    }
+    const gen = this.accountGen;
     this.busy = true;
     try {
       if (useDraft) {
         const opened = await this.publishClient.openWorkEditDraft(workId, generateRequestUuid(), this.deviceClass);
+        if (gen !== this.accountGen) {
+          return false;
+        }
         if (!opened.ok || opened.data === undefined) {
           this.errorMessage = opened.errorMessage ?? '无法打开作品编辑草稿。';
           return false;
@@ -1770,6 +1799,9 @@ export class ComposerStore {
       }
 
       const editable = await this.publishClient.readEditableWork(workId);
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!editable.ok || editable.data === undefined) {
         this.errorMessage = editable.errorMessage ?? '无法载入可编辑作品。';
         return false;
@@ -1796,7 +1828,9 @@ export class ComposerStore {
       this.dirty = false;
       return true;
     } finally {
-      this.busy = false;
+      if (gen === this.accountGen) {
+        this.busy = false;
+      }
     }
   }
 
