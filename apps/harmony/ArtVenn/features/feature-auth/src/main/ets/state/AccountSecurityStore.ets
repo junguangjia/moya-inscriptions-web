@@ -91,20 +91,19 @@ export class AccountSecurityStore {
     }
     const epoch = this.sessionStore.currentEpoch();
     const myOp = ++this.opGeneration;
+    const reqCredHeader = this.sessionStore.readSessionCredential(reqAccountId)?.authorizationHeaderValue();
     this.loading = true;
     this.errorMessage = '';
     try {
       const res = await this.client.getAuthAccountSecurity();
       if (this.sessionStore.currentEpoch() !== epoch) {
-        // Stale response after account switch/sign-out: only mark the originally queried account on 401 if still held.
-        if (res.statusCode === 401) {
-          const held = this.sessionStore.listAccounts();
-          for (let i = 0; i < held.length; i++) {
-            if (held[i].accountId === reqAccountId) {
-              this.sessionStore.markReauthRequired(reqAccountId);
-              this.syncFromVault();
-              break;
-            }
+        // Stale response after account switch/sign-out: only mark the originally queried account on 401
+        // if it is still held AND still carries the exact same credential (never invalidate a fresh re-sign-in!).
+        if (res.statusCode === 401 && reqCredHeader !== undefined) {
+          const currentCredHeader = this.sessionStore.readSessionCredential(reqAccountId)?.authorizationHeaderValue();
+          if (currentCredHeader === reqCredHeader) {
+            this.sessionStore.markReauthRequired(reqAccountId);
+            this.syncFromVault();
           }
         }
         return;

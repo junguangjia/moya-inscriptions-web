@@ -773,9 +773,6 @@ export class CommunityInteractionClient {
     let pendingBuffer = '';
     const processChunk = (chunkText: string): void => {
       pendingBuffer = (pendingBuffer + chunkText).replace(/\r\n/g, '\n');
-      if (pendingBuffer.length > maxSseBufferBytes) {
-        pendingBuffer = pendingBuffer.slice(pendingBuffer.length - maxSseBufferBytes);
-      }
       let sepIdx = pendingBuffer.indexOf('\n\n');
       while (sepIdx >= 0) {
         const frame = pendingBuffer.slice(0, sepIdx + 2);
@@ -789,6 +786,9 @@ export class CommunityInteractionClient {
           }
         }
         sepIdx = pendingBuffer.indexOf('\n\n');
+      }
+      if (pendingBuffer.length > maxSseBufferBytes) {
+        pendingBuffer = pendingBuffer.slice(pendingBuffer.length - maxSseBufferBytes);
       }
     };
 
@@ -807,9 +807,10 @@ export class CommunityInteractionClient {
     if (pendingBuffer.trim().length > 0) {
       const tail = parseSseEvents(pendingBuffer);
       for (let i = 0; i < tail.length; i++) {
-        collected.push(tail[i]);
         if (onEvent !== undefined) {
           onEvent(tail[i]);
+        } else {
+          collected.push(tail[i]);
         }
       }
     }

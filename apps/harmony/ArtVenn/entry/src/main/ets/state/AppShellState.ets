@@ -359,6 +359,8 @@ export class AppShellState {
     this.coverEditorStore.resetForAccountChange();
     this.composerStore.resetForAccountChange();
     this.moderationStore.resetForAccountChange();
+    this.appealSessionStore.resetForAccountChange();
+    this.accountDeletionStore.reset();
     this.feedbackStore.resetForAccountChange();
     this.colophonStore.resetForAccountChange();
     this.threadsStore.resetForAccountChange(nextAccountId.length > 0 ? nextAccountId : 'guest');
@@ -373,6 +375,7 @@ export class AppShellState {
     this.feedbackSheetOpen = false;
     this.moderationSheetOpen = false;
     this.reportSheetOpen = false;
+    this.appealSignInSheetOpen = false;
     this.avatarEditorOpen = false;
     this.coverEditorOpen = false;
     this.accountDeletionSheetOpen = false;
@@ -795,7 +798,9 @@ export class AppShellState {
     }
     const acctId = this.activeAccount?.accountId ?? '';
     this.composerStore.openNew(acctId, false).then(() => {
-      this.composerStore.hydratePendingRecovery(acctId);
+      if (this.activeAccount?.accountId === acctId) {
+        this.composerStore.hydratePendingRecovery(acctId);
+      }
     });
     this.composerOpen = true;
     this.navHistory.push({ kind: 'composer', targetId: 'new', openerTab: this.activeTab, openerFocusKey: '' });

@@ -1725,6 +1725,11 @@ export struct DiscoverScreen {
             .edgeEffect(EdgeEffect.Spring)
             .scrollBar(BarState.Off)
             .onAppear(() => {
+              if (this.pendingScrollTopMode === 'calligraphy') {
+                this.pendingScrollTopMode = '';
+                this.listScroller.scrollEdge(Edge.Top);
+                return;
+              }
               if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.store.items.length) {
                 this.restoredScrollOnce = true;
                 this.listScroller.scrollToIndex(this.initialScrollIndex, false);

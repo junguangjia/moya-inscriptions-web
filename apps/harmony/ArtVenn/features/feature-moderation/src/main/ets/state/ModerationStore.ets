@@ -48,6 +48,7 @@ export class ModerationStore {
   @Trace appealDraftRevision: number = 0;
 
   private overviewGen: number = 0;
+  private accountGen: number = 0;
   private readonly appealDraftsByDecision: Map<string, string> = new Map<string, string>();
   private readonly client: CommunityInteractionClient;
   private readonly appealProvider: () => AppealCredential | undefined;
@@ -62,6 +63,7 @@ export class ModerationStore {
 
   resetForAccountChange(): void {
     this.overviewGen += 1;
+    this.accountGen += 1;
     this.appealModeActive = false;
     this.reports = [];
     this.selectedReport = undefined;
@@ -184,7 +186,11 @@ export class ModerationStore {
         };
       }
 
+      const gen = this.accountGen;
       const res = await this.client.createReport(req);
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '举报提交失败，请重试。';
         return false;
@@ -291,6 +297,7 @@ export class ModerationStore {
     if (!ctx.ok) {
       return false;
     }
+    const gen = this.accountGen;
     this.submitting = true;
     this.errorMessage = '';
     try {
@@ -301,6 +308,9 @@ export class ModerationStore {
         sensitive,
         requestId: generateRequestUuid()
       }, ctx.appeal);
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '私密证据上传失败，请重试。';
         return false;
@@ -309,7 +319,9 @@ export class ModerationStore {
       await this.openReportCase(caseId);
       return true;
     } finally {
-      this.submitting = false;
+      if (gen === this.accountGen) {
+        this.submitting = false;
+      }
     }
   }
 
@@ -325,10 +337,14 @@ export class ModerationStore {
       this.errorMessage = '请填写补充说明。';
       return false;
     }
+    const gen = this.accountGen;
     this.submitting = true;
     this.errorMessage = '';
     try {
       const res = await this.client.supplementOwnReport(caseId, this.followUpText.trim(), generateRequestUuid());
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '补充材料提交失败。';
         return false;
@@ -338,7 +354,9 @@ export class ModerationStore {
       this.statusMessage = '已提交补充材料。';
       return true;
     } finally {
-      this.submitting = false;
+      if (gen === this.accountGen) {
+        this.submitting = false;
+      }
     }
   }
 
@@ -354,10 +372,14 @@ export class ModerationStore {
       this.errorMessage = '请填写声明说明。';
       return false;
     }
+    const gen = this.accountGen;
     this.submitting = true;
     this.errorMessage = '';
     try {
       const res = await this.client.submitRightsStatement(caseId, this.followUpText.trim(), generateRequestUuid(), ctx.appeal);
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '权属声明提交失败。';
         return false;
@@ -366,7 +388,9 @@ export class ModerationStore {
       this.statusMessage = '已提交权属反通知声明。';
       return true;
     } finally {
-      this.submitting = false;
+      if (gen === this.accountGen) {
+        this.submitting = false;
+      }
     }
   }
 
@@ -384,10 +408,14 @@ export class ModerationStore {
       this.errorMessage = '请填写申诉理由。';
       return false;
     }
+    const gen = this.accountGen;
     this.submitting = true;
     this.errorMessage = '';
     try {
       const res = await this.client.appealReportingDecision(decisionId, appealText, generateRequestUuid(), ctx.appeal);
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '申诉提交失败，请重试。';
         return false;
@@ -399,7 +427,9 @@ export class ModerationStore {
       await this.loadModerationOverview();
       return true;
     } finally {
-      this.submitting = false;
+      if (gen === this.accountGen) {
+        this.submitting = false;
+      }
     }
   }
 
@@ -408,8 +438,9 @@ export class ModerationStore {
     if (!ctx.ok) {
       return false;
     }
+    const gen = this.accountGen;
     const res = await this.client.markReportingMessageRead(messageId, ctx.appeal);
-    if (!res.ok) {
+    if (gen !== this.accountGen || !res.ok) {
       return false;
     }
     const nowIso = new Date().toISOString();

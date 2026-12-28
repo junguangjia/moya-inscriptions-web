@@ -142,8 +142,8 @@ export class PhotoEditStore {
       topRight: this.rotatePointClockwise90(q.topLeft),
       bottomRight: this.rotatePointClockwise90(q.topRight),
       bottomLeft: this.rotatePointClockwise90(q.bottomRight),
-      verticalKeystoneDeg: Math.max(-45, Math.min(45, -q.horizontalKeystoneDeg)),
-      horizontalKeystoneDeg: Math.max(-45, Math.min(45, q.verticalKeystoneDeg))
+      verticalKeystoneDeg: Math.max(-45, Math.min(45, q.horizontalKeystoneDeg)),
+      horizontalKeystoneDeg: Math.max(-45, Math.min(45, -q.verticalKeystoneDeg))
     };
   }
 

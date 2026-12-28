@@ -173,24 +173,47 @@ export default function photoEditUnitTest() {
       );
       expect(badExport.ok).assertFalse();
 
-      // Fake 'ftyp' inside XMP before JPEG EOI (FF D9) is skipped in favor of real MP4 after EOI!
+      // Fake 'ftyp' inside XMP after an EXIF thumbnail EOI (FF D9) is skipped in favor of real MP4 after final EOI!
+      const exifThumb = [0xff, 0xd8, 0x00, 0x01, 0xff, 0xd9];
       const xmp = 'MotionPhoto="1" comment="fakeftypinside"';
       const mp4 = '    ftypisom00000000mp41';
-      const bytes = new Uint8Array(2 + xmp.length + 2 + mp4.length);
+      const bytes = new Uint8Array(2 + exifThumb.length + xmp.length + 2 + mp4.length);
       bytes[0] = 0xff;
       bytes[1] = 0xd8;
-      for (let i = 0; i < xmp.length; i++) {
-        bytes[2 + i] = xmp.charCodeAt(i);
+      for (let i = 0; i < exifThumb.length; i++) {
+        bytes[2 + i] = exifThumb[i];
       }
-      bytes[2 + xmp.length] = 0xff;
-      bytes[2 + xmp.length + 1] = 0xd9;
+      for (let i = 0; i < xmp.length; i++) {
+        bytes[2 + exifThumb.length + i] = xmp.charCodeAt(i);
+      }
+      bytes[2 + exifThumb.length + xmp.length] = 0xff;
+      bytes[2 + exifThumb.length + xmp.length + 1] = 0xd9;
       for (let i = 0; i < mp4.length; i++) {
-        bytes[4 + xmp.length + i] = mp4.charCodeAt(i);
+        bytes[4 + exifThumb.length + xmp.length + i] = mp4.charCodeAt(i);
       }
       const det = detectMotionPhotoContainer(bytes);
       expect(det.isMotionPhoto).assertTrue();
       expect(det.motionBytes?.length).assertEqual(mp4.length);
-      expect(det.stillBytes.length).assertEqual(4 + xmp.length);
+      expect(det.stillBytes.length).assertEqual(4 + exifThumb.length + xmp.length);
+
+      // CW 90-degree rotation maps keystone angles clockwise: bottom (-4v) -> left (+4h) -> top (+4v) -> right (-4h) -> bottom (-4v)
+      const rotStore = new PhotoEditStore();
+      rotStore.openForItem('k-rot', buildSampleCalligraphyFrame(32, 48), DEFAULT_PHOTO_EDIT_RECIPE);
+      rotStore.applySmartStraighten(true);
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(-4);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(0);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(0);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(4);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(4);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(0);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(0);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(-4);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(-4);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(0);
     });
   });
 }

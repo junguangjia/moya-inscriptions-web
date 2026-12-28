@@ -137,6 +137,7 @@ export class AccountDeletionStore {
     if (this.loading) {
       return false;
     }
+    const gen = this.resetGeneration;
     this.selectedChannel = channel;
     this.loading = true;
     this.errorMessage = '';
@@ -146,6 +147,9 @@ export class AccountDeletionStore {
         purpose: 'reauthenticate',
         idempotencyKey: generateRequestUuid()
       });
+      if (gen !== this.resetGeneration) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '发送注销安全验证码失败。';
         return false;
@@ -158,7 +162,9 @@ export class AccountDeletionStore {
       this.step = 4;
       return true;
     } finally {
-      this.loading = false;
+      if (gen === this.resetGeneration) {
+        this.loading = false;
+      }
     }
   }
 
@@ -174,6 +180,7 @@ export class AccountDeletionStore {
       this.errorMessage = '请输入收到的安全验证码。';
       return false;
     }
+    const gen = this.resetGeneration;
     this.loading = true;
     this.errorMessage = '';
     try {
@@ -183,6 +190,9 @@ export class AccountDeletionStore {
         this.continuationSecret,
         generateRequestUuid()
       );
+      if (gen !== this.resetGeneration) {
+        return false;
+      }
       if (!res.ok || res.data === undefined || res.data.outcome !== 'reauthenticated' || res.data.reauthCredential === undefined) {
         this.errorMessage = res.errorMessage ?? '安全验证未通过，请重试。';
         return false;
@@ -192,7 +202,9 @@ export class AccountDeletionStore {
       this.step = 5;
       return true;
     } finally {
-      this.loading = false;
+      if (gen === this.resetGeneration) {
+        this.loading = false;
+      }
     }
   }
 
@@ -213,6 +225,7 @@ export class AccountDeletionStore {
       this.deletionIdempotencyKey = generateRequestUuid();
     }
 
+    const gen = this.resetGeneration;
     this.loading = true;
     this.errorMessage = '';
     try {
@@ -221,6 +234,9 @@ export class AccountDeletionStore {
         this.deletionIdempotencyKey,
         targetSession
       );
+      if (gen !== this.resetGeneration) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '注销账号未能完成，请稍后重试。';
         return false;
@@ -236,7 +252,9 @@ export class AccountDeletionStore {
       this.onAccountDeleted(deletedId);
       return true;
     } finally {
-      this.loading = false;
+      if (gen === this.resetGeneration) {
+        this.loading = false;
+      }
     }
   }
 }

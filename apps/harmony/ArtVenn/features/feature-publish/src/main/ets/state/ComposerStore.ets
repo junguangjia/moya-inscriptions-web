@@ -578,17 +578,30 @@ export class ComposerStore {
       }
 
       let nextQuality: MediaQualityMode = p.qualityMode;
+      let effectiveRecipe: PhotoEditRecipe = recipe;
       if (hasNewPixelEdits && p.qualityMode === 'original' && localPixelsAvailable) {
         if (p.kind === 'live' && p.rawMotionMime === 'video/quicktime') {
           pixelEditWarning = 'MOV 原图实况照片仅支持旋转与裁剪，像素调色未应用。';
+          effectiveRecipe = {
+            rotationQuarterTurns: recipe.rotationQuarterTurns,
+            straightenDeg: 0,
+            crop: recipe.crop,
+            aspectPreset: recipe.aspectPreset,
+            perspective: DEFAULT_PHOTO_EDIT_RECIPE.perspective,
+            light: DEFAULT_PHOTO_EDIT_RECIPE.light,
+            look: 'original',
+            feedFraming: recipe.feedFraming,
+            coverCrop: recipe.coverCrop
+          };
         } else {
           nextQuality = 'standard';
           qualityAutoSwitched = true;
         }
       }
 
+      const effectiveHasPixelEdits = hasPixelLevelEdits(effectiveRecipe);
       const needsReupload =
-        (nextQuality !== p.qualityMode || (hasNewPixelEdits || hadPixelEdits)) &&
+        (nextQuality !== p.qualityMode || (effectiveHasPixelEdits || hadPixelEdits)) &&
         nextQuality === 'standard' &&
         p.itemId !== null &&
         localPixelsAvailable;
@@ -606,7 +619,7 @@ export class ComposerStore {
         rawMotionMime: p.rawMotionMime,
         rawContainerBytes: p.rawContainerBytes,
         clientPairing: p.clientPairing,
-        recipe,
+        recipe: effectiveRecipe,
         uploadState: needsReupload ? 'local' : p.uploadState,
         uploadProgress: needsReupload ? 0 : p.uploadProgress,
         errorMessage: '',
@@ -858,8 +871,9 @@ export class ComposerStore {
   }
 
   private async uploadPhotoInternal(key: string, entry: ComposerPhotoEntry): Promise<boolean> {
+    const gen = this.accountGen;
     const holder = await this.ensureHolder();
-    if (holder === undefined) {
+    if (holder === undefined || gen !== this.accountGen) {
       return false;
     }
 
@@ -990,6 +1004,9 @@ export class ComposerStore {
         components: declarations,
         clientPairing: entry.clientPairing
       });
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!regRes.ok || regRes.data === undefined) {
         this.markPhotoFailed(key, regRes.errorMessage ?? '登记媒体失败。');
         return false;
@@ -1088,6 +1105,9 @@ export class ComposerStore {
           }));
         }
       );
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!stillOutcomeRes.ok) {
         this.markPhotoFailed(key, stillOutcomeRes.errorMessage, serverItem.id, serverItem);
         return false;
@@ -1108,6 +1128,9 @@ export class ComposerStore {
           entry.rawMotionBytes,
           false
         );
+        if (gen !== this.accountGen) {
+          return false;
+        }
         if (!motionRes.ok) {
           this.markPhotoFailed(key, motionRes.errorMessage, serverItem.id, latestServerItem);
           return false;
@@ -1116,6 +1139,9 @@ export class ComposerStore {
       }
     }
 
+    if (gen !== this.accountGen) {
+      return false;
+    }
     const finalState: ComposerUploadState = latestServerItem.state === 'ready'
       ? 'ready'
       : (latestServerItem.state === 'failed' ? 'failed' : 'processing');
@@ -1246,7 +1272,11 @@ export class ComposerStore {
   // ---- Draft Lifecycle: Save, Snapshot, History, Conflict, Delete ----
 
   async loadDrafts(page: number = 1): Promise<boolean> {
+    const gen = this.accountGen;
     const res = await this.publishClient.listPublishingDrafts(page, 20);
+    if (gen !== this.accountGen) {
+      return false;
+    }
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '无法载入草稿箱。';
       return false;
@@ -1358,10 +1388,14 @@ export class ComposerStore {
     if (this.busy) {
       return false;
     }
+    const gen = this.accountGen;
     this.currentAccountId = accountId;
     this.busy = true;
     try {
       const res = await this.publishClient.readPublishingDraft(draftId);
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '无法打开草稿。';
         return false;
@@ -1370,7 +1404,9 @@ export class ComposerStore {
       this.draftPickerOpen = false;
       return true;
     } finally {
-      this.busy = false;
+      if (gen === this.accountGen) {
+        this.busy = false;
+      }
     }
   }
 
@@ -1382,6 +1418,7 @@ export class ComposerStore {
       this.statusMessage = '当前为无草稿快速发布模式。';
       return false;
     }
+    const gen = this.accountGen;
     const content = this.buildDraftContent();
     this.busy = true;
     this.errorMessage = '';
@@ -1392,6 +1429,9 @@ export class ComposerStore {
           content,
           this.deviceClass
         );
+        if (gen !== this.accountGen) {
+          return false;
+        }
         if (!createRes.ok || createRes.data === undefined) {
           this.errorMessage = createRes.errorMessage ?? '保存草稿失败。';
           return false;
@@ -1407,6 +1447,9 @@ export class ComposerStore {
       const res = createSnapshotNow
         ? await this.publishClient.savePublishingDraftNow(this.activeDraftId, this.activeDraftRevision, content, this.deviceClass)
         : await this.publishClient.savePublishingDraft(this.activeDraftId, this.activeDraftRevision, content, this.deviceClass);
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '保存草稿失败。';
         return false;
@@ -1425,7 +1468,9 @@ export class ComposerStore {
       this.persistLocalComposerRecovery();
       return true;
     } finally {
-      this.busy = false;
+      if (gen === this.accountGen) {
+        this.busy = false;
+      }
     }
   }
 
@@ -1433,6 +1478,7 @@ export class ComposerStore {
     if (this.busy || this.activeDraftId.length === 0 || this.activeConflict === undefined) {
       return false;
     }
+    const gen = this.accountGen;
     this.busy = true;
     try {
       const res = await this.publishClient.resolvePublishingConflict(
@@ -1441,6 +1487,9 @@ export class ComposerStore {
         this.activeConflict.id,
         choice
       );
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '解决草稿冲突失败。';
         return false;
@@ -1450,7 +1499,9 @@ export class ComposerStore {
       this.statusMessage = choice === 'device' ? '已保留本机版本。' : '已采用云端版本。';
       return true;
     } finally {
-      this.busy = false;
+      if (gen === this.accountGen) {
+        this.busy = false;
+      }
     }
   }
 
@@ -1471,6 +1522,7 @@ export class ComposerStore {
     if (this.busy || this.activeDraftId.length === 0) {
       return false;
     }
+    const gen = this.accountGen;
     this.busy = true;
     try {
       const res = await this.publishClient.restorePublishingSnapshot(
@@ -1478,6 +1530,9 @@ export class ComposerStore {
         generateRequestUuid(),
         snapshotId
       );
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data === undefined) {
         this.errorMessage = res.errorMessage ?? '恢复历史快照失败。';
         return false;
@@ -1487,16 +1542,22 @@ export class ComposerStore {
       this.statusMessage = '已恢复至所选历史快照。';
       return true;
     } finally {
-      this.busy = false;
+      if (gen === this.accountGen) {
+        this.busy = false;
+      }
     }
   }
 
   async deleteDraft(draftId: string, expectedRevision?: number): Promise<boolean> {
+    const gen = this.accountGen;
     const res = await this.publishClient.deletePublishingDraft(
       draftId,
       generateRequestUuid(),
       expectedRevision
     );
+    if (gen !== this.accountGen) {
+      return false;
+    }
     if (!res.ok || res.data === undefined) {
       if (res.statusCode === 409 || res.errorMessage?.includes(PUBLISHING_DRAFT_CHANGED_CODE)) {
         this.errorMessage = '该草稿已在其他设备更新或存在未解决冲突，请重新打开核对后再删除。';
@@ -1609,6 +1670,7 @@ export class ComposerStore {
         this.persistLocalComposerRecovery();
       }
 
+      const gen = this.accountGen;
       const draftContent = this.buildDraftContent();
       const submissionContent = buildSubmissionContentFromDraft(draftContent);
       const res = await this.publishClient.submitWork({
@@ -1619,6 +1681,9 @@ export class ComposerStore {
         threadId: this.editWorkId.length === 0 && this.contextThreadId.length > 0 ? this.contextThreadId : undefined,
         timelineEntryId: this.editWorkId.length === 0 && this.contextTimelineEntryId.length > 0 ? this.contextTimelineEntryId : undefined
       });
+      if (gen !== this.accountGen) {
+        return false;
+      }
 
       if (!res.ok || res.data === undefined) {
         if (res.isNetworkError) {
@@ -1626,6 +1691,9 @@ export class ComposerStore {
           const recovered = await this.recoverLostSubmissionReceipt();
           if (recovered) {
             return true;
+          }
+          if (gen !== this.accountGen) {
+            return false;
           }
           this.errorMessage = '网络波动，未收到发布回执。已保留本次提交标识，请点击「核对发布状态」避免重复发布。';
         } else {
@@ -1660,7 +1728,11 @@ export class ComposerStore {
     if (this.pendingSubmissionRequestId === undefined || this.pendingSubmissionRequestId.length === 0) {
       return false;
     }
+    const gen = this.accountGen;
     const recRes = await this.publishClient.readWorkSubmissionReceipt(this.pendingSubmissionRequestId);
+    if (gen !== this.accountGen) {
+      return false;
+    }
     if (recRes.ok && recRes.data !== undefined && recRes.data.state === 'confirmed') {
       this.lastReceipt = recRes.data;
       this.sealStamped = true;
