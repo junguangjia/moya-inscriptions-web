@@ -103,6 +103,7 @@ export interface PhotoEditRecipe {
   readonly perspective: PerspectiveQuad;
   readonly light: LightToneAdjustments;
   readonly look: PhotoLookPreset;
+  readonly lookStrength?: number; // 0 .. 1, defaults to 1.0 when omitted
   readonly feedFraming: PublishingFeedFraming | undefined;
   readonly coverCrop: MediaCrop | null;
 }
@@ -115,9 +116,17 @@ export const DEFAULT_PHOTO_EDIT_RECIPE: PhotoEditRecipe = {
   perspective: IDENTITY_PERSPECTIVE_QUAD,
   light: DEFAULT_LIGHT_TONE,
   look: 'original',
+  lookStrength: 1.0,
   feedFraming: undefined,
   coverCrop: null
 };
+
+export function resolveLookStrength(recipe: PhotoEditRecipe): number {
+  if (recipe.lookStrength === undefined || !Number.isFinite(recipe.lookStrength)) {
+    return 1.0;
+  }
+  return Math.max(0, Math.min(1, recipe.lookStrength));
+}
 
 export function clampUnit(v: number): number {
   if (!Number.isFinite(v)) {
@@ -213,7 +222,7 @@ export function hasPixelLevelEdits(recipe: PhotoEditRecipe): boolean {
     Math.abs(recipe.straightenDeg) > 1e-4 ||
     !isPerspectiveIdentity(recipe.perspective) ||
     !isLightToneIdentity(recipe.light) ||
-    recipe.look !== 'original'
+    (recipe.look !== 'original' && resolveLookStrength(recipe) > 1e-4)
   );
 }
 

@@ -340,20 +340,55 @@ export function renderAdjustedRgba(
   return out;
 }
 
-/** Synthesizes a clean Xuan-ink preview canvas when user edits before picking a file or in tests. */
+/** Synthesizes an artistic Xuan-paper calligraphy sample canvas when user edits before picking a file or in tests. */
 export function buildXuanSampleBitmap(width: number = 64, height: number = 48): RgbaSourceBitmap {
-  const rgba = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = (y * width + x) * 4;
-      const shade = Math.round(((x + y) / (width + height)) * 34);
-      rgba[idx] = 244 - shade;
-      rgba[idx + 1] = 240 - shade;
-      rgba[idx + 2] = 230 - shade;
+  const w = Math.max(8, Math.floor(width));
+  const h = Math.max(8, Math.floor(height));
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const ny = y / Math.max(1, h - 1);
+    for (let x = 0; x < w; x++) {
+      const nx = x / Math.max(1, w - 1);
+      const idx = (y * w + x) * 4;
+      const shade = Math.round(((x + y) / (w + h)) * 26);
+      const fiber = (((x * 17 + y * 31) % 9) - 4) * 0.7;
+      let r = 244 - shade + fiber;
+      let g = 240 - shade + fiber;
+      let b = 230 - shade + fiber;
+
+      // On larger preview canvases, render delicate ink mountain/brush strokes and a cinnabar corner seal
+      if (w >= 120) {
+        const ridge = 0.56 + Math.sin(nx * 5.2) * 0.11 + Math.cos(nx * 11.4) * 0.04;
+        if (ny > ridge) {
+          const depth = Math.min(1, (ny - ridge) * 3.8);
+          r = r * (1 - depth * 0.78) + 34 * (depth * 0.78);
+          g = g * (1 - depth * 0.78) + 31 * (depth * 0.78);
+          b = b * (1 - depth * 0.78) + 27 * (depth * 0.78);
+        }
+        const inStroke =
+          ny > 0.18 && ny < 0.52 &&
+          (Math.abs(nx - (0.68 + Math.sin(ny * 12) * 0.015)) < 0.018 ||
+            Math.abs(nx - (0.78 + Math.cos(ny * 10) * 0.014)) < 0.016);
+        if (inStroke) {
+          r = 42;
+          g = 38;
+          b = 33;
+        }
+        const inSeal = nx > 0.62 && nx < 0.665 && ny > 0.44 && ny < 0.51;
+        if (inSeal) {
+          r = 179;
+          g = 74;
+          b = 50;
+        }
+      }
+
+      rgba[idx] = clampByte(r);
+      rgba[idx + 1] = clampByte(g);
+      rgba[idx + 2] = clampByte(b);
       rgba[idx + 3] = 255;
     }
   }
-  return { width, height, rgba, sourceUri: 'memory://xuan-sample' };
+  return { width: w, height: h, rgba, sourceUri: 'memory://xuan-sample' };
 }
 
 export interface SteppedCoverExportResult {

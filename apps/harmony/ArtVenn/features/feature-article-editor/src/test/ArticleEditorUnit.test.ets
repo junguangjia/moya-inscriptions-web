@@ -15,8 +15,16 @@ import {
   MemoryKeyValueDriver,
   TestDraftCipherDriver
 } from '@artvenn/core-storage';
-import { ArticleAuthoringStore } from '../main/ets/state/ArticleAuthoringStore';
-import { AgentOAuthStore } from '../main/ets/state/AgentOAuthStore';
+import { HARMONY_LIGHT_PALETTE } from '@artvenn/design-system';
+import {
+  ArticleAuthoringStore,
+  AgentOAuthStore,
+  RawRichSpanReadback,
+  blockContentToRichSpans,
+  resolveArticleHighlightHex,
+  resolveArticleTextColorHex,
+  richSpanReadbacksToBlockContent
+} from '../../Index';
 
 const ACCT_A = 'user-11111111111111111111111111111111';
 const ACCT_B = 'user-22222222222222222222222222222222';
@@ -330,6 +338,80 @@ export default function articleEditorUnitTest(): void {
         expect((req.headers['Authorization'] ?? '').startsWith('Bearer ')).assertTrue();
         expect(req.headers[X_AUTHOR_ACCOUNT_HEADER]).assertEqual(ACCT_A);
       }
+    });
+
+    it('round_trips_rich_editor_spans_handles_enter_backspace_markdown_and_catalog_summary_cards', 0, async () => {
+      const transport = new InMemoryMockTransport();
+      const session = new SessionCredential(ACCT_A, 'unit-session-value-r14');
+      const client = new ArticleAuthoringClient(DEFAULT_DEV_NETWORK_CONFIG, transport, () => session);
+      const kv = new MemoryKeyValueDriver();
+      const cryptoStore = new ArticleDraftCryptoStore(kv, new TestDraftCipherDriver());
+      const store = new ArticleAuthoringStore(client, cryptoStore);
+
+      await store.openNewDraft(ACCT_A);
+      store.updateBlockText('start', '汉隶石门颂笔法考');
+      expect(store.applyStyleToSelectionRange('start', 2, 5, { bold: true, textColor: 'red', backgroundColor: 'brown' })).assertTrue();
+      expect(store.applyLinkToSelectionRange('start', 5, 8, 'https://artvenn.example/shimen')).assertTrue();
+
+      // Round-trip BlockNote inline runs -> RichEditor span descriptors -> raw readbacks -> BlockNote inline runs
+      const blk = store.findBlockById('start')!;
+      const descriptors = blockContentToRichSpans(blk.content);
+      expect(descriptors.length).assertEqual(3);
+      const simulatedReadbacks: RawRichSpanReadback[] = [];
+      for (let i = 0; i < descriptors.length; i++) {
+        const d = descriptors[i];
+        simulatedReadbacks.push({
+          value: d.text,
+          fontWeight: d.bold ? 700 : 400,
+          isItalic: d.italic,
+          isUnderlined: d.underline || d.href !== undefined,
+          fontColorHex: resolveArticleTextColorHex(d.href !== undefined && d.textColor === 'default' ? 'red' : d.textColor, HARMONY_LIGHT_PALETTE, false),
+          bgColorHex: resolveArticleHighlightHex(d.backgroundColor, HARMONY_LIGHT_PALETTE, false),
+          url: d.href ?? ''
+        });
+      }
+      const restored = richSpanReadbacksToBlockContent(simulatedReadbacks, HARMONY_LIGHT_PALETTE, false);
+      expect(restored.length).assertEqual(3);
+      expect(restored[1].type).assertEqual('text');
+      if (restored[1].type === 'text') {
+        expect(restored[1].styles.bold).assertTrue();
+        expect(restored[1].styles.textColor).assertEqual('red');
+        expect(restored[1].styles.backgroundColor).assertEqual('brown');
+      }
+      expect(restored[2].type).assertEqual('link');
+      if (restored[2].type === 'link') {
+        expect(restored[2].href).assertEqual('https://artvenn.example/shimen');
+      }
+
+      // Enter split + Backspace merge + Markdown shortcut
+      const secondId = store.handleEnterKeyInBlock('start', 5);
+      expect(store.flattenedBlocks.length).assertEqual(2);
+      expect(store.focusTargetBlockId).assertEqual(secondId);
+      expect(store.handleBackspaceAtStartOfBlock(secondId)).assertTrue();
+      expect(store.flattenedBlocks.length).assertEqual(1);
+
+      const thirdId = store.handleEnterKeyInBlock('start', 8);
+      expect(store.tryApplyMarkdownShortcut(thirdId, '## 用笔分析')).assertTrue();
+      expect(store.findBlockById(thirdId)?.type).assertEqual('heading');
+      expect(store.findBlockById(thirdId)?.props.level).assertEqual(2);
+
+      // Catalog summary card caching displays real inscription title & metadata
+      expect(store.insertCatalogReferenceWithSummary({
+        id: 'cat-shimen-1',
+        kind: 'inscription',
+        title: '石门颂',
+        aliases: [],
+        contributors: [],
+        periodLabel: '东汉',
+        province: '陕西',
+        scriptStyle: '隶书',
+        summary: undefined,
+        excerpt: undefined,
+        excerptSource: undefined,
+        representativeMedia: undefined
+      })).assertTrue();
+      expect(store.resolveCatalogDisplayTitle('cat-shimen-1')).assertEqual('石门颂');
+      expect(store.resolveCatalogDisplayMeta('cat-shimen-1')).assertEqual('东汉 · 隶书 · 陕西');
     });
   });
 }

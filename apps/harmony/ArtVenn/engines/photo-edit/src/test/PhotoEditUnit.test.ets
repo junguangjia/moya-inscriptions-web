@@ -1,16 +1,22 @@
 import { describe, it, expect } from '@ohos/hypium';
+import { MediaCrop } from '@artvenn/core-model';
 import {
   DEFAULT_PHOTO_EDIT_RECIPE,
   PHOTO_LOOK_OPTIONS,
   PhotoEditStore,
+  applyCropHandleDrag,
   applyHomography,
   buildAppleLivePhotoPairing,
   buildEffectiveSourceQuad,
   buildSampleCalligraphyFrame,
   computeBoundedStandardDimensions,
+  computeFittedStageRect,
+  computeStraightenCoverScale,
   detectMotionPhotoContainer,
+  estimateAutoStraightenAngle,
   exportStandardImageV1,
   hasPixelLevelEdits,
+  hitTestCropHandle,
   renderEditedPhotoFrame,
   sanitizeCropRect,
   solveUnitSquareToQuadHomography,
@@ -214,6 +220,49 @@ export default function photoEditUnitTest() {
       rotStore.rotateClockwise90();
       expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(-4);
       expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(0);
+    });
+
+    it('handles_interactive_crop_geometry_look_strength_blending_auto_level_and_batched_gesture_undo', 0, () => {
+      // 1. Fitted stage rect & handle hit-testing + aspect-locked drag
+      const rect = computeFittedStageRect(360, 400, 0.75, 20);
+      expect(Math.abs(rect.width / rect.height - 0.75) < 0.02).assertTrue();
+      const fullCrop: MediaCrop = { x: 0, y: 0, width: 1, height: 1 };
+      expect(hitTestCropHandle(rect.x + 2, rect.y + 2, rect, fullCrop, 24)).assertEqual('tl');
+      expect(hitTestCropHandle(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5, rect, fullCrop, 24)).assertEqual('move');
+
+      const startCrop: MediaCrop = { x: 0.1, y: 0.1, width: 0.8, height: 0.6 };
+      const draggedSquare = applyCropHandleDrag(startCrop, 'br', -0.2, -0.1, 0.75, '1:1');
+      const actualAspect = (draggedSquare.width * 0.75) / draggedSquare.height;
+      expect(Math.abs(actualAspect - 1.0) < 0.02).assertTrue();
+      expect(computeStraightenCoverScale(10, 1.0) > 1.1).assertTrue();
+
+      // 2. Continuous drag batching produces ONE clean undo entry instead of flooding the 20-step stack
+      const sample = buildSampleCalligraphyFrame(48, 64);
+      const store = new PhotoEditStore();
+      store.openForItem('k-batch', sample, DEFAULT_PHOTO_EDIT_RECIPE);
+      store.beginContinuousEdit();
+      for (let i = 1; i <= 15; i++) {
+        store.previewLightValue('exposure', i * 0.04);
+      }
+      store.commitContinuousEdit();
+      expect(store.undoDepth).assertEqual(1);
+      expect(Math.abs(store.recipe.light.exposure - 0.6) < 0.01).assertTrue();
+      expect(store.undo()).assertTrue();
+      expect(store.recipe.light.exposure).assertEqual(0);
+
+      // 3. Look strength blending: 0% strength matches original pixels while 100% applies full vermilion rubbing
+      store.setLook('vermilion_rubbing');
+      store.setLookStrength(0);
+      expect(hasPixelLevelEdits(store.recipe)).assertFalse();
+      const zeroStrength = renderEditedPhotoFrame(sample, store.recipe, 48, 64);
+      const centerIdx = (32 * 48 + 24) * 4;
+      expect(Math.abs(zeroStrength.rgba[centerIdx] - zeroStrength.rgba[centerIdx + 2]) < 15).assertTrue();
+      store.setLookStrength(1.0);
+      expect(hasPixelLevelEdits(store.recipe)).assertTrue();
+
+      // 4. Sobel auto-straighten returns bounded angle (0 for upright sample strokes)
+      const uprightDeg = estimateAutoStraightenAngle(sample);
+      expect(Math.abs(uprightDeg) <= 1.0).assertTrue();
     });
   });
 }

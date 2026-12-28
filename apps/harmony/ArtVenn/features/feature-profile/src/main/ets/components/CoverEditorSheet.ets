@@ -8,17 +8,36 @@ import {
   HARMONY_RADII,
   HARMONY_SPACING,
   HarmonyPalette,
+  HdsSegmentControl,
+  HdsSegmentOption,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
-import { buildXuanSampleBitmap, PROFILE_TONE_OPTIONS, ProfileToneOption } from '../editors/ProfileMediaPipeline';
+import {
+  PROFILE_TONE_OPTIONS,
+  ProfileToneOption,
+  RgbaSourceBitmap,
+  buildXuanSampleBitmap
+} from '../editors/ProfileMediaPipeline';
+import {
+  downsampleProfileBitmap,
+  releaseProfilePixelMapSafe,
+  renderProfileColorGradedPixelMap
+} from '../editors/ProfilePreviewRenderer';
 import { CoverEditorStore } from '../state/CoverEditorStore';
 
+const COVER_DECK_TABS: ReadonlyArray<HdsSegmentOption> = [
+  { id: 'frame', label: '取景构图' },
+  { id: 'tone', label: '光线纸调' }
+];
+
 /**
- * Full Profile Background Cover Cropper (`BackgroundCropper` — Section G.2 / HM09):
- * - Frames `主页照片` (`竖屏` phone & `宽屏` tablet/foldable slots) directly beneath the live
- *   lower-left `PageWords` identity overlay (`头像` + `昵称` + `斋号` wooden plaque + `简介` + `关注/粉丝`),
- *   automatically dimming the overlay to `0.35` while dragging so the full photo remains visible!
- * - Interactive 1-finger pan, zoom, rotate, light, and calligraphic tones + 4-step receipt progress.
+ * Ground-up native HarmonyOS 6 Profile Background Cover Studio (`CoverEditorSheet` — r14):
+ * - Zero outer `Scroll` fighting direct touch gestures!
+ * - Smooth 1-finger pan + 2-finger pinch (`1.0×..4.0×`) + double-tap reset directly on
+ *   the live cover stage (eliminating clumsy manual X/Y sliders).
+ * - True GPU `PixelMap` live preview reflecting exposure, contrast, and 4 calligraphic tones.
+ * - Live lower-left `PageWords` identity preview dimming cleanly to `0.25` during gestures
+ *   alongside subtle rule-of-thirds guides, plus 4-step receipt progress bar.
  */
 @ComponentV2
 export struct CoverEditorSheet {
@@ -31,10 +50,17 @@ export struct CoverEditorSheet {
   @Param onPickPhoto: () => void = () => {};
   @Param onSaved: () => void = () => {};
 
-  @Local private draggingStage: boolean = false;
+  @Local private activeDeckTab: 'frame' | 'tone' = 'frame';
+  @Local private gesturingStage: boolean = false;
   @Local private measuredWidthVp: number = 0;
+  @Local private gradedPixelMap: PixelMap | undefined = undefined;
+
+  private workingBitmap: RgbaSourceBitmap | undefined = undefined;
+  private retiredMaps: PixelMap[] = [];
+  private renderTimer: number = -1;
   private panStartX: number = 0;
   private panStartY: number = 0;
+  private pinchStartZoom: number = 1.0;
 
   @Computed
   get palette(): HarmonyPalette {
@@ -43,70 +69,209 @@ export struct CoverEditorSheet {
 
   @Computed
   get useSideBySideCoverEditor(): boolean {
-    return !ART_VENN_ADAPTIVE.isHoverMode && this.measuredWidthVp >= 520;
+    return !ART_VENN_ADAPTIVE.isHoverMode && this.measuredWidthVp >= 560;
+  }
+
+  aboutToAppear(): void {
+    this.rebuildWorkingBitmap();
+    this.rebuildGradedPixelMap();
+  }
+
+  aboutToDisappear(): void {
+    if (this.renderTimer !== -1) {
+      clearTimeout(this.renderTimer);
+      this.renderTimer = -1;
+    }
+    releaseProfilePixelMapSafe(this.gradedPixelMap);
+    this.gradedPixelMap = undefined;
+    for (let i = 0; i < this.retiredMaps.length; i++) {
+      releaseProfilePixelMapSafe(this.retiredMaps[i]);
+    }
+    this.retiredMaps = [];
+  }
+
+  @Monitor('store.bitmapRevision', 'store.sourceUri')
+  onSourceBitmapChanged(): void {
+    this.rebuildWorkingBitmap();
+    this.rebuildGradedPixelMap();
+  }
+
+  @Monitor('store.exposure', 'store.contrast', 'store.tonePreset')
+  onToneChanged(): void {
+    this.scheduleGradedRebuild();
+  }
+
+  private retireLater(oldPm: PixelMap | undefined): void {
+    if (oldPm === undefined) {
+      return;
+    }
+    this.retiredMaps.push(oldPm);
+    while (this.retiredMaps.length > 2) {
+      releaseProfilePixelMapSafe(this.retiredMaps.shift());
+    }
+  }
+
+  private rebuildWorkingBitmap(): void {
+    const src = this.store.getSourceBitmap();
+    this.workingBitmap = src !== undefined ? downsampleProfileBitmap(src, 420) : undefined;
+  }
+
+  private scheduleGradedRebuild(): void {
+    if (this.renderTimer !== -1) {
+      return;
+    }
+    this.renderTimer = setTimeout(() => {
+      this.renderTimer = -1;
+      this.rebuildGradedPixelMap();
+    }, 32);
+  }
+
+  private rebuildGradedPixelMap(): void {
+    if (this.workingBitmap === undefined) {
+      const old = this.gradedPixelMap;
+      this.gradedPixelMap = undefined;
+      this.retireLater(old);
+      return;
+    }
+    const nextPm = renderProfileColorGradedPixelMap(
+      this.workingBitmap,
+      this.store.exposure,
+      this.store.contrast,
+      this.store.tonePreset
+    );
+    if (nextPm !== undefined) {
+      const old = this.gradedPixelMap;
+      this.gradedPixelMap = nextPm;
+      this.retireLater(old);
+    }
   }
 
   @Builder
-  CoverStageColumn() {
-    Column({ space: 12 }) {
-      // Dual Slot Mode Bar (`竖屏主页` / `宽屏折叠`) + Live Identity Overlay Toggle
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
-        Row({ space: 8 }) {
-          Text('竖屏主页')
-            .fontSize(13)
+  CoverInteractiveStage() {
+    Column({ space: 8 }) {
+      // Compact darkroom top action strip
+      Row({ space: 6 }) {
+        Row({ space: 4 }) {
+          Text('竖屏')
+            .fontSize(12)
             .fontWeight(this.store.previewViewport === 'phone' ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.store.previewViewport === 'phone' ? this.palette.onSeal : this.palette.inkSecond)
-            .padding({ left: 13, right: 13, top: 8, bottom: 8 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.store.previewViewport === 'phone' ? this.palette.seal : this.palette.grouped)
+            .fontColor(this.store.previewViewport === 'phone' ? '#FFFFFF' : '#BDB5A8')
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .borderRadius(14)
+            .backgroundColor(this.store.previewViewport === 'phone' ? this.palette.seal : Color.Transparent)
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
               this.store.previewViewport = 'phone';
             })
 
-          Text('宽屏 / 展开')
-            .fontSize(13)
+          Text('宽屏')
+            .fontSize(12)
             .fontWeight(this.store.previewViewport === 'desktop' ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.store.previewViewport === 'desktop' ? this.palette.onSeal : this.palette.inkSecond)
-            .padding({ left: 13, right: 13, top: 8, bottom: 8 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.store.previewViewport === 'desktop' ? this.palette.seal : this.palette.grouped)
+            .fontColor(this.store.previewViewport === 'desktop' ? '#FFFFFF' : '#BDB5A8')
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .borderRadius(14)
+            .backgroundColor(this.store.previewViewport === 'desktop' ? this.palette.seal : Color.Transparent)
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
               this.store.previewViewport = 'desktop';
             })
         }
-        .margin({ right: 8, bottom: 6 })
+        .padding(2)
+        .borderRadius(16)
+        .backgroundColor('#2B2824')
 
-        Text(this.store.showGuides ? '名号：显' : '名号：隐')
-          .fontSize(12)
-          .fontColor(this.store.showGuides ? this.palette.seal : this.palette.inkThird)
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .borderRadius(HARMONY_RADII.filterCellVp)
-          .backgroundColor(this.palette.grouped)
-          .margin({ bottom: 6 })
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.store.toggleGuides();
-          })
+        Row({ space: 4 }) {
+          SymbolGlyph($r('sys.symbol.picture'))
+            .fontSize(13)
+            .fontColor(['#F4F0E6'])
+          Text(this.store.hasSelectedPhoto() ? '换图' : '选照片')
+            .fontSize(12)
+            .fontColor('#F4F0E6')
+        }
+        .height(32)
+        .padding({ left: 10, right: 10 })
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .backgroundColor('#332E29')
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.onPickPhoto();
+        })
+
+        if (this.qaShowcaseEnabled) {
+          Text('样图')
+            .fontSize(12)
+            .fontColor('#E28A6F')
+            .height(32)
+            .padding({ left: 9, right: 9 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor('#332E29')
+            .onClick(() => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.store.selectSourceBitmap(buildXuanSampleBitmap(960, 720));
+            })
+        }
+
+        Blank()
+
+        Row() {
+          SymbolGlyph(this.store.showGuides ? $r('sys.symbol.eye') : $r('sys.symbol.eye_slash'))
+            .fontSize(14)
+            .fontColor([this.store.showGuides ? '#E28A6F' : '#A8A093'])
+        }
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#332E29')
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.store.toggleGuides();
+        })
+
+        Row() {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+            .fontSize(14)
+            .fontColor(['#F4F0E6'])
+        }
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#332E29')
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.store.rotate90();
+        })
       }
       .width('100%')
+      .padding({ left: 14, right: 14, top: 10 })
 
-      // Framing Stage with Live Lower-Left `PageWords` Profile Identity Group Overlay!
-      Stack({ alignContent: Alignment.BottomStart }) {
-        if (this.store.sourceUri.length > 0 && !this.store.sourceUri.startsWith('memory://')) {
-          Image(this.store.sourceUri)
-            .width('100%')
-            .height('100%')
-            .objectFit(ImageFit.Cover)
-            .scale({ x: this.store.zoom, y: this.store.zoom })
-            .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
-            .translate({ x: this.store.panX * 90, y: this.store.panY * 68 })
-        } else if (this.qaShowcaseEnabled) {
-          Stack({ alignContent: Alignment.Center }) {
+      // Interactive Cover Viewport Frame (1-finger pan + 2-finger pinch + double-tap reset)
+      Stack({ alignContent: Alignment.Center }) {
+        Stack({ alignContent: Alignment.BottomStart }) {
+          if (this.gradedPixelMap !== undefined) {
+            Image(this.gradedPixelMap)
+              .width('100%')
+              .height('100%')
+              .objectFit(ImageFit.Cover)
+              .syncLoad(true)
+              .draggable(false)
+              .scale({ x: this.store.zoom, y: this.store.zoom })
+              .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
+              .translate({ x: this.store.panX * 96, y: this.store.panY * 72 })
+          } else if (this.store.sourceUri.length > 0 && !this.store.sourceUri.startsWith('memory://')) {
+            Image(this.store.sourceUri)
+              .width('100%')
+              .height('100%')
+              .objectFit(ImageFit.Cover)
+              .draggable(false)
+              .scale({ x: this.store.zoom, y: this.store.zoom })
+              .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
+              .translate({ x: this.store.panX * 96, y: this.store.panY * 72 })
+          } else if (this.qaShowcaseEnabled) {
             ArtVennArtworkPlate({
-              itemId: 'profile-cover-preview',
-              mediaId: 'profile-cover-preview',
+              itemId: 'qa-synthetic-shimen',
+              mediaId: 'qa-m-bg-1',
               title: this.previewDisplayName,
               subtitle: this.previewStudioName,
               isDark: true,
@@ -116,263 +281,327 @@ export struct CoverEditorSheet {
               .height('100%')
               .scale({ x: this.store.zoom, y: this.store.zoom })
               .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
-              .translate({ x: this.store.panX * 72, y: this.store.panY * 56 })
-          }
-          .width('100%')
-          .height('100%')
-        } else {
-          Column({ space: 6 }) {
-            Text('主页背景构图画布')
-              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(18)
-              .fontColor('#F4F0E6')
-            Text('点击下方「选择照片」装裱主页封面')
-              .fontSize(12)
-              .fontColor('#CCF4F0E6')
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor('#2A2824')
-        }
-
-        Column()
-          .width('100%')
-          .height('58%')
-          .linearGradient({
-            angle: 180,
-            colors: [
-              ['#00000000', 0.0],
-              ['#3D000000', 0.48],
-              ['#8F000000', 1.0]
-            ]
-          })
-          .hitTestBehavior(HitTestMode.None)
-
-        if (this.store.showGuides) {
-          Column({ space: 8 }) {
-            Row({ space: 10 }) {
-              Row() {
-                Text(Array.from(this.previewDisplayName.trim())[0] ?? '书')
-                  .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                  .fontSize(17)
-                  .fontColor('#F4F0E6')
-              }
-              .width(46)
-              .height(46)
-              .borderRadius(23)
-              .backgroundColor('#5524231F')
-              .border({ width: 1, color: '#66F4F0E6' })
-              .justifyContent(FlexAlign.Center)
-
-              Column({ space: 4 }) {
-                Row({ space: 6 }) {
-                  Text(this.previewDisplayName)
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(18)
-                    .fontColor('#F4F0E6')
-                    .flexShrink(1)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  if (this.previewStudioName.length > 0) {
-                    ArtVennWoodenPlaque({ studioName: this.previewStudioName })
-                  }
-                }
-                .width('100%')
-                Text('拖动画面可调整主页照片取景重心')
-                  .fontSize(11)
-                  .fontColor('#CCF4F0E6')
-              }
-              .alignItems(HorizontalAlign.Start)
+              .translate({ x: this.store.panX * 80, y: this.store.panY * 60 })
+          } else {
+            Column({ space: 8 }) {
+              SymbolGlyph($r('sys.symbol.picture'))
+                .fontSize(28)
+                .fontColor(['#A8A093'])
+              Text('选择主页背景照片')
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(17)
+                .fontColor('#F4F0E6')
+              Text('单指拖动取景 · 双指缩放 · 双击复原')
+                .fontSize(11)
+                .fontColor('#A8A093')
             }
-
-            Text(this.previewBio)
-              .fontSize(12)
-              .lineHeight(17)
-              .fontColor('#E6F4F0E6')
-              .maxLines(2)
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#23211D')
+            .onClick(() => {
+              this.onPickPhoto();
+            })
           }
-          .alignItems(HorizontalAlign.Start)
-          .padding({ left: 16, right: 16, bottom: 16 })
-          .opacity(this.draggingStage ? 0.35 : 1.0)
-          .animation({ duration: 150, curve: Curve.FastOutSlowIn })
-          .hitTestBehavior(HitTestMode.None)
+
+          // Rule-of-thirds guides appearing smoothly while gesturing
+          if (this.gesturingStage) {
+            Column() {
+              Row().width('100%').layoutWeight(1).border({ width: { bottom: 0.6 }, color: '#66F4F0E6' })
+              Row().width('100%').layoutWeight(1).border({ width: { bottom: 0.6 }, color: '#66F4F0E6' })
+              Row().width('100%').layoutWeight(1)
+            }
+            .width('100%')
+            .height('100%')
+            .hitTestBehavior(HitTestMode.None)
+
+            Row() {
+              Column().height('100%').layoutWeight(1).border({ width: { right: 0.6 }, color: '#66F4F0E6' })
+              Column().height('100%').layoutWeight(1).border({ width: { right: 0.6 }, color: '#66F4F0E6' })
+              Column().height('100%').layoutWeight(1)
+            }
+            .width('100%')
+            .height('100%')
+            .hitTestBehavior(HitTestMode.None)
+          }
+
+          // Subtle readability gradient matching live ProfileScreen cover backdrop
+          Column()
+            .width('100%')
+            .height('54%')
+            .linearGradient({
+              angle: 180,
+              colors: [
+                ['#00000000', 0.0],
+                ['#42000000', 0.48],
+                ['#94000000', 1.0]
+              ]
+            })
+            .hitTestBehavior(HitTestMode.None)
+
+          if (this.store.showGuides) {
+            Column({ space: 6 }) {
+              Row({ space: 10 }) {
+                Row() {
+                  Text(Array.from(this.previewDisplayName.trim())[0] ?? '书')
+                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                    .fontSize(16)
+                    .fontColor('#F4F0E6')
+                }
+                .width(42)
+                .height(42)
+                .borderRadius(21)
+                .backgroundColor('#5524231F')
+                .border({ width: 1, color: '#66F4F0E6' })
+                .justifyContent(FlexAlign.Center)
+
+                Column({ space: 3 }) {
+                  Row({ space: 6 }) {
+                    Text(this.previewDisplayName)
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(17)
+                      .fontColor('#F4F0E6')
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .flexShrink(1)
+                    if (this.previewStudioName.length > 0) {
+                      ArtVennWoodenPlaque({ studioName: this.previewStudioName })
+                    }
+                  }
+                  Text(`${this.store.zoom.toFixed(1)}× · ${this.store.rotationQuarterTurns * 90 + Math.round(this.store.fineAngleDeg)}°`)
+                    .fontSize(11)
+                    .fontColor('#CCF4F0E6')
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+              }
+
+              Text(this.previewBio)
+                .fontSize(12)
+                .lineHeight(17)
+                .fontColor('#E6F4F0E6')
+                .maxLines(2)
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ left: 16, right: 16, bottom: 14 })
+            .opacity(this.gesturingStage ? 0.25 : 1.0)
+            .animation({ duration: 150, curve: Curve.FastOutSlowIn })
+            .hitTestBehavior(HitTestMode.None)
+          }
         }
+        .width(this.store.previewViewport === 'phone' ? '82%' : '94%')
+        .aspectRatio(this.store.previewViewport === 'phone' ? 0.85 : 1.33)
+        .constraintSize({ maxHeight: '94%' })
+        .borderRadius(16)
+        .clip(true)
+        .border({ width: 1.0, color: this.gesturingStage ? '#CE6F54' : '#403C36' })
+        .gesture(
+          GestureGroup(
+            GestureMode.Parallel,
+            TapGesture({ count: 2 })
+              .onAction(() => {
+                ArtVennHaptics.trigger('selection_tick');
+                this.store.setZoom(1.0);
+                this.store.setPan(0, 0);
+              }),
+            PanGesture({ distance: 2 })
+              .onActionStart(() => {
+                this.gesturingStage = true;
+                this.panStartX = this.store.panX;
+                this.panStartY = this.store.panY;
+              })
+              .onActionUpdate((e: GestureEvent) => {
+                this.store.setPan(
+                  this.panStartX + e.offsetX / 120.0,
+                  this.panStartY + e.offsetY / 100.0
+                );
+              })
+              .onActionEnd(() => {
+                this.gesturingStage = false;
+              })
+              .onActionCancel(() => {
+                this.gesturingStage = false;
+              }),
+            PinchGesture()
+              .onActionStart(() => {
+                this.gesturingStage = true;
+                this.pinchStartZoom = this.store.zoom;
+              })
+              .onActionUpdate((e: GestureEvent) => {
+                this.store.setZoom(this.pinchStartZoom * e.scale);
+              })
+              .onActionEnd(() => {
+                this.gesturingStage = false;
+              })
+              .onActionCancel(() => {
+                this.gesturingStage = false;
+              })
+          )
+        )
       }
       .width('100%')
-      .height(this.store.previewViewport === 'phone' ? 276 : 204)
-      .borderRadius(18)
-      .clip(true)
-      .border({ width: 0.8, color: this.palette.borderRule })
-      .gesture(
-        PanGesture({ distance: 4 })
-          .onActionStart(() => {
-            this.draggingStage = true;
-            this.panStartX = this.store.panX;
-            this.panStartY = this.store.panY;
-          })
-          .onActionUpdate((e: GestureEvent) => {
-            this.store.setPan(
-              this.panStartX + e.offsetX / 130.0,
-              this.panStartY + e.offsetY / 110.0
-            );
-          })
-          .onActionEnd(() => {
-            this.draggingStage = false;
-          })
-          .onActionCancel(() => {
-            this.draggingStage = false;
-          })
-      )
+      .layoutWeight(1)
+      .padding({ left: 10, right: 10, bottom: 10 })
     }
     .width('100%')
+    .height('100%')
+    .backgroundColor('#171613')
   }
 
   @Builder
-  CoverControlsColumn() {
-    Column({ space: 14 }) {
-      Flex({ wrap: FlexWrap.Wrap }) {
-        Button('选择照片')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.grouped)
-          .fontColor(this.palette.ink)
-          .fontSize(13)
-          .height(36)
-          .margin({ right: 8, bottom: 8 })
-          .onClick(() => {
-            this.onPickPhoto();
+  CoverControlDeck() {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Column() {
+          HdsSegmentControl({
+            options: COVER_DECK_TABS,
+            selectedId: this.activeDeckTab,
+            isDark: this.isDark,
+            onSelect: (id: string) => {
+              this.activeDeckTab = id === 'tone' ? 'tone' : 'frame';
+            }
           })
-
-        if (this.qaShowcaseEnabled) {
-          Button('模拟样图')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.sealWash)
-            .fontColor(this.palette.seal)
-            .fontSize(13)
-            .height(36)
-            .margin({ right: 8, bottom: 8 })
-            .onClick(() => {
-              ArtVennHaptics.trigger('selection_tick');
-              this.store.selectSourceBitmap(buildXuanSampleBitmap(960, 720));
-            })
         }
+        .layoutWeight(1)
 
-        Button('旋转 90°')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.grouped)
-          .fontColor(this.palette.ink)
-          .fontSize(13)
-          .height(36)
-          .margin({ right: 8, bottom: 8 })
-          .onClick(() => {
-            this.store.rotate90();
-          })
-
-        Button('复原')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.grouped)
+        Text('复原')
+          .fontSize(12)
           .fontColor(this.palette.inkSecond)
-          .fontSize(13)
-          .height(36)
-          .margin({ bottom: 8 })
+          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .backgroundColor(this.palette.grouped)
           .onClick(() => {
+            ArtVennHaptics.trigger('selection_tick');
             this.store.resetAdjustments();
           })
       }
       .width('100%')
 
-      Column({ space: 10 }) {
-        Row() {
-          Text('缩放').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
-          Slider({ value: this.store.zoom, min: 1.0, max: 4.0, step: 0.05 })
-            .selectedColor(this.palette.seal)
-            .layoutWeight(1)
-            .onChange((val: number) => {
-              this.store.setZoom(val);
-            })
-          Text(`${this.store.zoom.toFixed(1)}×`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
+      if (this.activeDeckTab === 'frame') {
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            Text('缩放').fontSize(13).fontColor(this.palette.inkSecond).width(40)
+            Slider({ value: this.store.zoom, min: 1.0, max: 4.0, step: 0.05 })
+              .selectedColor(this.palette.seal)
+              .trackColor(this.palette.slot)
+              .layoutWeight(1)
+              .onChange((v: number) => {
+                this.store.setZoom(v);
+              })
+            Text(`${this.store.zoom.toFixed(1)}×`)
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+              .width(42)
+              .textAlign(TextAlign.End)
+          }
+          .width('100%')
+
+          Row({ space: 8 }) {
+            Text('拉直').fontSize(13).fontColor(this.palette.inkSecond).width(40)
+            Slider({ value: this.store.fineAngleDeg, min: -45, max: 45, step: 1 })
+              .selectedColor(Math.abs(this.store.fineAngleDeg) > 0 ? this.palette.seal : this.palette.borderRule)
+              .trackColor(this.palette.slot)
+              .layoutWeight(1)
+              .onChange((v: number) => {
+                this.store.setFineAngleDeg(v);
+              })
+            Text(`${Math.round(this.store.fineAngleDeg)}°`)
+              .fontSize(12)
+              .fontColor(Math.abs(this.store.fineAngleDeg) > 0 ? this.palette.seal : this.palette.inkThird)
+              .width(42)
+              .textAlign(TextAlign.End)
+              .onClick(() => {
+                this.store.setFineAngleDeg(0);
+              })
+          }
+          .width('100%')
         }
         .width('100%')
+      } else {
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            Text('光线').fontSize(13).fontColor(this.palette.inkSecond).width(40)
+            Slider({ value: this.store.exposure, min: -1.0, max: 1.0, step: 0.05 })
+              .selectedColor(Math.abs(this.store.exposure) > 0.01 ? this.palette.seal : this.palette.borderRule)
+              .trackColor(this.palette.slot)
+              .layoutWeight(1)
+              .onChange((v: number) => {
+                this.store.setExposure(v);
+              })
+            Text(`${Math.round(this.store.exposure * 100)}`)
+              .fontSize(12)
+              .fontColor(Math.abs(this.store.exposure) > 0.01 ? this.palette.seal : this.palette.inkThird)
+              .width(42)
+              .textAlign(TextAlign.End)
+          }
+          .width('100%')
 
-        Row() {
-          Text('水平').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
-          Slider({ value: this.store.panX, min: -1.0, max: 1.0, step: 0.05 })
-            .selectedColor(this.palette.seal)
-            .layoutWeight(1)
-            .onChange((val: number) => {
-              this.store.setPan(val, this.store.panY);
-            })
-          Text(`${Math.round(this.store.panX * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
-        }
-        .width('100%')
+          Row({ space: 8 }) {
+            Text('对比').fontSize(13).fontColor(this.palette.inkSecond).width(40)
+            Slider({ value: this.store.contrast, min: -1.0, max: 1.0, step: 0.05 })
+              .selectedColor(Math.abs(this.store.contrast) > 0.01 ? this.palette.seal : this.palette.borderRule)
+              .trackColor(this.palette.slot)
+              .layoutWeight(1)
+              .onChange((v: number) => {
+                this.store.setContrast(v);
+              })
+            Text(`${Math.round(this.store.contrast * 100)}`)
+              .fontSize(12)
+              .fontColor(Math.abs(this.store.contrast) > 0.01 ? this.palette.seal : this.palette.inkThird)
+              .width(42)
+              .textAlign(TextAlign.End)
+          }
+          .width('100%')
 
-        Row() {
-          Text('垂直').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
-          Slider({ value: this.store.panY, min: -1.0, max: 1.0, step: 0.05 })
-            .selectedColor(this.palette.seal)
-            .layoutWeight(1)
-            .onChange((val: number) => {
-              this.store.setPan(this.store.panX, val);
-            })
-          Text(`${Math.round(this.store.panY * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
-        }
-        .width('100%')
-
-        Row() {
-          Text('光线').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
-          Slider({ value: this.store.exposure, min: -1.0, max: 1.0, step: 0.05 })
-            .selectedColor(this.palette.seal)
-            .layoutWeight(1)
-            .onChange((val: number) => {
-              this.store.exposure = Math.round(val * 100) / 100;
-            })
-          Text(`${Math.round(this.store.exposure * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
+          Row({ space: 8 }) {
+            ForEach(PROFILE_TONE_OPTIONS, (opt: ProfileToneOption) => {
+              Text(opt.label)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(13)
+                .fontWeight(this.store.tonePreset === opt.id ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.store.tonePreset === opt.id ? this.palette.onSeal : this.palette.ink)
+                .layoutWeight(1)
+                .textAlign(TextAlign.Center)
+                .padding({ top: 7, bottom: 7 })
+                .borderRadius(HARMONY_RADII.filterCellVp)
+                .backgroundColor(this.store.tonePreset === opt.id ? this.palette.seal : this.palette.grouped)
+                .onClick(() => {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.setTonePreset(opt.id);
+                })
+            }, (opt: ProfileToneOption) => `cv_tone_${opt.id}`)
+          }
+          .width('100%')
         }
         .width('100%')
       }
-      .width('100%')
-
-      Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(PROFILE_TONE_OPTIONS, (opt: ProfileToneOption) => {
-          Text(opt.label)
-            .fontSize(13)
-            .fontWeight(this.store.tonePreset === opt.id ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.store.tonePreset === opt.id ? this.palette.onSeal : this.palette.inkSecond)
-            .padding({ left: 13, right: 13, top: 7, bottom: 7 })
-            .margin({ right: 8, bottom: 8 })
-            .borderRadius(HARMONY_RADII.filterCellVp)
-            .backgroundColor(this.store.tonePreset === opt.id ? this.palette.seal : this.palette.grouped)
-            .onClick(() => {
-              this.store.tonePreset = opt.id;
-            })
-        }, (opt: ProfileToneOption) => `cv_tone_${opt.id}`)
-      }
-      .width('100%')
 
       if (this.store.receiptStep > 0 || this.store.receiptLabel.length > 0) {
-        Column({ space: 6 }) {
+        Column({ space: 5 }) {
           Progress({ value: this.store.receiptStep, total: 4, type: ProgressType.Linear })
             .color(this.palette.seal)
             .width('100%')
-          Text(this.store.receiptLabel).fontSize(12).fontColor(this.palette.inkSecond).width('100%')
+          Text(this.store.receiptLabel).fontSize(11).fontColor(this.palette.inkSecond).width('100%')
         }
         .width('100%')
       }
 
       if (this.store.fallbackDisplayNotice.length > 0) {
-        Text(this.store.fallbackDisplayNotice).fontSize(12).fontColor(this.palette.inkSecond).width('100%')
+        Text(this.store.fallbackDisplayNotice).fontSize(11).fontColor(this.palette.inkSecond).width('100%')
       }
       if (this.store.errorMessage.length > 0) {
-        Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
+        Text(this.store.errorMessage).fontSize(12).fontColor(this.palette.seal).width('100%')
       }
 
-      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-        Button('移除照片')
+      Row({ space: 10 }) {
+        Button('移除')
           .type(ButtonType.Capsule)
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.inkSecond)
-          .height(46)
-          .margin({ right: 12, bottom: 8 })
+          .fontSize(14)
+          .height(44)
+          .constraintSize({ minWidth: 84 })
           .enabled(!this.store.saving)
           .onClick(async () => {
             const ok = await this.store.removeCover();
@@ -387,10 +616,8 @@ export struct CoverEditorSheet {
           .fontColor(this.palette.onSeal)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
-          .height(46)
-          .constraintSize({ minWidth: 132 })
-          .flexGrow(1)
-          .margin({ bottom: 8 })
+          .height(44)
+          .layoutWeight(1)
           .enabled(!this.store.saving)
           .onClick(async () => {
             const ok = await this.store.saveCover();
@@ -403,31 +630,47 @@ export struct CoverEditorSheet {
       .width('100%')
     }
     .width('100%')
+    .padding({
+      left: HARMONY_SPACING.sideMarginVp,
+      right: HARMONY_SPACING.sideMarginVp,
+      top: 12,
+      bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 14
+    })
+    .backgroundColor(this.palette.paper)
   }
 
   build() {
-    Scroll() {
+    Column() {
       if (this.useSideBySideCoverEditor) {
-        Row({ space: 20 }) {
+        Row({ space: 0 }) {
           Column() {
-            this.CoverStageColumn()
+            this.CoverInteractiveStage()
           }
-          .layoutWeight(48)
+          .layoutWeight(56)
+          .height('100%')
 
           Column() {
-            this.CoverControlsColumn()
+            this.CoverControlDeck()
           }
-          .layoutWeight(52)
+          .layoutWeight(44)
+          .height('100%')
+          .justifyContent(FlexAlign.SpaceBetween)
+          .backgroundColor(this.palette.paper)
         }
         .width('100%')
-        .alignItems(VerticalAlign.Top)
-        .padding({ left: 20, right: 20, top: 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
+        .height('100%')
       } else {
-        Column({ space: 16 }) {
-          this.CoverStageColumn()
-          this.CoverControlsColumn()
+        Column({ space: 0 }) {
+          Column() {
+            this.CoverInteractiveStage()
+          }
+          .width('100%')
+          .layoutWeight(1)
+
+          this.CoverControlDeck()
         }
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
+        .width('100%')
+        .height('100%')
       }
     }
     .width('100%')

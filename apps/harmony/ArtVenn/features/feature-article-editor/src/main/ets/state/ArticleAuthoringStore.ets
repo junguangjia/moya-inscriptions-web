@@ -7,6 +7,7 @@ import {
   ArticleDraftStatus,
   ArticleDraftSummary,
   ArticleInlineColor,
+  ArticleInlineContent,
   ArticleLineSpacing,
   ArticleMediaReference,
   ArticlePresentation,
@@ -14,6 +15,7 @@ import {
   ArticleTextAlignment,
   ArticleTextStyles,
   ArticleValidationResult,
+  CatalogSummaryItem,
   PublishingMediaItem,
   createEmptyArticleDocument,
   generateRequestUuid
@@ -27,25 +29,31 @@ import {
   ArticleUndoHistory,
   ManagedImageFrameUpdate,
   appendSafeLinkToBlock,
+  applyLinkToRange,
+  applyStyleToRange,
   cloneArticleDocument,
   convertBlockType,
+  detectMarkdownBlockShortcut,
   generateStableArticleId,
   indentListItemBlock,
   insertBlockAfter,
   insertImageGalleryIntoDoc,
   insertManagedImageIntoDoc,
+  mergeBlockWithPrevious,
   moveBlockSibling,
   outdentListItemBlock,
   pruneUnusedReferencesAndGalleries,
   removeBlockById,
   sanitizeBlockForWire,
+  setBlockInlineContent,
+  splitBlockAtOffset,
   updateBlockInlineStyle,
   updateBlockTextPreservingStyle,
   updateManagedImageBlockFrame,
   validateArticleDraftLocal
 } from '@artvenn/article-editor';
 
-export type EditorToolbarPanel = 'none' | 'style' | 'list' | 'media' | 'reference';
+export type EditorToolbarPanel = 'none' | 'style' | 'align' | 'list' | 'link' | 'media' | 'reference';
 
 export interface EditableBlockRow {
   readonly block: ArticleBlock;
@@ -121,7 +129,14 @@ export class ArticleAuthoringStore {
   @Trace flattenedBlocks: EditableBlockRow[] = flattenForEditor(createEmptyArticleDocument().blocks);
   @Trace documentEpoch: number = 0;
   @Trace mediaUrlRevision: number = 0;
+  @Trace catalogMetaRevision: number = 0;
   @Trace activeBlockId: string = 'start';
+  @Trace activeSelectionStart: number = 0;
+  @Trace activeSelectionEnd: number = 0;
+  @Trace focusTargetBlockId: string = '';
+  @Trace focusTargetCaretOffset: number = -1;
+  @Trace focusRequestSeq: number = 0;
+  @Trace uploadingMedia: boolean = false;
   @Trace dirty: boolean = false;
   @Trace localEncryptedSaved: boolean = false;
 
@@ -158,6 +173,8 @@ export class ArticleAuthoringStore {
   private readonly cryptoStore: ArticleDraftCryptoStore;
   private readonly undoHistory: ArticleUndoHistory = new ArticleUndoHistory();
   private readonly mediaUrlByItemId: Map<string, string> = new Map<string, string>();
+  private readonly catalogTitleById: Map<string, string> = new Map<string, string>();
+  private readonly catalogMetaById: Map<string, string> = new Map<string, string>();
   private draftKey: string = 'new_draft';
   private lastTextUndoTarget: string = '';
   private lastTextUndoAtMs: number = 0;
@@ -443,7 +460,24 @@ export class ArticleAuthoringStore {
   }
 
   selectBlock(blockId: string): void {
+    if (this.activeBlockId !== blockId) {
+      this.activeBlockId = blockId;
+      this.activeSelectionStart = 0;
+      this.activeSelectionEnd = 0;
+    }
+  }
+
+  updateActiveSelection(blockId: string, start: number, end: number): void {
     this.activeBlockId = blockId;
+    this.activeSelectionStart = Math.max(0, Math.floor(start));
+    this.activeSelectionEnd = Math.max(this.activeSelectionStart, Math.floor(end));
+  }
+
+  requestFocusOnBlock(blockId: string, caretOffset: number = 0): void {
+    this.activeBlockId = blockId;
+    this.focusTargetBlockId = blockId;
+    this.focusTargetCaretOffset = Math.max(0, Math.floor(caretOffset));
+    this.focusRequestSeq += 1;
   }
 
   updateBlockText(blockId: string, nextText: string): void {
@@ -453,10 +487,147 @@ export class ArticleAuthoringStore {
     this.syncFlattened();
   }
 
+  /**
+   * Synchronizes character-level rich spans read back from native `RichEditor` without
+   * incrementing `documentEpoch`, preserving IME composition and caret smoothness.
+   */
+  syncBlockInlineContent(
+    blockId: string,
+    content: ReadonlyArray<ArticleInlineContent>,
+    coalesce: boolean = true
+  ): void {
+    this.snapshotForUndo(coalesce ? `blk:${blockId}` : '');
+    this.document = setBlockInlineContent(this.document, blockId, content);
+    this.dirty = true;
+    this.syncFlattened();
+  }
+
+  /** Applies inline style strictly to `[start, end)` inside `blockId`, keeping untouched text intact. */
+  applyStyleToSelectionRange(blockId: string, start: number, end: number, patch: ArticleTextStyles): boolean {
+    if (end <= start) {
+      return false;
+    }
+    this.snapshotForUndo();
+    this.document = applyStyleToRange(this.document, blockId, start, end, patch);
+    this.dirty = true;
+    this.documentEpoch += 1;
+    this.syncFlattened();
+    this.requestFocusOnBlock(blockId, end);
+    return true;
+  }
+
+  /** Wraps selected `[start, end)` with an inline link (or unlinks when `href === ''`). */
+  applyLinkToSelectionRange(blockId: string, start: number, end: number, href: string): boolean {
+    const next = applyLinkToRange(this.document, blockId, start, end, href);
+    if (next === undefined) {
+      this.errorMessage = '请先选中文字并输入有效的 http:// 或 https:// 链接。';
+      return false;
+    }
+    this.snapshotForUndo();
+    this.document = next;
+    this.dirty = true;
+    this.errorMessage = '';
+    this.documentEpoch += 1;
+    this.syncFlattened();
+    this.requestFocusOnBlock(blockId, end);
+    return true;
+  }
+
+  /** Splits the active textual block at UTF-16 `offset` on natural `Enter` key press. */
+  handleEnterKeyInBlock(blockId: string, offset: number): string {
+    this.snapshotForUndo();
+    const res = splitBlockAtOffset(this.document, blockId, offset);
+    this.document = res.doc;
+    this.dirty = true;
+    this.documentEpoch += 1;
+    this.syncFlattened();
+    this.requestFocusOnBlock(res.targetBlockId, res.caretOffset);
+    return res.targetBlockId;
+  }
+
+  /** Handles natural `Backspace` at offset 0 (outdent / unwrap to paragraph / merge with previous block). */
+  handleBackspaceAtStartOfBlock(blockId: string): boolean {
+    const res = mergeBlockWithPrevious(this.document, blockId);
+    if (!res.handled) {
+      return false;
+    }
+    this.snapshotForUndo();
+    this.document = res.doc;
+    this.dirty = true;
+    this.documentEpoch += 1;
+    this.syncFlattened();
+    this.requestFocusOnBlock(res.targetBlockId, res.caretOffset);
+    return true;
+  }
+
+  /** Applies Markdown block shortcuts (`## `, `### `, `- `, `1. `, `> `, `---`) seamlessly while typing. */
+  tryApplyMarkdownShortcut(blockId: string, plainText: string): boolean {
+    const cur = this.findBlockById(blockId);
+    if (cur === undefined || cur.type !== 'paragraph') {
+      return false;
+    }
+    const match = detectMarkdownBlockShortcut(plainText);
+    if (match === undefined) {
+      return false;
+    }
+    this.snapshotForUndo();
+    if (match.kind === 'divider') {
+      const divBlock: ArticleBlock = {
+        id: generateStableArticleId('div'),
+        type: 'divider',
+        props: {},
+        children: []
+      };
+      const newParaId = generateStableArticleId('p');
+      const nextPara: ArticleBlock = {
+        id: newParaId,
+        type: 'paragraph',
+        props: {},
+        content: [],
+        children: []
+      };
+      let nextDoc = updateBlockTextPreservingStyle(this.document, blockId, '');
+      nextDoc = insertBlockAfter(nextDoc, blockId, divBlock);
+      nextDoc = insertBlockAfter(nextDoc, divBlock.id, nextPara);
+      nextDoc = removeBlockById(nextDoc, blockId);
+      this.document = nextDoc;
+      this.dirty = true;
+      this.documentEpoch += 1;
+      this.syncFlattened();
+      this.requestFocusOnBlock(newParaId, 0);
+      return true;
+    }
+    let nextDoc = convertBlockType(this.document, blockId, match.targetType, match.headingLevel);
+    nextDoc = updateBlockTextPreservingStyle(nextDoc, blockId, match.remainingText);
+    this.document = nextDoc;
+    this.dirty = true;
+    this.documentEpoch += 1;
+    this.syncFlattened();
+    this.requestFocusOnBlock(blockId, match.remainingText.length);
+    return true;
+  }
+
+  setActiveBlockAlignment(alignment: ArticleTextAlignment): void {
+    const cur = this.activeBlock();
+    if (cur === undefined) {
+      return;
+    }
+    this.convertActiveBlock(cur.type, cur.props.level === 3 ? 3 : 2, alignment, cur.props.lineSpacing);
+  }
+
+  setActiveBlockLineSpacing(spacing: ArticleLineSpacing): void {
+    const cur = this.activeBlock();
+    if (cur === undefined) {
+      return;
+    }
+    this.convertActiveBlock(cur.type, cur.props.level === 3 ? 3 : 2, cur.props.textAlignment, spacing);
+  }
+
   applyStyleToActiveBlock(patch: ArticleTextStyles): void {
     this.snapshotForUndo();
     this.document = updateBlockInlineStyle(this.document, this.activeBlockId, patch);
     this.dirty = true;
+    this.documentEpoch += 1;
     this.syncFlattened();
   }
 
@@ -494,6 +665,7 @@ export class ArticleAuthoringStore {
     this.document = next;
     this.dirty = true;
     this.errorMessage = '';
+    this.documentEpoch += 1;
     this.syncFlattened();
     return true;
   }
@@ -514,6 +686,7 @@ export class ArticleAuthoringStore {
       lineSpacing
     );
     this.dirty = true;
+    this.documentEpoch += 1;
     this.syncFlattened();
   }
 
@@ -521,6 +694,7 @@ export class ArticleAuthoringStore {
     this.snapshotForUndo();
     this.document = indentListItemBlock(this.document, this.activeBlockId);
     this.dirty = true;
+    this.documentEpoch += 1;
     this.syncFlattened();
   }
 
@@ -528,6 +702,7 @@ export class ArticleAuthoringStore {
     this.snapshotForUndo();
     this.document = outdentListItemBlock(this.document, this.activeBlockId);
     this.dirty = true;
+    this.documentEpoch += 1;
     this.syncFlattened();
   }
 
@@ -544,7 +719,9 @@ export class ArticleAuthoringStore {
     this.document = insertBlockAfter(this.document, this.activeBlockId, block);
     this.activeBlockId = newId;
     this.dirty = true;
+    this.documentEpoch += 1;
     this.syncFlattened();
+    this.requestFocusOnBlock(newId, 0);
   }
 
   insertDividerAfterActive(): void {
@@ -578,6 +755,66 @@ export class ArticleAuthoringStore {
     this.errorMessage = '';
     this.syncFlattened();
     return true;
+  }
+
+  cacheCatalogSummary(item: CatalogSummaryItem): void {
+    this.catalogTitleById.set(item.id, item.title);
+    const metaParts: string[] = [];
+    if (item.periodLabel !== undefined && item.periodLabel.length > 0) {
+      metaParts.push(item.periodLabel);
+    }
+    if (item.scriptStyle !== undefined && item.scriptStyle.length > 0) {
+      metaParts.push(item.scriptStyle);
+    }
+    if (item.province !== undefined && item.province.length > 0) {
+      metaParts.push(item.province);
+    }
+    this.catalogMetaById.set(item.id, metaParts.join(' · '));
+    this.catalogMetaRevision += 1;
+  }
+
+  resolveCatalogDisplayTitle(catalogId: string | undefined): string {
+    if (this.catalogMetaRevision < 0 || catalogId === undefined || catalogId.length === 0) {
+      return '碑帖档案';
+    }
+    return this.catalogTitleById.get(catalogId) ?? catalogId;
+  }
+
+  resolveCatalogDisplayMeta(catalogId: string | undefined): string {
+    if (this.catalogMetaRevision < 0 || catalogId === undefined || catalogId.length === 0) {
+      return '';
+    }
+    return this.catalogMetaById.get(catalogId) ?? '';
+  }
+
+  insertCatalogReferenceWithSummary(item: CatalogSummaryItem): boolean {
+    this.cacheCatalogSummary(item);
+    return this.insertCatalogReferenceAfterActive(item.id);
+  }
+
+  /** Registers a newly uploaded local album image into `readyMedia` and inserts it immediately. */
+  registerUploadedMediaItem(
+    item: PublishingMediaItem,
+    forCover: boolean,
+    localPreviewUri?: string
+  ): void {
+    const previewSrc =
+      (item.media?.displaySrc ?? item.media?.thumbSrc) ??
+      (localPreviewUri !== undefined ? localPreviewUri : '');
+    if (previewSrc.length > 0) {
+      this.mediaUrlByItemId.set(item.id, previewSrc);
+      this.mediaUrlRevision += 1;
+    }
+    if (!this.readyMedia.some((m: PublishingMediaItem) => m.id === item.id)) {
+      const next = this.readyMedia.slice();
+      next.unshift(item);
+      this.readyMedia = next;
+    }
+    if (forCover) {
+      this.setCoverFromMediaItem(item);
+    } else {
+      this.insertManagedMediaItem(item);
+    }
   }
 
   deleteBlock(blockId: string): void {

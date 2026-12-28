@@ -14,6 +14,7 @@ export {
   DEFAULT_PHOTO_EDIT_RECIPE,
   clampUnit,
   clampSignedUnit,
+  resolveLookStrength,
   sanitizeCropRect,
   computeAspectCrop,
   isPerspectiveIdentity,
@@ -27,10 +28,21 @@ export {
 export {
   HomographyMatrix3x3,
   IDENTITY_HOMOGRAPHY,
+  isConvexNonCrossedQuad,
   buildEffectiveSourceQuad,
   solveUnitSquareToQuadHomography,
   applyHomography
 } from './src/main/ets/pipeline/HomographyWarp';
+
+export {
+  CropDragHandle,
+  FittedStageRect,
+  computeFittedStageRect,
+  computeStraightenCoverScale,
+  resolveAspectPresetRatio,
+  hitTestCropHandle,
+  applyCropHandleDrag
+} from './src/main/ets/pipeline/CropGeometry';
 
 export {
   PhotoRgbaFrame,
@@ -40,6 +52,9 @@ export {
   STANDARD_IMAGE_V1_DEFAULT_MAX_BYTES,
   encodePhotoFrameToCleanPng,
   computeBoundedStandardDimensions,
+  downsamplePhotoFrame,
+  renderPreviewColorOnly,
+  estimateAutoStraightenAngle,
   renderEditedPhotoFrame,
   exportStandardImageV1,
   buildSampleCalligraphyFrame
@@ -54,8 +69,18 @@ export {
 
 export {
   PhotoEditToolTab,
+  PhotoLightChannelKey,
   PhotoEditStore
 } from './src/main/ets/state/PhotoEditStore';
+
+export {
+  rgbaFrameToPixelMap,
+  releasePixelMapSafe
+} from './src/main/ets/components/PixelMapBridge';
+
+export {
+  VernierRulerDial
+} from './src/main/ets/components/VernierRulerDial';
 
 export {
   PhotoEditStudioSheet

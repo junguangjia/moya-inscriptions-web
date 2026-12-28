@@ -5,16 +5,26 @@ import {
   AppDeepLinkRoute,
   ArticleApprovalCandidate,
   AuthSessionPayload,
+  CatalogSummaryItem,
   ContentTargetRef,
   DiscoverItem,
   DiscussionTargetType,
   IncomingLinkDecision,
+  MediaComponentDeclaration,
+  PublishingHolder,
+  PublishingMediaMimeType,
+  RegisterMediaItemCommand,
   ReportTargetType,
   ThreadSummary,
   WorkVisibility,
   classifyIncomingLink,
   generateRequestUuid
 } from '@artvenn/core-model';
+import {
+  DEFAULT_PHOTO_EDIT_RECIPE,
+  PhotoRgbaFrame,
+  exportStandardImageV1
+} from '@artvenn/photo-edit';
 import {
   ArticleAuthoringClient,
   CommunityAuthProfileClient,
@@ -371,6 +381,7 @@ export class AppShellState {
     this.colophonStore.resetForAccountChange();
     this.threadsStore.resetForAccountChange(nextAccountId.length > 0 ? nextAccountId : 'guest');
     this.workPageStore.resetForAccountChange();
+    this.releaseArticleUploadSession();
     this.articleAuthoringStore.resetForAccountChange();
     this.agentOAuthStore.reset();
     this.discoverStore.clearSocialPreviewCaches();
@@ -893,8 +904,126 @@ export class AppShellState {
     PerfTraceMeter.end(PerfTraceMeter.HP6_EDITOR_SAVE, traceId);
   }
 
+  private articleUploadSessionId: string = '';
+
+  private releaseArticleUploadSession(): void {
+    const sessId = this.articleUploadSessionId;
+    this.articleUploadSessionId = '';
+    if (sessId.length > 0 && this.isSignedIn()) {
+      this.publishingClient.discardPublishingSession(sessId, generateRequestUuid());
+    }
+  }
+
   closeArticleEditor(): void {
+    this.releaseArticleUploadSession();
     this.popTopSurface();
+  }
+
+  /** Live catalog search backing the Article Editor's real inscription citation picker. */
+  async searchCatalogForArticle(rawQuery: string): Promise<ReadonlyArray<CatalogSummaryItem>> {
+    const trimmed = rawQuery.trim();
+    if (trimmed.length > 0) {
+      const res = await this.api.searchCatalog(trimmed, undefined, 1, 16);
+      if (res.ok && res.data !== undefined) {
+        const mapped: CatalogSummaryItem[] = [];
+        for (let i = 0; i < res.data.items.length; i++) {
+          mapped.push(res.data.items[i].summary);
+        }
+        return mapped;
+      }
+      return [];
+    }
+    const listRes = await this.api.listCatalog(undefined, 1, 16);
+    if (listRes.ok && listRes.data !== undefined) {
+      return listRes.data.items;
+    }
+    return [];
+  }
+
+  /**
+   * Uploads a local album photo directly from the Article Editor through the
+   * standard Publishing Media contract (`leased session -> register -> upload -> ready`),
+   * keeping the session alive until the Article Editor closes so uploads stay valid for save/publish.
+   */
+  async uploadLocalPhotoForArticle(
+    frame: PhotoRgbaFrame,
+    rawBytes: Uint8Array | undefined,
+    mime: PublishingMediaMimeType,
+    forCover: boolean
+  ): Promise<boolean> {
+    if (!this.isSignedIn() || this.articleAuthoringStore.uploadingMedia) {
+      return false;
+    }
+    this.articleAuthoringStore.uploadingMedia = true;
+    this.articleAuthoringStore.errorMessage = '';
+    try {
+      const exported = exportStandardImageV1(frame, DEFAULT_PHOTO_EDIT_RECIPE, rawBytes, mime);
+      if (!exported.ok || exported.pngBytes === undefined) {
+        this.articleAuthoringStore.errorMessage = exported.errorMessage || '图片处理失败，请更换照片重试。';
+        return false;
+      }
+      const uploadMime: PublishingMediaMimeType = exported.standardOutcome === 'retained' ? mime : 'image/png';
+      if (this.articleUploadSessionId.length === 0) {
+        const sessRes = await this.publishingClient.createPublishingSession(generateRequestUuid(), null);
+        if (!sessRes.ok || sessRes.data === undefined) {
+          this.articleAuthoringStore.errorMessage = sessRes.errorMessage ?? '无法建立图片上传会话。';
+          return false;
+        }
+        this.articleUploadSessionId = sessRes.data.id;
+      }
+      const decl: MediaComponentDeclaration = {
+        role: 'still',
+        byteSize: exported.pngBytes.byteLength,
+        contentType: uploadMime,
+        standardOutcome: exported.standardOutcome
+      };
+      const holder: PublishingHolder = { sessionId: this.articleUploadSessionId };
+      const regCmd: RegisterMediaItemCommand = {
+        requestId: generateRequestUuid(),
+        holder,
+        purpose: 'content',
+        kind: 'static',
+        qualityMode: 'standard',
+        processingProfile: 'standard-image-v1',
+        components: [decl]
+      };
+      const regRes = await this.publishingClient.registerMediaItem(regCmd);
+      if (!regRes.ok || regRes.data === undefined || regRes.data.components.length === 0) {
+        this.articleAuthoringStore.errorMessage = regRes.errorMessage ?? '无法登记图片素材。';
+        return false;
+      }
+      const compId = regRes.data.components[0].id;
+      const upRes = await this.publishingClient.uploadMediaComponent(
+        compId,
+        generateRequestUuid(),
+        exported.pngBytes
+      );
+      if (!upRes.ok || upRes.data === undefined) {
+        this.articleAuthoringStore.errorMessage = upRes.errorMessage ?? '图片上传失败，请稍后重试。';
+        return false;
+      }
+      let readyItem = upRes.data.item;
+      for (let poll = 0; poll < 6 && readyItem.state !== 'ready' && readyItem.state !== 'failed'; poll++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 400));
+        const check = await this.publishingClient.readMediaItem(readyItem.id);
+        if (check.ok && check.data !== undefined) {
+          readyItem = check.data;
+        }
+      }
+      if (readyItem.state === 'failed') {
+        this.articleAuthoringStore.errorMessage = '图片处理未通过，请尝试其他清晰照片。';
+        return false;
+      }
+      this.articleAuthoringStore.registerUploadedMediaItem(readyItem, forCover, frame.sourceUri);
+      this.articleAuthoringStore.activeToolbarPanel = 'none';
+      this.articleAuthoringStore.statusMessage = forCover ? '已上传并设为专题封面' : '已上传并插入正文';
+      return true;
+    } catch {
+      this.articleAuthoringStore.errorMessage = '本地照片上传失败，请重试。';
+      return false;
+    } finally {
+      this.articleAuthoringStore.uploadingMedia = false;
+    }
   }
 
   openArticleReaderWithHistory(articleId: string, openColophon: boolean = false): void {

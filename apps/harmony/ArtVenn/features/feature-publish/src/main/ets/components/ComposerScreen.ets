@@ -20,7 +20,16 @@ import {
   WorkAuthorshipKind,
   countCodePoints
 } from '@artvenn/core-model';
-import { PhotoEditRecipe, PhotoEditStudioSheet } from '@artvenn/photo-edit';
+import {
+  PhotoEditRecipe,
+  PhotoEditStudioSheet,
+  downsamplePhotoFrame,
+  hasPixelLevelEdits,
+  releasePixelMapSafe,
+  renderEditedPhotoFrame,
+  resolveLookStrength,
+  rgbaFrameToPixelMap
+} from '@artvenn/photo-edit';
 import { ComposerPhotoEntry, ComposerStore } from '../state/ComposerStore';
 
 /**
@@ -50,6 +59,11 @@ export struct ComposerScreen {
   @Local private modalSheetPresented: boolean = false;
   @Local private sealAnimStamped: boolean = false;
   @Local private measuredWidthVp: number = 0;
+  @Local private editedThumbVersion: number = 0;
+
+  private readonly editedThumbMap: Map<string, PixelMap> = new Map<string, PixelMap>();
+  private readonly editedThumbSigMap: Map<string, string> = new Map<string, string>();
+  private readonly retiredThumbMaps: PixelMap[] = [];
 
   @Computed
   get useTwoColumnDesk(): boolean {
@@ -85,6 +99,110 @@ export struct ComposerScreen {
 
   aboutToAppear(): void {
     this.modalSheetPresented = this.activeComposerSheetKind.length > 0;
+    this.refreshEditedPhotoThumbs();
+  }
+
+  aboutToDisappear(): void {
+    this.editedThumbMap.forEach((pm: PixelMap) => {
+      releasePixelMapSafe(pm);
+    });
+    this.editedThumbMap.clear();
+    this.editedThumbSigMap.clear();
+    for (let i = 0; i < this.retiredThumbMaps.length; i++) {
+      releasePixelMapSafe(this.retiredThumbMaps[i]);
+    }
+    this.retiredThumbMaps.length = 0;
+  }
+
+  @Monitor('store.photos')
+  onStorePhotosChanged(): void {
+    this.refreshEditedPhotoThumbs();
+  }
+
+  private recipeThumbSignature(photo: ComposerPhotoEntry): string {
+    const r = photo.recipe;
+    const c = r.crop;
+    const l = r.light;
+    const p = r.perspective;
+    return [
+      photo.key,
+      r.rotationQuarterTurns,
+      r.straightenDeg.toFixed(1),
+      c ? `${c.x.toFixed(2)},${c.y.toFixed(2)},${c.width.toFixed(2)},${c.height.toFixed(2)}` : 'full',
+      `${p.verticalKeystoneDeg.toFixed(1)},${p.horizontalKeystoneDeg.toFixed(1)},${p.topLeft.x.toFixed(2)},${p.topRight.x.toFixed(2)}`,
+      `${l.exposure.toFixed(2)},${l.contrast.toFixed(2)},${l.highlights.toFixed(2)},${l.shadows.toFixed(2)},${l.brilliance.toFixed(2)},${l.brightness.toFixed(2)},${l.blackPoint.toFixed(2)}`,
+      r.look,
+      resolveLookStrength(r).toFixed(2)
+    ].join('|');
+  }
+
+  private isPhotoEdited(photo: ComposerPhotoEntry): boolean {
+    return (
+      photo.recipe.rotationQuarterTurns !== 0 ||
+      photo.recipe.crop !== null ||
+      hasPixelLevelEdits(photo.recipe)
+    );
+  }
+
+  private refreshEditedPhotoThumbs(): void {
+    const activeKeys: Set<string> = new Set<string>();
+    let changed = false;
+    for (let i = 0; i < this.store.photos.length; i++) {
+      const p = this.store.photos[i];
+      activeKeys.add(p.key);
+      const hasPixels =
+        p.sourceFrame.width > 0 &&
+        p.sourceFrame.height > 0 &&
+        p.sourceFrame.rgba.length >= p.sourceFrame.width * p.sourceFrame.height * 4;
+      if (!hasPixels || !this.isPhotoEdited(p)) {
+        const old = this.editedThumbMap.get(p.key);
+        if (old !== undefined) {
+          this.editedThumbMap.delete(p.key);
+          this.editedThumbSigMap.delete(p.key);
+          this.retiredThumbMaps.push(old);
+          changed = true;
+        }
+        continue;
+      }
+      const sig = this.recipeThumbSignature(p);
+      if (this.editedThumbSigMap.get(p.key) === sig && this.editedThumbMap.get(p.key) !== undefined) {
+        continue;
+      }
+      const small = downsamplePhotoFrame(p.sourceFrame, 240);
+      const rendered = renderEditedPhotoFrame(small, p.recipe);
+      const pm = rgbaFrameToPixelMap(rendered);
+      if (pm !== undefined) {
+        const old = this.editedThumbMap.get(p.key);
+        this.editedThumbMap.set(p.key, pm);
+        this.editedThumbSigMap.set(p.key, sig);
+        if (old !== undefined) {
+          this.retiredThumbMaps.push(old);
+        }
+        changed = true;
+      }
+    }
+    const toRemove: string[] = [];
+    this.editedThumbMap.forEach((_pm: PixelMap, k: string) => {
+      if (!activeKeys.has(k)) {
+        toRemove.push(k);
+      }
+    });
+    for (let i = 0; i < toRemove.length; i++) {
+      const k = toRemove[i];
+      const old = this.editedThumbMap.get(k);
+      this.editedThumbMap.delete(k);
+      this.editedThumbSigMap.delete(k);
+      if (old !== undefined) {
+        this.retiredThumbMaps.push(old);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.editedThumbVersion += 1;
+      while (this.retiredThumbMaps.length > 4) {
+        releasePixelMapSafe(this.retiredThumbMaps.shift());
+      }
+    }
   }
 
   private resolvePreviewUri(raw: string): string {
@@ -679,7 +797,13 @@ export struct ComposerScreen {
                     ForEach(this.store.photos.slice(), (photo: ComposerPhotoEntry, idx: number) => {
                       Column({ space: 6 }) {
                         Stack({ alignContent: Alignment.TopEnd }) {
-                          if (
+                          if (this.editedThumbVersion >= 0 && this.editedThumbMap.get(photo.key) !== undefined) {
+                            Image(this.editedThumbMap.get(photo.key)!)
+                              .width(114)
+                              .height(128)
+                              .objectFit(ImageFit.Cover)
+                              .syncLoad(true)
+                          } else if (
                             photo.previewUri.length > 0 &&
                             !photo.previewUri.startsWith('memory://') &&
                             (photo.previewUri.startsWith('/') ? this.resolveMediaUrl(photo.previewUri).length > 0 : true)
@@ -727,7 +851,8 @@ export struct ComposerScreen {
                             .backgroundColor(this.palette.mat)
                           }
 
-                          Row({ space: 4 }) {
+                          // Top row: leading 首图 pill + trailing × delete circle (zero badge collision)
+                          Row() {
                             if (this.store.coverKey === photo.key) {
                               Text('首图')
                                 .fontSize(10)
@@ -737,14 +862,7 @@ export struct ComposerScreen {
                                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                                 .borderRadius(4)
                             }
-                            if (photo.kind === 'live') {
-                              Text('实况')
-                                .fontSize(10)
-                                .fontColor(this.palette.ink)
-                                .backgroundColor(this.palette.raised)
-                                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
-                                .borderRadius(4)
-                            }
+                            Blank()
                             Row() {
                               SymbolGlyph($r('sys.symbol.xmark'))
                                 .fontSize(11)
@@ -759,7 +877,31 @@ export struct ComposerScreen {
                               await this.store.removePhoto(photo.key);
                             })
                           }
+                          .width('100%')
                           .padding(5)
+
+                          // Bottom-left status badges (`已修` / `实况`) cleanly separated from top row
+                          if (this.isPhotoEdited(photo) || photo.kind === 'live') {
+                            Row({ space: 4 }) {
+                              if (this.isPhotoEdited(photo)) {
+                                Text('已修')
+                                  .fontSize(9.5)
+                                  .fontColor('#F4F0E6')
+                                  .backgroundColor('#CC27241F')
+                                  .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                                  .borderRadius(4)
+                              }
+                              if (photo.kind === 'live') {
+                                Text('实况')
+                                  .fontSize(9.5)
+                                  .fontColor(this.palette.ink)
+                                  .backgroundColor(this.palette.raised)
+                                  .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                                  .borderRadius(4)
+                              }
+                            }
+                            .position({ x: 5, y: 102 })
+                          }
                         }
                         .width(114)
                         .height(128)
@@ -839,7 +981,7 @@ export struct ComposerScreen {
                         }
                       }
                       .width(114)
-                    }, (p: ComposerPhotoEntry, idx: number) => `${p.key}_${idx}_${this.store.photos.length}_${p.uploadState}_${p.uploadProgress}_${p.qualityMode}_${this.store.coverKey === p.key ? 'c' : 'n'}`)
+                    }, (p: ComposerPhotoEntry, idx: number) => `${p.key}_${idx}_${this.store.photos.length}_${p.uploadState}_${p.uploadProgress}_${p.qualityMode}_${this.store.coverKey === p.key ? 'c' : 'n'}_${this.editedThumbVersion}`)
 
                     // Leftmost `+` add tile at end of RTL unroll
                     Column({ space: 6 }) {

@@ -32,6 +32,7 @@ export type AvatarSavePhase =
 @ObservedV2
 export class AvatarEditorStore {
   @Trace sourceUri: string = '';
+  @Trace bitmapRevision: number = 0;
   @Trace zoom: number = DEFAULT_PROFILE_ADJUSTMENTS.zoom;
   @Trace panX: number = DEFAULT_PROFILE_ADJUSTMENTS.panX;
   @Trace panY: number = DEFAULT_PROFILE_ADJUSTMENTS.panY;
@@ -93,6 +94,10 @@ export class AvatarEditorStore {
     return this.sourceBitmap !== undefined;
   }
 
+  getSourceBitmap(): RgbaSourceBitmap | undefined {
+    return this.sourceBitmap;
+  }
+
   selectSourceBitmap(bitmap: RgbaSourceBitmap): void {
     if (isUnsupportedHeicPathOrError(bitmap.sourceUri)) {
       this.errorMessage = HEIC_UNSUPPORTED_COPY;
@@ -100,6 +105,7 @@ export class AvatarEditorStore {
     }
     this.sourceBitmap = bitmap;
     this.sourceUri = bitmap.sourceUri;
+    this.bitmapRevision += 1;
     this.resetAdjustments();
     this.errorMessage = '';
     this.statusCopy = '';

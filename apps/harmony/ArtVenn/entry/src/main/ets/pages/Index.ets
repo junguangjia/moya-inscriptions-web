@@ -284,7 +284,12 @@ struct Index {
     return resolveHarmonyPalette(this.isDark);
   }
 
-  @Monitor('isDark', 'shell.themePreference', 'shell.activeTab', 'shell.navHistory.revision', 'shell.activeAccount', 'ownProfileCoverDark', 'visitorProfileCoverDark')
+  @Computed
+  get isPhotoStudioDarkStage(): boolean {
+    return this.shell.composerStore.photoEditOpen;
+  }
+
+  @Monitor('isDark', 'shell.themePreference', 'shell.activeTab', 'shell.navHistory.revision', 'shell.activeAccount', 'ownProfileCoverDark', 'visitorProfileCoverDark', 'isPhotoStudioDarkStage')
   onThemeModeChanged(): void {
     this.syncSystemBarAppearance();
   }
@@ -431,7 +436,8 @@ struct Index {
       const overDarkProfileCover =
         (topDestKind === 'author_profile' && this.visitorProfileCoverDark) ||
         (topDestKind.length === 0 && this.shell.activeTab === 'me' && this.shell.isSignedIn() && this.ownProfileCoverDark);
-      const contentColor = (this.isDark || overDarkProfileCover) ? '#E7E1D6' : '#27241F';
+      const overDarkPhotoStudio: boolean = this.isPhotoStudioDarkStage;
+      const contentColor = (this.isDark || overDarkProfileCover || overDarkPhotoStudio) ? '#E7E1D6' : '#27241F';
       if (contentColor !== this.lastAppliedBarContentColor) {
         this.lastAppliedBarContentColor = contentColor;
         window.getLastWindow(ctx).then((win: window.Window) => {
@@ -562,6 +568,21 @@ struct Index {
     for (let i = 0; i < res.items.length; i++) {
       const it = res.items[i];
       this.shell.composerStore.addStaticPhoto(it.frame, it.rawBytes, it.mime);
+    }
+  }
+
+  private async pickLocalPhotoForArticle(forCover: boolean): Promise<void> {
+    const res = await pickMultiplePhotosForComposer(forCover ? 1 : 4);
+    if (res.cancelled) {
+      return;
+    }
+    if (res.errorMessage.length > 0 && res.items.length === 0) {
+      this.shell.articleAuthoringStore.errorMessage = res.errorMessage;
+      return;
+    }
+    for (let i = 0; i < res.items.length; i++) {
+      const it = res.items[i];
+      await this.shell.uploadLocalPhotoForArticle(it.frame, it.rawBytes, it.mime, forCover && i === 0);
     }
   }
 
@@ -2325,6 +2346,10 @@ struct Index {
           isDark: this.isDark,
           qaShowcaseEnabled: this.isDebugQaShowcase,
           resolveMediaUrl: (rawSrc: string) => this.resolveSafeMedia(rawSrc),
+          onPickLocalPhoto: (forCover: boolean) => {
+            this.pickLocalPhotoForArticle(forCover);
+          },
+          onSearchCatalog: (query: string) => this.shell.searchCatalogForArticle(query),
           onClose: () => {
             this.shell.newsStore.loadArticles(true);
             this.shell.closeArticleEditor();

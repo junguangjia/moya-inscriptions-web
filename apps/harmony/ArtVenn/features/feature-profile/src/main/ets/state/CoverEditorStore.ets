@@ -29,6 +29,7 @@ export const COVER_DISPLAY_FALLBACK_COPY: string = '主页背景已保存，重�
 @ObservedV2
 export class CoverEditorStore {
   @Trace sourceUri: string = '';
+  @Trace bitmapRevision: number = 0;
   @Trace zoom: number = 1.0;
   @Trace panX: number = 0;
   @Trace panY: number = 0;
@@ -86,6 +87,10 @@ export class CoverEditorStore {
     return this.sourceBitmap !== undefined;
   }
 
+  getSourceBitmap(): RgbaSourceBitmap | undefined {
+    return this.sourceBitmap;
+  }
+
   selectSourceBitmap(bitmap: RgbaSourceBitmap): void {
     if (isUnsupportedHeicPathOrError(bitmap.sourceUri)) {
       this.errorMessage = HEIC_UNSUPPORTED_COPY;
@@ -93,6 +98,7 @@ export class CoverEditorStore {
     }
     this.sourceBitmap = bitmap;
     this.sourceUri = bitmap.sourceUri;
+    this.bitmapRevision += 1;
     this.resetAdjustments();
     this.errorMessage = '';
     this.receiptStep = 0;
@@ -125,8 +131,29 @@ export class CoverEditorStore {
   }
 
   setPan(nextX: number, nextY: number): void {
-    this.panX = Math.max(-1.0, Math.min(1.0, nextX));
-    this.panY = Math.max(-1.0, Math.min(1.0, nextY));
+    const sx = Number.isFinite(nextX) ? nextX : 0;
+    const sy = Number.isFinite(nextY) ? nextY : 0;
+    this.panX = Math.max(-1.0, Math.min(1.0, sx));
+    this.panY = Math.max(-1.0, Math.min(1.0, sy));
+  }
+
+  setFineAngleDeg(next: number): void {
+    const safe = Number.isFinite(next) ? Math.round(next) : 0;
+    this.fineAngleDeg = Math.max(-45, Math.min(45, safe));
+  }
+
+  setExposure(next: number): void {
+    const safe = Number.isFinite(next) ? next : 0;
+    this.exposure = Math.max(-1.0, Math.min(1.0, Math.round(safe * 100) / 100));
+  }
+
+  setContrast(next: number): void {
+    const safe = Number.isFinite(next) ? next : 0;
+    this.contrast = Math.max(-1.0, Math.min(1.0, Math.round(safe * 100) / 100));
+  }
+
+  setTonePreset(preset: ProfileTonePreset): void {
+    this.tonePreset = preset;
   }
 
   toggleGuides(): void {
