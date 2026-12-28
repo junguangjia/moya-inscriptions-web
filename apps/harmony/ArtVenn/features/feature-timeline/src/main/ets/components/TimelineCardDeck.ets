@@ -5,7 +5,6 @@ import {
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
   HarmonyPalette,
   resolveHarmonyPalette
@@ -367,10 +366,10 @@ export struct TimelineCardDeck {
             .fontSize(18)
             .fontColor([this.palette.ink])
         }
-        .width(40)
-        .height(40)
+        .width(44)
+        .height(44)
         .justifyContent(FlexAlign.Center)
-        .borderRadius(20)
+        .borderRadius(22)
         .backgroundColor(this.palette.raised)
         .border({ width: 0.5, color: this.palette.borderRule })
         .accessibilityText('关闭卡片组')
@@ -388,7 +387,7 @@ export struct TimelineCardDeck {
                 .fontColor(this.palette.ink)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ maxWidth: '80%' })
+                .flexShrink(1)
 
               if (this.store.activeDeckEntry()!.disputed) {
                 Text('异说')
@@ -423,8 +422,8 @@ export struct TimelineCardDeck {
       }
       .width('100%')
       .padding({
-        left: HARMONY_SPACING.sideMarginVp,
-        right: HARMONY_SPACING.sideMarginVp,
+        left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.leftVp),
+        right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
         top: ART_VENN_WINDOW_INSETS.topBarPadVp + 2,
         bottom: 8
       })
@@ -471,6 +470,9 @@ export struct TimelineCardDeck {
           Text('向左滑看下一条')
             .fontSize(12)
             .fontColor(this.palette.inkThird)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
         }
 
         Blank()
@@ -485,7 +487,7 @@ export struct TimelineCardDeck {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.onSeal)
           }
-          .height(40)
+          .height(44)
           .padding({ left: 18, right: 18 })
           .borderRadius(HARMONY_RADII.capsuleVp)
           .backgroundColor(this.palette.seal)
@@ -502,10 +504,12 @@ export struct TimelineCardDeck {
       }
       .width('100%')
       .padding({
-        left: HARMONY_SPACING.sideMarginVp + 6,
-        right: HARMONY_SPACING.sideMarginVp + 6,
+        left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp + 6, ART_VENN_WINDOW_INSETS.leftVp),
+        right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp + 6, ART_VENN_WINDOW_INSETS.rightVp),
         top: 10,
-        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12
+        bottom: ART_VENN_WINDOW_INSETS.floatingBottomBarActive
+          ? (ART_VENN_WINDOW_INSETS.floatingTabClearanceVp + 10)
+          : (ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 10)
       })
     }
     .width('100%')

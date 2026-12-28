@@ -408,6 +408,8 @@ export struct HdsStretchingTabStrip {
             Text(opt.label)
               .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
               .fontSize(15.5)
+              .minFontSize(10)
+              .maxFontScale(1.35)
               .fontWeight(this.nearWeightForVisualIndex(vIdx) > 0.55 ? FontWeight.Bold : FontWeight.Medium)
               .fontColor(this.nearWeightForVisualIndex(vIdx) > 0.55 ? this.palette.ink : this.palette.inkThird)
               .maxLines(1)
@@ -424,7 +426,7 @@ export struct HdsStretchingTabStrip {
             }
             this.onSelect(opt.id, logicalIdx);
           })
-        }, (opt: HdsSegmentOption, vIdx: number) => `st_tab_${vIdx}_${opt.id}`)
+        }, (opt: HdsSegmentOption, vIdx: number) => `st_tab_${vIdx}_${opt.id}_${opt.label}`)
       }
 
       // 3vp stretching seal-red capsule indicator track

@@ -69,8 +69,7 @@ export struct ArticleReaderScreen {
 
   @Computed
   get isHoverLayout(): boolean {
-    const hover = ART_VENN_ADAPTIVE.isHoverMode;
-    return this.isHalfFolded || hover;
+    return ART_VENN_ADAPTIVE.isHoverMode;
   }
 
   /** Unfolded foldable / tablet side-by-side `左文右跋` split reading when comments/colophons open. */
@@ -305,8 +304,8 @@ export struct ArticleReaderScreen {
       .width('100%')
       .constraintSize({ maxWidth: HARMONY_SPACING.readingContainerMaxVp })
       .padding({
-        left: HARMONY_SPACING.sideMarginVp + 2,
-        right: HARMONY_SPACING.sideMarginVp + 2,
+        left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.leftVp) + 2,
+        right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp) + 2,
         top: 12,
         bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
       })
@@ -323,24 +322,41 @@ export struct ArticleReaderScreen {
     Column() {
       if (this.colophonStore !== undefined) {
         Scroll() {
-          ColophonScrollView({
-            store: this.colophonStore,
-            isCalligraphyMode: this.isCalligraphyMode,
-            isSignedIn: this.isSignedIn,
-            isDark: this.isDark,
-            qaShowcaseEnabled: this.qaShowcaseEnabled,
-            customColumnHeightVp: this.useSideBySideComments && this.measuredHeightVp >= 560
-              ? Math.min(500, Math.max(320, Math.round(this.measuredHeightVp - ART_VENN_WINDOW_INSETS.topBarContentOffsetVp - ART_VENN_WINDOW_INSETS.standaloneBottomPadVp - 120)))
-              : 0,
-            resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
-            onRequestSignIn: this.onRequireSignIn,
-            onOpenAuthor: (authorId: string) => {
-              this.onOpenAuthor(authorId);
-            },
-            onReportComment: this.onReportComment
-          })
+          Column() {
+            ColophonScrollView({
+              store: this.colophonStore,
+              isCalligraphyMode: this.isCalligraphyMode,
+              isSignedIn: this.isSignedIn,
+              isDark: this.isDark,
+              reduceMotion: this.reduceMotion,
+              qaShowcaseEnabled: this.qaShowcaseEnabled,
+              customColumnHeightVp: this.measuredHeightVp > 280
+                ? Math.min(
+                    500,
+                    Math.max(
+                      240,
+                      Math.round(
+                        this.measuredHeightVp -
+                        ART_VENN_WINDOW_INSETS.topBarContentOffsetVp -
+                        ART_VENN_WINDOW_INSETS.standaloneBottomPadVp -
+                        120
+                      )
+                    )
+                  )
+                : 0,
+              resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
+              onRequestSignIn: this.onRequireSignIn,
+              onOpenAuthor: (authorId: string) => {
+                this.onOpenAuthor(authorId);
+              },
+              onReportComment: this.onReportComment
+            })
+          }
+          .width('100%')
+          .padding({ bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12 })
         }
         .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
         .width('100%')
         .layoutWeight(1)
       }
@@ -366,20 +382,26 @@ export struct ArticleReaderScreen {
           }
         })
 
-        Row() {
-          HdsStretchingTabStrip({
-            options: this.readerTabs,
-            selectedId: this.activeReaderPage === 0 ? 'body' : 'comments',
-            progress: this.readerSwipeProgress,
-            isDark: this.isDark,
-            reduceMotion: this.reduceMotion,
-            onSelect: (id: string) => {
-              this.switchToReaderPage(id === 'comments' ? 1 : 0);
-            }
-          })
+        Scroll() {
+          Row() {
+            HdsStretchingTabStrip({
+              options: this.readerTabs,
+              selectedId: this.activeReaderPage === 0 ? 'body' : 'comments',
+              progress: this.readerSwipeProgress,
+              isDark: this.isDark,
+              reduceMotion: this.reduceMotion,
+              itemWidthVp: this.effectiveWidthVp < 360 ? 64 : 74,
+              onSelect: (id: string) => {
+                this.switchToReaderPage(id === 'comments' ? 1 : 0);
+              }
+            })
+          }
+          .constraintSize({ minWidth: '100%' })
+          .justifyContent(FlexAlign.Center)
         }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
         .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
 
         HdsCircularIconButton({
           symbol: $r('sys.symbol.square_and_pencil'),
@@ -399,7 +421,12 @@ export struct ArticleReaderScreen {
         })
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 4 })
+      .padding({
+        left: Math.max(14, ART_VENN_WINDOW_INSETS.leftVp),
+        right: Math.max(14, ART_VENN_WINDOW_INSETS.rightVp),
+        top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+        bottom: 4
+      })
 
       if (this.store.articleDetailLoading && this.store.activeArticle === undefined) {
         Column({ space: 10 }) {
@@ -431,7 +458,7 @@ export struct ArticleReaderScreen {
         .justifyContent(FlexAlign.Center)
       } else if (this.store.activeArticle !== undefined) {
         if (this.isHoverLayout && this.activeReaderPage === 0) {
-          FolderStack({ upperItems: ['articleCoverStage'] }) {
+          Column({ space: 0 }) {
             Column({ space: 10 }) {
               Text(this.store.activeArticle.title)
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
@@ -465,13 +492,33 @@ export struct ArticleReaderScreen {
             }
             .id('articleCoverStage')
             .width('100%')
-            .height('100%')
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 8 })
+            .height(
+              ART_VENN_ADAPTIVE.hoverUpperHeightVp > 0
+                ? Math.max(110, ART_VENN_ADAPTIVE.hoverUpperHeightVp - ART_VENN_WINDOW_INSETS.topBarPadVp - 52)
+                : '44%'
+            )
+            .clip(true)
+            .padding({
+              left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.leftVp),
+              right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
+              top: 8,
+              bottom: 8
+            })
 
-            this.ArticleBodyScroll(this.store.activeArticle)
+            Column()
+              .width('100%')
+              .height(ART_VENN_ADAPTIVE.hoverCreaseHeightVp > 0 ? ART_VENN_ADAPTIVE.hoverCreaseHeightVp : 24)
+              .backgroundColor(this.palette.paper)
+
+            Column() {
+              this.ArticleBodyScroll(this.store.activeArticle)
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .clip(true)
+            .backgroundColor(this.palette.paper)
+            .border({ width: { top: 0.6 }, color: this.palette.borderRule })
           }
-          .enableAnimation(!this.reduceMotion)
-          .autoHalfFold(true)
           .width('100%')
           .layoutWeight(1)
         } else if (this.useSideBySideComments) {

@@ -68,11 +68,16 @@ export default function qaUnitTest() {
       // Debug + Development preserves synthetic QA fixtures with strict qa-synthetic- ID prefix
       const items = buildQaDiscoverItems('visual', true, backend.listPublicCommunityWorks(true));
       expect(items.length >= 12).assertTrue();
+      let firstCatalogId = '';
       for (let i = 0; i < items.length; i++) {
         expect(isQaSyntheticId(items[i].target.id)).assertTrue();
+        if (firstCatalogId.length === 0 && items[i].target.type === 'catalog') {
+          firstCatalogId = items[i].target.id;
+        }
       }
+      expect(firstCatalogId.length > 0).assertTrue();
       expect(buildQaCatalogDetail('real-catalog-id-1', true)).assertUndefined();
-      expect(buildQaCatalogDetail(items[0].target.id, true) !== undefined).assertTrue();
+      expect(buildQaCatalogDetail(firstCatalogId, true) !== undefined).assertTrue();
     });
 
     it('serves_contract_valid_simulated_payloads_across_all_client_domains', 0, () => {

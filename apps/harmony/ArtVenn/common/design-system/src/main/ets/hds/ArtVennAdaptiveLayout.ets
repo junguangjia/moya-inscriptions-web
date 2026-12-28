@@ -247,6 +247,16 @@ export class ArtVennAdaptiveState {
     return Math.max(280, Math.round((this.windowWidthVp - this.railWidthVp) * 10) / 10);
   }
 
+  /** Content pane width adjusted for rail width and horizontal cutout/system avoid insets (`leftVp` / `rightVp`). */
+  resolveShellContentWidthVp(leftCutoutVp: number = 0, rightCutoutVp: number = 0): number {
+    const safeLeft = sanitizeVp(leftCutoutVp);
+    const safeRight = sanitizeVp(rightCutoutVp);
+    return Math.max(
+      280,
+      Math.round((this.windowWidthVp - this.railWidthVp - safeLeft - safeRight) * 10) / 10
+    );
+  }
+
   get isCompactWidth(): boolean {
     return this.widthBreakpoint === 'xs' || this.widthBreakpoint === 'sm';
   }
@@ -278,8 +288,14 @@ export class ArtVennAdaptiveState {
     if (this.creaseOrientation === 'horizontal') {
       return true;
     }
-    // Fallback when crease rects are omitted by a simulator while posture is half-folded.
-    return this.creaseOrientation === 'none' && this.windowHeightVp >= 480;
+    if (this.creaseOrientation === 'vertical') {
+      return false;
+    }
+    // Fallback when crease rects are omitted by a simulator while posture is half-folded:
+    // only activate tabletop hover in landscape orientation (`windowWidthVp > windowHeightVp`).
+    return this.creaseOrientation === 'none' &&
+      this.windowWidthVp > this.windowHeightVp &&
+      this.windowHeightVp >= 480;
   }
 
   /** True for tabbed root screens that can show master-detail / two-leaf spreads cleanly. */

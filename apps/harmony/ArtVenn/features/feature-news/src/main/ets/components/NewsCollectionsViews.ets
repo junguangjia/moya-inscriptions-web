@@ -5,7 +5,6 @@ import {
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
   HarmonyPalette,
   HdsEmptyStateView,
@@ -455,81 +454,94 @@ export struct NewsArticlesListView {
 
   @Builder
   ExhibitionFactsSheet() {
-    Column({ space: 16 }) {
-      if (this.selectedExhibition !== undefined) {
-        Text(this.selectedExhibition.stageEyebrow)
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.seal)
+    Scroll() {
+      Column({ space: 16 }) {
+        if (this.selectedExhibition !== undefined) {
+          Text(this.selectedExhibition.stageEyebrow)
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+            .width('100%')
+
+          Text(this.selectedExhibition.title)
+            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+            .fontSize(22)
+            .lineHeight(30)
+            .fontColor(this.palette.ink)
+            .width('100%')
+
+          Column({ space: 12 }) {
+            Row() {
+              Text('展期').fontSize(13).fontColor(this.palette.inkThird).width(72)
+              Text(this.selectedExhibition.dateSpan).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+            }.width('100%')
+            Divider().color(this.palette.borderRule)
+            Row() {
+              Text('地点').fontSize(13).fontColor(this.palette.inkThird).width(72)
+              Text(this.selectedExhibition.venue).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+            }.width('100%')
+            Divider().color(this.palette.borderRule)
+            Row() {
+              Text('开放时间').fontSize(13).fontColor(this.palette.inkThird).width(72)
+              Text(this.selectedExhibition.hours).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+            }.width('100%')
+            Divider().color(this.palette.borderRule)
+            Row() {
+              Text('票务').fontSize(13).fontColor(this.palette.inkThird).width(72)
+              Text(this.selectedExhibition.ticket).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
+            }.width('100%')
+          }
           .width('100%')
+          .padding(16)
+          .borderRadius(18)
+          .backgroundColor(this.palette.raised)
 
-        Text(this.selectedExhibition.title)
-          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-          .fontSize(22)
-          .lineHeight(30)
-          .fontColor(this.palette.ink)
-          .width('100%')
-
-        Column({ space: 12 }) {
-          Row() {
-            Text('展期').fontSize(13).fontColor(this.palette.inkThird).width(72)
-            Text(this.selectedExhibition.dateSpan).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
-          }.width('100%')
-          Divider().color(this.palette.borderRule)
-          Row() {
-            Text('地点').fontSize(13).fontColor(this.palette.inkThird).width(72)
-            Text(this.selectedExhibition.venue).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
-          }.width('100%')
-          Divider().color(this.palette.borderRule)
-          Row() {
-            Text('开放时间').fontSize(13).fontColor(this.palette.inkThird).width(72)
-            Text(this.selectedExhibition.hours).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
-          }.width('100%')
-          Divider().color(this.palette.borderRule)
-          Row() {
-            Text('票务').fontSize(13).fontColor(this.palette.inkThird).width(72)
-            Text(this.selectedExhibition.ticket).fontSize(14).fontColor(this.palette.ink).layoutWeight(1)
-          }.width('100%')
-        }
-        .width('100%')
-        .padding(16)
-        .borderRadius(18)
-        .backgroundColor(this.palette.raised)
-
-        Row({ space: 10 }) {
-          Button(this.isCalendarSaved(this.selectedExhibition.id) ? '已加入看展提醒' : '加入日历提醒')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.isCalendarSaved(this.selectedExhibition.id) ? this.palette.grouped : this.palette.seal)
-            .fontColor(this.isCalendarSaved(this.selectedExhibition.id) ? this.palette.inkSecond : this.palette.onSeal)
-            .height(44)
-            .layoutWeight(1)
-            .onClick(() => {
-              if (this.selectedExhibition !== undefined && !this.isCalendarSaved(this.selectedExhibition.id)) {
-                ArtVennHaptics.trigger('success');
-                const next = this.calendarSavedIds.slice();
-                next.push(this.selectedExhibition.id);
-                this.calendarSavedIds = next;
-              }
-            })
-
-          if (this.store.articles.length > 0) {
-            Button('阅读相关报道')
+          Row({ space: 10 }) {
+            Button(this.isCalendarSaved(this.selectedExhibition.id) ? '已加入看展提醒' : '加入日历提醒')
               .type(ButtonType.Capsule)
-              .backgroundColor(this.palette.grouped)
-              .fontColor(this.palette.ink)
+              .backgroundColor(this.isCalendarSaved(this.selectedExhibition.id) ? this.palette.grouped : this.palette.seal)
+              .fontColor(this.isCalendarSaved(this.selectedExhibition.id) ? this.palette.inkSecond : this.palette.onSeal)
+              .fontSize(13)
               .height(44)
               .layoutWeight(1)
               .onClick(() => {
-                this.exhibitionSheetOpen = false;
-                this.onOpenArticle(this.store.articles[0].id);
+                if (this.selectedExhibition !== undefined && !this.isCalendarSaved(this.selectedExhibition.id)) {
+                  ArtVennHaptics.trigger('success');
+                  const next = this.calendarSavedIds.slice();
+                  next.push(this.selectedExhibition.id);
+                  this.calendarSavedIds = next;
+                }
               })
+
+            if (this.store.articles.length > 0) {
+              Button('阅读相关报道')
+                .type(ButtonType.Capsule)
+                .backgroundColor(this.palette.grouped)
+                .fontColor(this.palette.ink)
+                .fontSize(13)
+                .height(44)
+                .layoutWeight(1)
+                .onClick(() => {
+                  this.exhibitionSheetOpen = false;
+                  this.onOpenArticle(this.store.articles[0].id);
+                })
+            }
           }
+          .width('100%')
         }
-        .width('100%')
       }
+      .width('100%')
+      .padding({
+        left: Math.max(20, ART_VENN_ADAPTIVE.sideMarginVp),
+        right: Math.max(20, ART_VENN_ADAPTIVE.sideMarginVp),
+        top: 12,
+        bottom: Math.max(32, ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24)
+      })
     }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
     .width('100%')
-    .padding({ left: 20, right: 20, top: 12, bottom: 32 })
+    .height('100%')
     .backgroundColor(this.palette.paper)
   }
 
@@ -629,8 +641,11 @@ export struct NewsArticlesListView {
           }
         }
         .padding({
-          left: ART_VENN_ADAPTIVE.sideMarginVp,
-          right: ART_VENN_ADAPTIVE.sideMarginVp
+          left: Math.max(
+            ART_VENN_ADAPTIVE.sideMarginVp,
+            ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp
+          ),
+          right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp)
         })
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
@@ -649,7 +664,7 @@ export struct NewsArticlesListView {
       }
     })
     .bindSheet($$this.exhibitionSheetOpen, this.ExhibitionFactsSheet(), {
-      height: SheetSize.MEDIUM,
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       preferType: ART_VENN_ADAPTIVE.sheetPreferType,
       enableHoverMode: true,
       hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,
@@ -688,7 +703,7 @@ export struct CollectionsListView {
   @Computed
   get collectionLaneCount(): number {
     const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
-    return w >= 580 ? 2 : 1;
+    return w >= 560 ? 2 : 1;
   }
 
   @Builder
@@ -887,8 +902,11 @@ export struct CollectionsListView {
         }
         .lanes(this.collectionLaneCount, 14)
         .padding({
-          left: ART_VENN_ADAPTIVE.sideMarginVp,
-          right: ART_VENN_ADAPTIVE.sideMarginVp
+          left: Math.max(
+            ART_VENN_ADAPTIVE.sideMarginVp,
+            ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp
+          ),
+          right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp)
         })
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)

@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   ArtVennPersonalSeal,
@@ -296,9 +297,15 @@ export struct AuthFlowSheet {
             false
           )
 
-          Row({ space: 8 }) {
-            this.ChannelPill('email', '邮箱验证', this.store.capabilities?.email.available ?? true)
-            this.ChannelPill('phone', '手机验证', this.store.capabilities?.phone.available ?? false)
+          Flex({ wrap: FlexWrap.Wrap }) {
+            Column() {
+              this.ChannelPill('email', '邮箱验证', this.store.capabilities?.email.available ?? true)
+            }
+            .margin({ right: 8, bottom: 6 })
+            Column() {
+              this.ChannelPill('phone', '手机验证', this.store.capabilities?.phone.available ?? false)
+            }
+            .margin({ bottom: 6 })
           }
           .width('100%')
 
@@ -308,7 +315,9 @@ export struct AuthFlowSheet {
               Text(this.store.selectedChannel === 'phone' ? '手机号' : '邮箱')
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
-                .width(74)
+                .constraintSize({ minWidth: 78 })
+                .maxLines(1)
+                .padding({ right: 8 })
               TextInput({
                 placeholder: this.store.selectedChannel === 'phone' ? '输入手机号码' : 'name@example.com',
                 text: this.store.identifierInput
@@ -333,7 +342,9 @@ export struct AuthFlowSheet {
                 Text('邀请码')
                   .fontSize(15)
                   .fontColor(this.palette.inkSecond)
-                  .width(74)
+                  .constraintSize({ minWidth: 78 })
+                  .maxLines(1)
+                  .padding({ right: 8 })
                 TextInput({ placeholder: '新注册填写邀请码', text: this.store.invitationCodeInput })
                   .layoutWeight(1)
                   .height(52)
@@ -370,10 +381,11 @@ export struct AuthFlowSheet {
               await this.store.sendChallenge(this.store.challengePurpose);
             })
 
-          Row({ space: 18 }) {
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
             Text('密码登录')
               .fontSize(14)
               .fontColor(this.palette.inkSecond)
+              .padding({ top: 8, bottom: 8, right: 8 })
               .onClick(() => {
                 this.store.errorMessage = '';
                 this.store.step = 'password_login';
@@ -382,6 +394,7 @@ export struct AuthFlowSheet {
             Text('注册新账号')
               .fontSize(14)
               .fontColor(this.palette.inkSecond)
+              .padding({ top: 8, bottom: 8, left: 4, right: 4 })
               .onClick(async () => {
                 await this.store.sendChallenge('register');
               })
@@ -389,12 +402,12 @@ export struct AuthFlowSheet {
             Text('忘记密码')
               .fontSize(14)
               .fontColor(this.palette.inkThird)
+              .padding({ top: 8, bottom: 8, left: 8 })
               .onClick(async () => {
                 await this.store.sendChallenge('password_reset');
               })
           }
           .width('100%')
-          .justifyContent(FlexAlign.SpaceBetween)
           .padding({ top: 4 })
         } else if (this.store.step === 'verify_code') {
           this.StepHeaderWithMotto(
@@ -444,10 +457,19 @@ export struct AuthFlowSheet {
             false
           )
 
-          Row({ space: 8 }) {
-            this.PasswordChannelPill('email', '邮箱')
-            this.PasswordChannelPill('phone', '手机')
-            this.PasswordChannelPill('handle', '用户名')
+          Flex({ wrap: FlexWrap.Wrap }) {
+            Column() {
+              this.PasswordChannelPill('email', '邮箱')
+            }
+            .margin({ right: 8, bottom: 6 })
+            Column() {
+              this.PasswordChannelPill('phone', '手机')
+            }
+            .margin({ right: 8, bottom: 6 })
+            Column() {
+              this.PasswordChannelPill('handle', '用户名')
+            }
+            .margin({ bottom: 6 })
           }
           .width('100%')
 
@@ -456,7 +478,9 @@ export struct AuthFlowSheet {
               Text('账号')
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
-                .width(74)
+                .constraintSize({ minWidth: 78 })
+                .maxLines(1)
+                .padding({ right: 8 })
               TextInput({ placeholder: '输入账号标识', text: this.store.identifierInput })
                 .layoutWeight(1)
                 .height(52)
@@ -478,7 +502,9 @@ export struct AuthFlowSheet {
               Text('密码')
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
-                .width(74)
+                .constraintSize({ minWidth: 78 })
+                .maxLines(1)
+                .padding({ right: 8 })
               TextInput({ placeholder: '输入登录密码', text: this.store.passwordInput })
                 .type(InputType.Password)
                 .layoutWeight(1)
@@ -553,10 +579,14 @@ export struct AuthFlowSheet {
                   .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                   .fontSize(19)
                   .fontColor(this.palette.ink)
+                  .flexShrink(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
                 if (this.liveStudioPlaqueText.length > 0) {
                   ArtVennWoodenPlaque({ studioName: this.liveStudioPlaqueText })
                 }
               }
+              .width('100%')
               Text('落款与主页木牌实时预览')
                 .fontSize(12)
                 .fontColor(this.palette.inkThird)
@@ -575,7 +605,9 @@ export struct AuthFlowSheet {
               Text('昵称')
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
-                .width(74)
+                .constraintSize({ minWidth: 78 })
+                .maxLines(1)
+                .padding({ right: 8 })
               TextInput({ placeholder: '必填', text: this.store.displayNameInput })
                 .layoutWeight(1)
                 .height(52)
@@ -597,7 +629,9 @@ export struct AuthFlowSheet {
               Text('斋号')
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
-                .width(74)
+                .constraintSize({ minWidth: 78 })
+                .maxLines(1)
+                .padding({ right: 8 })
               TextInput({ placeholder: '选填主体（1–5 字）', text: this.store.studioBaseInput })
                 .layoutWeight(1)
                 .height(52)
@@ -610,7 +644,7 @@ export struct AuthFlowSheet {
                   this.store.studioBaseInput = v;
                 })
               TextInput({ placeholder: '斋', text: this.store.studioSuffixInput })
-                .width(76)
+                .width(64)
                 .height(38)
                 .fontSize(14)
                 .fontColor(this.palette.ink)
@@ -631,7 +665,9 @@ export struct AuthFlowSheet {
               Text('密码')
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
-                .width(74)
+                .constraintSize({ minWidth: 78 })
+                .maxLines(1)
+                .padding({ right: 8 })
               TextInput({ placeholder: '选填（至少 6 位含字母和数字）', text: this.store.registerPasswordInput })
                 .type(InputType.Password)
                 .layoutWeight(1)
@@ -680,18 +716,34 @@ export struct AuthFlowSheet {
               .onChange((checked: boolean) => {
                 this.store.agreementAccepted = checked;
               })
-            Row({ space: 4 }) {
-              Text('已阅读并同意').fontSize(12).fontColor(this.palette.inkSecond)
-              Text('服务条款').fontSize(12).fontColor(this.palette.seal).onClick(() => {
-                this.onOpenPolicy('/policies/terms');
-              })
-              Text('与').fontSize(12).fontColor(this.palette.inkSecond)
-              Text('隐私政策').fontSize(12).fontColor(this.palette.seal).onClick(() => {
-                this.onOpenPolicy('/policies/privacy');
-              })
+            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+              Text('已阅读并同意')
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+                .margin({ right: 4 })
+              Text('服务条款')
+                .fontSize(12)
+                .fontColor(this.palette.seal)
+                .padding({ top: 6, bottom: 6, right: 4 })
+                .onClick(() => {
+                  this.onOpenPolicy('/policies/terms');
+                })
+              Text('与')
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+                .margin({ right: 4 })
+              Text('隐私政策')
+                .fontSize(12)
+                .fontColor(this.palette.seal)
+                .padding({ top: 6, bottom: 6 })
+                .onClick(() => {
+                  this.onOpenPolicy('/policies/privacy');
+                })
             }
+            .layoutWeight(1)
           }
           .width('100%')
+          .alignItems(VerticalAlign.Center)
 
           this.ReservedFieldNote()
 
@@ -724,7 +776,9 @@ export struct AuthFlowSheet {
               Text('新密码')
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
-                .width(74)
+                .constraintSize({ minWidth: 78 })
+                .maxLines(1)
+                .padding({ right: 8 })
               TextInput({ placeholder: '输入新密码', text: this.store.passwordInput })
                 .type(InputType.Password)
                 .layoutWeight(1)
@@ -760,7 +814,12 @@ export struct AuthFlowSheet {
         }
       }
       .constraintSize({ maxWidth: 520 })
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 14, bottom: 36 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 14,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
+      })
     }
     .width('100%')
     .height('100%')

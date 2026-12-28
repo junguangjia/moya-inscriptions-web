@@ -5,7 +5,6 @@ import {
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
   HDS_CARD_RADIUS_VP,
   HDS_INNER_RADIUS_VP,
@@ -55,13 +54,20 @@ export struct CollectionDetailScreen {
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
           .fontSize(15)
           .fontColor(this.palette.inkSecond)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
 
         Row().width(40).height(40)
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
+      .padding({
+        left: Math.max(14, ART_VENN_WINDOW_INSETS.leftVp),
+        right: Math.max(14, ART_VENN_WINDOW_INSETS.rightVp),
+        top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+        bottom: 6
+      })
 
       if (this.store.collectionDetailLoading && this.store.activeCollection === undefined) {
         Column({ space: 10 }) {
@@ -270,8 +276,8 @@ export struct CollectionDetailScreen {
           .width('100%')
           .constraintSize({ maxWidth: 880 })
           .padding({
-            left: ART_VENN_ADAPTIVE.sideMarginVp,
-            right: ART_VENN_ADAPTIVE.sideMarginVp,
+            left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.leftVp),
+            right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
             top: 10,
             bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
           })

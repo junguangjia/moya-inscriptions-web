@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -45,11 +46,12 @@ export struct ReportSheet {
           Text(this.store.statusMessage).fontSize(13).fontColor(this.palette.inkSecond).width('100%')
         }
 
-        Row({ space: 10 }) {
+        Flex({ wrap: FlexWrap.Wrap }) {
           Text('普通举报')
             .fontSize(13)
             .fontColor(!this.store.isRightsNotice ? this.palette.seal : this.palette.inkSecond)
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+            .margin({ right: 10, bottom: 6 })
             .borderRadius(HARMONY_RADII.filterCellVp)
             .backgroundColor(!this.store.isRightsNotice ? this.palette.sealWash : this.palette.grouped)
             .onClick(() => {
@@ -59,7 +61,8 @@ export struct ReportSheet {
           Text('权利人权属投诉')
             .fontSize(13)
             .fontColor(this.store.isRightsNotice ? this.palette.seal : this.palette.inkSecond)
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+            .margin({ bottom: 6 })
             .borderRadius(HARMONY_RADII.filterCellVp)
             .backgroundColor(this.store.isRightsNotice ? this.palette.sealWash : this.palette.grouped)
             .onClick(() => {
@@ -80,7 +83,7 @@ export struct ReportSheet {
               Text(choice.label)
                 .fontSize(12)
                 .fontColor(this.store.reportReason === choice.id ? this.palette.seal : this.palette.inkSecond)
-                .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                .padding({ left: 10, right: 10, top: 8, bottom: 8 })
                 .margin({ right: 8, bottom: 8 })
                 .borderRadius(HARMONY_RADII.filterCellVp)
                 .backgroundColor(this.store.reportReason === choice.id ? this.palette.sealWash : this.palette.grouped)
@@ -96,22 +99,34 @@ export struct ReportSheet {
         if (this.store.isRightsNotice) {
           TextInput({ placeholder: '权利人姓名或机构名', text: this.store.claimantName })
             .height(44)
+            .padding({ left: 14, right: 14 })
             .borderRadius(HARMONY_RADII.inputFieldVp)
             .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .onChange((v: string) => {
               this.store.claimantName = v;
             })
           TextInput({ placeholder: '联系邮箱或电话', text: this.store.claimantContact })
             .height(44)
+            .padding({ left: 14, right: 14 })
             .borderRadius(HARMONY_RADII.inputFieldVp)
             .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .onChange((v: string) => {
               this.store.claimantContact = v;
             })
           TextInput({ placeholder: '权属依据说明', text: this.store.rightsBasis })
             .height(44)
+            .padding({ left: 14, right: 14 })
             .borderRadius(HARMONY_RADII.inputFieldVp)
             .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .onChange((v: string) => {
               this.store.rightsBasis = v;
             })
@@ -123,8 +138,12 @@ export struct ReportSheet {
             text: this.store.reportDescription
           })
             .height(100)
+            .padding(12)
             .borderRadius(HARMONY_RADII.replyBannerVp)
             .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .onChange((v: string) => {
               this.store.reportDescription = v;
             })
@@ -150,7 +169,12 @@ export struct ReportSheet {
             }
           })
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 28 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 8,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
+      })
     }
     .width('100%')
     .height('100%')

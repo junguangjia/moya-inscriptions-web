@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   ArtVennWoodenPlaque,
@@ -121,6 +122,7 @@ export struct DirectChatScreen {
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
             .fontSize(18)
             .fontColor(this.palette.ink)
+            .flexShrink(1)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           if (
@@ -138,7 +140,8 @@ export struct DirectChatScreen {
           Text(this.store.activeConversation.muted ? '已静音' : '免打扰')
             .fontSize(12)
             .fontColor(this.store.activeConversation.muted ? this.palette.seal : this.palette.inkSecond)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .maxLines(1)
+            .padding({ left: 10, right: 10, top: 8, bottom: 8 })
             .borderRadius(HARMONY_RADII.capsuleVp)
             .backgroundColor(this.palette.grouped)
             .onClick(() => {
@@ -150,7 +153,8 @@ export struct DirectChatScreen {
           Text(this.store.activeConversation.hidden ? '已隐藏' : '隐藏')
             .fontSize(12)
             .fontColor(this.palette.inkThird)
-            .padding({ left: 8, right: 4, top: 5, bottom: 5 })
+            .maxLines(1)
+            .padding({ left: 8, right: 4, top: 8, bottom: 8 })
             .onClick(() => {
               if (this.store.activeConversation !== undefined) {
                 this.store.toggleHide(this.store.activeConversation.id, this.store.activeConversation.hidden);
@@ -267,7 +271,8 @@ export struct DirectChatScreen {
               Text(this.shortTime(msg.createdAt))
                 .fontSize(11)
                 .fontColor(this.palette.inkThird)
-                .width(56)
+                .width(60)
+                .maxLines(1)
                 .textAlign(TextAlign.End)
                 .opacity(this.revealX > 4 ? Math.min(1, this.revealX / 28) : (this.store.timestampsRevealed ? 1 : 0))
                 .translate({
@@ -324,7 +329,12 @@ export struct DirectChatScreen {
           .fontColor(this.palette.inkThird)
           .textAlign(TextAlign.Center)
           .width('100%')
-          .padding(16)
+          .padding({
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 10
+          })
           .backgroundColor(this.palette.grouped)
       } else {
         Column({ space: 8 }) {
@@ -391,7 +401,7 @@ export struct DirectChatScreen {
               .type(ButtonType.Capsule)
               .backgroundColor(this.store.composerText.trim().length > 0 ? this.palette.seal : this.palette.grouped)
               .fontColor(this.store.composerText.trim().length > 0 ? this.palette.onSeal : this.palette.inkThird)
-              .height(42)
+              .height(44)
               .enabled(!this.store.sending)
               .onClick(async () => {
                 const ok = await this.store.sendMessage();
@@ -403,7 +413,12 @@ export struct DirectChatScreen {
           .width('100%')
         }
         .width('100%')
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 18 })
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          top: 8,
+          bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 10
+        })
         .border({ width: { top: 0.5 }, color: this.palette.borderRule })
       }
     }

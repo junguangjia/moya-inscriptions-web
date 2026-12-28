@@ -10,7 +10,6 @@ import {
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
   HDS_INNER_RADIUS_VP,
   HarmonyPalette,
@@ -98,7 +97,33 @@ export struct TimelineScreen {
   @Computed
   get useSplitChronology(): boolean {
     const hover = ART_VENN_ADAPTIVE.isHoverMode;
-    return !hover && this.effectiveWidthVp >= 580;
+    return !hover && this.effectiveWidthVp >= 560;
+  }
+
+  private effectiveLeftPadVp(): number {
+    const leftCutout = ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp;
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, leftCutout);
+  }
+
+  private effectiveGutterLeftPadVp(): number {
+    const leftCutout = ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp;
+    return Math.max(8, leftCutout);
+  }
+
+  private effectiveRightPadVp(): number {
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp);
+  }
+
+  private railGlyphFontSizeFp(): number {
+    const bottomPad = Math.max(4, ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4);
+    const usableH = Math.max(88, this.railHeightVp - 4 - bottomPad);
+    if (usableH < 280) {
+      return 8.5;
+    }
+    if (usableH < 360) {
+      return 9.5;
+    }
+    return 10.5;
   }
 
   @Computed
@@ -387,7 +412,7 @@ export struct TimelineScreen {
                 .fontColor(this.palette.ink)
                 .maxLines(2)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ maxWidth: '82%' })
+                .flexShrink(1)
 
               if (row.entry.disputed) {
                 Text('异说')
@@ -473,7 +498,10 @@ export struct TimelineScreen {
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 28 })
+      .padding({
+        left: this.effectiveGutterLeftPadVp(),
+        right: Math.max(28, 24 + ART_VENN_WINDOW_INSETS.rightVp)
+      })
       .backgroundColor(
         this.useSplitChronology && this.splitSelectedEntry?.id === row.entry.id
           ? this.palette.selected
@@ -500,6 +528,8 @@ export struct TimelineScreen {
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(17)
               .fontColor(this.palette.ink)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
             Row({ space: 4 }) {
@@ -581,7 +611,10 @@ export struct TimelineScreen {
     }
     .width('100%')
     .alignItems(VerticalAlign.Top)
-    .padding({ left: 8, right: 28 })
+    .padding({
+      left: this.effectiveGutterLeftPadVp(),
+      right: Math.max(28, 24 + ART_VENN_WINDOW_INSETS.rightVp)
+    })
   }
 
   @Builder
@@ -607,7 +640,12 @@ export struct TimelineScreen {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: 34, top: 24, bottom: 12 })
+      .padding({
+        left: this.effectiveLeftPadVp(),
+        right: Math.max(34, 28 + ART_VENN_WINDOW_INSETS.rightVp),
+        top: 24,
+        bottom: 12
+      })
     } else if (row.kind === 'empty') {
       Row({ space: 10 }) {
         Text(timelineEraInfo(row.era).name)
@@ -619,7 +657,12 @@ export struct TimelineScreen {
           .fontColor(this.palette.inkThird)
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: 34, top: 16, bottom: 12 })
+      .padding({
+        left: this.effectiveLeftPadVp(),
+        right: Math.max(34, 28 + ART_VENN_WINDOW_INSETS.rightVp),
+        top: 16,
+        bottom: 12
+      })
     } else if (row.kind === 'gap') {
       Row({ space: 0 }) {
         Row().width(62)
@@ -632,7 +675,10 @@ export struct TimelineScreen {
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 28 })
+      .padding({
+        left: this.effectiveGutterLeftPadVp(),
+        right: Math.max(28, 24 + ART_VENN_WINDOW_INSETS.rightVp)
+      })
     } else if (row.kind === 'undated') {
       Row({ space: 0 }) {
         Row().width(62)
@@ -646,7 +692,10 @@ export struct TimelineScreen {
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 28 })
+      .padding({
+        left: this.effectiveGutterLeftPadVp(),
+        right: Math.max(28, 24 + ART_VENN_WINDOW_INSETS.rightVp)
+      })
     } else if (row.kind === 'marker') {
       Row({ space: 0 }) {
         this.YearGutter(row)
@@ -664,7 +713,10 @@ export struct TimelineScreen {
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      .padding({ left: 8, right: 28 })
+      .padding({
+        left: this.effectiveGutterLeftPadVp(),
+        right: Math.max(28, 24 + ART_VENN_WINDOW_INSETS.rightVp)
+      })
     } else if (row.kind === 'group') {
       this.GroupRowView(row)
     } else {
@@ -751,8 +803,8 @@ export struct TimelineScreen {
     .width('100%')
     .layoutWeight(1)
     .padding({
-      left: HARMONY_SPACING.sideMarginVp,
-      right: HARMONY_SPACING.sideMarginVp,
+      left: this.effectiveLeftPadVp(),
+      right: this.effectiveRightPadVp(),
       bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp
     })
   }
@@ -762,8 +814,9 @@ export struct TimelineScreen {
     if (count === 0) {
       return;
     }
-    const usableH = Math.max(120, this.railHeightVp - ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 8);
-    const idx = Math.max(0, Math.min(count - 1, Math.floor((localY - 8) / (usableH / count))));
+    const bottomPad = Math.max(4, ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4);
+    const usableH = Math.max(88, this.railHeightVp - 4 - bottomPad);
+    const idx = Math.max(0, Math.min(count - 1, Math.floor((localY - 4) / (usableH / count))));
     if (idx !== this.lastScrubbedRailIdx) {
       this.lastScrubbedRailIdx = idx;
       const cell = this.store.railCells[idx];
@@ -792,7 +845,7 @@ export struct TimelineScreen {
                   .fontColor(this.palette.ink)
                   .maxLines(2)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .constraintSize({ maxWidth: '84%' })
+                  .flexShrink(1)
 
                 if (entry.disputed) {
                   Text('异说')
@@ -1007,7 +1060,7 @@ export struct TimelineScreen {
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.ink)
           .fontSize(12.5)
-          .height(34)
+          .height(38)
           .onClick(() => {
             this.stepSplitSelectedEntry(-1);
           })
@@ -1019,7 +1072,7 @@ export struct TimelineScreen {
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.ink)
           .fontSize(12.5)
-          .height(34)
+          .height(38)
           .onClick(() => {
             this.stepSplitSelectedEntry(1);
           })
@@ -1027,7 +1080,7 @@ export struct TimelineScreen {
       .width('100%')
       .padding({
         left: 16,
-        right: ART_VENN_ADAPTIVE.sideMarginVp,
+        right: this.effectiveRightPadVp(),
         top: 8,
         bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 8
       })
@@ -1087,8 +1140,8 @@ export struct TimelineScreen {
         }
         .width('100%')
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
+          left: this.effectiveLeftPadVp(),
+          right: this.effectiveRightPadVp(),
           top: ART_VENN_WINDOW_INSETS.topBarPadVp,
           bottom: 2
         })
@@ -1112,7 +1165,7 @@ export struct TimelineScreen {
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .margin({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 4 })
+          .margin({ left: this.effectiveLeftPadVp(), right: this.effectiveRightPadVp(), bottom: 4 })
           .borderRadius(HDS_INNER_RADIUS_VP)
           .backgroundColor(this.palette.raised)
         }
@@ -1205,7 +1258,12 @@ export struct TimelineScreen {
                         .margin({ top: 6 })
                     }
                     .width('100%')
-                    .padding({ left: HARMONY_SPACING.sideMarginVp, right: 32, top: 2, bottom: 2 })
+                    .padding({
+                      left: this.effectiveLeftPadVp(),
+                      right: Math.max(32, 26 + ART_VENN_WINDOW_INSETS.rightVp),
+                      top: 2,
+                      bottom: 2
+                    })
                     .backgroundColor(this.palette.paper)
 
                     // 12vp soft HeldPaper fade (`paper -> clear`)
@@ -1224,7 +1282,7 @@ export struct TimelineScreen {
                   .hitTestBehavior(HitTestMode.None)
                 }
 
-                // Right-edge 22-glyph dynasty section index rail (clean ink/seal glyphs + drag scrubbing)
+                // Right-edge 22-glyph dynasty section index rail (adaptive vertical pitch + drag scrubbing)
                 if (this.store.railCells.length > 0) {
                   Row() {
                     Blank()
@@ -1232,15 +1290,17 @@ export struct TimelineScreen {
                       ForEach(this.store.railCells.slice(), (cell: TimelineRailCell) => {
                         Text(cell.glyph)
                           .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
-                          .fontSize(10.5)
+                          .fontSize(this.railGlyphFontSizeFp())
+                          .maxFontScale(1.25)
                           .fontWeight(this.isRailCellActive(cell) ? FontWeight.Bold : FontWeight.Normal)
                           .fontColor(
                             this.isRailCellActive(cell)
                               ? this.palette.seal
                               : (cell.count > 0 || cell.waits ? this.palette.inkSecond : this.palette.inkThird)
                           )
-                          .width(20)
-                          .height(16)
+                          .width(22)
+                          .layoutWeight(1)
+                          .constraintSize({ maxHeight: 20 })
                           .textAlign(TextAlign.Center)
                           .onClick(() => {
                             ArtVennHaptics.trigger('selection_tick');
@@ -1252,12 +1312,16 @@ export struct TimelineScreen {
                           })
                       }, (cell: TimelineRailCell) => `rail_g_${cell.glyph}`)
                     }
-                    .padding({ top: 4, bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4, right: 2 })
+                    .padding({
+                      top: 4,
+                      bottom: Math.max(4, ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4),
+                      right: Math.max(2, ART_VENN_WINDOW_INSETS.rightVp)
+                    })
                     .height('100%')
                     .justifyContent(FlexAlign.SpaceBetween)
                     .onAreaChange((_oldArea: Area, newArea: Area) => {
                       const h = Number(newArea.height);
-                      if (Number.isFinite(h) && h > 140) {
+                      if (Number.isFinite(h) && h > 100) {
                         this.railHeightVp = h;
                       }
                     })
@@ -1275,6 +1339,9 @@ export struct TimelineScreen {
                           }
                         })
                         .onActionEnd(() => {
+                          this.lastScrubbedRailIdx = -1;
+                        })
+                        .onActionCancel(() => {
                           this.lastScrubbedRailIdx = -1;
                         })
                     )

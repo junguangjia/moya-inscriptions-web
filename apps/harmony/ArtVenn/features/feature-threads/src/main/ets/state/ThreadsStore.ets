@@ -277,6 +277,16 @@ export class ThreadsStore {
     this.proposeSheetOpen = false;
     this.statusMessage = '已发布新话题。';
     await this.loadThreads(true);
+    let hasProposed = false;
+    for (let i = 0; i < this.threads.length; i++) {
+      if (this.threads[i].id === res.data.id) {
+        hasProposed = true;
+        break;
+      }
+    }
+    if (!hasProposed) {
+      this.threads = [res.data, ...this.threads];
+    }
     await this.openThread(res.data.id, true);
     return true;
   }

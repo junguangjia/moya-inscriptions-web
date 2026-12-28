@@ -144,7 +144,8 @@ export struct ComposerScreen {
       .fontSize(13)
       .fontWeight(this.store.authorshipKind === kind ? FontWeight.Medium : FontWeight.Normal)
       .fontColor(this.store.authorshipKind === kind ? this.palette.onSeal : this.palette.ink)
-      .padding({ left: 13, right: 13, top: 7, bottom: 7 })
+      .padding({ left: 13, right: 13, top: 8, bottom: 8 })
+      .margin({ right: 8, bottom: 8 })
       .borderRadius(HARMONY_RADII.filterCellVp)
       .backgroundColor(this.store.authorshipKind === kind ? this.palette.seal : this.palette.grouped)
       .onClick(() => {
@@ -169,7 +170,7 @@ export struct ComposerScreen {
       .alignItems(HorizontalAlign.Center)
 
       // Ruled Xuan handscroll sheet
-      Row({ space: 14 }) {
+      Row({ space: 12 }) {
         Column()
           .width(0.6)
           .height(108)
@@ -195,7 +196,7 @@ export struct ComposerScreen {
           .textAlign(TextAlign.Center)
       }
       .height(136)
-      .padding({ left: 18, right: 20 })
+      .padding({ left: 14, right: 16 })
       .backgroundColor(this.palette.raised)
       .border({
         width: { top: 0.8, right: 0.8, bottom: 0.8 },
@@ -272,69 +273,78 @@ export struct ComposerScreen {
 
   @Builder
   ConflictResolverSheet() {
-    Column({ space: 16 }) {
-      Text('草稿版本冲突')
-        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-        .fontSize(22)
-        .fontColor(this.palette.ink)
-        .width('100%')
-
-      Text('同一草稿在其他设备已有更新，请选择要保留的版本：')
-        .fontSize(13)
-        .fontColor(this.palette.inkSecond)
-        .width('100%')
-
-      if (this.store.activeConflict !== undefined) {
-        Column({ space: 6 }) {
-          Text('本机草稿版本').fontSize(12).fontColor(this.palette.seal)
-          Text(this.store.activeConflict.device.content.title || '（无标题）').fontSize(15).fontColor(this.palette.ink)
-          Text(`${this.store.activeConflict.device.content.items.length} 图 · 保存于 ${this.store.activeConflict.device.savedAt.slice(0, 16)}`)
-            .fontSize(12)
-            .fontColor(this.palette.inkThird)
-        }
-        .width('100%')
-        .padding(12)
-        .borderRadius(HARMONY_RADII.filterCellVp)
-        .backgroundColor(this.palette.grouped)
-
-        Column({ space: 6 }) {
-          Text('云端最新版本').fontSize(12).fontColor(this.palette.inkSecond)
-          Text(this.store.activeConflict.account.content.title || '（无标题）').fontSize(15).fontColor(this.palette.ink)
-          Text(`${this.store.activeConflict.account.content.items.length} 图 · 更新于 ${this.store.activeConflict.account.updatedAt.slice(0, 16)}`)
-            .fontSize(12)
-            .fontColor(this.palette.inkThird)
-        }
-        .width('100%')
-        .padding(12)
-        .borderRadius(HARMONY_RADII.filterCellVp)
-        .backgroundColor(this.palette.grouped)
-      }
-
-      Row({ space: 12 }) {
-        Button('保留本机版本')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.seal)
-          .fontColor(this.palette.onSeal)
-          .layoutWeight(1)
-          .height(44)
-          .onClick(async () => {
-            await this.store.resolveConflict('device');
-          })
-
-        Button('采用云端版本')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.slot)
+    Scroll() {
+      Column({ space: 16 }) {
+        Text('草稿版本冲突')
+          .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+          .fontSize(22)
           .fontColor(this.palette.ink)
-          .layoutWeight(1)
-          .height(44)
-          .onClick(async () => {
-            await this.store.resolveConflict('account');
-          })
+          .width('100%')
+
+        Text('同一草稿在其他设备已有更新，请选择要保留的版本：')
+          .fontSize(13)
+          .fontColor(this.palette.inkSecond)
+          .width('100%')
+
+        if (this.store.activeConflict !== undefined) {
+          Column({ space: 6 }) {
+            Text('本机草稿版本').fontSize(12).fontColor(this.palette.seal)
+            Text(this.store.activeConflict.device.content.title || '（无标题）').fontSize(15).fontColor(this.palette.ink)
+            Text(`${this.store.activeConflict.device.content.items.length} 图 · 保存于 ${this.store.activeConflict.device.savedAt.slice(0, 16)}`)
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+          }
+          .width('100%')
+          .padding(12)
+          .borderRadius(HARMONY_RADII.filterCellVp)
+          .backgroundColor(this.palette.grouped)
+
+          Column({ space: 6 }) {
+            Text('云端最新版本').fontSize(12).fontColor(this.palette.inkSecond)
+            Text(this.store.activeConflict.account.content.title || '（无标题）').fontSize(15).fontColor(this.palette.ink)
+            Text(`${this.store.activeConflict.account.content.items.length} 图 · 更新于 ${this.store.activeConflict.account.updatedAt.slice(0, 16)}`)
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+          }
+          .width('100%')
+          .padding(12)
+          .borderRadius(HARMONY_RADII.filterCellVp)
+          .backgroundColor(this.palette.grouped)
+        }
+
+        Row({ space: 12 }) {
+          Button('保留本机版本')
+            .type(ButtonType.Capsule)
+            .backgroundColor(this.palette.seal)
+            .fontColor(this.palette.onSeal)
+            .layoutWeight(1)
+            .height(44)
+            .onClick(async () => {
+              await this.store.resolveConflict('device');
+            })
+
+          Button('采用云端版本')
+            .type(ButtonType.Capsule)
+            .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1)
+            .height(44)
+            .onClick(async () => {
+              await this.store.resolveConflict('account');
+            })
+        }
+        .width('100%')
       }
       .width('100%')
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 20,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
+      })
     }
     .width('100%')
-    .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 20, bottom: 28 })
+    .height('100%')
     .backgroundColor(this.palette.paper)
   }
 
@@ -393,115 +403,119 @@ export struct ComposerScreen {
   @Builder
   SealStampConfirmOverlay() {
     // Vermilion SealSheet (`盖章落款`): Left summary & facts, Right 76×76vp carved PersonalSeal
-    Column({ space: 20 }) {
-      Row({ space: 16 }) {
-        Column({ space: 8 }) {
-          Text(this.sealSummaryQuestion())
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(23)
-            .lineHeight(30)
-            .fontColor(this.palette.ink)
-            .width('100%')
-
-          if (this.store.titleInput.trim().length > 0) {
-            Text(`《${this.store.titleInput.trim()}》`)
+    Scroll() {
+      Column({ space: 20 }) {
+        Row({ space: 16 }) {
+          Column({ space: 8 }) {
+            Text(this.sealSummaryQuestion())
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-              .fontSize(16)
+              .fontSize(23)
+              .lineHeight(30)
+              .fontColor(this.palette.ink)
+              .width('100%')
+
+            if (this.store.titleInput.trim().length > 0) {
+              Text(`《${this.store.titleInput.trim()}》`)
+                .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                .fontSize(16)
+                .fontColor(this.palette.inkSecond)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+
+            Text(`作品性质：${this.authorshipLabel()} · ${this.store.visibility === 'public' ? '公开可见' : '仅自己可见'}`)
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+              .width('100%')
+
+            Text('照片传完就自动发布，不用等在这里。')
+              .fontSize(12)
               .fontColor(this.palette.inkSecond)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
           }
-
-          Text(`作品性质：${this.authorshipLabel()} · ${this.store.visibility === 'public' ? '公开可见' : '仅自己可见'}`)
-            .fontSize(12)
-            .fontColor(this.palette.inkThird)
-            .width('100%')
-
-          Text('照片传完就自动发布，不用等在这里。')
-            .fontSize(12)
-            .fontColor(this.palette.inkSecond)
-            .width('100%')
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        // Carved 76×76vp PersonalSeal: faint watermark (0.18/0.30) -> 1.5x -> 1.0x heavy stamp!
-        Stack({ alignContent: Alignment.Center }) {
-          ArtVennPersonalSeal({
-            label: this.sealSeedName(),
-            sizeVp: 76,
-            isDark: this.isDark,
-            watermarkOpacity: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : (this.isDark ? 0.30 : 0.18)
-          })
-        }
-        .scale({
-          x: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : 1.38,
-          y: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : 1.38
-        })
-        .animation({ duration: 240, curve: Curve.FastOutSlowIn })
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      if (this.store.errorMessage.length > 0) {
-        Text(this.store.errorMessage)
-          .fontSize(12)
-          .fontColor(this.palette.seal)
-          .width('100%')
-      }
-
-      if (this.store.hasPendingLostSubmission()) {
-        Button('核对发布状态')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.grouped)
-          .fontColor(this.palette.ink)
-          .width('100%')
-          .height(44)
-          .onClick(async () => {
-            const ok = await this.store.recoverLostSubmissionReceipt();
-            if (ok && this.store.lastReceipt !== undefined) {
-              ArtVennHaptics.trigger('success');
-              this.onPublished(this.store.lastReceipt.workId);
-            }
-          })
-      }
-
-      Row({ space: 12 }) {
-        Button('返回修改')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.grouped)
-          .fontColor(this.palette.ink)
           .layoutWeight(1)
-          .height(46)
-          .onClick(() => {
-            this.store.sealConfirmOpen = false;
-          })
+          .alignItems(HorizontalAlign.Start)
 
-        Button(this.store.busy ? '盖章发布中…' : '盖章发布')
-          .type(ButtonType.Capsule)
-          .backgroundColor(this.palette.seal)
-          .fontColor(this.palette.onSeal)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .layoutWeight(2)
-          .height(46)
-          .enabled(!this.store.busy)
-          .onClick(async () => {
-            this.sealAnimStamped = true;
-            ArtVennHaptics.trigger('rigid_send_or_stamp');
-            const ok = await this.store.confirmAndStampPublish();
-            if (ok && this.store.lastReceipt !== undefined) {
-              ArtVennHaptics.trigger('success');
-              this.onPublished(this.store.lastReceipt.workId);
-            }
+          // Carved 76×76vp PersonalSeal: faint watermark (0.18/0.30) -> 1.5x -> 1.0x heavy stamp!
+          Stack({ alignContent: Alignment.Center }) {
+            ArtVennPersonalSeal({
+              label: this.sealSeedName(),
+              sizeVp: 76,
+              isDark: this.isDark,
+              watermarkOpacity: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : (this.isDark ? 0.30 : 0.18)
+            })
+          }
+          .scale({
+            x: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : 1.38,
+            y: (this.sealAnimStamped || this.store.sealStamped) ? 1.0 : 1.38
           })
+          .animation({ duration: 240, curve: Curve.FastOutSlowIn })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        if (this.store.errorMessage.length > 0) {
+          Text(this.store.errorMessage)
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+            .width('100%')
+        }
+
+        if (this.store.hasPendingLostSubmission()) {
+          Button('核对发布状态')
+            .type(ButtonType.Capsule)
+            .backgroundColor(this.palette.grouped)
+            .fontColor(this.palette.ink)
+            .width('100%')
+            .height(44)
+            .onClick(async () => {
+              const ok = await this.store.recoverLostSubmissionReceipt();
+              if (ok && this.store.lastReceipt !== undefined) {
+                ArtVennHaptics.trigger('success');
+                this.onPublished(this.store.lastReceipt.workId);
+              }
+            })
+        }
+
+        Row({ space: 12 }) {
+          Button('返回修改')
+            .type(ButtonType.Capsule)
+            .backgroundColor(this.palette.grouped)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1)
+            .height(46)
+            .onClick(() => {
+              this.store.sealConfirmOpen = false;
+            })
+
+          Button(this.store.busy ? '盖章发布中…' : '盖章发布')
+            .type(ButtonType.Capsule)
+            .backgroundColor(this.palette.seal)
+            .fontColor(this.palette.onSeal)
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .layoutWeight(2)
+            .height(46)
+            .enabled(!this.store.busy)
+            .onClick(async () => {
+              this.sealAnimStamped = true;
+              ArtVennHaptics.trigger('rigid_send_or_stamp');
+              const ok = await this.store.confirmAndStampPublish();
+              if (ok && this.store.lastReceipt !== undefined) {
+                ArtVennHaptics.trigger('success');
+                this.onPublished(this.store.lastReceipt.workId);
+              }
+            })
+        }
+        .width('100%')
       }
       .width('100%')
+      .padding({ left: 24, right: 24, top: 24, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12 })
     }
+    .scrollBar(BarState.Off)
     .width('100%')
-    .constraintSize({ maxWidth: this.useTwoColumnDesk ? 520 : 1200 })
-    .padding({ left: 24, right: 24, top: 24, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12 })
+    .constraintSize({ maxWidth: this.useTwoColumnDesk ? 520 : 1200, maxHeight: '86%' })
     .borderRadius(this.useTwoColumnDesk ? 26 : { topLeft: 26, topRight: 26 })
     .margin({ bottom: this.useTwoColumnDesk ? 24 : 0 })
     .backgroundColor(this.palette.paper)
@@ -545,7 +559,8 @@ export struct ComposerScreen {
             Text('保存')
               .fontSize(13)
               .fontColor(this.palette.inkSecond)
-              .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+              .maxLines(1)
+              .padding({ left: 6, right: 6, top: 10, bottom: 10 })
               .onClick(async () => {
                 ArtVennHaptics.trigger('selection_tick');
                 await this.store.saveDraft(false);
@@ -555,7 +570,8 @@ export struct ComposerScreen {
           Text('草稿箱')
             .fontSize(13)
             .fontColor(this.palette.inkSecond)
-            .padding({ left: 6, right: 8, top: 8, bottom: 8 })
+            .maxLines(1)
+            .padding({ left: 6, right: 8, top: 10, bottom: 10 })
             .onClick(async () => {
               await this.store.loadDrafts(1);
               this.store.draftPickerOpen = true;
@@ -565,7 +581,7 @@ export struct ComposerScreen {
             .type(ButtonType.Capsule)
             .backgroundColor(this.palette.seal)
             .fontColor(this.palette.onSeal)
-            .height(34)
+            .height(36)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .enabled(!this.store.busy)
@@ -574,7 +590,12 @@ export struct ComposerScreen {
             })
         }
         .width('100%')
-        .padding({ left: 10, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 6 })
+        .padding({
+          left: Math.max(10, ART_VENN_WINDOW_INSETS.leftVp),
+          right: Math.max(HARMONY_SPACING.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
+          top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+          bottom: 6
+        })
 
         Scroll() {
           Column({ space: 18 }) {
@@ -604,17 +625,21 @@ export struct ComposerScreen {
               }
 
               if (this.store.photos.length === 0) {
-                Row({ space: 14 }) {
-                  this.BlankScrollEmptyHint()
+                Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center }) {
+                  Column() {
+                    this.BlankScrollEmptyHint()
+                  }
+                  .margin({ left: 10, bottom: 8 })
 
                   Column({ space: 6 }) {
                     SymbolGlyph($r('sys.symbol.plus'))
                       .fontSize(24)
                       .fontColor([this.palette.seal])
-                    Text('添加照片').fontSize(12).fontColor(this.palette.inkSecond)
+                    Text('添加照片').fontSize(12).fontColor(this.palette.inkSecond).maxLines(1)
                   }
-                  .width(82)
+                  .width(76)
                   .height(136)
+                  .margin({ left: 10, bottom: 8 })
                   .borderRadius(HDS_INNER_RADIUS_VP)
                   .justifyContent(FlexAlign.Center)
                   .backgroundColor(this.palette.grouped)
@@ -629,10 +654,11 @@ export struct ComposerScreen {
                       SymbolGlyph($r('sys.symbol.paintbrush_pointed'))
                         .fontSize(20)
                         .fontColor([this.palette.seal])
-                      Text('模拟样图').fontSize(11).fontColor(this.palette.seal)
+                      Text('模拟样图').fontSize(11).fontColor(this.palette.seal).maxLines(1)
                     }
-                    .width(74)
+                    .width(68)
                     .height(136)
+                    .margin({ left: 10, bottom: 8 })
                     .borderRadius(HDS_INNER_RADIUS_VP)
                     .justifyContent(FlexAlign.Center)
                     .backgroundColor(this.palette.sealWash)
@@ -645,7 +671,6 @@ export struct ComposerScreen {
                   }
                 }
                 .width('100%')
-                .justifyContent(FlexAlign.End)
               } else {
                 Scroll() {
                   Row({ space: 12 }) {
@@ -909,12 +934,13 @@ export struct ComposerScreen {
                 })
 
               if (this.store.mentionCandidates.length > 0) {
-                Row({ space: 8 }) {
+                Flex({ wrap: FlexWrap.Wrap }) {
                   ForEach(this.store.mentionCandidates.slice(), (cand: MentionCandidate) => {
                     Text(`@${cand.handle} (${cand.displayName})`)
                       .fontSize(12)
                       .fontColor(this.palette.seal)
-                      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                      .margin({ right: 8, bottom: 6 })
                       .borderRadius(HARMONY_RADII.capsuleVp)
                       .backgroundColor(this.palette.sealWash)
                       .onClick(() => {
@@ -961,7 +987,7 @@ export struct ComposerScreen {
                 }
                 .width('100%')
 
-                Row({ space: 8 }) {
+                Flex({ wrap: FlexWrap.Wrap }) {
                   this.AuthorshipChip('none', '未设置')
                   this.AuthorshipChip('original', '原创')
                   this.AuthorshipChip('copy_practice', '临摹习作')
@@ -1014,17 +1040,17 @@ export struct ComposerScreen {
               Divider().color(this.palette.borderRule)
 
               // Row 2: 可见范围 (`公开` / `仅自己可见`)
-              Row() {
+              Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
                 Text('可见范围')
                   .fontSize(15)
                   .fontColor(this.palette.ink)
-                Blank()
+                  .margin({ right: 12, top: 6, bottom: 6 })
                 Row({ space: 8 }) {
                   Text('公开')
                     .fontSize(13)
                     .fontWeight(this.store.visibility === 'public' ? FontWeight.Medium : FontWeight.Normal)
                     .fontColor(this.store.visibility === 'public' ? this.palette.onSeal : this.palette.inkSecond)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
                     .borderRadius(HARMONY_RADII.filterCellVp)
                     .backgroundColor(this.store.visibility === 'public' ? this.palette.seal : this.palette.grouped)
                     .onClick(() => {
@@ -1036,7 +1062,7 @@ export struct ComposerScreen {
                     .fontSize(13)
                     .fontWeight(this.store.visibility === 'self' ? FontWeight.Medium : FontWeight.Normal)
                     .fontColor(this.store.visibility === 'self' ? this.palette.onSeal : this.palette.inkSecond)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
                     .borderRadius(HARMONY_RADII.filterCellVp)
                     .backgroundColor(this.store.visibility === 'self' ? this.palette.seal : this.palette.grouped)
                     .onClick(() => {
@@ -1045,6 +1071,7 @@ export struct ComposerScreen {
                       this.store.dirty = true;
                     })
                 }
+                .margin({ top: 6, bottom: 6 })
               }
               .width('100%')
               .constraintSize({ minHeight: 52 })
@@ -1052,11 +1079,10 @@ export struct ComposerScreen {
               Divider().color(this.palette.borderRule)
 
               // Row 3: 时间轴词条
-              Row() {
+              Row({ space: 12 }) {
                 Text('时间轴词条')
                   .fontSize(15)
                   .fontColor(this.palette.ink)
-                Blank()
                 Text(
                   this.store.contextTimelineEntryTitle.length > 0
                     ? this.store.contextTimelineEntryTitle
@@ -1066,6 +1092,10 @@ export struct ComposerScreen {
                   .fontColor(
                     this.store.contextTimelineEntryTitle.length > 0 ? this.palette.seal : this.palette.inkThird
                   )
+                  .textAlign(TextAlign.End)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
               }
               .width('100%')
               .constraintSize({ minHeight: 50 })

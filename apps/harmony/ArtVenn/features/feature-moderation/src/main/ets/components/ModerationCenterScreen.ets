@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   HARMONY_RADII,
   HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
@@ -41,20 +42,22 @@ export struct ModerationCenterScreen {
             .backgroundColor(this.palette.sealWash)
             .borderRadius(HDS_CARD_RADIUS_VP)
         } else {
-          Row({ space: 8 }) {
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
             Text('账号受限无法正常登录？')
               .fontSize(13)
               .fontColor(this.palette.inkSecond)
-              .layoutWeight(1)
+              .margin({ right: 8, top: 4, bottom: 4 })
             Row({ space: 2 }) {
               Text('进入申诉专用登录')
                 .fontSize(12)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.seal)
+                .maxLines(1)
               SymbolGlyph($r('sys.symbol.chevron_right'))
                 .fontSize(12)
                 .fontColor([this.palette.seal])
             }
+            .padding({ top: 8, bottom: 8 })
             .onClick(() => {
               this.onOpenAppealSignIn();
             })
@@ -95,6 +98,7 @@ export struct ModerationCenterScreen {
                       .fontSize(11)
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.seal)
+                      .padding({ left: 10, right: 4, top: 8, bottom: 8 })
                       .onClick(() => {
                         this.store.markInboxItemRead(msg.id);
                       })
@@ -143,8 +147,12 @@ export struct ModerationCenterScreen {
                     text: this.store.getAppealDraft(d.decision.id)
                   })
                     .height(72)
+                    .padding(10)
                     .borderRadius(HARMONY_RADII.filterCellVp)
                     .backgroundColor(this.palette.slot)
+                    .fontColor(this.palette.ink)
+                    .placeholderColor(this.palette.inkThird)
+                    .caretColor(this.palette.seal)
                     .onChange((v: string) => {
                       this.store.setAppealDraft(d.decision.id, v);
                     })
@@ -152,7 +160,7 @@ export struct ModerationCenterScreen {
                     .type(ButtonType.Capsule)
                     .backgroundColor(this.palette.seal)
                     .fontColor(this.palette.onSeal)
-                    .height(38)
+                    .height(44)
                     .onClick(() => {
                       this.store.submitDecisionAppeal(d.decision.id);
                     })
@@ -207,7 +215,12 @@ export struct ModerationCenterScreen {
           .border({ width: 0.5, color: this.palette.borderRule })
         }
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: 36 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 10,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
+      })
     }
     .edgeEffect(EdgeEffect.Spring)
     .scrollBar(BarState.Off)

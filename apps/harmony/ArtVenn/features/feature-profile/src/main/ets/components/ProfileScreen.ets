@@ -53,6 +53,7 @@ interface ProfileGridSlot {
 export struct ProfileScreen {
   @Param @Require store: ProfileStore;
   @Param isDark: boolean = false;
+  @Param highContrast: boolean = false;
   @Param reduceMotion: boolean = false;
   @Param qaShowcaseEnabled: boolean = false;
   @Param viewportWidthVp: number = 390;
@@ -117,6 +118,14 @@ export struct ProfileScreen {
       this.coverParallaxOffsetY = 0;
       this.coverDimOpacity = 0;
       this.stageSwiperController.changeIndex(0, false);
+    }
+    this.notifyBackdropForStage(this.stageIndex, true);
+  }
+
+  @Monitor('useTwoLeafSpread')
+  onTwoLeafSpreadChanged(): void {
+    if (!this.useTwoLeafSpread && this.coverFullscreenExpanded) {
+      this.coverFullscreenExpanded = false;
     }
     this.notifyBackdropForStage(this.stageIndex, true);
   }
@@ -198,6 +207,15 @@ export struct ProfileScreen {
   @Computed
   get effectiveWidthVp(): number {
     return this.measuredWidthVp > 180 ? this.measuredWidthVp : this.viewportWidthVp;
+  }
+
+  /** Left cutout avoidance: `Index.ets` already offsets own `Me` tab past `effectiveRailWidthVp` when left rail is active. */
+  @Computed
+  get effectiveLeftEdgeVp(): number {
+    if (this.onBack === undefined && ART_VENN_ADAPTIVE.useVerticalTabRail) {
+      return 0;
+    }
+    return ART_VENN_WINDOW_INSETS.leftVp;
   }
 
   /** Unfolded foldable / tablet Two-Leaf Studio Spread (`左封右架`) keeping cover & shelves simultaneously visible. */
@@ -496,6 +514,7 @@ export struct ProfileScreen {
             symbol: $r('sys.symbol.chevron_left'),
             label: '返回',
             isDark: this.isDark,
+            highContrast: this.highContrast,
             onDarkMedia: this.hasDarkCoverBackdrop(profile),
             onTap: () => {
               if (this.onBack !== undefined) {
@@ -510,6 +529,7 @@ export struct ProfileScreen {
             symbol: $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
             label: '全屏欣赏封面',
             isDark: this.isDark,
+            highContrast: this.highContrast,
             onDarkMedia: this.hasDarkCoverBackdrop(profile),
             onTap: () => {
               ArtVennHaptics.trigger('selection_tick');
@@ -523,6 +543,7 @@ export struct ProfileScreen {
                 symbol: $r('sys.symbol.ellipsis_circle'),
                 label: '更多操作',
                 isDark: this.isDark,
+                highContrast: this.highContrast,
                 onDarkMedia: this.hasDarkCoverBackdrop(profile),
                 onTap: () => {}
               })
@@ -547,6 +568,7 @@ export struct ProfileScreen {
             symbol: $r('sys.symbol.arrow_down_right_and_arrow_up_left'),
             label: '返回双页主页',
             isDark: this.isDark,
+            highContrast: this.highContrast,
             onDarkMedia: this.hasDarkCoverBackdrop(profile),
             onTap: () => {
               ArtVennHaptics.trigger('selection_tick');
@@ -560,6 +582,7 @@ export struct ProfileScreen {
                 symbol: $r('sys.symbol.ellipsis_circle'),
                 label: '更多操作',
                 isDark: this.isDark,
+                highContrast: this.highContrast,
                 onDarkMedia: this.hasDarkCoverBackdrop(profile),
                 onTap: () => {}
               })
@@ -586,6 +609,7 @@ export struct ProfileScreen {
                 symbol: $r('sys.symbol.bell'),
                 label: '消息中心',
                 isDark: this.isDark,
+                highContrast: this.highContrast,
                 onDarkMedia: this.hasDarkCoverBackdrop(profile),
                 onTap: () => {
                   if (this.onOpenMessages !== undefined) {
@@ -607,6 +631,7 @@ export struct ProfileScreen {
             symbol: $r('sys.symbol.gearshape'),
             label: '设置',
             isDark: this.isDark,
+            highContrast: this.highContrast,
             onDarkMedia: this.hasDarkCoverBackdrop(profile),
             onTap: () => {
               this.onOpenSettings();
@@ -618,6 +643,7 @@ export struct ProfileScreen {
               symbol: $r('sys.symbol.ellipsis_circle'),
               label: '更多操作',
               isDark: this.isDark,
+              highContrast: this.highContrast,
               onDarkMedia: this.hasDarkCoverBackdrop(profile),
               onTap: () => {}
             })
@@ -639,7 +665,11 @@ export struct ProfileScreen {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp + 2 })
+      .padding({
+        left: Math.max(16, this.effectiveLeftEdgeVp),
+        right: inTwoLeafSplit ? 16 : Math.max(16, ART_VENN_WINDOW_INSETS.rightVp),
+        top: ART_VENN_WINDOW_INSETS.topBarPadVp + 2
+      })
       .position({ x: 0, y: 0 })
 
       // Lower-Left Compact Identity Group (`PersonGroup`: single 16vp left axis, 72vp Avatar + WoodenPlaque)
@@ -655,6 +685,7 @@ export struct ProfileScreen {
                   .fontSize(inTwoLeafSplit ? 20 : 22)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+                  .flexShrink(1)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
 
@@ -699,40 +730,47 @@ export struct ProfileScreen {
           this.aboutSheetOpen = true;
         })
 
-        // Counts & Actions Row
-        Row({ space: 18 }) {
-          Row({ space: 4 }) {
-            Text(`${profile.totals.following ?? '—'}`)
-              .fontSize(16)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
-            Text('关注')
-              .fontSize(12)
-              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
-          }
-          .onClick(() => {
-            this.store.openRelationshipList('following');
-          })
+        // Counts & Actions Row (wraps cleanly inside narrow 248vp two-leaf split or large fontSizeScale)
+        Flex({
+          wrap: FlexWrap.Wrap,
+          justifyContent: FlexAlign.SpaceBetween,
+          alignItems: ItemAlign.Center
+        }) {
+          Row({ space: inTwoLeafSplit ? 14 : 18 }) {
+            Row({ space: 4 }) {
+              Text(`${profile.totals.following ?? '—'}`)
+                .fontSize(16)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+              Text('关注')
+                .fontSize(12)
+                .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
+            }
+            .padding({ top: 6, bottom: 6 })
+            .onClick(() => {
+              this.store.openRelationshipList('following');
+            })
 
-          Row({ space: 4 }) {
-            Text(`${profile.totals.followers ?? '—'}`)
-              .fontSize(16)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
-            Text('粉丝')
-              .fontSize(12)
-              .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
+            Row({ space: 4 }) {
+              Text(`${profile.totals.followers ?? '—'}`)
+                .fontSize(16)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
+              Text('粉丝')
+                .fontSize(12)
+                .fontColor(this.hasDarkCoverBackdrop(profile) ? '#D3CCC0' : this.palette.inkThird)
+            }
+            .padding({ top: 6, bottom: 6 })
+            .onClick(() => {
+              this.store.openRelationshipList('followers');
+            })
           }
-          .onClick(() => {
-            this.store.openRelationshipList('followers');
-          })
-
-          Blank()
+          .margin({ right: 8, top: 2, bottom: 2 })
 
           if (profile.isOwner) {
             Button('编辑主页')
               .type(ButtonType.Capsule)
-              .height(38)
+              .height(inTwoLeafSplit ? 36 : 40)
               .fontSize(13)
               .backgroundColor(this.hasDarkCoverBackdrop(profile) ? '#591A1917' : this.palette.raised)
               .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
@@ -740,6 +778,7 @@ export struct ProfileScreen {
                 width: 0.7,
                 color: this.hasDarkCoverBackdrop(profile) ? '#66F4F0E6' : this.palette.borderRule
               })
+              .margin({ top: 2, bottom: 2 })
               .bindMenu([
                 {
                   value: '编辑资料（昵称 / 斋号 / 简介）',
@@ -761,12 +800,13 @@ export struct ProfileScreen {
                 }
               ])
           } else {
-            Row({ space: 8 }) {
+            Row({ space: inTwoLeafSplit ? 6 : 8 }) {
               if (this.onOpenDirectMessageToAuthor !== undefined) {
                 Button('私信')
                   .type(ButtonType.Capsule)
-                  .height(38)
+                  .height(inTwoLeafSplit ? 36 : 40)
                   .fontSize(13)
+                  .padding({ left: inTwoLeafSplit ? 12 : 16, right: inTwoLeafSplit ? 12 : 16 })
                   .backgroundColor(this.hasDarkCoverBackdrop(profile) ? '#591A1917' : this.palette.raised)
                   .fontColor(this.hasDarkCoverBackdrop(profile) ? '#F4F0E6' : this.palette.ink)
                   .border({
@@ -782,8 +822,9 @@ export struct ProfileScreen {
 
               Button(profile.following ? '已关注' : '关注')
                 .type(ButtonType.Capsule)
-                .height(38)
+                .height(inTwoLeafSplit ? 36 : 40)
                 .fontSize(13)
+                .padding({ left: inTwoLeafSplit ? 12 : 16, right: inTwoLeafSplit ? 12 : 16 })
                 .backgroundColor(
                   profile.following
                     ? (this.hasDarkCoverBackdrop(profile) ? '#591A1917' : this.palette.slot)
@@ -799,6 +840,7 @@ export struct ProfileScreen {
                   this.store.toggleFollow();
                 })
             }
+            .margin({ top: 2, bottom: 2 })
           }
         }
         .width('100%')
@@ -822,8 +864,8 @@ export struct ProfileScreen {
       .constraintSize({ maxWidth: 520 })
       .alignItems(HorizontalAlign.Start)
       .padding({
-        left: HARMONY_SPACING.sideMarginVp,
-        right: HARMONY_SPACING.sideMarginVp,
+        left: Math.max(HARMONY_SPACING.sideMarginVp, this.effectiveLeftEdgeVp),
+        right: inTwoLeafSplit ? HARMONY_SPACING.sideMarginVp : Math.max(HARMONY_SPACING.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
         bottom: (inTwoLeafSplit || this.onBack !== undefined)
           ? ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 14
           : ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 4
@@ -1043,6 +1085,7 @@ export struct ProfileScreen {
             symbol: $r('sys.symbol.chevron_left'),
             label: '返回',
             isDark: this.isDark,
+            highContrast: this.highContrast,
             buttonSizeVp: 36,
             iconSizeFp: 18,
             onTap: () => {
@@ -1053,93 +1096,98 @@ export struct ProfileScreen {
           })
         }
 
-        Row({ space: 8 }) {
-          this.AvatarCircleView(profile, 24, 12, false)
-          Text(profile.displayName)
-            .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(19)
-            .fontColor(this.palette.ink)
-            .textShadow(ArtVennFontRegistry.computeHairlineShadow(19, this.palette.ink))
-            .maxLines(1)
-          SymbolGlyph($r('sys.symbol.chevron_down'))
-            .fontSize(12)
-            .fontColor([this.palette.inkSecond])
+        Row() {
+          Row({ space: 6 }) {
+            this.AvatarCircleView(profile, 24, 12, false)
+            Text(profile.displayName)
+              .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+              .fontSize(19)
+              .fontColor(this.palette.ink)
+              .textShadow(ArtVennFontRegistry.computeHairlineShadow(19, this.palette.ink))
+              .flexShrink(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(12)
+              .fontColor([this.palette.inkSecond])
+          }
+          .constraintSize({ maxWidth: '100%', minHeight: 44 })
+          .padding({ left: 4, right: 10, top: 6, bottom: 6 })
+          .borderRadius(HARMONY_RADII.capsuleVp)
+          .bindMenu(
+            profile.isOwner
+              ? [
+                  {
+                    value: '查看主页封面照片',
+                    action: () => {
+                      if (this.useTwoLeafSpread) {
+                        ArtVennHaptics.trigger('selection_tick');
+                        this.coverFullscreenExpanded = true;
+                        this.notifyBackdropForStage(0, true);
+                      } else {
+                        this.snapToStage(0.0);
+                      }
+                    }
+                  },
+                  {
+                    value: '切换账户 / 账户与安全',
+                    action: () => {
+                      if (this.onOpenAccountSwitcher !== undefined) {
+                        this.onOpenAccountSwitcher();
+                      } else {
+                        this.onOpenSettings();
+                      }
+                    }
+                  },
+                  {
+                    value: '编辑个人资料',
+                    action: () => {
+                      this.store.editSheetOpen = true;
+                    }
+                  },
+                  {
+                    value: '更换头像',
+                    action: () => {
+                      this.onOpenAvatarEditor();
+                    }
+                  },
+                  {
+                    value: '更换主页照片',
+                    action: () => {
+                      this.onOpenCoverEditor();
+                    }
+                  }
+                ]
+              : [
+                  {
+                    value: '查看主页封面照片',
+                    action: () => {
+                      if (this.useTwoLeafSpread) {
+                        ArtVennHaptics.trigger('selection_tick');
+                        this.coverFullscreenExpanded = true;
+                        this.notifyBackdropForStage(0, true);
+                      } else {
+                        this.snapToStage(0.0);
+                      }
+                    }
+                  },
+                  {
+                    value: '关于此作者',
+                    action: () => {
+                      this.aboutSheetOpen = true;
+                    }
+                  },
+                  {
+                    value: '屏蔽此账户',
+                    action: () => {
+                      this.store.setBlockState(profile.id, true);
+                    }
+                  }
+                ]
+          )
         }
-        .padding({ left: 4, right: 10, top: 6, bottom: 6 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .bindMenu(
-          profile.isOwner
-            ? [
-                {
-                  value: '查看主页封面照片',
-                  action: () => {
-                    if (this.useTwoLeafSpread) {
-                      ArtVennHaptics.trigger('selection_tick');
-                      this.coverFullscreenExpanded = true;
-                      this.notifyBackdropForStage(0, true);
-                    } else {
-                      this.snapToStage(0.0);
-                    }
-                  }
-                },
-                {
-                  value: '切换账户 / 账户与安全',
-                  action: () => {
-                    if (this.onOpenAccountSwitcher !== undefined) {
-                      this.onOpenAccountSwitcher();
-                    } else {
-                      this.onOpenSettings();
-                    }
-                  }
-                },
-                {
-                  value: '编辑个人资料',
-                  action: () => {
-                    this.store.editSheetOpen = true;
-                  }
-                },
-                {
-                  value: '更换头像',
-                  action: () => {
-                    this.onOpenAvatarEditor();
-                  }
-                },
-                {
-                  value: '更换主页照片',
-                  action: () => {
-                    this.onOpenCoverEditor();
-                  }
-                }
-              ]
-            : [
-                {
-                  value: '查看主页封面照片',
-                  action: () => {
-                    if (this.useTwoLeafSpread) {
-                      ArtVennHaptics.trigger('selection_tick');
-                      this.coverFullscreenExpanded = true;
-                      this.notifyBackdropForStage(0, true);
-                    } else {
-                      this.snapToStage(0.0);
-                    }
-                  }
-                },
-                {
-                  value: '关于此作者',
-                  action: () => {
-                    this.aboutSheetOpen = true;
-                  }
-                },
-                {
-                  value: '屏蔽此账户',
-                  action: () => {
-                    this.store.setBlockState(profile.id, true);
-                  }
-                }
-              ]
-        )
-
-        Blank()
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Start)
 
         if (profile.isOwner) {
           if (this.onOpenMessages !== undefined) {
@@ -1148,6 +1196,7 @@ export struct ProfileScreen {
                 symbol: $r('sys.symbol.bell'),
                 label: '消息中心',
                 isDark: this.isDark,
+                highContrast: this.highContrast,
                 buttonSizeVp: 36,
                 iconSizeFp: 17,
                 onTap: () => {
@@ -1171,6 +1220,7 @@ export struct ProfileScreen {
             symbol: $r('sys.symbol.gearshape'),
             label: '设置',
             isDark: this.isDark,
+            highContrast: this.highContrast,
             buttonSizeVp: 36,
             iconSizeFp: 17,
             onTap: () => {
@@ -1184,6 +1234,7 @@ export struct ProfileScreen {
                 symbol: $r('sys.symbol.plus'),
                 label: '发布创作',
                 isDark: this.isDark,
+                highContrast: this.highContrast,
                 prominent: true,
                 buttonSizeVp: 36,
                 iconSizeFp: 17,
@@ -1212,7 +1263,12 @@ export struct ProfileScreen {
         }
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
+      .padding({
+        left: this.useTwoLeafSpread && !this.coverFullscreenExpanded
+          ? HARMONY_SPACING.sideMarginVp
+          : Math.max(HARMONY_SPACING.sideMarginVp, this.effectiveLeftEdgeVp),
+        right: Math.max(HARMONY_SPACING.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp)
+      })
 
       // Stretching seal-red inline shelf tabs (`作品 · 收藏 · 喜欢`) bound 1:1 to horizontal Swiper
       Row() {
@@ -1231,7 +1287,12 @@ export struct ProfileScreen {
         })
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp - 6, right: HARMONY_SPACING.sideMarginVp })
+      .padding({
+        left: (this.useTwoLeafSpread && !this.coverFullscreenExpanded
+          ? HARMONY_SPACING.sideMarginVp
+          : Math.max(HARMONY_SPACING.sideMarginVp, this.effectiveLeftEdgeVp)) - 6,
+        right: Math.max(HARMONY_SPACING.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp)
+      })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
     }
     .width('100%')
@@ -1323,8 +1384,10 @@ export struct ProfileScreen {
           }
           .width('100%')
           .padding({
-            left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp,
+            left: this.useTwoLeafSpread && !this.coverFullscreenExpanded
+              ? HARMONY_SPACING.sideMarginVp
+              : Math.max(HARMONY_SPACING.sideMarginVp, this.effectiveLeftEdgeVp),
+            right: Math.max(HARMONY_SPACING.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
             top: 12
           })
           .alignItems(VerticalAlign.Top)
@@ -1466,6 +1529,9 @@ export struct ProfileScreen {
                   .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                   .fontSize(19)
                   .fontColor(this.palette.ink)
+                  .flexShrink(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
                 if (this.store.editStudioBase.trim().length > 0) {
                   ArtVennWoodenPlaque({
                     studioName: `${this.store.editStudioBase.trim()}${this.store.editStudioSuffix.trim()}`,
@@ -1537,7 +1603,7 @@ export struct ProfileScreen {
             await this.store.saveOwnProfileEdits();
           })
       }
-      .padding({ left: 16, right: 16, top: 10, bottom: 32 })
+      .padding({ left: 16, right: 16, top: 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
     }
     .edgeEffect(EdgeEffect.Spring)
     .width('100%')
@@ -1589,6 +1655,9 @@ export struct ProfileScreen {
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                       .fontSize(16)
                       .fontColor(this.palette.ink)
+                      .flexShrink(1)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
                     if (rel.studioName !== undefined && rel.studioName.length > 0) {
                       ArtVennWoodenPlaque({
                         studioName: rel.studioName,
@@ -1795,6 +1864,9 @@ export struct ProfileScreen {
       const w = Number(newArea.width);
       if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {
         this.measuredWidthVp = w;
+        if (!this.useTwoLeafSpread && this.coverFullscreenExpanded) {
+          this.coverFullscreenExpanded = false;
+        }
         this.notifyBackdropForStage(this.stageIndex, true);
       }
     })

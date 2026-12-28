@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -63,6 +64,9 @@ export struct AppealSignInSheet {
             .height(46)
             .borderRadius(HARMONY_RADII.inputFieldVp)
             .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .padding({ left: 16, right: 16 })
             .onChange((v: string) => {
               this.store.identifierInput = v;
@@ -74,6 +78,9 @@ export struct AppealSignInSheet {
               .height(46)
               .borderRadius(HARMONY_RADII.inputFieldVp)
               .backgroundColor(this.palette.slot)
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.inkThird)
+              .caretColor(this.palette.seal)
               .padding({ left: 16, right: 16 })
               .onChange((v: string) => {
                 this.store.passwordInput = v;
@@ -107,6 +114,9 @@ export struct AppealSignInSheet {
               .height(46)
               .borderRadius(HARMONY_RADII.inputFieldVp)
               .backgroundColor(this.palette.slot)
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.inkThird)
+              .caretColor(this.palette.seal)
               .padding({ left: 16, right: 16 })
               .onChange((v: string) => {
                 this.store.verifyCodeInput = v;
@@ -130,13 +140,19 @@ export struct AppealSignInSheet {
           Text(this.usePasswordMode ? '改用验证码验证' : '改用密码进入申诉')
             .fontSize(13)
             .fontColor(this.palette.inkSecond)
+            .padding({ top: 10, bottom: 10, right: 12 })
             .onClick(() => {
               this.usePasswordMode = !this.usePasswordMode;
               this.store.errorMessage = '';
             })
         }
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 28 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 8,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
+      })
     }
     .width('100%')
     .height('100%')

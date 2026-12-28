@@ -1,5 +1,6 @@
 import {
   ART_VENN_ADAPTIVE,
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   ArtVennWoodenPlaque,
@@ -44,6 +45,17 @@ export struct AvatarEditorSheet {
     return !ART_VENN_ADAPTIVE.isHoverMode && this.measuredWidthVp >= 520;
   }
 
+  @Computed
+  get cropCircleSizeVp(): number {
+    const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.windowWidthVp;
+    if (this.useSideBySideCropper) {
+      const leftColW = Math.max(160, (w - 60) * 0.48 - 16);
+      return Math.max(160, Math.min(232, Math.floor(leftColW)));
+    }
+    const singleColW = Math.max(180, w - HARMONY_SPACING.sideMarginVp * 2 - 16);
+    return Math.max(180, Math.min(232, Math.floor(singleColW)));
+  }
+
   @Builder
   MiniAvatarCircle(sizeVp: number) {
     Stack({ alignContent: Alignment.Center }) {
@@ -82,8 +94,8 @@ export struct AvatarEditorSheet {
         Stack({ alignContent: Alignment.Center }) {
           if (this.store.sourceUri.length > 0 && !this.store.sourceUri.startsWith('memory://')) {
             Image(this.store.sourceUri)
-              .width(232)
-              .height(232)
+              .width(this.cropCircleSizeVp)
+              .height(this.cropCircleSizeVp)
               .objectFit(ImageFit.Cover)
               .scale({ x: this.store.zoom, y: this.store.zoom })
               .rotate({ angle: this.store.rotationQuarterTurns * 90 + this.store.fineAngleDeg })
@@ -98,8 +110,8 @@ export struct AvatarEditorSheet {
                 .fontSize(12)
                 .fontColor(this.palette.inkThird)
             }
-            .width(232)
-            .height(232)
+            .width(this.cropCircleSizeVp)
+            .height(this.cropCircleSizeVp)
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.grouped)
             .scale({ x: this.store.zoom, y: this.store.zoom })
@@ -107,20 +119,20 @@ export struct AvatarEditorSheet {
             .translate({ x: this.store.panX * 48, y: this.store.panY * 48 })
           }
         }
-        .width(232)
-        .height(232)
-        .borderRadius(116)
+        .width(this.cropCircleSizeVp)
+        .height(this.cropCircleSizeVp)
+        .borderRadius(this.cropCircleSizeVp / 2)
         .clip(true)
 
         Row()
-          .width(232)
-          .height(232)
-          .borderRadius(116)
+          .width(this.cropCircleSizeVp)
+          .height(this.cropCircleSizeVp)
+          .borderRadius(this.cropCircleSizeVp / 2)
           .border({ width: 1.5, color: this.palette.seal })
           .hitTestBehavior(HitTestMode.None)
       }
       .width('100%')
-      .height(254)
+      .height(this.cropCircleSizeVp + 22)
       .borderRadius(16)
       .backgroundColor(this.palette.mat)
       .gesture(
@@ -147,8 +159,8 @@ export struct AvatarEditorSheet {
         )
       )
 
-      Row({ space: 14 }) {
-        this.MiniAvatarCircle(64)
+      Row({ space: this.useSideBySideCropper ? 10 : 14 }) {
+        this.MiniAvatarCircle(this.cropCircleSizeVp < 210 ? 52 : 64)
 
         Column({ space: 5 }) {
           Row({ space: 6 }) {
@@ -156,18 +168,24 @@ export struct AvatarEditorSheet {
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(17)
               .fontColor(this.palette.ink)
+              .flexShrink(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
             if (this.previewStudioName.length > 0) {
               ArtVennWoodenPlaque({ studioName: this.previewStudioName })
             }
           }
+          .width('100%')
           Text('72 · 36 · 22 多尺寸实景预览')
             .fontSize(11)
             .fontColor(this.palette.inkThird)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Row({ space: 10 }) {
+        Row({ space: 8 }) {
           this.MiniAvatarCircle(36)
           this.MiniAvatarCircle(22)
         }
@@ -239,50 +257,50 @@ export struct AvatarEditorSheet {
 
       Column({ space: 10 }) {
         Row() {
-          Text('取景').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('取景').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.zoom, min: 1.0, max: 4.0, step: 0.05 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.setZoom(val);
             })
-          Text(`${this.store.zoom.toFixed(1)}×`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${this.store.zoom.toFixed(1)}×`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
 
         Row() {
-          Text('校正').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('校正').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.fineAngleDeg, min: -45, max: 45, step: 1 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.fineAngleDeg = Math.round(val);
             })
-          Text(`${Math.round(this.store.fineAngleDeg)}°`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${Math.round(this.store.fineAngleDeg)}°`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
 
         Row() {
-          Text('光线').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('光线').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.exposure, min: -1.0, max: 1.0, step: 0.05 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.exposure = Math.round(val * 100) / 100;
             })
-          Text(`${Math.round(this.store.exposure * 100)}`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${Math.round(this.store.exposure * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
 
         Row() {
-          Text('对比').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('对比').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.contrast, min: -1.0, max: 1.0, step: 0.05 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.contrast = Math.round(val * 100) / 100;
             })
-          Text(`${Math.round(this.store.contrast * 100)}`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${Math.round(this.store.contrast * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
       }
@@ -355,13 +373,13 @@ export struct AvatarEditorSheet {
         }
         .width('100%')
         .alignItems(VerticalAlign.Top)
-        .padding({ left: 20, right: 20, top: 10, bottom: 32 })
+        .padding({ left: 20, right: 20, top: 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
       } else {
         Column({ space: 16 }) {
           this.AvatarStageAndPreviewColumn()
           this.AvatarControlsColumn()
         }
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: 36 })
+        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
       }
     }
     .width('100%')

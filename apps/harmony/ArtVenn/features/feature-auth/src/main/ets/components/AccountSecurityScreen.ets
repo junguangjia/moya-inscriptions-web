@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -43,7 +44,7 @@ export struct AccountSecurityScreen {
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.seal)
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
           .borderRadius(HARMONY_RADII.capsuleVp)
           .backgroundColor(this.palette.sealWash)
           .onClick(async () => {
@@ -55,6 +56,7 @@ export struct AccountSecurityScreen {
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.seal)
+            .padding({ left: 6, right: 6, top: 8, bottom: 8 })
             .onClick(async () => {
               await this.store.startFactorChange(channel, state === 'verified' ? 'replace' : 'link');
             })
@@ -62,6 +64,7 @@ export struct AccountSecurityScreen {
             Text('解绑')
               .fontSize(12)
               .fontColor(this.palette.inkThird)
+              .padding({ left: 6, right: 6, top: 8, bottom: 8 })
               .onClick(async () => {
                 await this.store.unlinkFactor(channel);
               })
@@ -103,10 +106,14 @@ export struct AccountSecurityScreen {
                     .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                     .fontSize(16)
                     .fontColor(this.palette.ink)
+                    .flexShrink(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                   if (slot.accountId === this.store.activeAccountId) {
                     Text('当前')
                       .fontSize(11)
                       .fontColor(this.palette.seal)
+                      .maxLines(1)
                       .padding({ left: 6, right: 6, top: 1, bottom: 1 })
                       .borderRadius(HARMONY_RADII.sealStampVp)
                       .backgroundColor(this.palette.sealWash)
@@ -115,11 +122,13 @@ export struct AccountSecurityScreen {
                     Text('需重新登录')
                       .fontSize(11)
                       .fontColor(this.palette.onSeal)
+                      .maxLines(1)
                       .padding({ left: 6, right: 6, top: 1, bottom: 1 })
                       .borderRadius(HARMONY_RADII.sealStampVp)
                       .backgroundColor(this.palette.seal)
                   }
                 }
+                .width('100%')
                 Text(`@${slot.handle}${slot.studioName !== undefined ? ' · ' + slot.studioName : ''}`)
                   .fontSize(12)
                   .fontColor(this.palette.inkThird)
@@ -138,7 +147,7 @@ export struct AccountSecurityScreen {
               Text('移除')
                 .fontSize(12)
                 .fontColor(this.palette.inkThird)
-                .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                .padding({ left: 10, right: 8, top: 10, bottom: 10 })
                 .onClick(async () => {
                   await this.store.removeHeldAccount(slot.accountId);
                 })
@@ -148,13 +157,15 @@ export struct AccountSecurityScreen {
             .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
           }, (slot: AccountSessionSlot) => `${slot.accountId}_${slot.status}`)
 
-          Row({ space: 10 }) {
+          Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
             Button('添加或登录账户')
               .type(ButtonType.Capsule)
               .backgroundColor(this.store.accounts.length < MAX_SIGNED_IN_ACCOUNTS ? this.palette.seal : this.palette.slot)
               .fontColor(this.store.accounts.length < MAX_SIGNED_IN_ACCOUNTS ? this.palette.onSeal : this.palette.inkThird)
-              .height(40)
-              .layoutWeight(1)
+              .height(44)
+              .constraintSize({ minWidth: 160 })
+              .flexGrow(1)
+              .margin({ right: 8, bottom: 8 })
               .onClick(() => {
                 if (this.store.accounts.length >= MAX_SIGNED_IN_ACCOUNTS) {
                   this.store.errorMessage = '最多同时登录 3 个账户（含当前账户）。账户只保存在这台设备上，其他设备不受影响。';
@@ -168,7 +179,8 @@ export struct AccountSecurityScreen {
                 .type(ButtonType.Capsule)
                 .backgroundColor(this.palette.slot)
                 .fontColor(this.palette.ink)
-                .height(40)
+                .height(44)
+                .margin({ right: 8, bottom: 8 })
                 .onClick(async () => {
                   await this.store.signOutCurrentAccount();
                 })
@@ -179,7 +191,8 @@ export struct AccountSecurityScreen {
                 .type(ButtonType.Capsule)
                 .backgroundColor(this.palette.slot)
                 .fontColor(this.palette.inkSecond)
-                .height(40)
+                .height(44)
+                .margin({ bottom: 8 })
                 .onClick(async () => {
                   await this.store.signOutAllAccounts();
                 })
@@ -295,7 +308,12 @@ export struct AccountSecurityScreen {
           .border({ width: 0.5, color: this.palette.borderRule })
         }
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 36 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 12,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
+      })
     }
     .edgeEffect(EdgeEffect.Spring)
     .scrollBar(BarState.Off)

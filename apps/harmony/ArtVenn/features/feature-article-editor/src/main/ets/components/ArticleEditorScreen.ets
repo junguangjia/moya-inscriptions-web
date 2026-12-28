@@ -360,41 +360,49 @@ export struct ArticleEditorScreen {
         }
       })
 
-      Row({ space: 5 }) {
-        Text(
-          this.store.articleId !== null
-            ? `${statusLabel(this.store.status)} · v${this.store.version}`
-            : (this.store.localEncryptedSaved ? '新草稿 · 已加密暂存' : '新草稿')
-        )
-          .fontSize(12)
-          .fontColor(this.palette.inkSecond)
-          .maxLines(1)
-        Text('草稿箱')
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.seal)
-        SymbolGlyph($r('sys.symbol.chevron_down'))
-          .fontSize(11)
-          .fontColor([this.palette.seal])
+      Row() {
+        Row({ space: 5 }) {
+          Text(
+            this.store.articleId !== null
+              ? `${statusLabel(this.store.status)} · v${this.store.version}`
+              : (this.store.localEncryptedSaved ? '新草稿 · 已加密暂存' : '新草稿')
+          )
+            .fontSize(12)
+            .fontColor(this.palette.inkSecond)
+            .flexShrink(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('草稿箱')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+            .flexShrink(1)
+            .maxLines(1)
+            .maxFontScale(1.35)
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(11)
+            .fontColor([this.palette.seal])
+        }
+        .constraintSize({ maxWidth: '100%', minHeight: 36 })
+        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .backgroundColor(this.palette.grouped)
+        .border({ width: 0.6, color: this.palette.borderRule })
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.store.draftsDrawerOpen = true;
+          this.store.loadDraftsList(true);
+        })
       }
-      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-      .borderRadius(HARMONY_RADII.capsuleVp)
-      .backgroundColor(this.palette.grouped)
-      .border({ width: 0.6, color: this.palette.borderRule })
-      .onClick(() => {
-        ArtVennHaptics.trigger('selection_tick');
-        this.store.draftsDrawerOpen = true;
-        this.store.loadDraftsList(true);
-      })
-
-      Blank()
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Start)
 
       Button(this.store.saving ? '保存中' : '保存')
         .type(ButtonType.Capsule)
         .backgroundColor(this.palette.slot)
         .fontColor(this.palette.ink)
         .fontSize(12)
-        .height(32)
+        .height(34)
         .enabled(!this.store.saving && !this.store.publishing)
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
@@ -406,7 +414,7 @@ export struct ArticleEditorScreen {
         .backgroundColor(this.palette.seal)
         .fontColor(this.palette.onSeal)
         .fontSize(12)
-        .height(32)
+        .height(34)
         .enabled(!this.store.saving && !this.store.publishing)
         .onClick(() => {
           ArtVennHaptics.trigger('toggle_on');
@@ -415,8 +423,8 @@ export struct ArticleEditorScreen {
     }
     .width('100%')
     .padding({
-      left: 10,
-      right: HARMONY_SPACING.sideMarginVp,
+      left: Math.max(10, ART_VENN_WINDOW_INSETS.leftVp),
+      right: Math.max(HARMONY_SPACING.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
       top: ART_VENN_WINDOW_INSETS.topBarPadVp,
       bottom: 6
     })
@@ -441,6 +449,8 @@ export struct ArticleEditorScreen {
         Text('选封面')
           .fontSize(12)
           .fontColor(this.palette.seal)
+          .maxLines(1)
+          .padding({ top: 8, bottom: 8, left: 4, right: 4 })
           .onClick(() => {
             this.mediaPickForCover = true;
             this.store.activeToolbarPanel = 'media';
@@ -453,6 +463,8 @@ export struct ArticleEditorScreen {
           Text('去封面')
             .fontSize(12)
             .fontColor(this.palette.inkThird)
+            .maxLines(1)
+            .padding({ top: 8, bottom: 8, left: 4, right: 4 })
             .onClick(() => {
               this.store.clearCover();
             })
@@ -853,40 +865,44 @@ export struct ArticleEditorScreen {
   @Builder
   StyleToolbarPanel() {
     Column({ space: 10 }) {
-      Row({ space: 8 }) {
+      Flex({ wrap: FlexWrap.Wrap }) {
         Button('加粗')
           .type(ButtonType.Capsule)
-          .height(30)
+          .height(32)
           .fontSize(12)
           .backgroundColor(this.palette.slot)
           .fontColor(this.palette.ink)
+          .margin({ right: 8, bottom: 4 })
           .onClick(() => {
             this.store.applyStyleToActiveBlock({ bold: true });
           })
         Button('斜体')
           .type(ButtonType.Capsule)
-          .height(30)
+          .height(32)
           .fontSize(12)
           .backgroundColor(this.palette.slot)
           .fontColor(this.palette.ink)
+          .margin({ right: 8, bottom: 4 })
           .onClick(() => {
             this.store.applyStyleToActiveBlock({ italic: true });
           })
         Button('下划线')
           .type(ButtonType.Capsule)
-          .height(30)
+          .height(32)
           .fontSize(12)
           .backgroundColor(this.palette.slot)
           .fontColor(this.palette.ink)
+          .margin({ right: 8, bottom: 4 })
           .onClick(() => {
             this.store.applyStyleToActiveBlock({ underline: true });
           })
         Button('清样式')
           .type(ButtonType.Capsule)
-          .height(30)
+          .height(32)
           .fontSize(12)
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.inkSecond)
+          .margin({ bottom: 4 })
           .onClick(() => {
             this.store.applyStyleToActiveBlock({
               bold: false,
@@ -900,8 +916,8 @@ export struct ArticleEditorScreen {
       .width('100%')
 
       // 4-color ink & highlight palette (`default` / `gray` / `red` / `brown`)
-      Row({ space: 8 }) {
-        Text('字色').fontSize(11).fontColor(this.palette.inkThird)
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        Text('字色').fontSize(11).fontColor(this.palette.inkThird).margin({ right: 8, bottom: 4 })
         this.ColorSwatchChip('默认', 'default', false)
         this.ColorSwatchChip('墨灰', 'gray', false)
         this.ColorSwatchChip('朱红', 'red', false)
@@ -909,8 +925,8 @@ export struct ArticleEditorScreen {
       }
       .width('100%')
 
-      Row({ space: 8 }) {
-        Text('底纹').fontSize(11).fontColor(this.palette.inkThird)
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        Text('底纹').fontSize(11).fontColor(this.palette.inkThird).margin({ right: 8, bottom: 4 })
         this.ColorSwatchChip('无', 'default', true)
         this.ColorSwatchChip('灰', 'gray', true)
         this.ColorSwatchChip('朱', 'red', true)
@@ -918,8 +934,8 @@ export struct ArticleEditorScreen {
       }
       .width('100%')
 
-      Row({ space: 8 }) {
-        Text('行距').fontSize(11).fontColor(this.palette.inkThird)
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        Text('行距').fontSize(11).fontColor(this.palette.inkThird).margin({ right: 8, bottom: 4 })
         this.LineSpacingChip('紧凑', 'compact')
         this.LineSpacingChip('标准', 'normal')
         this.LineSpacingChip('疏朗', 'relaxed')
@@ -967,7 +983,8 @@ export struct ArticleEditorScreen {
     Text(label)
       .fontSize(11)
       .fontColor(isBg ? this.palette.ink : resolveColorHex(color, this.palette))
-      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+      .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+      .margin({ right: 6, bottom: 4 })
       .borderRadius(HARMONY_RADII.capsuleVp)
       .backgroundColor(isBg && color !== 'default' ? resolveBgHighlightHex(color, this.palette) : this.palette.slot)
       .onClick(() => {
@@ -984,7 +1001,8 @@ export struct ArticleEditorScreen {
     Text(label)
       .fontSize(11)
       .fontColor(this.palette.inkSecond)
-      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .margin({ right: 6, bottom: 4 })
       .borderRadius(HARMONY_RADII.capsuleVp)
       .backgroundColor(this.palette.slot)
       .onClick(() => {
@@ -997,49 +1015,54 @@ export struct ArticleEditorScreen {
 
   @Builder
   ListToolbarPanel() {
-    Row({ space: 8 }) {
+    Flex({ wrap: FlexWrap.Wrap }) {
       Button('无序')
         .type(ButtonType.Capsule)
-        .height(30)
+        .height(32)
         .fontSize(12)
         .backgroundColor(this.palette.slot)
         .fontColor(this.palette.ink)
+        .margin({ right: 8, bottom: 4 })
         .onClick(() => {
           this.store.convertActiveBlock('bulletListItem');
         })
       Button('有序')
         .type(ButtonType.Capsule)
-        .height(30)
+        .height(32)
         .fontSize(12)
         .backgroundColor(this.palette.slot)
         .fontColor(this.palette.ink)
+        .margin({ right: 8, bottom: 4 })
         .onClick(() => {
           this.store.convertActiveBlock('numberedListItem');
         })
       Button('引文')
         .type(ButtonType.Capsule)
-        .height(30)
+        .height(32)
         .fontSize(12)
         .backgroundColor(this.palette.slot)
         .fontColor(this.palette.ink)
+        .margin({ right: 8, bottom: 4 })
         .onClick(() => {
           this.store.convertActiveBlock('quote');
         })
       Button('缩进')
         .type(ButtonType.Capsule)
-        .height(30)
+        .height(32)
         .fontSize(12)
         .backgroundColor(this.palette.slot)
         .fontColor(this.palette.ink)
+        .margin({ right: 8, bottom: 4 })
         .onClick(() => {
           this.store.indentActiveList();
         })
       Button('退格')
         .type(ButtonType.Capsule)
-        .height(30)
+        .height(32)
         .fontSize(12)
         .backgroundColor(this.palette.slot)
         .fontColor(this.palette.ink)
+        .margin({ bottom: 4 })
         .onClick(() => {
           this.store.outdentActiveList();
         })
@@ -1173,12 +1196,13 @@ export struct ArticleEditorScreen {
   ReferenceToolbarPanel() {
     Column({ space: 8 }) {
       if (this.qaShowcaseEnabled) {
-        Row({ space: 6 }) {
-          Text('快捷样例：').fontSize(11).fontColor(this.palette.inkThird)
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+          Text('快捷样例：').fontSize(11).fontColor(this.palette.inkThird).margin({ right: 6, bottom: 4 })
           Text('石门颂')
             .fontSize(11)
             .fontColor(this.palette.seal)
             .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .margin({ right: 6, bottom: 4 })
             .borderRadius(12)
             .backgroundColor(this.palette.sealWash)
             .onClick(() => {
@@ -1188,6 +1212,7 @@ export struct ArticleEditorScreen {
             .fontSize(11)
             .fontColor(this.palette.seal)
             .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .margin({ right: 6, bottom: 4 })
             .borderRadius(12)
             .backgroundColor(this.palette.sealWash)
             .onClick(() => {
@@ -1197,6 +1222,7 @@ export struct ArticleEditorScreen {
             .fontSize(11)
             .fontColor(this.palette.seal)
             .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .margin({ bottom: 4 })
             .borderRadius(12)
             .backgroundColor(this.palette.sealWash)
             .onClick(() => {
@@ -1206,36 +1232,41 @@ export struct ArticleEditorScreen {
         .width('100%')
       }
 
-      Row({ space: 8 }) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         TextInput({ text: this.catalogIdInput, placeholder: '输入碑帖档案 ID…' })
           .fontSize(12)
-          .height(34)
-          .layoutWeight(1)
+          .height(36)
+          .constraintSize({ minWidth: 130 })
+          .flexGrow(1)
+          .margin({ right: 8, bottom: 4 })
           .onChange((v: string) => {
             this.catalogIdInput = v;
           })
-        Button('引碑帖')
-          .type(ButtonType.Capsule)
-          .height(32)
-          .fontSize(12)
-          .backgroundColor(this.palette.seal)
-          .fontColor(this.palette.onSeal)
-          .onClick(() => {
-            if (this.store.insertCatalogReferenceAfterActive(this.catalogIdInput)) {
-              this.catalogIdInput = '';
+        Row({ space: 8 }) {
+          Button('引碑帖')
+            .type(ButtonType.Capsule)
+            .height(34)
+            .fontSize(12)
+            .backgroundColor(this.palette.seal)
+            .fontColor(this.palette.onSeal)
+            .onClick(() => {
+              if (this.store.insertCatalogReferenceAfterActive(this.catalogIdInput)) {
+                this.catalogIdInput = '';
+                this.store.activeToolbarPanel = 'none';
+              }
+            })
+          Button('分隔线')
+            .type(ButtonType.Capsule)
+            .height(34)
+            .fontSize(12)
+            .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .onClick(() => {
+              this.store.insertDividerAfterActive();
               this.store.activeToolbarPanel = 'none';
-            }
-          })
-        Button('分隔线')
-          .type(ButtonType.Capsule)
-          .height(32)
-          .fontSize(12)
-          .backgroundColor(this.palette.slot)
-          .fontColor(this.palette.ink)
-          .onClick(() => {
-            this.store.insertDividerAfterActive();
-            this.store.activeToolbarPanel = 'none';
-          })
+            })
+        }
+        .margin({ bottom: 4 })
       }
       .width('100%')
     }
@@ -1278,9 +1309,10 @@ export struct ArticleEditorScreen {
           this.togglePanel('reference');
         })
         Column({ space: 2 }) {
-          Row({ space: 6 }) {
+          Row({ space: 4 }) {
             Text('撤')
               .fontSize(14)
+              .maxLines(1)
               .fontColor(this.store.undoDepth > 0 ? this.palette.ink : this.palette.inkThird)
               .onClick(() => {
                 if (this.store.undo()) {
@@ -1289,6 +1321,7 @@ export struct ArticleEditorScreen {
               })
             Text('重')
               .fontSize(14)
+              .maxLines(1)
               .fontColor(this.store.redoDepth > 0 ? this.palette.ink : this.palette.inkThird)
               .onClick(() => {
                 if (this.store.redo()) {
@@ -1298,6 +1331,7 @@ export struct ArticleEditorScreen {
           }
           Text(`${this.store.undoDepth}/20`)
             .fontSize(9)
+            .maxLines(1)
             .fontColor(this.palette.inkThird)
         }
         .layoutWeight(1)
@@ -1410,7 +1444,7 @@ export struct ArticleEditorScreen {
           }, (draft: ArticleDraftSummary) => `dr_${draft.id}_${draft.version}`)
         }
       }
-      .padding({ left: 16, right: 16, top: 8, bottom: 32 })
+      .padding({ left: 16, right: 16, top: 8, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
     }
     .width('100%')
     .height('100%')
@@ -1495,7 +1529,7 @@ export struct ArticleEditorScreen {
             })
         }
       }
-      .padding({ left: 16, right: 16, top: 8, bottom: 32 })
+      .padding({ left: 16, right: 16, top: 8, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
     }
     .width('100%')
     .height('100%')
@@ -1530,7 +1564,7 @@ export struct ArticleEditorScreen {
 
         Column({ space: 8 }) {
           Text('裁剪构图').fontSize(13).fontColor(this.palette.inkSecond).width('100%')
-          Row({ space: 8 }) {
+          Flex({ wrap: FlexWrap.Wrap }) {
             this.CropPresetChip('原比例', !this.editHasCrop, () => {
               this.applyCropPreset(0, 0, 1, 1, false);
             })
@@ -1585,7 +1619,7 @@ export struct ArticleEditorScreen {
             this.commitImageEdit();
           })
       }
-      .padding({ left: 16, right: 16, top: 8, bottom: 32 })
+      .padding({ left: 16, right: 16, top: 8, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
     }
     .width('100%')
     .height('100%')
@@ -1597,7 +1631,8 @@ export struct ArticleEditorScreen {
     Text(label)
       .fontSize(12)
       .fontColor(active ? this.palette.seal : this.palette.inkSecond)
-      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+      .margin({ right: 8, bottom: 6 })
       .borderRadius(HARMONY_RADII.filterCellVp)
       .backgroundColor(active ? this.palette.sealWash : this.palette.slot)
       .onClick(action)

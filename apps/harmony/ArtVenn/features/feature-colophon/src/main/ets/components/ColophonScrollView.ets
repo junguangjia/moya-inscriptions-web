@@ -1,10 +1,11 @@
 import {
+  ART_VENN_ADAPTIVE,
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
   ArtVennWoodenPlaque,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HarmonyPalette,
   HdsCircularIconButton,
   formatChineseCount,
@@ -53,6 +54,7 @@ export struct ColophonScrollView {
   @Param isCalligraphyMode: boolean = true;
   @Param isDark: boolean = false;
   @Param isSignedIn: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Param qaShowcaseEnabled: boolean = false;
   @Param artworkItemId: string = '';
   @Param artworkMediaId: string = '';
@@ -67,6 +69,7 @@ export struct ColophonScrollView {
   @Local private artworkPeekExpanded: boolean = false;
   @Local private horizontalFallbackInput: boolean = false;
   @Local private caretBlinkOn: boolean = true;
+  @Local private imeCompactMode: boolean = false;
 
   private readonly rollScroller: Scroller = new Scroller();
   private readonly writePaperScroller: Scroller = new Scroller();
@@ -268,6 +271,14 @@ export struct ColophonScrollView {
       return Math.round(this.customColumnHeightVp);
     }
     return this.fullHeightRoll ? 430 : 356;
+  }
+
+  private inscribePaperHeightVp(): number {
+    const compactViewport = this.imeCompactMode || ART_VENN_ADAPTIVE.windowHeightVp < 640;
+    if (this.horizontalFallbackInput) {
+      return compactViewport ? 144 : 188;
+    }
+    return compactViewport ? 196 : 244;
   }
 
   private verticalDateChars(iso: string): string[] {
@@ -561,9 +572,9 @@ export struct ColophonScrollView {
 
   @Builder
   SideBySideVerticalInscribeDesk() {
-    Column({ space: 10 }) {
+    Column({ space: 8 }) {
       // Top bar: ✕ | 写题跋 / 回复某某 | 落款 (never hard-disabled per Owner Rule #5!)
-      Row({ space: 10 }) {
+      Row({ space: 8 }) {
         HdsCircularIconButton({
           symbol: $r('sys.symbol.xmark'),
           label: '取消题写',
@@ -572,6 +583,7 @@ export struct ColophonScrollView {
           iconSizeFp: 16,
           onTap: () => {
             this.artworkPeekExpanded = false;
+            this.imeCompactMode = false;
             this.store.cancelComposer();
           }
         })
@@ -584,12 +596,16 @@ export struct ColophonScrollView {
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
           .fontSize(18)
           .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
 
         Text(this.horizontalFallbackInput ? '纯竖卷' : '横写预览')
           .fontSize(12)
           .fontColor(this.palette.inkSecond)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .maxLines(1)
+          .constraintSize({ minHeight: 36 })
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
           .borderRadius(HARMONY_RADII.capsuleVp)
           .backgroundColor(this.palette.grouped)
           .onClick(() => {
@@ -605,7 +621,7 @@ export struct ColophonScrollView {
           .fontColor(
             this.store.composerText.trim().length > 0 ? this.palette.onSeal : this.palette.inkThird
           )
-          .height(34)
+          .height(36)
           .fontSize(13)
           .onClick(async () => {
             if (!this.isSignedIn) {
@@ -619,6 +635,7 @@ export struct ColophonScrollView {
             const ok = await this.store.submitComposer();
             if (ok) {
               this.artworkPeekExpanded = false;
+              this.imeCompactMode = false;
               ArtVennHaptics.trigger('rigid_send_or_stamp');
               this.scheduleRollEndAnchor(32);
             }
@@ -634,7 +651,7 @@ export struct ColophonScrollView {
           TextArea({ text: this.store.composerText })
             .id(this.hiddenInputId)
             .width('100%')
-            .height(268)
+            .height(this.inscribePaperHeightVp())
             .opacity(0.01)
             .focusable(true)
             .defaultFocus(true)
@@ -647,9 +664,11 @@ export struct ColophonScrollView {
             })
             .onFocus(() => {
               this.inputHasFocus = true;
+              this.imeCompactMode = true;
             })
             .onBlur(() => {
               this.inputHasFocus = false;
+              this.imeCompactMode = false;
             })
             .onChange((v: string) => {
               this.store.composerText = v;
@@ -685,7 +704,7 @@ export struct ColophonScrollView {
                         isDark: this.isDark
                       })
                         .width(72)
-                        .height(236)
+                        .height(Math.max(124, this.inscribePaperHeightVp() - 20))
                       Column() {
                         SymbolGlyph($r('sys.symbol.xmark'))
                           .fontSize(10)
@@ -702,7 +721,7 @@ export struct ColophonScrollView {
                       })
                     }
                     .width(72)
-                    .height(236)
+                    .height(Math.max(124, this.inscribePaperHeightVp() - 20))
                     .borderRadius(8)
                     .clip(true)
                   }, (_img: CommentImageInput, idx: number) => `att_p_${idx}`)
@@ -714,7 +733,7 @@ export struct ColophonScrollView {
                 placeholderText: this.store.replyingToAuthorName.length > 0 ? '在此回复' : '在此题跋',
                 fontSizeFp: 20,
                 columnWidthVp: 38,
-                columnHeightVp: 252,
+                columnHeightVp: Math.max(132, this.inscribePaperHeightVp() - 8),
                 glyphStepVp: 23,
                 firstColumnTopInsetVp: 10,
                 minColumns: 3,
@@ -730,9 +749,9 @@ export struct ColophonScrollView {
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
           .layoutWeight(1)
-          .height(this.horizontalFallbackInput ? 196 : 260)
+          .height(this.inscribePaperHeightVp())
           .opacity(this.artworkPeekExpanded ? 0.25 : 1.0)
-          .animation({ duration: 280, curve: resolveHdsSpringCurve(false) })
+          .animation({ duration: this.reduceMotion ? 0 : 280, curve: resolveHdsSpringCurve(this.reduceMotion) })
           .onClick(() => {
             if (this.artworkPeekExpanded) {
               this.artworkPeekExpanded = false;
@@ -746,7 +765,7 @@ export struct ColophonScrollView {
           // 1vp Upright 「界栏」 Hairline separating writing paper from target reference
           Column()
             .width(1)
-            .height(244)
+            .height(Math.max(124, this.inscribePaperHeightVp() - 16))
             .backgroundColor(this.palette.borderStrong)
             .opacity(0.55)
             .margin({ left: 6, right: 10 })
@@ -759,7 +778,7 @@ export struct ColophonScrollView {
                 authorPrefix: this.store.replyingToAuthorName,
                 fontSizeFp: 15,
                 columnWidthVp: 28,
-                columnHeightVp: 244,
+                columnHeightVp: Math.max(124, this.inscribePaperHeightVp() - 16),
                 glyphStepVp: 18,
                 firstColumnTopInsetVp: 28,
                 maxColumns: 3,
@@ -778,9 +797,9 @@ export struct ColophonScrollView {
               .backgroundColor(this.palette.slot)
               .margin({ right: 4, top: 2 })
             }
-            .height(248)
+            .height(Math.max(128, this.inscribePaperHeightVp() - 12))
           } else {
-            // Artwork vertical peek strip (`64vp` collapsed <-> `220vp` expanded with 0.35s spring)
+            // Artwork vertical peek strip (`64vp` collapsed <-> adaptive expanded with 0.35s spring)
             Stack({ alignContent: Alignment.BottomEnd }) {
               if (this.artworkPreviewSrc.length > 0) {
                 Image(this.artworkPreviewSrc)
@@ -800,11 +819,15 @@ export struct ColophonScrollView {
                   .height('100%')
               }
             }
-            .width(this.artworkPeekExpanded ? 216 : 64)
-            .height(248)
+            .width(
+              this.artworkPeekExpanded
+                ? Math.min(208, Math.max(140, Math.round(ART_VENN_ADAPTIVE.contentWidthVp * 0.54)))
+                : 64
+            )
+            .height(Math.max(128, this.inscribePaperHeightVp() - 12))
             .borderRadius(10)
             .clip(true)
-            .animation({ duration: 300, curve: resolveHdsSpringCurve(false) })
+            .animation({ duration: this.reduceMotion ? 0 : 300, curve: resolveHdsSpringCurve(this.reduceMotion) })
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
               this.artworkPeekExpanded = !this.artworkPeekExpanded;
@@ -826,7 +849,7 @@ export struct ColophonScrollView {
           text: this.store.composerText
         })
           .id(this.fallbackInputId)
-          .height(68)
+          .height(64)
           .borderRadius(14)
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.ink)
@@ -840,9 +863,11 @@ export struct ColophonScrollView {
           })
           .onFocus(() => {
             this.inputHasFocus = true;
+            this.imeCompactMode = true;
           })
           .onBlur(() => {
             this.inputHasFocus = false;
+            this.imeCompactMode = false;
           })
           .onChange((v: string) => {
             this.store.composerText = v;
@@ -877,8 +902,8 @@ export struct ColophonScrollView {
         .width('100%')
       }
 
-      // 48vp Above-Keyboard Action Bar: [加图] [@] Spacer [LimitLabel at 900+] [看作品 / 继续写]
-      Row({ space: 12 }) {
+      // 48vp Above-Keyboard Action Bar: [加图] [@] Spacer [LimitLabel at 850+] [看作品 / 继续写]
+      Row({ space: 8 }) {
         if (this.qaShowcaseEnabled) {
           Row({ space: 4 }) {
             SymbolGlyph($r('sys.symbol.picture'))
@@ -887,8 +912,10 @@ export struct ColophonScrollView {
             Text(this.store.attachedImages.length > 0 ? `附图 ${this.store.attachedImages.length}/6` : '加图')
               .fontSize(12)
               .fontColor(this.palette.inkSecond)
+              .maxLines(1)
           }
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .constraintSize({ minHeight: 38 })
+          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
           .borderRadius(HARMONY_RADII.capsuleVp)
           .backgroundColor(this.palette.grouped)
           .onClick(() => {
@@ -909,8 +936,10 @@ export struct ColophonScrollView {
           Text('提及')
             .fontSize(12)
             .fontColor(this.palette.inkSecond)
+            .maxLines(1)
         }
-        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .constraintSize({ minHeight: 38 })
+        .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         .borderRadius(HARMONY_RADII.capsuleVp)
         .backgroundColor(this.palette.grouped)
         .onClick(() => {
@@ -927,13 +956,16 @@ export struct ColophonScrollView {
           Text(`${countCodePoints(this.store.composerText)} / ${TEXT_LIMITS.commentMaxUtf16Units}`)
             .fontSize(11)
             .fontColor(this.palette.seal)
+            .maxLines(1)
         }
 
         Text(this.artworkPeekExpanded ? '继续写' : '看作品')
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.artworkPeekExpanded ? this.palette.seal : this.palette.inkSecond)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+          .maxLines(1)
+          .constraintSize({ minHeight: 38 })
+          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
           .borderRadius(HARMONY_RADII.capsuleVp)
           .backgroundColor(this.artworkPeekExpanded ? this.palette.sealWash : this.palette.grouped)
           .onClick(() => {
@@ -942,10 +974,10 @@ export struct ColophonScrollView {
           })
       }
       .width('100%')
-      .height(42)
+      .constraintSize({ minHeight: 48 })
     }
     .width('100%')
-    .padding(12)
+    .padding(10)
     .borderRadius(18)
     .backgroundColor(this.palette.raised)
     .border({ width: 0.6, color: this.palette.borderRule })
@@ -1259,6 +1291,9 @@ export struct ColophonScrollView {
                         .fontSize(14)
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .flexShrink(1)
                         .onClick(() => {
                           this.onOpenAuthor(comment.author.id);
                         })
@@ -1414,6 +1449,10 @@ export struct ColophonScrollView {
       }
     }
     .width('100%')
-    .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
+    .padding({
+      left: ART_VENN_ADAPTIVE.sideMarginVp,
+      right: ART_VENN_ADAPTIVE.sideMarginVp,
+      bottom: Math.max(28, ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20)
+    })
   }
 }

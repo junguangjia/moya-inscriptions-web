@@ -6,7 +6,6 @@ import {
   ArtVennHaptics,
   ArtVennWoodenPlaque,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HDS_CARD_RADIUS_VP,
   HarmonyPalette,
   HdsCircularIconButton,
@@ -53,6 +52,15 @@ export struct ThreadsScreen {
   get useSplitQa(): boolean {
     const w = this.measuredWidthVp > 180 ? this.measuredWidthVp : ART_VENN_ADAPTIVE.contentWidthVp;
     return !ART_VENN_ADAPTIVE.isHoverMode && w >= 560;
+  }
+
+  private effectiveLeftPadVp(): number {
+    const leftCutout = ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp;
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, leftCutout);
+  }
+
+  private effectiveRightPadVp(): number {
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp);
   }
 
   private ensureSplitThreadSelected(): void {
@@ -162,70 +170,81 @@ export struct ThreadsScreen {
 
   @Builder
   ProposeThreadSheetContent() {
-    Column({ space: 16 }) {
-      if (this.store.errorMessage.length > 0) {
-        Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
-      }
+    Scroll() {
+      Column({ space: 16 }) {
+        if (this.store.errorMessage.length > 0) {
+          Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
+        }
 
-      TextInput({ placeholder: '问题标题（以问句或议题收束，简洁明确）', text: this.store.proposeTitleInput })
-        .id('propose_thread_title_input')
-        .height(48)
-        .borderRadius(HARMONY_RADII.filterCellVp)
-        .backgroundColor(this.palette.grouped)
-        .fontColor(this.palette.ink)
-        .caretColor(this.palette.seal)
-        .padding({ left: 16, right: 16 })
-        .focusable(true)
-        .defaultFocus(true)
-        .enableKeyboardOnFocus(true)
-        .onAppear(() => {
-          this.focusProposeTitleInput();
-          if (this.proposeFocusTimer >= 0) {
-            clearTimeout(this.proposeFocusTimer);
-          }
-          this.proposeFocusTimer = setTimeout(() => {
-            this.proposeFocusTimer = -1;
-            if (this.store.proposeSheetOpen) {
-              this.focusProposeTitleInput();
+        TextInput({ placeholder: '问题标题（以问句或议题收束，简洁明确）', text: this.store.proposeTitleInput })
+          .id('propose_thread_title_input')
+          .height(48)
+          .borderRadius(HARMONY_RADII.filterCellVp)
+          .backgroundColor(this.palette.grouped)
+          .fontColor(this.palette.ink)
+          .caretColor(this.palette.seal)
+          .padding({ left: 16, right: 16 })
+          .focusable(true)
+          .defaultFocus(true)
+          .enableKeyboardOnFocus(true)
+          .onAppear(() => {
+            this.focusProposeTitleInput();
+            if (this.proposeFocusTimer >= 0) {
+              clearTimeout(this.proposeFocusTimer);
             }
-          }, 120);
-        })
-        .onChange((v: string) => {
-          this.store.proposeTitleInput = v;
-        })
+            this.proposeFocusTimer = setTimeout(() => {
+              this.proposeFocusTimer = -1;
+              if (this.store.proposeSheetOpen) {
+                this.focusProposeTitleInput();
+              }
+            }, 120);
+          })
+          .onChange((v: string) => {
+            this.store.proposeTitleInput = v;
+          })
 
-      TextArea({ placeholder: '问题背景说明（选填，补充碑帖版本、墨迹线索或讨论范围）', text: this.store.proposeDescriptionInput })
-        .height(120)
-        .borderRadius(14)
-        .backgroundColor(this.palette.grouped)
-        .fontColor(this.palette.ink)
-        .caretColor(this.palette.seal)
-        .onChange((v: string) => {
-          this.store.proposeDescriptionInput = v;
-        })
+        TextArea({ placeholder: '问题背景说明（选填，补充碑帖版本、墨迹线索或讨论范围）', text: this.store.proposeDescriptionInput })
+          .height(120)
+          .borderRadius(14)
+          .backgroundColor(this.palette.grouped)
+          .fontColor(this.palette.ink)
+          .caretColor(this.palette.seal)
+          .onChange((v: string) => {
+            this.store.proposeDescriptionInput = v;
+          })
 
-      Text(PROPOSE_THREAD_CANONICAL_NOTICE)
-        .fontSize(12)
-        .lineHeight(18)
-        .fontColor(this.palette.inkThird)
-        .width('100%')
+        Text(PROPOSE_THREAD_CANONICAL_NOTICE)
+          .fontSize(12)
+          .lineHeight(18)
+          .fontColor(this.palette.inkThird)
+          .width('100%')
 
-      Button(this.store.proposing ? '正在发布…' : '提出话题')
-        .type(ButtonType.Capsule)
-        .backgroundColor(this.palette.seal)
-        .fontColor(this.palette.onSeal)
-        .width('100%')
-        .height(46)
-        .enabled(!this.store.proposing)
-        .onClick(async () => {
-          const ok = await this.store.submitProposedThread();
-          if (ok) {
-            ArtVennHaptics.trigger('rigid_send_or_stamp');
-          }
-        })
+        Button(this.store.proposing ? '正在发布…' : '提出话题')
+          .type(ButtonType.Capsule)
+          .backgroundColor(this.palette.seal)
+          .fontColor(this.palette.onSeal)
+          .width('100%')
+          .height(46)
+          .enabled(!this.store.proposing)
+          .onClick(async () => {
+            const ok = await this.store.submitProposedThread();
+            if (ok) {
+              ArtVennHaptics.trigger('rigid_send_or_stamp');
+            }
+          })
+      }
+      .width('100%')
+      .padding({
+        left: ART_VENN_ADAPTIVE.sideMarginVp,
+        right: ART_VENN_ADAPTIVE.sideMarginVp,
+        top: 8,
+        bottom: Math.max(28, ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24)
+      })
     }
+    .edgeEffect(EdgeEffect.Spring)
+    .scrollBar(BarState.Off)
     .width('100%')
-    .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 28 })
+    .height('100%')
     .backgroundColor(this.palette.paper)
   }
 
@@ -255,8 +274,8 @@ export struct ThreadsScreen {
       }
       .width('100%')
       .padding({
-        left: HARMONY_SPACING.sideMarginVp,
-        right: HARMONY_SPACING.sideMarginVp,
+        left: this.effectiveLeftPadVp(),
+        right: this.effectiveRightPadVp(),
         top: inSplitPane ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4) : ART_VENN_WINDOW_INSETS.topBarPadVp,
         bottom: 6
       })
@@ -284,14 +303,20 @@ export struct ThreadsScreen {
                   .fontSize(16)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .flexShrink(1)
                 if (answer.authorStudioName !== undefined && answer.authorStudioName.length > 0) {
                   ArtVennWoodenPlaque({ studioName: answer.authorStudioName })
                 }
               }
+              .width('100%')
               if (answer.title.length > 0) {
                 Text(answer.title)
                   .fontSize(13)
                   .fontColor(this.palette.inkThird)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
               }
             }
             .alignItems(HorizontalAlign.Start)
@@ -300,6 +325,8 @@ export struct ThreadsScreen {
             Text('打开作品页 ›')
               .fontSize(13)
               .fontColor(this.palette.seal)
+              .constraintSize({ minHeight: 40 })
+              .padding({ left: 4, top: 8, bottom: 8 })
               .onClick(() => {
                 this.onOpenWork(answer.id, answer.title);
               })
@@ -342,8 +369,8 @@ export struct ThreadsScreen {
           }
         }
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
+          left: this.effectiveLeftPadVp(),
+          right: this.effectiveRightPadVp(),
           top: 14,
           bottom: ART_VENN_WINDOW_INSETS.floatingTabClearanceVp
         })
@@ -377,6 +404,9 @@ export struct ThreadsScreen {
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
 
         if (post.authorStudioName !== undefined && post.authorStudioName.length > 0) {
           ArtVennWoodenPlaque({ studioName: post.authorStudioName })
@@ -432,6 +462,7 @@ export struct ThreadsScreen {
             .fontSize(13)
             .fontColor(this.store.isWorkLiked(post.id) ? this.palette.seal : this.palette.inkSecond)
         }
+        .constraintSize({ minHeight: 40 })
         .onClick(async () => {
           if (!this.isSignedIn) {
             this.onRequestSignIn();
@@ -453,6 +484,7 @@ export struct ThreadsScreen {
             .fontSize(13)
             .fontColor(this.palette.inkSecond)
         }
+        .constraintSize({ minHeight: 40 })
         .onClick(() => {
           this.openWorkComments(post);
         })
@@ -462,6 +494,8 @@ export struct ThreadsScreen {
         Text('打开作品页 ›')
           .fontSize(13)
           .fontColor(this.palette.inkThird)
+          .constraintSize({ minHeight: 40 })
+          .padding({ top: 10, bottom: 10 })
           .onClick(() => {
             this.onOpenWork(post.id, post.title);
           })
@@ -603,7 +637,12 @@ export struct ThreadsScreen {
         Text(this.store.statusMessage)
           .fontSize(12)
           .fontColor(this.palette.inkSecond)
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4, bottom: 6 })
+          .padding({
+            left: this.effectiveLeftPadVp(),
+            right: this.effectiveRightPadVp(),
+            top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4,
+            bottom: 6
+          })
           .width('100%')
       }
 
@@ -714,8 +753,8 @@ export struct ThreadsScreen {
           }
         }
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp
+          left: this.effectiveLeftPadVp(),
+          right: this.effectiveRightPadVp()
         })
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
@@ -765,8 +804,8 @@ export struct ThreadsScreen {
           }
           .width('100%')
           .padding({
-            left: HARMONY_SPACING.sideMarginVp,
-            right: HARMONY_SPACING.sideMarginVp,
+            left: this.effectiveLeftPadVp(),
+            right: this.effectiveRightPadVp(),
             top: inSplitPane ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4) : ART_VENN_WINDOW_INSETS.topBarPadVp,
             bottom: 6
           })
@@ -861,8 +900,8 @@ export struct ThreadsScreen {
               }
             }
             .padding({
-              left: HARMONY_SPACING.sideMarginVp,
-              right: HARMONY_SPACING.sideMarginVp,
+              left: this.effectiveLeftPadVp(),
+              right: this.effectiveRightPadVp(),
               bottom: 24
             })
           }
@@ -895,12 +934,12 @@ export struct ThreadsScreen {
             }
             .width('100%')
             .padding({
-              left: HARMONY_SPACING.sideMarginVp,
-              right: HARMONY_SPACING.sideMarginVp,
+              left: this.effectiveLeftPadVp(),
+              right: this.effectiveRightPadVp(),
               top: 10,
               bottom: inSplitPane
                 ? (ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 12)
-                : (ART_VENN_WINDOW_INSETS.floatingTabClearanceVp - 8)
+                : (ART_VENN_WINDOW_INSETS.floatingTabClearanceVp + 4)
             })
             .backgroundColor(this.palette.paper)
             .border({ width: { top: 0.5 }, color: this.palette.borderRule })
@@ -967,7 +1006,7 @@ export struct ThreadsScreen {
       }
     })
     .bindSheet($$this.store.proposeSheetOpen, this.ProposeThreadSheetContent(), {
-      height: SheetSize.MEDIUM,
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       preferType: ART_VENN_ADAPTIVE.sheetPreferType,
       enableHoverMode: true,
       hoverModeArea: HoverModeAreaType.BOTTOM_SCREEN,

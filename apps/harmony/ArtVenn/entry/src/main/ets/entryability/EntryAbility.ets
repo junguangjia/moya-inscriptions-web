@@ -261,6 +261,7 @@ export default class EntryAbility extends UIAbility {
           const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
           const cutoutArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
           const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+          const winRect = win.getWindowProperties().windowRect;
           const topPx = Math.max(
             sysArea.topRect.height,
             cutoutArea.topRect.height > 0 ? cutoutArea.topRect.top + cutoutArea.topRect.height : 0
@@ -271,7 +272,12 @@ export default class EntryAbility extends UIAbility {
             sysArea.leftRect.width,
             cutoutArea.leftRect.width > 0 ? cutoutArea.leftRect.left + cutoutArea.leftRect.width : 0
           );
-          const rightPx = Math.max(sysArea.rightRect.width, cutoutArea.rightRect.width);
+          const cutoutRightPx = cutoutArea.rightRect.width > 0
+            ? (winRect.width > 0 && cutoutArea.rightRect.left > winRect.width * 0.5
+                ? Math.max(cutoutArea.rightRect.width, winRect.width - cutoutArea.rightRect.left)
+                : cutoutArea.rightRect.width)
+            : 0;
+          const rightPx = Math.max(sysArea.rightRect.width, cutoutRightPx);
           ART_VENN_WINDOW_INSETS.update(
             uiContext.px2vp(topPx),
             uiContext.px2vp(gesturePx),
@@ -368,17 +374,39 @@ export default class EntryAbility extends UIAbility {
           state.updateFoldPosture(initialPosture);
           refreshCreaseGeometry();
 
+          const syncLatestWindowRect = (): void => {
+            try {
+              const latestRect = win.getWindowProperties().windowRect;
+              if (latestRect.width > 0 && latestRect.height > 0) {
+                syncWindowGeometry(latestRect.width, latestRect.height);
+              }
+            } catch {
+              // Ignore if window rect is temporarily unavailable during fold transition.
+            }
+          };
+
           this.foldStatusCallback = (status: display.FoldStatus) => {
             const posture = classifyFoldStatusCode(status as number);
-            ART_VENN_ADAPTIVE.updateFoldState(true, posture, ART_VENN_ADAPTIVE.foldDisplayMode);
+            let nextMode = ART_VENN_ADAPTIVE.foldDisplayMode;
+            try {
+              nextMode = classifyFoldDisplayModeCode(display.getFoldDisplayMode() as number);
+            } catch {
+              nextMode = ART_VENN_ADAPTIVE.foldDisplayMode;
+            }
+            ART_VENN_ADAPTIVE.updateFoldState(true, posture, nextMode);
             state.updateFoldPosture(posture);
+            syncLatestWindowRect();
             refreshCreaseGeometry();
+            if (ART_VENN_WINDOW_INSETS.edgeToEdge) {
+              refreshAvoidAreas(true);
+            }
           };
           display.on('foldStatusChange', this.foldStatusCallback);
 
           this.foldDisplayModeCallback = (mode: display.FoldDisplayMode) => {
             const mapped = classifyFoldDisplayModeCode(mode as number);
             ART_VENN_ADAPTIVE.updateFoldState(true, ART_VENN_ADAPTIVE.foldPosture, mapped);
+            syncLatestWindowRect();
             refreshCreaseGeometry();
             if (ART_VENN_WINDOW_INSETS.edgeToEdge) {
               refreshAvoidAreas(true);

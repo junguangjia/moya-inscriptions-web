@@ -1,5 +1,6 @@
 import {
   ART_VENN_ADAPTIVE,
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -84,7 +85,7 @@ export struct MessagesHubScreen {
       .fontSize(12)
       .fontWeight(this.inboxStore.activeFilter === filter ? FontWeight.Medium : FontWeight.Normal)
       .fontColor(this.inboxStore.activeFilter === filter ? this.palette.seal : this.palette.inkSecond)
-      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
       .borderRadius(HARMONY_RADII.capsuleVp)
       .backgroundColor(this.inboxStore.activeFilter === filter ? this.palette.sealWash : this.palette.raised)
       .border({
@@ -123,13 +124,17 @@ export struct MessagesHubScreen {
                     .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                     .fontSize(16)
                     .fontColor(this.palette.ink)
+                    .flexShrink(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                   if (conv.state === 'requested') {
-                    Text('消息请求').fontSize(11).fontColor(this.palette.seal)
+                    Text('消息请求').fontSize(11).fontColor(this.palette.seal).maxLines(1)
                   }
                   if (conv.muted) {
-                    Text('免打扰').fontSize(11).fontColor(this.palette.inkThird)
+                    Text('免打扰').fontSize(11).fontColor(this.palette.inkThird).maxLines(1)
                   }
                 }
+                .width('100%')
                 Text(conv.lastMessage?.text ?? '点击查看会话')
                   .fontSize(13)
                   .maxLines(1)
@@ -172,7 +177,11 @@ export struct MessagesHubScreen {
           }
         }, (conv: DirectConversation) => `${conv.id}_${conv.unreadCount}_${conv.muted ? 'm' : 'n'}_${this.dmStore.activeConversation?.id === conv.id ? 'sel' : 'u'}`)
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
+      })
       .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Off)
       .width('100%')
@@ -219,8 +228,9 @@ export struct MessagesHubScreen {
               Text('系统通知')
                 .fontSize(12)
                 .fontColor(this.palette.inkSecond)
+                .maxLines(1)
             }
-            .height(38)
+            .height(40)
             .padding({ left: 12, right: 12 })
             .borderRadius(HARMONY_RADII.capsuleVp)
             .backgroundColor(this.palette.slot)
@@ -260,6 +270,7 @@ export struct MessagesHubScreen {
                   .fontSize(12)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.seal)
+                  .padding({ left: 8, top: 6, bottom: 6 })
                   .onClick(() => {
                     this.inboxStore.markObservedRead();
                   })
@@ -294,6 +305,9 @@ export struct MessagesHubScreen {
                           .fontSize(14)
                           .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.ink)
+                          .flexShrink(1)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
                         Text(
                           item.reason === 'like'
                             ? '赞了你'
@@ -303,8 +317,9 @@ export struct MessagesHubScreen {
                         )
                           .fontSize(12)
                           .fontColor(this.palette.inkThird)
+                          .maxLines(1)
                         Blank()
-                        Text(item.createdAt.slice(0, 10)).fontSize(11).fontColor(this.palette.inkThird)
+                        Text(item.createdAt.slice(0, 10)).fontSize(11).fontColor(this.palette.inkThird).maxLines(1)
                       }
                       .width('100%')
 
@@ -331,7 +346,11 @@ export struct MessagesHubScreen {
                   }
                 }, (item: NotificationItem) => `${item.id}_${item.unread ? 'u' : 'r'}`)
               }
-              .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 28 })
+              .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
+      })
               .edgeEffect(EdgeEffect.Spring)
               .scrollBar(BarState.Off)
               .width('100%')

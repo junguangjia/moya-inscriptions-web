@@ -12,7 +12,6 @@ import {
   ArtVennPersonalSeal,
   ArtVennWoodenPlaque,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
   HDS_CARD_RADIUS_VP,
   HarmonyPalette,
@@ -200,6 +199,21 @@ struct DiscoverCalligraphyPostRow {
     return raw;
   }
 
+  private effectiveSideMarginLeftVp(): number {
+    const leftCutout = ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp;
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, leftCutout);
+  }
+
+  private effectiveSideMarginRightVp(): number {
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp);
+  }
+
+  private wordsStageMaxColumns(): number {
+    const colW = this.cleanExcerptText().length < 48 ? 44 : 38;
+    const avail = Math.max(180, this.stageWidthVp - 44);
+    return Math.max(4, Math.min(8, Math.floor(avail / colW)));
+  }
+
   private isExcerptTruncatable(): boolean {
     const txt = this.cleanExcerptText();
     return this.item.target.type === 'catalog' ? txt.length > 42 : txt.length > 64;
@@ -235,6 +249,9 @@ struct DiscoverCalligraphyPostRow {
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
 
             if (this.item.authorStudioName !== undefined && this.item.authorStudioName.length > 0) {
               ArtVennWoodenPlaque({
@@ -245,6 +262,7 @@ struct DiscoverCalligraphyPostRow {
               })
             }
           }
+          .layoutWeight(1)
         }
         .layoutWeight(1)
         .onClick(() => {
@@ -279,7 +297,7 @@ struct DiscoverCalligraphyPostRow {
       }
       .width('100%')
       .constraintSize({ minHeight: 42 })
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp })
+      .padding({ left: this.effectiveSideMarginLeftVp(), right: this.effectiveSideMarginRightVp() })
     }
   }
 
@@ -465,6 +483,11 @@ struct DiscoverCalligraphyPostRow {
             this.onOpenItem(this.item, true, false);
           }
         })
+        .onActionCancel(() => {
+          this.overscrollPullVp = 0;
+          this.armedForOverscrollOpen = false;
+          this.thresholdTickFired = false;
+        })
     )
   }
 
@@ -528,12 +551,13 @@ struct DiscoverCalligraphyPostRow {
           columnHeightVp: 244,
           glyphStepVp: this.cleanExcerptText().length < 48 ? 27 : 22,
           firstColumnTopInsetVp: 8,
-          maxColumns: 8,
+          maxColumns: this.wordsStageMaxColumns(),
           isDark: this.isDark
         })
       }
       .width('100%')
       .height(276)
+      .clip(true)
       .justifyContent(FlexAlign.End)
       .alignItems(VerticalAlign.Center)
       .padding({ left: 22, right: 22 })
@@ -549,6 +573,7 @@ struct DiscoverCalligraphyPostRow {
     }
     .width('100%')
     .height(276)
+    .clip(true)
     .backgroundColor(this.palette.mat)
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
@@ -572,7 +597,7 @@ struct DiscoverCalligraphyPostRow {
         .padding({ left: 8, right: 8, top: 2, bottom: 2 })
         .borderRadius(10)
         .backgroundColor(this.palette.grouped)
-        .position({ x: HARMONY_SPACING.sideMarginVp, y: 2 })
+        .position({ x: this.effectiveSideMarginLeftVp(), y: 2 })
       }
 
       Row({ space: 7 }) {
@@ -773,7 +798,7 @@ struct DiscoverCalligraphyPostRow {
               .fontColor(this.store.isItemLiked(this.item) ? this.palette.seal : this.palette.inkSecond)
           }
         }
-        .constraintSize({ minWidth: 64, minHeight: 42 })
+        .constraintSize({ minWidth: 64, minHeight: 44 })
         .alignItems(VerticalAlign.Center)
         .onClick(async () => {
           if (!this.isSignedIn) {
@@ -799,7 +824,7 @@ struct DiscoverCalligraphyPostRow {
               .fontColor(this.palette.inkSecond)
           }
         }
-        .constraintSize({ minWidth: 64, minHeight: 42 })
+        .constraintSize({ minWidth: 64, minHeight: 44 })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
@@ -818,7 +843,7 @@ struct DiscoverCalligraphyPostRow {
             .fontSize(19)
             .fontColor([this.palette.ink])
         }
-        .constraintSize({ minWidth: 56, minHeight: 42 })
+        .constraintSize({ minWidth: 56, minHeight: 44 })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
           ArtVennHaptics.trigger('toggle_on');
@@ -834,8 +859,8 @@ struct DiscoverCalligraphyPostRow {
             .fontSize(18)
             .fontColor([this.palette.ink])
         }
-        .width(42)
-        .height(42)
+        .width(44)
+        .height(44)
         .justifyContent(FlexAlign.End)
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
@@ -855,8 +880,8 @@ struct DiscoverCalligraphyPostRow {
     }
     .width('100%')
     .padding({
-      left: sideSpread ? 0 : HARMONY_SPACING.sideMarginVp,
-      right: sideSpread ? 0 : HARMONY_SPACING.sideMarginVp,
+      left: sideSpread ? 0 : this.effectiveSideMarginLeftVp(),
+      right: sideSpread ? 0 : this.effectiveSideMarginRightVp(),
       top: sideSpread ? 4 : 8
     })
     .alignItems(HorizontalAlign.Start)
@@ -879,7 +904,7 @@ struct DiscoverCalligraphyPostRow {
         .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .padding({ left: ART_VENN_ADAPTIVE.sideMarginVp, right: ART_VENN_ADAPTIVE.sideMarginVp })
+      .padding({ left: this.effectiveSideMarginLeftVp(), right: this.effectiveSideMarginRightVp() })
       .alignItems(VerticalAlign.Top)
     } else {
       Column({ space: 0 }) {
@@ -981,11 +1006,22 @@ export struct DiscoverScreen {
     return [0, 1];
   }
 
+  private effectiveLeftPadVp(): number {
+    const leftCutout = ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp;
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, leftCutout);
+  }
+
+  private effectiveRightPadVp(): number {
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp);
+  }
+
   @Computed
   get normalColumnWidthVp(): number {
     const cols = this.normalColumnCount;
-    const margin = ART_VENN_ADAPTIVE.sideMarginVp;
-    const innerW = Math.max(240, this.effectiveViewportWidthVp - margin * 2 - 12 * (cols - 1));
+    const availW = this.measuredWidthVp > 180
+      ? Math.max(240, this.measuredWidthVp - this.effectiveLeftPadVp() - this.effectiveRightPadVp())
+      : Math.max(240, this.stageWidthVp);
+    const innerW = Math.max(240, availW - 12 * (cols - 1));
     return Math.max(120, Math.floor(innerW / cols));
   }
 
@@ -1170,8 +1206,8 @@ export struct DiscoverScreen {
       }
       .width('100%')
       .padding({
-        left: HARMONY_SPACING.sideMarginVp,
-        right: HARMONY_SPACING.sideMarginVp,
+        left: this.effectiveLeftPadVp(),
+        right: this.effectiveRightPadVp(),
         top: ART_VENN_WINDOW_INSETS.topBarPadVp,
         bottom: 4
       })
@@ -1281,13 +1317,14 @@ export struct DiscoverScreen {
       }
       .width('100%')
 
-      Row({ space: 12 }) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         Button('按此偏好更新发现')
           .type(ButtonType.Capsule)
           .backgroundColor(this.palette.seal)
           .fontColor(this.palette.onSeal)
           .fontSize(14)
           .height(40)
+          .margin({ right: 12, bottom: 4 })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
@@ -1304,6 +1341,7 @@ export struct DiscoverScreen {
             .fontSize(11)
             .fontColor([this.palette.inkThird])
         }
+        .constraintSize({ minHeight: 40 })
         .padding({ left: 6, right: 6, top: 8, bottom: 8 })
         .onClick(() => {
           this.onOpenPrivacy();
@@ -1323,7 +1361,12 @@ export struct DiscoverScreen {
       Column() {
         this.InterestPickerBody()
       }
-      .padding({ left: 16, right: 16, top: 8, bottom: 32 })
+      .padding({
+        left: ART_VENN_ADAPTIVE.sideMarginVp,
+        right: ART_VENN_ADAPTIVE.sideMarginVp,
+        top: 8,
+        bottom: Math.max(32, ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24)
+      })
     }
     .width('100%')
     .height('100%')
@@ -1468,8 +1511,8 @@ export struct DiscoverScreen {
         }
         .width('100%')
         .padding({
-          left: ART_VENN_ADAPTIVE.sideMarginVp,
-          right: ART_VENN_ADAPTIVE.sideMarginVp
+          left: this.effectiveLeftPadVp(),
+          right: this.effectiveRightPadVp()
         })
         .alignItems(VerticalAlign.Top)
 
@@ -1604,7 +1647,10 @@ export struct DiscoverScreen {
                       Column() {
                         this.InterestPickerBody()
                       }
-                      .padding({ left: ART_VENN_ADAPTIVE.sideMarginVp, right: ART_VENN_ADAPTIVE.sideMarginVp })
+                      .padding({
+                        left: this.effectiveLeftPadVp(),
+                        right: this.effectiveRightPadVp()
+                      })
                     }
                   }
                   .width('100%')

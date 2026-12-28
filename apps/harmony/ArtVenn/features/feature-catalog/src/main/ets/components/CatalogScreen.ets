@@ -5,7 +5,6 @@ import {
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HarmonyPalette,
   HdsCircularIconButton,
   HdsEmptyStateView,
@@ -153,17 +152,31 @@ export struct CatalogScreen {
     return [0, 1];
   }
 
+  private effectiveLeftPadVp(): number {
+    const leftCutout = ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp;
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, leftCutout);
+  }
+
+  private effectiveRightPadVp(): number {
+    return Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp);
+  }
+
+  private availableContentWidthVp(): number {
+    if (this.measuredWidthVp > 180) {
+      return Math.max(220, this.measuredWidthVp - this.effectiveLeftPadVp() - this.effectiveRightPadVp());
+    }
+    return Math.max(220, this.viewportWidthVp - ART_VENN_ADAPTIVE.sideMarginVp * 2);
+  }
+
   @Computed
   get twoColumnTileWidthVp(): number {
     const cols = this.gridColumnCount;
-    const margin = ART_VENN_ADAPTIVE.sideMarginVp;
-    const avail = Math.max(240, this.effectiveWidthVp - margin * 2 - 12 * (cols - 1));
+    const avail = Math.max(240, this.availableContentWidthVp() - 12 * (cols - 1));
     return Math.max(116, Math.floor(avail / cols));
   }
 
   private steleRowsFor(tab: CatalogTabMode): SteleWallRow[] {
-    const margin = ART_VENN_ADAPTIVE.sideMarginVp;
-    const contentWidth = Math.max(220, Math.floor(this.effectiveWidthVp - margin * 2));
+    const contentWidth = Math.max(220, Math.floor(this.availableContentWidthVp()));
     const targetRowH = this.effectiveWidthVp >= 820 ? 252 : (this.effectiveWidthVp >= 560 ? 236 : 240);
     return computeSteleWallRows(this.store.itemsForTab(tab), contentWidth, 12, targetRowH);
   }
@@ -368,15 +381,16 @@ export struct CatalogScreen {
       Text('取消')
         .fontSize(15)
         .fontColor(this.palette.ink)
-        .padding({ left: 4, right: 4, top: 8, bottom: 8 })
+        .constraintSize({ minHeight: 44 })
+        .padding({ left: 6, right: 6, top: 10, bottom: 10 })
         .onClick(() => {
           this.store.closeSearch();
         })
     }
     .width('100%')
     .padding({
-      left: HARMONY_SPACING.sideMarginVp,
-      right: HARMONY_SPACING.sideMarginVp,
+      left: this.effectiveLeftPadVp(),
+      right: this.effectiveRightPadVp(),
       bottom: 8
     })
   }
@@ -390,8 +404,8 @@ export struct CatalogScreen {
     }
     .width('100%')
     .padding({
-      left: HARMONY_SPACING.sideMarginVp,
-      right: HARMONY_SPACING.sideMarginVp,
+      left: this.effectiveLeftPadVp(),
+      right: this.effectiveRightPadVp(),
       bottom: 10
     })
   }
@@ -402,7 +416,8 @@ export struct CatalogScreen {
       .fontSize(13)
       .fontWeight(this.store.calligraphySub === sub ? FontWeight.Medium : FontWeight.Normal)
       .fontColor(this.store.calligraphySub === sub ? this.palette.onSeal : this.palette.ink)
-      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+      .constraintSize({ minHeight: 38 })
+      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
       .borderRadius(HARMONY_RADII.filterCellVp)
       .backgroundColor(this.store.calligraphySub === sub ? this.palette.seal : this.palette.grouped)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -418,8 +433,8 @@ export struct CatalogScreen {
       .fontSize(14)
       .fontWeight(selected ? FontWeight.Medium : FontWeight.Normal)
       .fontColor(selected ? this.palette.onSeal : (muted ? this.palette.inkThird : this.palette.ink))
-      .constraintSize({ minHeight: 38 })
-      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+      .constraintSize({ minHeight: 44 })
+      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
       .margin({ right: 8, bottom: 8 })
       .borderRadius(HARMONY_RADII.filterCellVp)
       .backgroundColor(selected ? this.palette.seal : this.palette.grouped)
@@ -561,7 +576,12 @@ export struct CatalogScreen {
             .padding(32)
           }
         }
-        .padding({ left: 16, right: 16, top: 6, bottom: 32 })
+        .padding({
+          left: ART_VENN_ADAPTIVE.sideMarginVp,
+          right: ART_VENN_ADAPTIVE.sideMarginVp,
+          top: 6,
+          bottom: Math.max(32, ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24)
+        })
       }
       .edgeEffect(EdgeEffect.Spring)
       .layoutWeight(1)
@@ -637,7 +657,7 @@ export struct CatalogScreen {
           }
         }
         .width('100%')
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12 })
+        .padding({ left: this.effectiveLeftPadVp(), right: this.effectiveRightPadVp(), top: 12 })
         .layoutWeight(1)
       } else if (this.store.submittedQuery.length > 0 && this.store.searchResults.length === 0) {
         Column() {
@@ -657,7 +677,7 @@ export struct CatalogScreen {
             .fontSize(13)
             .fontColor(this.palette.inkThird)
             .width('100%')
-            .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 4 })
+            .padding({ left: this.effectiveLeftPadVp(), right: this.effectiveRightPadVp(), top: 4 })
 
           List({ space: 14 }) {
             ForEach(this.store.searchResults, (hit: CatalogSearchItem) => {
@@ -731,10 +751,10 @@ export struct CatalogScreen {
             }
           }
           .padding({
-            left: ART_VENN_ADAPTIVE.sideMarginVp,
-            right: ART_VENN_ADAPTIVE.sideMarginVp
+            left: this.effectiveLeftPadVp(),
+            right: this.effectiveRightPadVp()
           })
-          .lanes(this.effectiveWidthVp >= 580 ? 2 : 1, 16)
+          .lanes(this.effectiveWidthVp >= 560 ? 2 : 1, 16)
           .edgeEffect(EdgeEffect.Spring)
           .width('100%')
           .layoutWeight(1)
@@ -873,8 +893,8 @@ export struct CatalogScreen {
         }
         .width('100%')
         .padding({
-          left: ART_VENN_ADAPTIVE.sideMarginVp,
-          right: ART_VENN_ADAPTIVE.sideMarginVp,
+          left: this.effectiveLeftPadVp(),
+          right: this.effectiveRightPadVp(),
           top: tab === 'calligraphy' ? 2 : (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4)
         })
         .alignItems(VerticalAlign.Top)
@@ -990,8 +1010,8 @@ export struct CatalogScreen {
             }
             .width('100%')
             .padding({
-              left: ART_VENN_ADAPTIVE.sideMarginVp,
-              right: ART_VENN_ADAPTIVE.sideMarginVp,
+              left: this.effectiveLeftPadVp(),
+              right: this.effectiveRightPadVp(),
               top: (tab === 'inscription' && rowIdx === 0) ? (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4) : 0
             })
             .alignItems(VerticalAlign.Bottom)
@@ -1043,7 +1063,7 @@ export struct CatalogScreen {
               rightToLeft: false,
               isDark: this.isDark,
               reduceMotion: this.reduceMotion,
-              itemWidthVp: 70,
+              itemWidthVp: this.effectiveWidthVp < 360 ? 62 : 70,
               onSelect: (id: string, logicalIdx: number) => {
                 this.catalogSwipeProgress = logicalIdx;
                 this.store.selectTab(id as CatalogTabMode);
@@ -1107,8 +1127,8 @@ export struct CatalogScreen {
           }
           .width('100%')
           .padding({
-            left: HARMONY_SPACING.sideMarginVp - 4,
-            right: HARMONY_SPACING.sideMarginVp
+            left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp - 4, ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp),
+            right: this.effectiveRightPadVp()
           })
         }
       }

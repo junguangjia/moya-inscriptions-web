@@ -14,7 +14,6 @@ import {
   ArtVennPersonalSeal,
   ArtVennWoodenPlaque,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HARMONY_TYPOGRAPHY,
   HDS_CARD_RADIUS_VP,
   HDS_INNER_RADIUS_VP,
@@ -157,13 +156,31 @@ export struct WorkPageScreen {
 
   @Computed
   get isHoverLayout(): boolean {
-    const hover = ART_VENN_ADAPTIVE.isHoverMode;
-    return this.isHalfFolded || hover;
+    return ART_VENN_ADAPTIVE.isHoverMode;
   }
 
   @Computed
   get useSideBySidePairedReading(): boolean {
     return !this.isHoverLayout && this.effectiveRootWidthVp >= 600;
+  }
+
+  @Computed
+  get showTopOrientationChip(): boolean {
+    return this.isTextOnlyPublishedNote() && !this.pairedReadingOpen;
+  }
+
+  private compactTabItemWidthVp(): number {
+    const count = Math.max(1, this.recordTabOptions().length);
+    const avail = Math.max(200, this.effectiveRootWidthVp - 24 - ART_VENN_WINDOW_INSETS.leftVp - ART_VENN_WINDOW_INSETS.rightVp);
+    return Math.max(54, Math.min(68, Math.floor(avail / count)));
+  }
+
+  private topBarAvailableWidthVp(): number {
+    if (this.useSideBySidePairedReading && this.pairedReadingOpen) {
+      const ratio = this.recordSheetExpanded ? 0.40 : ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio;
+      return Math.max(200, Math.round(this.effectiveRootWidthVp * ratio));
+    }
+    return this.effectiveRootWidthVp;
   }
 
   private verticalReadingMaxHeightVp(compactFallbackVp: number): number {
@@ -640,63 +657,78 @@ export struct WorkPageScreen {
 
   @Builder
   FloatingTopBar() {
-    Row({ space: 10 }) {
-      HdsCircularIconButton({
-        symbol: $r('sys.symbol.chevron_left'),
-        label: '返回',
-        isDark: this.isDark,
-        highContrast: this.highContrast,
-        onTap: () => {
-          this.onBack();
-        }
-      })
-
-      Row() {
-        Row({ space: 4 }) {
-          Text(this.currentSlideCounter())
-            .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-          SymbolGlyph($r('sys.symbol.chevron_down'))
-            .fontSize(12)
-            .fontColor([this.palette.inkSecond])
-        }
-        .height(36)
-        .padding({ left: 14, right: 12 })
-        .borderRadius(HARMONY_RADII.capsuleVp)
-        .backgroundColor(
-          this.store.zoomScale > 1.05
-            ? (this.highContrast ? this.palette.raised : Color.Transparent)
-            : Color.Transparent
-        )
-        .backgroundBlurStyle(
-          this.store.zoomScale > 1.05 && !this.highContrast
-            ? BlurStyle.COMPONENT_THICK
-            : BlurStyle.NONE
-        )
-        .bindMenu(this.jumpMenuItems())
-      }
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-
-      if (this.isTextOnlyPublishedNote() && !this.pairedReadingOpen) {
-        this.OrientationToggleChip()
-      }
-
-      Row() {
+    Stack({ alignContent: Alignment.Center }) {
+      Row({ space: 8 }) {
         HdsCircularIconButton({
-          symbol: $r('sys.symbol.ellipsis_circle'),
-          label: '更多与时间轴',
+          symbol: $r('sys.symbol.chevron_left'),
+          label: '返回',
           isDark: this.isDark,
           highContrast: this.highContrast,
-          onTap: () => {}
+          onTap: () => {
+            this.onBack();
+          }
         })
+
+        Blank()
+
+        if (this.showTopOrientationChip) {
+          this.OrientationToggleChip()
+        }
+
+        Row() {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.ellipsis_circle'),
+            label: '更多与时间轴',
+            isDark: this.isDark,
+            highContrast: this.highContrast,
+            onTap: () => {}
+          })
+        }
+        .bindMenu(this.moreMenuItems())
       }
-      .bindMenu(this.moreMenuItems())
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Row({ space: 4 }) {
+        Text(this.currentSlideCounter())
+          .fontFamily(ArtVennFontRegistry.resolveFamily('interface'))
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(12)
+          .fontColor([this.palette.inkSecond])
+      }
+      .height(36)
+      .padding({ left: 12, right: 10 })
+      .constraintSize({
+        maxWidth: Math.max(
+          64,
+          this.topBarAvailableWidthVp() - (this.showTopOrientationChip ? 268 : 140)
+        )
+      })
+      .borderRadius(HARMONY_RADII.capsuleVp)
+      .backgroundColor(
+        this.store.zoomScale > 1.05
+          ? (this.highContrast ? this.palette.raised : Color.Transparent)
+          : Color.Transparent
+      )
+      .backgroundBlurStyle(
+        this.store.zoomScale > 1.05 && !this.highContrast
+          ? BlurStyle.COMPONENT_THICK
+          : BlurStyle.NONE
+      )
+      .bindMenu(this.jumpMenuItems())
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 4 })
+    .padding({
+      left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.leftVp),
+      right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
+      top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+      bottom: 4
+    })
   }
 
   @Builder
@@ -734,6 +766,9 @@ export struct WorkPageScreen {
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.inkSecond)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(1)
               if (
                 this.store.publishedWork.authorStudioName !== undefined &&
                 this.store.publishedWork.authorStudioName.length > 0
@@ -767,7 +802,12 @@ export struct WorkPageScreen {
           }
         }
         .width('100%')
-        .padding({ left: 18, right: 18, top: 4, bottom: 2 })
+        .padding({
+          left: Math.max(18, ART_VENN_ADAPTIVE.sideMarginVp + 2, ART_VENN_WINDOW_INSETS.leftVp),
+          right: Math.max(18, ART_VENN_ADAPTIVE.sideMarginVp + 2, ART_VENN_WINDOW_INSETS.rightVp),
+          top: 4,
+          bottom: 2
+        })
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
           this.recordSheetExpanded = false;
@@ -801,7 +841,11 @@ export struct WorkPageScreen {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)
-    .padding({ bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp })
+    .padding({
+      left: Math.max(0, ART_VENN_WINDOW_INSETS.leftVp),
+      right: Math.max(0, ART_VENN_WINDOW_INSETS.rightVp),
+      bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp
+    })
   }
 
   @Builder
@@ -815,13 +859,23 @@ export struct WorkPageScreen {
               isCalligraphyMode: true,
               isDark: this.isDark,
               isSignedIn: this.isSignedIn,
+              reduceMotion: this.reduceMotion,
               qaShowcaseEnabled: this.qaShowcaseEnabled,
               artworkItemId: this.store.catalogId,
               artworkMediaId: this.store.mediaList().length > 0 ? this.store.mediaList()[0].id : '',
               fullHeightRoll: true,
-              customColumnHeightVp: this.effectiveRootHeightVp >= 660
-                ? Math.min(520, Math.max(380, Math.round(this.effectiveRootHeightVp - ART_VENN_WINDOW_INSETS.topBarContentOffsetVp - ART_VENN_WINDOW_INSETS.standaloneBottomPadVp - 130)))
-                : 0,
+              customColumnHeightVp: Math.min(
+                520,
+                Math.max(
+                  240,
+                  Math.round(
+                    this.effectiveRootHeightVp -
+                    ART_VENN_WINDOW_INSETS.topBarContentOffsetVp -
+                    ART_VENN_WINDOW_INSETS.standaloneBottomPadVp -
+                    120
+                  )
+                )
+              ),
               resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
               onRequestSignIn: () => {
                 this.onRequireSignIn();
@@ -834,7 +888,16 @@ export struct WorkPageScreen {
               }
             })
           }
-          .padding({ top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 72 })
+          .padding({
+            left: ART_VENN_WINDOW_INSETS.leftVp,
+            right: ART_VENN_WINDOW_INSETS.rightVp,
+            top: this.colophonStore.composerOpen
+              ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp
+              : (ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6),
+            bottom: this.colophonStore.composerOpen
+              ? (ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 16)
+              : (ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 72)
+          })
         }
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Off)
@@ -944,7 +1007,10 @@ export struct WorkPageScreen {
         .padding({ left: 10, right: 10, top: 5, bottom: 5 })
         .borderRadius(HARMONY_RADII.capsuleVp)
         .backgroundColor(this.palette.raised)
-        .position({ x: 16, y: 74 })
+        .position({
+          x: Math.max(16, ART_VENN_WINDOW_INSETS.leftVp + 16),
+          y: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6
+        })
       }
     }
     .width('100%')
@@ -1075,7 +1141,7 @@ export struct WorkPageScreen {
                   config: {
                     fontSizeFp: 20,
                     columnWidthVp: 38,
-                    maxColumnHeightVp: 356,
+                    maxColumnHeightVp: this.verticalReadingMaxHeightVp(356),
                     glyphStepVp: 24,
                     showColumnRules: true,
                     indentTopChars: 0,
@@ -1104,7 +1170,12 @@ export struct WorkPageScreen {
               .padding({ top: 8 })
             }
             .width('100%')
-            .padding({ left: 22, right: 22, top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 82 })
+            .padding({
+              left: Math.max(22, ART_VENN_ADAPTIVE.sideMarginVp + 4, ART_VENN_WINDOW_INSETS.leftVp),
+              right: Math.max(22, ART_VENN_ADAPTIVE.sideMarginVp + 4, ART_VENN_WINDOW_INSETS.rightVp),
+              top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 10,
+              bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 82
+            })
           }
           .edgeEffect(EdgeEffect.Spring)
           .scrollBar(BarState.Off)
@@ -1226,8 +1297,8 @@ export struct WorkPageScreen {
   @Builder
   PairedReadingHeaderBar(inSideLeaf: boolean) {
     if (inSideLeaf) {
-      // Unfolded Two-Leaf Header: dedicated full-width tab row so all 4 tabs (`释文·档案·研究·来源`)
-      // stay 100% visible without clipping, paired with a compact utility bar below for `竖排/横排` & leaf width.
+      // Unfolded Two-Leaf Header: dedicated full-width scrollable tab row so all 4–5 tabs
+      // stay 100% reachable without clipping, paired with a compact utility bar below for `竖排/横排` & leaf width.
       Column({ space: 4 }) {
         Row({ space: 6 }) {
           HdsCircularIconButton({
@@ -1241,22 +1312,29 @@ export struct WorkPageScreen {
             }
           })
 
-          Blank()
-
-          HdsStretchingTabStrip({
-            options: this.recordTabOptions(),
-            selectedId: this.activeRecordPart,
-            rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
-            isDark: this.isDark,
-            reduceMotion: this.reduceMotion,
-            itemWidthVp: 52,
-            onSelect: (id: string) => {
-              this.activeRecordPart = id as RecordTabPartId;
-              if (id === 'comments') {
-                this.onOpenColophonSheet();
-              }
+          Scroll() {
+            Row() {
+              HdsStretchingTabStrip({
+                options: this.recordTabOptions(),
+                selectedId: this.activeRecordPart,
+                rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
+                isDark: this.isDark,
+                reduceMotion: this.reduceMotion,
+                itemWidthVp: 52,
+                onSelect: (id: string) => {
+                  this.activeRecordPart = id as RecordTabPartId;
+                  if (id === 'comments') {
+                    this.onOpenColophonSheet();
+                  }
+                }
+              })
             }
-          })
+            .constraintSize({ minWidth: '100%' })
+            .justifyContent(FlexAlign.End)
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .layoutWeight(1)
         }
         .width('100%')
 
@@ -1277,6 +1355,7 @@ export struct WorkPageScreen {
               .fontSize(12)
               .fontColor(this.palette.inkSecond)
           }
+          .constraintSize({ minHeight: 36 })
           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .borderRadius(HARMONY_RADII.capsuleVp)
           .backgroundColor(this.palette.grouped)
@@ -1290,8 +1369,68 @@ export struct WorkPageScreen {
       .width('100%')
       .padding({
         left: 12,
-        right: 12,
+        right: Math.max(12, ART_VENN_WINDOW_INSETS.rightVp),
         top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+        bottom: 6
+      })
+      .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
+    } else if (this.effectiveRootWidthVp < 500 || this.recordTabOptions().length >= 4) {
+      // Compact `sm` / multi-tab Paired Reading Header: 2-row responsive layout so Close +
+      // OrientationToggleChip + 4–5 tabs never clip horizontally even at larger font scales.
+      Column({ space: 4 }) {
+        Row({ space: 8 }) {
+          HdsCircularIconButton({
+            symbol: $r('sys.symbol.xmark'),
+            label: '收起对读',
+            isDark: this.isDark,
+            buttonSizeVp: 36,
+            iconSizeFp: 16,
+            onTap: () => {
+              this.store.closeSheet();
+            }
+          })
+
+          Blank()
+
+          if (this.canToggleVerticalInRecordSheet()) {
+            this.OrientationToggleChip()
+          }
+        }
+        .width('100%')
+
+        Scroll() {
+          Row() {
+            HdsStretchingTabStrip({
+              options: this.recordTabOptions(),
+              selectedId: this.activeRecordPart,
+              rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
+              isDark: this.isDark,
+              reduceMotion: this.reduceMotion,
+              itemWidthVp: this.compactTabItemWidthVp(),
+              onSelect: (id: string) => {
+                this.activeRecordPart = id as RecordTabPartId;
+                if (id === 'comments') {
+                  this.onOpenColophonSheet();
+                }
+              }
+            })
+          }
+          .constraintSize({ minWidth: '100%' })
+          .justifyContent(
+            this.isCalligraphyMode && this.store.transcriptionMode === 'vertical'
+              ? FlexAlign.End
+              : FlexAlign.Start
+          )
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+      }
+      .width('100%')
+      .padding({
+        left: Math.max(12, ART_VENN_WINDOW_INSETS.leftVp),
+        right: Math.max(12, ART_VENN_WINDOW_INSETS.rightVp),
+        top: 0,
         bottom: 6
       })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
@@ -1312,27 +1451,34 @@ export struct WorkPageScreen {
           this.OrientationToggleChip()
         }
 
-        Blank()
-
-        HdsStretchingTabStrip({
-          options: this.recordTabOptions(),
-          selectedId: this.activeRecordPart,
-          rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
-          isDark: this.isDark,
-          reduceMotion: this.reduceMotion,
-          itemWidthVp: 58,
-          onSelect: (id: string) => {
-            this.activeRecordPart = id as RecordTabPartId;
-            if (id === 'comments') {
-              this.onOpenColophonSheet();
-            }
+        Scroll() {
+          Row() {
+            HdsStretchingTabStrip({
+              options: this.recordTabOptions(),
+              selectedId: this.activeRecordPart,
+              rightToLeft: this.isCalligraphyMode && this.store.transcriptionMode === 'vertical',
+              isDark: this.isDark,
+              reduceMotion: this.reduceMotion,
+              itemWidthVp: 58,
+              onSelect: (id: string) => {
+                this.activeRecordPart = id as RecordTabPartId;
+                if (id === 'comments') {
+                  this.onOpenColophonSheet();
+                }
+              }
+            })
           }
-        })
+          .constraintSize({ minWidth: '100%' })
+          .justifyContent(FlexAlign.End)
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .layoutWeight(1)
       }
       .width('100%')
       .padding({
-        left: 12,
-        right: 12,
+        left: Math.max(12, ART_VENN_WINDOW_INSETS.leftVp),
+        right: Math.max(12, ART_VENN_WINDOW_INSETS.rightVp),
         top: 0,
         bottom: 6
       })
@@ -1350,6 +1496,7 @@ export struct WorkPageScreen {
             isCalligraphyMode: this.isCalligraphyMode,
             isDark: this.isDark,
             isSignedIn: this.isSignedIn,
+            reduceMotion: this.reduceMotion,
             qaShowcaseEnabled: this.qaShowcaseEnabled,
             customColumnHeightVp: this.useSideBySidePairedReading ? this.verticalReadingMaxHeightVp(356) : 0,
             resolveMediaUrl: (rawSrc: string) => this.resolveMediaUrl(rawSrc),
@@ -1518,7 +1665,11 @@ export struct WorkPageScreen {
   HoverLowerControlDesk() {
     Column({ space: 0 }) {
       if (this.pairedReadingOpen) {
-        this.PairedReadingHeaderBar(false)
+        Column() {
+          this.PairedReadingHeaderBar(false)
+        }
+        .width('100%')
+        .padding({ top: 12 })
         this.PairedReadingBodyScroll()
       } else {
         // Tabletop hover-mode control desk cleanly seated below the physical horizontal crease
@@ -1611,18 +1762,19 @@ export struct WorkPageScreen {
           }
         }
         .width('100%')
-        .height('100%')
+        .layoutWeight(1)
         .padding({
-          left: ART_VENN_ADAPTIVE.sideMarginVp,
-          right: ART_VENN_ADAPTIVE.sideMarginVp,
-          top: 14,
-          bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp + 8
+          left: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.leftVp),
+          right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
+          top: 12,
+          bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 8
         })
         .alignItems(HorizontalAlign.Center)
       }
     }
     .width('100%')
-    .height('100%')
+    .layoutWeight(1)
+    .clip(true)
     .backgroundColor(this.palette.raised)
     .border({ width: { top: 0.6 }, color: this.palette.borderRule })
   }
@@ -1652,6 +1804,9 @@ export struct WorkPageScreen {
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.seal)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
           SymbolGlyph($r('sys.symbol.chevron_right'))
             .fontSize(12)
             .fontColor([this.palette.seal])
@@ -1864,6 +2019,9 @@ export struct WorkPageScreen {
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.seal)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
           SymbolGlyph($r('sys.symbol.chevron_right'))
             .fontSize(12)
             .fontColor([this.palette.seal])
@@ -1987,9 +2145,9 @@ export struct WorkPageScreen {
   build() {
     Column() {
       if (this.isHoverLayout) {
-        // Native HarmonyOS Tabletop Hover Mode (`悬停态`):
-        // Upper half = pure unobstructed viewing stage + back bar; Lower half = full interactive desk below the hinge!
-        FolderStack({ upperItems: ['workHoverUpperStage'] }) {
+        // Explicit deterministic crease-aware Tabletop Hover Mode (`悬停态`):
+        // Upper pane = unobstructed viewing stage + back bar; Crease spacer; Lower pane = control desk below hinge.
+        Column({ space: 0 }) {
           Stack({ alignContent: Alignment.Top }) {
             this.MediaStage()
             if (this.store.chromeVisible) {
@@ -1998,12 +2156,20 @@ export struct WorkPageScreen {
           }
           .id('workHoverUpperStage')
           .width('100%')
-          .height('100%')
+          .height(
+            ART_VENN_ADAPTIVE.hoverUpperHeightVp > 0
+              ? Math.max(160, ART_VENN_ADAPTIVE.hoverUpperHeightVp)
+              : '46%'
+          )
+          .clip(true)
+
+          Column()
+            .width('100%')
+            .height(ART_VENN_ADAPTIVE.hoverCreaseHeightVp > 0 ? ART_VENN_ADAPTIVE.hoverCreaseHeightVp : 24)
+            .backgroundColor(this.palette.paper)
 
           this.HoverLowerControlDesk()
         }
-        .enableAnimation(!this.reduceMotion)
-        .autoHalfFold(true)
         .width('100%')
         .height('100%')
       } else if (this.useSideBySidePairedReading) {

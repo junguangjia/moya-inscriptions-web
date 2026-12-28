@@ -1,8 +1,9 @@
 import {
+  ART_VENN_ADAPTIVE,
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
-  HARMONY_SPACING,
   HarmonyPalette,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
@@ -210,6 +211,29 @@ export struct YearSheet {
     this.onJumped(jumped);
   }
 
+  private eraGridColumnCount(): number {
+    return this.rulerWidthVp >= 460 ? 5 : 4;
+  }
+
+  private eraGridRows(): TimelineEraInfo[][] {
+    const cols = this.eraGridColumnCount();
+    const all = this.store.listedEras;
+    const rows: TimelineEraInfo[][] = [];
+    for (let i = 0; i < all.length; i += cols) {
+      rows.push(all.slice(i, i + cols));
+    }
+    return rows;
+  }
+
+  private eraRowSpacerIndices(rowLength: number): number[] {
+    const missing = Math.max(0, this.eraGridColumnCount() - rowLength);
+    const out: number[] = [];
+    for (let i = 0; i < missing; i++) {
+      out.push(i);
+    }
+    return out;
+  }
+
   build() {
     Column() {
       // Top Bar: ✕ · 纪年 · 前往
@@ -219,9 +243,9 @@ export struct YearSheet {
             .fontSize(17)
             .fontColor([this.palette.ink])
         }
-        .width(38)
-        .height(38)
-        .borderRadius(19)
+        .width(44)
+        .height(44)
+        .borderRadius(22)
         .backgroundColor(this.palette.grouped)
         .justifyContent(FlexAlign.Center)
         .onClick(() => {
@@ -241,13 +265,18 @@ export struct YearSheet {
           .fontColor(this.palette.onSeal)
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .height(36)
+          .height(38)
           .onClick(() => {
             this.jumpToCurrentScrubYear();
           })
       }
       .width('100%')
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 12, bottom: 8 })
+      .padding({
+        left: ART_VENN_ADAPTIVE.sideMarginVp,
+        right: ART_VENN_ADAPTIVE.sideMarginVp,
+        top: 12,
+        bottom: 8
+      })
 
       Scroll() {
         Column({ space: 18 }) {
@@ -359,6 +388,9 @@ export struct YearSheet {
                 .onActionEnd(() => {
                   this.isScrubbing = false;
                 })
+                .onActionCancel(() => {
+                  this.isScrubbing = false;
+                })
             )
 
             Row() {
@@ -460,48 +492,56 @@ export struct YearSheet {
               .fontColor(this.palette.inkSecond)
               .width('100%')
 
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(this.store.listedEras.slice(), (info: TimelineEraInfo) => {
-                Column({ space: 3 }) {
-                  Text(info.name)
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(16)
-                    .fontColor(this.isEraCoexisting(info.era) ? this.palette.seal : this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text(formatTimelineYearRange(info.startYear, info.endYear))
-                    .fontSize(10)
-                    .fontColor(this.palette.inkThird)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Column({ space: 8 }) {
+              ForEach(this.eraGridRows(), (eraRow: TimelineEraInfo[], rowIdx: number) => {
+                Row({ space: 6 }) {
+                  ForEach(eraRow, (info: TimelineEraInfo) => {
+                    Column({ space: 3 }) {
+                      Text(info.name)
+                        .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                        .fontSize(16)
+                        .fontColor(this.isEraCoexisting(info.era) ? this.palette.seal : this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      Text(formatTimelineYearRange(info.startYear, info.endYear))
+                        .fontSize(10)
+                        .fontColor(this.palette.inkThird)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+                    .constraintSize({ minHeight: 48 })
+                    .padding({ left: 8, right: 6, top: 8, bottom: 8 })
+                    .borderRadius(HARMONY_RADII.filterCellVp)
+                    .backgroundColor(this.isEraCoexisting(info.era) ? this.palette.raised : this.palette.grouped)
+                    .border({
+                      width: this.isEraCoexisting(info.era) ? 1 : 0,
+                      color: this.palette.seal
+                    })
+                    .onClick(() => {
+                      ArtVennHaptics.trigger('selection_tick');
+                      const idx = this.store.jumpToEra(info.era);
+                      this.onJumped(idx);
+                    })
+                  }, (info: TimelineEraInfo) => `era_cell_${info.era}`)
+
+                  ForEach(this.eraRowSpacerIndices(eraRow.length), (sp: number) => {
+                    Blank().layoutWeight(1)
+                  }, (sp: number) => `era_sp_${rowIdx}_${sp}`)
                 }
-                .alignItems(HorizontalAlign.Start)
-                .width(this.rulerWidthVp >= 460 ? '18.5%' : '23.5%')
-                .constraintSize({ minHeight: 48 })
-                .padding({ left: 8, right: 6, top: 8, bottom: 8 })
-                .margin({ right: '1.5%', bottom: 8 })
-                .borderRadius(HARMONY_RADII.filterCellVp)
-                .backgroundColor(this.isEraCoexisting(info.era) ? this.palette.raised : this.palette.grouped)
-                .border({
-                  width: this.isEraCoexisting(info.era) ? 1 : 0,
-                  color: this.palette.seal
-                })
-                .onClick(() => {
-                  ArtVennHaptics.trigger('selection_tick');
-                  const idx = this.store.jumpToEra(info.era);
-                  this.onJumped(idx);
-                })
-              }, (info: TimelineEraInfo) => `era_cell_${info.era}`)
+                .width('100%')
+              }, (eraRow: TimelineEraInfo[], rowIdx: number) => `era_row_${this.eraGridColumnCount()}_${rowIdx}_${eraRow.length > 0 ? eraRow[0].era : ''}`)
             }
             .width('100%')
           }
           .width('100%')
         }
         .padding({
-          left: HARMONY_SPACING.sideMarginVp,
-          right: HARMONY_SPACING.sideMarginVp,
+          left: ART_VENN_ADAPTIVE.sideMarginVp,
+          right: ART_VENN_ADAPTIVE.sideMarginVp,
           top: 4,
-          bottom: 36
+          bottom: Math.max(36, ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24)
         })
       }
       .edgeEffect(EdgeEffect.Spring)

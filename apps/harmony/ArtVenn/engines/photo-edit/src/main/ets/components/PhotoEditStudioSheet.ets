@@ -265,14 +265,19 @@ export struct PhotoEditStudioSheet {
       .animation({ duration: 160, curve: Curve.FastOutSlowIn })
 
       if (this.comparingOriginal) {
-        Text('原图')
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#F4F0E6')
-          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor('#AA1B1A17')
-          .position({ x: '44%', y: 12 })
+        Row() {
+          Text('原图')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#F4F0E6')
+            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor('#AA1B1A17')
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .position({ x: 0, y: 12 })
+        .hitTestBehavior(HitTestMode.None)
       }
     }
     .width('100%')
@@ -288,7 +293,8 @@ export struct PhotoEditStudioSheet {
           Text(`拉直 ${Math.round(this.store.recipe.straightenDeg)}°`)
             .fontSize(12)
             .fontColor(this.palette.inkSecond)
-            .width(64)
+            .constraintSize({ minWidth: 64 })
+            .maxLines(1)
           Slider({ value: Math.round(this.store.recipe.straightenDeg), min: -45, max: 45, step: 1 })
             .selectedColor(this.palette.seal)
             .trackColor(this.palette.slot)
@@ -301,6 +307,8 @@ export struct PhotoEditStudioSheet {
           Text('归零')
             .fontSize(12)
             .fontColor(this.palette.seal)
+            .maxLines(1)
+            .padding({ left: 4, top: 6, bottom: 6 })
             .onClick(() => {
               this.store.setStraightenDeg(0);
             })
@@ -328,50 +336,57 @@ export struct PhotoEditStudioSheet {
         .scrollBar(BarState.Off)
         .width('100%')
       } else if (this.store.activeTool === 'perspective') {
-        Row({ space: 8 }) {
-          Text('四角矫正')
-            .fontSize(12)
-            .fontWeight(this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
-            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(this.quadModeActive ? this.palette.seal : this.palette.grouped)
-            .onClick(() => {
-              this.quadModeActive = true;
-            })
-          Text('梯形透视')
-            .fontSize(12)
-            .fontWeight(!this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(!this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
-            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-            .borderRadius(HARMONY_RADII.capsuleVp)
-            .backgroundColor(!this.quadModeActive ? this.palette.seal : this.palette.grouped)
-            .onClick(() => {
-              this.quadModeActive = false;
-            })
-          Blank()
-          Text('按四角摆正')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.seal)
-            .onClick(() => {
-              ArtVennHaptics.trigger('toggle_on');
-              this.store.setKeystone(-8 + Math.round(this.quadTopInsetPct * 0.4), Math.round(this.quadSideSkewPct * 0.4));
-            })
-          Text('还原')
-            .fontSize(12)
-            .fontColor(this.palette.inkThird)
-            .margin({ left: 8 })
-            .onClick(() => {
-              this.quadTopInsetPct = 0;
-              this.quadSideSkewPct = 0;
-              this.store.resetPerspective();
-            })
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
+          Row({ space: 8 }) {
+            Text('四角矫正')
+              .fontSize(12)
+              .fontWeight(this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(HARMONY_RADII.capsuleVp)
+              .backgroundColor(this.quadModeActive ? this.palette.seal : this.palette.grouped)
+              .onClick(() => {
+                this.quadModeActive = true;
+              })
+            Text('梯形透视')
+              .fontSize(12)
+              .fontWeight(!this.quadModeActive ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(!this.quadModeActive ? this.palette.onSeal : this.palette.inkSecond)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(HARMONY_RADII.capsuleVp)
+              .backgroundColor(!this.quadModeActive ? this.palette.seal : this.palette.grouped)
+              .onClick(() => {
+                this.quadModeActive = false;
+              })
+          }
+          .margin({ right: 8, bottom: 4 })
+
+          Row({ space: 10 }) {
+            Text('按四角摆正')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.seal)
+              .padding({ top: 4, bottom: 4 })
+              .onClick(() => {
+                ArtVennHaptics.trigger('toggle_on');
+                this.store.setKeystone(-8 + Math.round(this.quadTopInsetPct * 0.4), Math.round(this.quadSideSkewPct * 0.4));
+              })
+            Text('还原')
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+              .padding({ top: 4, bottom: 4 })
+              .onClick(() => {
+                this.quadTopInsetPct = 0;
+                this.quadSideSkewPct = 0;
+                this.store.resetPerspective();
+              })
+          }
+          .margin({ bottom: 4 })
         }
         .width('100%')
 
         Row({ space: 10 }) {
-          Text('仰俯校正').fontSize(12).fontColor(this.palette.inkSecond).width(56)
+          Text('仰俯校正').fontSize(12).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 56 }).maxLines(1)
           Slider({
             value: Math.round(this.store.recipe.perspective.verticalKeystoneDeg),
             min: -30,
@@ -390,12 +405,14 @@ export struct PhotoEditStudioSheet {
           Text(`${Math.round(this.store.recipe.perspective.verticalKeystoneDeg)}°`)
             .fontSize(11)
             .fontColor(this.palette.inkThird)
-            .width(32)
+            .constraintSize({ minWidth: 34 })
+            .maxLines(1)
+            .textAlign(TextAlign.End)
         }
         .width('100%')
 
         Row({ space: 10 }) {
-          Text('侧拍校正').fontSize(12).fontColor(this.palette.inkSecond).width(56)
+          Text('侧拍校正').fontSize(12).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 56 }).maxLines(1)
           Slider({
             value: Math.round(this.store.recipe.perspective.horizontalKeystoneDeg),
             min: -30,
@@ -414,7 +431,9 @@ export struct PhotoEditStudioSheet {
           Text(`${Math.round(this.store.recipe.perspective.horizontalKeystoneDeg)}°`)
             .fontSize(11)
             .fontColor(this.palette.inkThird)
-            .width(32)
+            .constraintSize({ minWidth: 34 })
+            .maxLines(1)
+            .textAlign(TextAlign.End)
         }
         .width('100%')
       } else if (this.store.activeTool === 'light') {
@@ -525,12 +544,13 @@ export struct PhotoEditStudioSheet {
           }
 
           Column({ space: 8 }) {
-            Row({ space: 8 }) {
+            Flex({ wrap: FlexWrap.Wrap }) {
               Text('整张留白')
                 .fontSize(12)
                 .fontWeight(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? FontWeight.Medium : FontWeight.Normal)
                 .fontColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? this.palette.onSeal : this.palette.ink)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .margin({ right: 8, bottom: 4 })
                 .borderRadius(HARMONY_RADII.capsuleVp)
                 .backgroundColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'contain' ? this.palette.seal : this.palette.grouped)
                 .onClick(() => {
@@ -542,12 +562,14 @@ export struct PhotoEditStudioSheet {
                 .fontWeight(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? FontWeight.Medium : FontWeight.Normal)
                 .fontColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? this.palette.onSeal : this.palette.ink)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .margin({ bottom: 4 })
                 .borderRadius(HARMONY_RADII.capsuleVp)
                 .backgroundColor(resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover' ? this.palette.seal : this.palette.grouped)
                 .onClick(() => {
                   this.store.setFeedFraming({ fit: 'cover', y: 0.5 });
                 })
             }
+            .width('100%')
 
             if (resolveEffectiveFeedFraming(this.store.recipe).fit === 'cover') {
               Row({ space: 6 }) {
@@ -623,10 +645,12 @@ export struct PhotoEditStudioSheet {
           }
         })
 
-        Row({ space: 14 }) {
+        Row({ space: 10 }) {
           Text('撤销')
             .fontSize(13)
             .fontColor(this.store.canUndo() ? this.palette.ink : this.palette.inkThird)
+            .maxLines(1)
+            .padding({ top: 8, bottom: 8 })
             .onClick(() => {
               if (this.store.undo()) {
                 ArtVennHaptics.trigger('selection_tick');
@@ -635,6 +659,8 @@ export struct PhotoEditStudioSheet {
           Text('重做')
             .fontSize(13)
             .fontColor(this.store.canRedo() ? this.palette.ink : this.palette.inkThird)
+            .maxLines(1)
+            .padding({ top: 8, bottom: 8 })
             .onClick(() => {
               if (this.store.redo()) {
                 ArtVennHaptics.trigger('selection_tick');
@@ -643,6 +669,8 @@ export struct PhotoEditStudioSheet {
           Text('全部还原')
             .fontSize(13)
             .fontColor(this.palette.inkSecond)
+            .maxLines(1)
+            .padding({ top: 8, bottom: 8 })
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
               this.smartStraightened = false;
@@ -658,7 +686,7 @@ export struct PhotoEditStudioSheet {
           .type(ButtonType.Capsule)
           .backgroundColor(this.palette.seal)
           .fontColor(this.palette.onSeal)
-          .height(34)
+          .height(36)
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .onClick(() => {
@@ -667,17 +695,31 @@ export struct PhotoEditStudioSheet {
           })
       }
       .width('100%')
-      .padding({ left: 12, right: 16, top: ART_VENN_WINDOW_INSETS.topBarPadVp, bottom: 4 })
+      .padding({
+        left: Math.max(12, ART_VENN_WINDOW_INSETS.leftVp),
+        right: Math.max(16, ART_VENN_WINDOW_INSETS.rightVp),
+        top: ART_VENN_WINDOW_INSETS.topBarPadVp,
+        bottom: 4
+      })
 
       if (ART_VENN_ADAPTIVE.isHoverMode) {
-        // Tabletop Hover Mode: Photo stage on upper half above hinge, precision tools on lower half!
-        FolderStack({ upperItems: ['photoEditHoverStage'] }) {
+        // Tabletop Hover Mode: Deterministic crease-aware split (avoids FolderStack inside conditional rendering)
+        Column({ space: 0 }) {
           Column() {
             this.LiveCanvasStage()
           }
-          .id('photoEditHoverStage')
           .width('100%')
-          .height('100%')
+          .height(
+            ART_VENN_ADAPTIVE.hoverUpperHeightVp > 0
+              ? Math.max(110, ART_VENN_ADAPTIVE.hoverUpperHeightVp - ART_VENN_WINDOW_INSETS.topBarPadVp - 52)
+              : '45%'
+          )
+          .clip(true)
+
+          Column()
+            .width('100%')
+            .height(ART_VENN_ADAPTIVE.hoverCreaseHeightVp > 0 ? ART_VENN_ADAPTIVE.hoverCreaseHeightVp : 24)
+            .backgroundColor(this.palette.paper)
 
           Column({ space: 8 }) {
             this.StageQuickActionRow()
@@ -695,11 +737,12 @@ export struct PhotoEditStudioSheet {
             .margin({ bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 6 })
           }
           .width('100%')
-          .height('100%')
+          .layoutWeight(1)
+          .clip(true)
           .alignItems(HorizontalAlign.Center)
           .backgroundColor(this.palette.paper)
+          .border({ width: { top: 0.6 }, color: this.palette.borderRule })
         }
-        .autoHalfFold(true)
         .width('100%')
         .layoutWeight(1)
       } else if (this.useSideBySideStudio) {
@@ -754,13 +797,23 @@ export struct PhotoEditStudioSheet {
         this.LiveCanvasStage()
 
         Column({ space: 10 }) {
-          Column() {
-            this.ActiveToolControlsBody()
+          Scroll() {
+            Column() {
+              this.ActiveToolControlsBody()
+            }
+            .width('100%')
+            .constraintSize({ minHeight: 112 })
+            .justifyContent(FlexAlign.Center)
+            .padding({
+              left: HARMONY_SPACING.sideMarginVp,
+              right: HARMONY_SPACING.sideMarginVp,
+              top: 10,
+              bottom: 6
+            })
           }
+          .scrollBar(BarState.Off)
           .width('100%')
-          .height(112)
-          .justifyContent(FlexAlign.Center)
-          .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10 })
+          .constraintSize({ minHeight: 112, maxHeight: 172 })
 
           Column() {
             this.ToolCapsuleBar()

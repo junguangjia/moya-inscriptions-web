@@ -1,5 +1,10 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { HARMONY_LIGHT_PALETTE, HARMONY_SEAL_RED_SLOTS } from '@artvenn/design-system';
+import {
+  ART_VENN_ADAPTIVE,
+  ART_VENN_WINDOW_INSETS,
+  HARMONY_LIGHT_PALETTE,
+  HARMONY_SEAL_RED_SLOTS
+} from '@artvenn/design-system';
 import {
   OPENAPI_OPERATION_COUNT,
   classifyIncomingLink,
@@ -619,7 +624,8 @@ export default function localUnitTest() {
       expect(shell.heldAccountCount).assertEqual(2);
       expect(shell.activeAccount?.displayName).assertEqual('沈墨卿');
       expect(shell.discoverStore.items.length >= 12).assertTrue();
-      expect(shell.catalogStore.items.length).assertEqual(9);
+      expect(shell.catalogStore.items.length).assertEqual(7);
+      expect(shell.catalogStore.calligraphyItems.length).assertEqual(2);
       expect(shell.timelineStore.entries.length >= 15).assertTrue();
       expect(shell.newsStore.articles.length).assertEqual(4);
       expect(shell.newsStore.collections.length).assertEqual(3);
@@ -681,6 +687,49 @@ export default function localUnitTest() {
         await Promise.resolve();
       }
       expect(restartedLiveShell.qaScenario).assertEqual('live_backend');
+    });
+
+    it('synchronizes_adaptive_breakpoints_insets_and_capsule_width_across_fold_transitions', 0, () => {
+      ART_VENN_ADAPTIVE.reset();
+      ART_VENN_WINDOW_INSETS.reset();
+
+      // 1. Folded outer screen (1080x2444 @3x => 360x815 vp) with gesture bar
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, 0, true, 0, 0);
+      ART_VENN_ADAPTIVE.updateGeometry(360, 815, 'sm', 'lg');
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertFalse();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(0);
+      expect(ART_VENN_WINDOW_INSETS.floatingBottomBarActive).assertTrue();
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleSideMarginVp(14)).assertEqual(14);
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleWidthVp(ART_VENN_ADAPTIVE.windowWidthVp, 14)).assertEqual(332);
+
+      // 2. Unfold to md (684x768 vp): vertical rail clears top status bar & bottom indicator
+      ART_VENN_ADAPTIVE.updateGeometry(684, 768, 'md', 'md');
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertTrue();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(68);
+      expect(ART_VENN_WINDOW_INSETS.floatingBottomBarActive).assertFalse();
+      expect(ART_VENN_WINDOW_INSETS.verticalRailTopInsetVp()).assertEqual(47);
+      expect(ART_VENN_WINDOW_INSETS.verticalRailBottomInsetVp()).assertEqual(36);
+
+      // 2b. Unfolded md with horizontal cutouts (leftVp = 24, rightVp = 18): effective rail & cutout-adjusted shell width
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, 0, true, 24, 18);
+      const effectiveRailWidthVp = ART_VENN_ADAPTIVE.railWidthVp + ART_VENN_WINDOW_INSETS.leftVp;
+      expect(effectiveRailWidthVp).assertEqual(92);
+      expect(ART_VENN_ADAPTIVE.resolveShellContentWidthVp(ART_VENN_WINDOW_INSETS.leftVp, ART_VENN_WINDOW_INSETS.rightVp)).assertEqual(574);
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleWidthVp(390, 14)).assertEqual(314);
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, 0, true, 0, 0);
+
+      // 3. Fold back md -> sm: railWidth resets to 0 and floating capsule width cleanly recomputes
+      ART_VENN_ADAPTIVE.updateGeometry(332, 768, 'sm', 'lg');
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertFalse();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(0);
+      expect(ART_VENN_WINDOW_INSETS.floatingBottomBarActive).assertTrue();
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleWidthVp(ART_VENN_ADAPTIVE.windowWidthVp, 14)).assertEqual(304);
+
+      ART_VENN_ADAPTIVE.reset();
+      ART_VENN_WINDOW_INSETS.reset();
     });
   });
 }

@@ -1,5 +1,6 @@
 import {
   ART_VENN_ADAPTIVE,
+  ART_VENN_WINDOW_INSETS,
   ArtVennArtworkPlate,
   ArtVennFontRegistry,
   ArtVennHaptics,
@@ -49,39 +50,41 @@ export struct CoverEditorSheet {
   CoverStageColumn() {
     Column({ space: 12 }) {
       // Dual Slot Mode Bar (`竖屏主页` / `宽屏折叠`) + Live Identity Overlay Toggle
-      Row({ space: 8 }) {
-        Text('竖屏主页')
-          .fontSize(13)
-          .fontWeight(this.store.previewViewport === 'phone' ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(this.store.previewViewport === 'phone' ? this.palette.onSeal : this.palette.inkSecond)
-          .padding({ left: 13, right: 13, top: 6, bottom: 6 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.store.previewViewport === 'phone' ? this.palette.seal : this.palette.grouped)
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.store.previewViewport = 'phone';
-          })
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
+        Row({ space: 8 }) {
+          Text('竖屏主页')
+            .fontSize(13)
+            .fontWeight(this.store.previewViewport === 'phone' ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.store.previewViewport === 'phone' ? this.palette.onSeal : this.palette.inkSecond)
+            .padding({ left: 13, right: 13, top: 8, bottom: 8 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.store.previewViewport === 'phone' ? this.palette.seal : this.palette.grouped)
+            .onClick(() => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.store.previewViewport = 'phone';
+            })
 
-        Text('宽屏 / 展开')
-          .fontSize(13)
-          .fontWeight(this.store.previewViewport === 'desktop' ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(this.store.previewViewport === 'desktop' ? this.palette.onSeal : this.palette.inkSecond)
-          .padding({ left: 13, right: 13, top: 6, bottom: 6 })
-          .borderRadius(HARMONY_RADII.capsuleVp)
-          .backgroundColor(this.store.previewViewport === 'desktop' ? this.palette.seal : this.palette.grouped)
-          .onClick(() => {
-            ArtVennHaptics.trigger('selection_tick');
-            this.store.previewViewport = 'desktop';
-          })
-
-        Blank()
+          Text('宽屏 / 展开')
+            .fontSize(13)
+            .fontWeight(this.store.previewViewport === 'desktop' ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.store.previewViewport === 'desktop' ? this.palette.onSeal : this.palette.inkSecond)
+            .padding({ left: 13, right: 13, top: 8, bottom: 8 })
+            .borderRadius(HARMONY_RADII.capsuleVp)
+            .backgroundColor(this.store.previewViewport === 'desktop' ? this.palette.seal : this.palette.grouped)
+            .onClick(() => {
+              ArtVennHaptics.trigger('selection_tick');
+              this.store.previewViewport = 'desktop';
+            })
+        }
+        .margin({ right: 8, bottom: 6 })
 
         Text(this.store.showGuides ? '名号：显' : '名号：隐')
           .fontSize(12)
           .fontColor(this.store.showGuides ? this.palette.seal : this.palette.inkThird)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
           .borderRadius(HARMONY_RADII.filterCellVp)
           .backgroundColor(this.palette.grouped)
+          .margin({ bottom: 6 })
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
             this.store.toggleGuides();
@@ -168,10 +171,14 @@ export struct CoverEditorSheet {
                     .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                     .fontSize(18)
                     .fontColor('#F4F0E6')
+                    .flexShrink(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                   if (this.previewStudioName.length > 0) {
                     ArtVennWoodenPlaque({ studioName: this.previewStudioName })
                   }
                 }
+                .width('100%')
                 Text('拖动画面可调整主页照片取景重心')
                   .fontSize(11)
                   .fontColor('#CCF4F0E6')
@@ -276,50 +283,50 @@ export struct CoverEditorSheet {
 
       Column({ space: 10 }) {
         Row() {
-          Text('缩放').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('缩放').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.zoom, min: 1.0, max: 4.0, step: 0.05 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.setZoom(val);
             })
-          Text(`${this.store.zoom.toFixed(1)}×`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${this.store.zoom.toFixed(1)}×`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
 
         Row() {
-          Text('水平').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('水平').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.panX, min: -1.0, max: 1.0, step: 0.05 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.setPan(val, this.store.panY);
             })
-          Text(`${Math.round(this.store.panX * 100)}`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${Math.round(this.store.panX * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
 
         Row() {
-          Text('垂直').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('垂直').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.panY, min: -1.0, max: 1.0, step: 0.05 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.setPan(this.store.panX, val);
             })
-          Text(`${Math.round(this.store.panY * 100)}`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${Math.round(this.store.panY * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
 
         Row() {
-          Text('光线').fontSize(13).fontColor(this.palette.inkSecond).width(44)
+          Text('光线').fontSize(13).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 48 }).maxLines(1)
           Slider({ value: this.store.exposure, min: -1.0, max: 1.0, step: 0.05 })
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
               this.store.exposure = Math.round(val * 100) / 100;
             })
-          Text(`${Math.round(this.store.exposure * 100)}`).fontSize(12).fontColor(this.palette.inkThird).width(42).textAlign(TextAlign.End)
+          Text(`${Math.round(this.store.exposure * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
         .width('100%')
       }
@@ -359,12 +366,13 @@ export struct CoverEditorSheet {
         Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
       }
 
-      Row({ space: 12 }) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         Button('移除照片')
           .type(ButtonType.Capsule)
           .backgroundColor(this.palette.grouped)
           .fontColor(this.palette.inkSecond)
           .height(46)
+          .margin({ right: 12, bottom: 8 })
           .enabled(!this.store.saving)
           .onClick(async () => {
             const ok = await this.store.removeCover();
@@ -380,7 +388,9 @@ export struct CoverEditorSheet {
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .height(46)
-          .layoutWeight(1)
+          .constraintSize({ minWidth: 132 })
+          .flexGrow(1)
+          .margin({ bottom: 8 })
           .enabled(!this.store.saving)
           .onClick(async () => {
             const ok = await this.store.saveCover();
@@ -411,13 +421,13 @@ export struct CoverEditorSheet {
         }
         .width('100%')
         .alignItems(VerticalAlign.Top)
-        .padding({ left: 20, right: 20, top: 10, bottom: 32 })
+        .padding({ left: 20, right: 20, top: 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
       } else {
         Column({ space: 16 }) {
           this.CoverStageColumn()
           this.CoverControlsColumn()
         }
-        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: 36 })
+        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 10, bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24 })
       }
     }
     .width('100%')

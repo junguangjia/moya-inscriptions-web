@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -89,14 +90,16 @@ export struct AccountDeletionSheet {
               .fontColor(this.palette.seal)
               .width('100%')
           } else {
-            Row({ space: 12 }) {
+            Flex({ wrap: FlexWrap.Wrap }) {
               if (this.store.emailUsable) {
                 Button('发送到绑定邮箱')
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.palette.seal)
                   .fontColor(this.palette.onSeal)
-                  .layoutWeight(1)
+                  .constraintSize({ minWidth: 140 })
+                  .flexGrow(1)
                   .height(44)
+                  .margin({ right: 10, bottom: 8 })
                   .onClick(async () => {
                     await this.store.sendReauthChallenge('email');
                   })
@@ -106,8 +109,10 @@ export struct AccountDeletionSheet {
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.store.emailUsable ? this.palette.slot : this.palette.seal)
                   .fontColor(this.store.emailUsable ? this.palette.ink : this.palette.onSeal)
-                  .layoutWeight(1)
+                  .constraintSize({ minWidth: 140 })
+                  .flexGrow(1)
                   .height(44)
+                  .margin({ bottom: 8 })
                   .onClick(async () => {
                     await this.store.sendReauthChallenge('phone');
                   })
@@ -125,6 +130,9 @@ export struct AccountDeletionSheet {
             .height(46)
             .borderRadius(HARMONY_RADII.inputFieldVp)
             .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .padding({ left: 16, right: 16 })
             .onChange((v: string) => {
               this.store.verifyCodeInput = v;
@@ -153,6 +161,7 @@ export struct AccountDeletionSheet {
               .layoutWeight(1)
           }
           .width('100%')
+          .padding({ top: 6, bottom: 6 })
 
           Button(this.store.loading ? '正在注销…' : '确认永久注销')
             .type(ButtonType.Capsule)
@@ -185,7 +194,12 @@ export struct AccountDeletionSheet {
             })
         }
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 28 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 8,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
+      })
     }
     .width('100%')
     .height('100%')

@@ -71,6 +71,36 @@ export class ArtVennWindowInsetsState {
     return Math.max(8, this.bottomVp);
   }
 
+  /** Side margin for centered floating `HdsTabs` capsule, clearing horizontal cutouts symmetrically on compact widths. */
+  resolveFloatingCapsuleSideMarginVp(baseSideMarginVp: number = 14): number {
+    const base = Number.isFinite(baseSideMarginVp) && baseSideMarginVp > 0 ? baseSideMarginVp : 14;
+    return Math.round((base + Math.max(this.leftVp, this.rightVp)) * 10) / 10;
+  }
+
+  /** Centered floating `HdsTabs` capsule width (`containerWidth - 2 * sideMargin`) so `barWidth` never fights `barSideMargin`. */
+  resolveFloatingCapsuleWidthVp(containerWidthVp: number, baseSideMarginVp: number = 14): number {
+    const safeWidth = Number.isFinite(containerWidthVp) && containerWidthVp > 0 ? containerWidthVp : 0;
+    const margin = this.resolveFloatingCapsuleSideMarginVp(baseSideMarginVp);
+    if (safeWidth <= 0) {
+      return 180;
+    }
+    const available = Math.round((safeWidth - margin * 2) * 10) / 10;
+    if (available <= 0) {
+      return 180;
+    }
+    return Math.min(available, Math.max(180, available));
+  }
+
+  /** Top inset for the first vertical rail tab item on `md`/`lg`/`xl` so it clears the status bar and top cutout. */
+  verticalRailTopInsetVp(): number {
+    return Math.max(14, Math.round(this.topVp + 8));
+  }
+
+  /** Bottom inset for the last vertical rail tab item on `md`/`lg`/`xl` so it clears gesture and 3-button nav bars. */
+  verticalRailBottomInsetVp(): number {
+    return Math.max(12, Math.round(this.bottomVp + 8));
+  }
+
   setFloatingBottomBarActive(active: boolean): void {
     this.floatingBottomBarActive = active;
   }
