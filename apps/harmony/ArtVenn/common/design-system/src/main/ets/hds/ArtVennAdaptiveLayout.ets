@@ -166,10 +166,12 @@ export function resolveCreaseGeometry(
     if (w <= 0 || h <= 0) {
       continue;
     }
-    const left = Math.max(0, sanitizeVp(r.left));
-    const top = Math.max(0, sanitizeVp(r.top));
-    const right = Math.min(safeW, left + w);
-    const bottom = Math.min(safeH, top + h);
+    const rawLeft = Number.isFinite(r.left) ? r.left : 0;
+    const rawTop = Number.isFinite(r.top) ? r.top : 0;
+    const left = Math.max(0, rawLeft);
+    const top = Math.max(0, rawTop);
+    const right = Math.min(safeW, rawLeft + w);
+    const bottom = Math.min(safeH, rawTop + h);
     const clipW = right - left;
     const clipH = bottom - top;
     if (clipW <= 0 || clipH <= 0) {

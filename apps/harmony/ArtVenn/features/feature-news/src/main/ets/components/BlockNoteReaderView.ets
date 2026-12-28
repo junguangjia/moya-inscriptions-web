@@ -60,6 +60,10 @@ export function computeArticleCropPlacement(
     cropY !== undefined &&
     cropWidth !== undefined &&
     cropHeight !== undefined &&
+    Number.isFinite(cropX) &&
+    Number.isFinite(cropY) &&
+    Number.isFinite(cropWidth) &&
+    Number.isFinite(cropHeight) &&
     cropX >= 0 &&
     cropY >= 0 &&
     cropWidth > 0 &&
@@ -67,7 +71,8 @@ export function computeArticleCropPlacement(
     cropX + cropWidth <= 1.0001 &&
     cropY + cropHeight <= 1.0001
   ) {
-    const croppedAspect = (rawAspect * cropWidth) / cropHeight;
+    const rawCroppedAspect = (rawAspect * cropWidth) / cropHeight;
+    const croppedAspect = Math.max(0.15, Math.min(6.0, Number.isFinite(rawCroppedAspect) ? rawCroppedAspect : rawAspect));
     return {
       aspectRatio: croppedAspect,
       hasCrop: true,
@@ -421,7 +426,7 @@ export struct BlockNoteReaderView {
         this.CroppedManagedImageFrame(
           this.resolveRefMediaSrc(block.props.refId, this.article.resolvedReferences),
           this.resolveRefMediaId(block.props.refId, this.article.resolvedReferences),
-          Math.round(Math.max(15, Math.min(100, (block.props.displayWidth ?? 1) * 100))),
+          Math.round(Math.max(15, Math.min(100, (Number.isFinite(block.props.displayWidth) ? (block.props.displayWidth as number) : 1) * 100))),
           computeArticleCropPlacement(
             this.resolveRefAspect(block.props.refId, this.article.resolvedReferences),
             block.props.cropX,

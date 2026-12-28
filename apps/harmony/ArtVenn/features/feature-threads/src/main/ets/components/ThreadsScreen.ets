@@ -46,6 +46,7 @@ export struct ThreadsScreen {
   @Local private questionExpanded: boolean = false;
   @Local private answerSortLatest: boolean = false;
   @Local private measuredWidthVp: number = 0;
+  @Local private userOpenedThread: boolean = false;
   private proposeFocusTimer: number = -1;
 
   @Computed
@@ -65,7 +66,8 @@ export struct ThreadsScreen {
 
   private ensureSplitThreadSelected(): void {
     if (this.useSplitQa && this.store.selectedThread === undefined && this.store.threads.length > 0) {
-      this.store.openThread(this.store.threads[0].id, this.isSignedIn);
+      this.userOpenedThread = false;
+      this.store.openThread(this.store.threads[0].id, this.isSignedIn, false);
     }
   }
 
@@ -76,7 +78,11 @@ export struct ThreadsScreen {
 
   @Monitor('useSplitQa')
   onSplitQaChanged(): void {
-    this.ensureSplitThreadSelected();
+    if (this.useSplitQa) {
+      this.ensureSplitThreadSelected();
+    } else if (!this.userOpenedThread && this.store.selectedThread !== undefined) {
+      this.store.closeThreadDetail();
+    }
   }
 
   aboutToAppear(): void {
@@ -110,6 +116,32 @@ export struct ThreadsScreen {
       base.reverse();
     }
     return base;
+  }
+
+  private authorInitial(name: string): string {
+    const chars = Array.from(name.trim());
+    return chars.length > 0 ? chars[0] : '书';
+  }
+
+  private focusedAnswerPosition(): number {
+    if (this.store.focusedAnswerWorkId.length > 0) {
+      const list = this.sortedThreadPosts;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].id === this.store.focusedAnswerWorkId) {
+          return i;
+        }
+      }
+      return -1;
+    }
+    if (this.store.focusedAnswerIndex >= 0 && this.store.focusedAnswerIndex < this.sortedThreadPosts.length) {
+      return this.store.focusedAnswerIndex;
+    }
+    return -1;
+  }
+
+  private clearFocusedAnswer(): void {
+    this.store.focusedAnswerWorkId = '';
+    this.store.focusedAnswerIndex = -1;
   }
 
   private resolvedWorkCoverUrl(work: PublishedWorkItem): string {
@@ -172,8 +204,8 @@ export struct ThreadsScreen {
   ProposeThreadSheetContent() {
     Scroll() {
       Column({ space: 16 }) {
-        if (this.store.errorMessage.length > 0) {
-          Text(this.store.errorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
+        if (this.store.proposeErrorMessage.length > 0) {
+          Text(this.store.proposeErrorMessage).fontSize(13).fontColor(this.palette.seal).width('100%')
         }
 
         TextInput({ placeholder: '问题标题（以问句或议题收束，简洁明确）', text: this.store.proposeTitleInput })
@@ -249,7 +281,7 @@ export struct ThreadsScreen {
   }
 
   @Builder
-  FocusedAnswerReaderView(answer: PublishedWorkItem, inSplitPane: boolean) {
+  FocusedAnswerReaderView(answer: PublishedWorkItem, currentPos: number, inSplitPane: boolean) {
     Column() {
       // Tappable 16fp Song question back-header
       Row({ space: 10 }) {
@@ -258,7 +290,7 @@ export struct ThreadsScreen {
           label: '返回问题',
           isDark: this.isDark,
           onTap: () => {
-            this.store.focusedAnswerIndex = -1;
+            this.clearFocusedAnswer();
           }
         })
         Text(this.store.selectedThread?.title ?? '返回话题')
@@ -269,7 +301,7 @@ export struct ThreadsScreen {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
           .onClick(() => {
-            this.store.focusedAnswerIndex = -1;
+            this.clearFocusedAnswer();
           })
       }
       .width('100%')
@@ -286,7 +318,7 @@ export struct ThreadsScreen {
           // 44vp Author Header + Wooden Plaque
           Row({ space: 12 }) {
             Row() {
-              Text(answer.authorName.slice(0, 1))
+              Text(this.authorInitial(answer.authorName))
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                 .fontSize(18)
                 .fontColor(this.palette.ink)
@@ -344,9 +376,9 @@ export struct ThreadsScreen {
             .width('100%')
 
           // Next Answer Card at foot
-          if (this.store.focusedAnswerIndex + 1 < this.sortedThreadPosts.length) {
+          if (currentPos >= 0 && currentPos + 1 < this.sortedThreadPosts.length) {
             Row({ space: 8 }) {
-              Text(`下一个回答：${this.sortedThreadPosts[this.store.focusedAnswerIndex + 1].authorName}`)
+              Text(`下一个回答：${this.sortedThreadPosts[currentPos + 1].authorName}`)
                 .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                 .fontSize(15)
                 .fontColor(this.palette.inkSecond)
@@ -364,7 +396,11 @@ export struct ThreadsScreen {
             .margin({ top: 12 })
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
-              this.store.focusedAnswerIndex += 1;
+              const nextWork = this.sortedThreadPosts[currentPos + 1];
+              if (nextWork !== undefined) {
+                this.store.focusedAnswerWorkId = nextWork.id;
+                this.store.focusedAnswerIndex = currentPos + 1;
+              }
             })
           }
         }
@@ -389,7 +425,7 @@ export struct ThreadsScreen {
       // 36vp Author + Wooden Plaque
       Row({ space: 10 }) {
         Row() {
-          Text(post.authorName.slice(0, 1))
+          Text(this.authorInitial(post.authorName))
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
             .fontSize(15)
             .fontColor(this.palette.ink)
@@ -542,6 +578,7 @@ export struct ThreadsScreen {
     })
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
+      this.store.focusedAnswerWorkId = post.id;
       this.store.focusedAnswerIndex = index;
     })
   }
@@ -553,7 +590,7 @@ export struct ThreadsScreen {
         Column({ space: 6 }) {
           Row({ space: 6 }) {
             Row() {
-              Text(this.store.topAnswerFor(thread.id)!.authorName.slice(0, 1))
+              Text(this.authorInitial(this.store.topAnswerFor(thread.id)!.authorName))
                 .fontSize(10)
                 .fontColor(this.palette.ink)
             }
@@ -633,7 +670,29 @@ export struct ThreadsScreen {
   @Builder
   ThreadsListPane(inSplitPane: boolean) {
     Column() {
-      if (this.store.statusMessage.length > 0) {
+      if (this.store.errorMessage.length > 0 && this.store.threads.length > 0) {
+        Row({ space: 8 }) {
+          Text(this.store.errorMessage)
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+            .layoutWeight(1)
+          Text('重试')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+            .padding({ left: 8, top: 4, bottom: 4 })
+            .onClick(() => {
+              this.store.loadThreads(true);
+            })
+        }
+        .padding({
+          left: this.effectiveLeftPadVp(),
+          right: this.effectiveRightPadVp(),
+          top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4,
+          bottom: 6
+        })
+        .width('100%')
+      } else if (this.store.statusMessage.length > 0) {
         Text(this.store.statusMessage)
           .fontSize(12)
           .fontColor(this.palette.inkSecond)
@@ -724,7 +783,7 @@ export struct ThreadsScreen {
               }
               .width('100%')
               .padding(16)
-              .margin({ top: idx === 0 && this.store.statusMessage.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
+              .margin({ top: idx === 0 && this.store.statusMessage.length === 0 && this.store.errorMessage.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(
                 inSplitPane && this.store.selectedThread?.id === thread.id
@@ -743,10 +802,30 @@ export struct ThreadsScreen {
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
                 this.questionExpanded = false;
-                this.store.openThread(thread.id, this.isSignedIn);
+                this.userOpenedThread = true;
+                this.store.openThread(thread.id, this.isSignedIn, true);
               })
             }
-          }, (thread: ThreadSummary) => `${thread.id}_${thread.unread === true ? 'u' : 'r'}_${inSplitPane && this.store.selectedThread?.id === thread.id ? 's' : 'n'}`)
+          }, (thread: ThreadSummary) => `${thread.id}_${thread.postCount}_${Math.round(thread.heat)}_${thread.status}_${thread.unread === true ? 'u' : 'r'}_${inSplitPane && this.store.selectedThread?.id === thread.id ? 's' : 'n'}`)
+
+          if (this.store.page < this.store.totalPages) {
+            ListItem() {
+              Row() {
+                Button(this.store.loading ? '载入中…' : '加载更多话题')
+                  .type(ButtonType.Capsule)
+                  .backgroundColor(this.palette.grouped)
+                  .fontColor(this.palette.ink)
+                  .height(40)
+                  .enabled(!this.store.loading)
+                  .onClick(() => {
+                    this.store.loadThreads(false);
+                  })
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .padding({ top: 4, bottom: 8 })
+            }
+          }
 
           ListItem() {
             Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
@@ -769,8 +848,8 @@ export struct ThreadsScreen {
   @Builder
   SelectedThreadDetailPane(inSplitPane: boolean) {
     if (this.store.selectedThread !== undefined) {
-      if (this.store.focusedAnswerIndex >= 0 && this.store.focusedAnswerIndex < this.sortedThreadPosts.length) {
-        this.FocusedAnswerReaderView(this.sortedThreadPosts[this.store.focusedAnswerIndex], inSplitPane)
+      if (this.focusedAnswerPosition() >= 0) {
+        this.FocusedAnswerReaderView(this.sortedThreadPosts[this.focusedAnswerPosition()], this.focusedAnswerPosition(), inSplitPane)
       } else {
         // TopicScreen: Unfoldable Question Header + Sort Bar + AnswerCards + Bottom `写回答`
         Column() {
@@ -782,6 +861,7 @@ export struct ThreadsScreen {
                 isDark: this.isDark,
                 onTap: () => {
                   this.questionExpanded = false;
+                  this.userOpenedThread = false;
                   this.store.closeThreadDetail();
                 }
               })
@@ -1013,7 +1093,11 @@ export struct ThreadsScreen {
       dragBar: true,
       showClose: true,
       title: { title: '提出话题' },
-      backgroundColor: this.palette.paper
+      backgroundColor: this.palette.paper,
+      onDisappear: () => {
+        this.store.proposeSheetOpen = false;
+        this.store.proposeErrorMessage = '';
+      }
     })
   }
 }

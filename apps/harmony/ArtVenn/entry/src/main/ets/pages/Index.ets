@@ -176,6 +176,8 @@ struct Index {
   private readonly meNavStack: NavPathStack = new NavPathStack();
   private readonly meGuestScroller: Scroller = new Scroller();
   private suppressNextStackSync: boolean = false;
+  private lastAppliedColorMode: number = -1;
+  private lastAppliedBarContentColor: string = '';
 
   @Computed
   get useVerticalTabRail(): boolean {
@@ -385,9 +387,11 @@ struct Index {
     // Let HdsNavDestination execute the native HarmonyOS interactive pop transition while syncing AppShellState!
     const beforeRev = this.shell.navHistory.revision;
     this.suppressNextStackSync = true;
-    this.shell.popTopSurface();
+    const popped = this.shell.popTopSurface();
     if (this.shell.navHistory.revision === beforeRev) {
       this.suppressNextStackSync = false;
+      // If `popTopSurface()` dismissed an out-of-sync overlay without changing navHistory, consume Back cleanly.
+      return popped;
     }
     return false;
   }
@@ -405,7 +409,7 @@ struct Index {
       this.shell.navHistory.snapshot().length === 0 &&
       tab === 'me' &&
       acct !== undefined &&
-      acct.status === 'active' &&
+      this.shell.isSignedIn() &&
       darkCover;
   }
 
@@ -413,27 +417,32 @@ struct Index {
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const appCtx = ctx.getApplicationContext();
-      appCtx.setColorMode(
-        this.shell.themePreference === 'system'
-          ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
-          : (this.isDark
-            ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
-            : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT)
-      );
+      const targetColorMode = this.shell.themePreference === 'system'
+        ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
+        : (this.isDark
+          ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+          : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+      if (targetColorMode !== this.lastAppliedColorMode) {
+        this.lastAppliedColorMode = targetColorMode;
+        appCtx.setColorMode(targetColorMode);
+      }
       const navSnap: ReadonlyArray<ShellHistoryEntry> = this.shell.navHistory.snapshot();
       const topDestKind: string = navSnap.length > 0 ? navSnap[navSnap.length - 1].kind : '';
       const overDarkProfileCover =
         (topDestKind === 'author_profile' && this.visitorProfileCoverDark) ||
         (topDestKind.length === 0 && this.shell.activeTab === 'me' && this.shell.isSignedIn() && this.ownProfileCoverDark);
       const contentColor = (this.isDark || overDarkProfileCover) ? '#E7E1D6' : '#27241F';
-      window.getLastWindow(ctx).then((win: window.Window) => {
-        win.setWindowSystemBarProperties({
-          statusBarColor: '#00000000',
-          navigationBarColor: '#00000000',
-          statusBarContentColor: contentColor,
-          navigationBarContentColor: contentColor
+      if (contentColor !== this.lastAppliedBarContentColor) {
+        this.lastAppliedBarContentColor = contentColor;
+        window.getLastWindow(ctx).then((win: window.Window) => {
+          win.setWindowSystemBarProperties({
+            statusBarColor: '#00000000',
+            navigationBarColor: '#00000000',
+            statusBarContentColor: contentColor,
+            navigationBarContentColor: contentColor
+          }).catch(() => {});
         }).catch(() => {});
-      }).catch(() => {});
+      }
     } catch {
       // Safe no-op in headless unit-test hosts.
     }
@@ -474,7 +483,8 @@ struct Index {
       return true;
     }
     if (this.shell.activeTab === 'news' && this.shell.discussionSubTab === 'threads') {
-      if (this.shell.threadsStore.focusedAnswerIndex >= 0) {
+      if (this.shell.threadsStore.focusedAnswerWorkId.length > 0 || this.shell.threadsStore.focusedAnswerIndex >= 0) {
+        this.shell.threadsStore.focusedAnswerWorkId = '';
         this.shell.threadsStore.focusedAnswerIndex = -1;
         return true;
       }
@@ -846,6 +856,7 @@ struct Index {
                     this.shell.openAuthFlow();
                   } else {
                     this.shell.threadsStore.errorMessage = '';
+                    this.shell.threadsStore.proposeErrorMessage = '';
                     this.shell.threadsStore.proposeSheetOpen = true;
                   }
                 } else {
@@ -909,7 +920,7 @@ struct Index {
 
   @Builder
   MeSurface() {
-    if (this.shell.activeAccount !== undefined && this.shell.activeAccount.status === 'active') {
+    if (this.shell.activeAccount !== undefined && this.shell.isSignedIn()) {
       ProfileScreen({
         store: this.shell.ownProfileStore,
         isDark: this.isDark,
@@ -1478,7 +1489,7 @@ struct Index {
         .width('100%')
 
         // Section 2: Profile & Privacy (signed-in)
-        if (this.shell.activeAccount !== undefined && this.shell.activeAccount.status === 'active') {
+        if (this.shell.activeAccount !== undefined && this.shell.isSignedIn()) {
           Column({ space: 8 }) {
             HdsSectionHeader({ title: '个人资料与隐私', isDark: this.isDark })
             Row({ space: 8 }) {
@@ -1491,7 +1502,7 @@ struct Index {
                 .layoutWeight(1)
                 .onClick(() => {
                   this.shell.settingsSheetOpen = false;
-                  this.shell.ownProfileStore.editSheetOpen = true;
+                  this.shell.ownProfileStore.openEditSheet();
                 })
               Button('更换头像')
                 .type(ButtonType.Capsule)
@@ -2395,6 +2406,16 @@ struct Index {
       title: { title: this.activeModalSheetTitle() },
       backgroundColor: this.palette.paper,
       dragBar: true,
+      onWillDismiss: (dismissSheetAction: DismissSheetAction) => {
+        if (
+          this.activeModalSheetKind === 'agent_oauth' &&
+          this.shell.agentOAuthStore.ephemeralResumeUrl.length > 0
+        ) {
+          this.shell.agentOAuthStore.closeEphemeralWeb();
+          return;
+        }
+        dismissSheetAction.dismiss();
+      },
       onDisappear: () => {
         if (!this.modalSheetPresented) {
           this.closeActiveModalSheet();

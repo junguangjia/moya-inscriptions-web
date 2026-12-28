@@ -585,12 +585,14 @@ export function updateBlockTextPreservingStyle(
     return cloned;
   }
   let baseStyles: ArticleTextStyles = {};
+  let foundFirstTextRun = false;
   const preservedLinks: ArticleInlineContent[] = [];
   if (slot.block.content !== undefined) {
     for (let i = 0; i < slot.block.content.length; i++) {
       const part = slot.block.content[i];
-      if (part.type === 'text' && Object.keys(baseStyles).length === 0) {
+      if (part.type === 'text' && !foundFirstTextRun) {
         baseStyles = cloneStyles(part.styles);
+        foundFirstTextRun = true;
       } else if (part.type === 'link') {
         preservedLinks.push(part);
       }
@@ -709,6 +711,29 @@ export function appendSafeLinkToBlock(
   return cloned;
 }
 
+function isTextualBlockType(type: ArticleBlockType): boolean {
+  return (
+    type === 'paragraph' ||
+    type === 'heading' ||
+    type === 'bulletListItem' ||
+    type === 'numberedListItem' ||
+    type === 'quote'
+  );
+}
+
+function isListItemType(type: ArticleBlockType): boolean {
+  return type === 'bulletListItem' || type === 'numberedListItem';
+}
+
+function findRootAncestorIndex(rootBlocks: ArticleBlock[], blockId: string): number {
+  for (let i = 0; i < rootBlocks.length; i++) {
+    if (subtreeContainsId(rootBlocks[i], blockId)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 export function convertBlockType(
   doc: ArticleDocument,
   blockId: string,
@@ -718,8 +743,13 @@ export function convertBlockType(
   lineSpacing?: ArticleLineSpacing
 ): ArticleDocument {
   const cloned = cloneArticleDocument(doc);
-  const slot = findBlockSlot(cloned.blocks as ArticleBlock[], blockId);
+  const rootBlocks = cloned.blocks as ArticleBlock[];
+  const slot = findBlockSlot(rootBlocks, blockId);
   if (slot === undefined) {
+    return cloned;
+  }
+  // Never wipe media/gallery/catalogReference/divider blocks via textual conversion!
+  if (!isTextualBlockType(slot.block.type) || !isTextualBlockType(targetType)) {
     return cloned;
   }
   const nextProps: ArticleBlockProps = {
@@ -728,14 +758,26 @@ export function convertBlockType(
     level: targetType === 'heading' ? headingLevel : undefined,
     start: targetType === 'numberedListItem' ? slot.block.props.start : undefined
   };
-  const nextBlock: ArticleBlock = {
+  const nextBlock: ArticleBlock = sanitizeBlockForWire({
     id: slot.block.id,
     type: targetType,
     props: nextProps,
     content: slot.block.content ?? [],
-    children: (targetType === 'bulletListItem' || targetType === 'numberedListItem') ? slot.block.children : []
-  };
-  slot.siblings.splice(slot.index, 1, sanitizeBlockForWire(nextBlock));
+    children: isListItemType(targetType) ? slot.block.children : []
+  });
+  // If converting a nested list item (depth > 1) into a non-list textual block, lift it to root
+  // right after its root list ancestor so BlockNote schema (`list children must be list items`) stays valid!
+  if (slot.depth > 1 && !isListItemType(targetType)) {
+    const rootIdx = findRootAncestorIndex(rootBlocks, blockId);
+    slot.siblings.splice(slot.index, 1);
+    if (rootIdx >= 0) {
+      rootBlocks.splice(rootIdx + 1, 0, nextBlock);
+    } else {
+      rootBlocks.push(nextBlock);
+    }
+    return cloned;
+  }
+  slot.siblings.splice(slot.index, 1, nextBlock);
   return cloned;
 }
 
@@ -802,10 +844,79 @@ export function insertBlockAfter(
   const slot = findBlockSlot(root, afterBlockId);
   if (slot === undefined) {
     root.push(sanitized);
+  } else if (slot.depth > 1 && !isListItemType(sanitized.type)) {
+    // Nested list children may ONLY contain list items; insert non-list blocks after the root list ancestor!
+    const rootIdx = findRootAncestorIndex(root, afterBlockId);
+    if (rootIdx >= 0) {
+      root.splice(rootIdx + 1, 0, sanitized);
+    } else {
+      root.push(sanitized);
+    }
   } else {
     slot.siblings.splice(slot.index + 1, 0, sanitized);
   }
   return cloned;
+}
+
+/**
+ * Prunes unreferenced `galleries` and `references` entries not cited by any
+ * active block or `coverRefId`, preventing orphaned entries from exhausting
+ * `ARTICLE_DOCUMENT_LIMITS.imageReferences` or `documentBytes`.
+ */
+export function pruneUnusedReferencesAndGalleries(
+  doc: ArticleDocument,
+  coverRefId: string | null
+): ArticleDocument {
+  const cloned = cloneArticleDocument(doc);
+  const usedRefs = new Set<string>();
+  const usedGalleries = new Set<string>();
+  if (coverRefId !== null && coverRefId.length > 0 && cloned.references[coverRefId] !== undefined) {
+    usedRefs.add(coverRefId);
+  }
+  const collect = (blocks: ReadonlyArray<ArticleBlock>): void => {
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.type === 'managedImage' && b.props.refId !== undefined && b.props.refId.length > 0) {
+        usedRefs.add(b.props.refId);
+      } else if (b.type === 'imageGallery' && b.props.groupId !== undefined && b.props.groupId.length > 0) {
+        usedGalleries.add(b.props.groupId);
+        const gal = cloned.galleries[b.props.groupId];
+        if (gal !== undefined) {
+          for (let j = 0; j < gal.referenceIds.length; j++) {
+            usedRefs.add(gal.referenceIds[j]);
+          }
+        }
+      }
+      if (b.children.length > 0) {
+        collect(b.children);
+      }
+    }
+  };
+  collect(cloned.blocks);
+
+  const nextRefs: Record<string, ArticleMediaReference> = {};
+  const refKeys = Object.keys(cloned.references);
+  for (let i = 0; i < refKeys.length; i++) {
+    const k = refKeys[i];
+    if (usedRefs.has(k)) {
+      nextRefs[k] = cloned.references[k];
+    }
+  }
+  const nextGalleries: Record<string, ArticleGalleryGroup> = {};
+  const galKeys = Object.keys(cloned.galleries);
+  for (let i = 0; i < galKeys.length; i++) {
+    const k = galKeys[i];
+    if (usedGalleries.has(k)) {
+      nextGalleries[k] = cloned.galleries[k];
+    }
+  }
+  return {
+    format: 'blocknote',
+    version: 1,
+    blocks: cloned.blocks,
+    references: nextRefs,
+    galleries: nextGalleries
+  };
 }
 
 export function removeBlockById(doc: ArticleDocument, blockId: string): ArticleDocument {

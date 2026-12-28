@@ -74,7 +74,7 @@ export function formatQuietFeedDate(iso: string): string {
   if (!Number.isFinite(month) || !Number.isFinite(day)) {
     return iso.slice(0, 10);
   }
-  if (year === '2026') {
+  if (year === `${new Date().getFullYear()}`) {
     return `${month}月${day}日`;
   }
   return `${year}年${month}月${day}日`;
@@ -112,11 +112,7 @@ export struct ArtVennWoodenPlaque {
   @Param fontSizeFp: number = 11;
 
   private verticalChars(): string[] {
-    const out: string[] = [];
-    for (let i = 0; i < this.studioName.length; i++) {
-      out.push(this.studioName.charAt(i));
-    }
-    return out;
+    return Array.from(this.studioName.trim());
   }
 
   build() {
@@ -156,10 +152,7 @@ export struct ArtVennWoodenPlaque {
 /** Normalizes a studio name or nickname into a classic 4-char (`2x2`) or 9-char (`3x3`) RTL seal inscription. */
 export function buildSealCarvingGlyphs(studioOrName: string): string[] {
   const raw = studioOrName.trim().replace(/\s+/g, '');
-  const chars: string[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    chars.push(raw.charAt(i));
-  }
+  const chars: string[] = Array.from(raw);
   if (chars.length === 0) {
     return ['游', '于', '艺', '印'];
   }
@@ -198,6 +191,7 @@ export struct ArtVennPersonalSeal {
   private readonly settings: RenderingContextSettings = new RenderingContextSettings(true);
   private readonly ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private ready: boolean = false;
+  private lastSealSizeVp: number = -1;
 
   @Monitor('label', 'sizeVp', 'isDark', 'watermarkOpacity')
   onSealInputsChanged(): void {
@@ -288,7 +282,15 @@ export struct ArtVennPersonalSeal {
       .renderGroup(true)
       .onReady(() => {
         this.ready = true;
+        this.lastSealSizeVp = this.sizeVp;
         this.drawSeal();
+      })
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const w = Number(newArea.width);
+        if (this.ready && Number.isFinite(w) && w > 0 && Math.abs(w - this.lastSealSizeVp) >= 2) {
+          this.lastSealSizeVp = w;
+          this.drawSeal();
+        }
       })
   }
 }
@@ -418,6 +420,7 @@ export struct HdsStretchingTabStrip {
           }
           .width(this.itemWidthVp)
           .height(34)
+          .responseRegion({ x: 0, y: -5, width: this.itemWidthVp, height: 44 })
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
           .onClick(() => {

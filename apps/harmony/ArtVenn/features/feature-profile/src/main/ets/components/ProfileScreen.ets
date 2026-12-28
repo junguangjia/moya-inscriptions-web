@@ -119,9 +119,24 @@ export struct ProfileScreen {
       this.stageIndex = 0;
       this.coverParallaxOffsetY = 0;
       this.coverDimOpacity = 0;
-      this.stageSwiperController.changeIndex(0, false);
+      this.shelfSwipeProgress = this.shelfIndexForTab(this.store.activeShelf);
+      this.shelfSwiping = false;
+      this.aboutSheetOpen = false;
+      this.coverFullscreenExpanded = false;
+      if (!this.useTwoLeafSpread) {
+        try {
+          this.stageSwiperController.changeIndex(0, false);
+        } catch {
+          // Safe if vertical Swiper is not mounted yet
+        }
+      }
     }
     this.notifyBackdropForStage(this.stageIndex, true);
+  }
+
+  private authorInitial(name: string): string {
+    const chars = Array.from(name.trim());
+    return chars.length > 0 ? chars[0] : '书';
   }
 
   @Monitor('useTwoLeafSpread')
@@ -316,8 +331,18 @@ export struct ProfileScreen {
       ArtVennHaptics.trigger('selection_tick');
     }
     this.stageIndex = targetIndex;
+    if (targetIndex === 0) {
+      this.coverParallaxOffsetY = 0;
+      this.coverDimOpacity = 0;
+    }
     this.notifyBackdropForStage(targetIndex);
-    this.stageSwiperController.changeIndex(targetIndex, !this.reduceMotion);
+    if (!this.useTwoLeafSpread) {
+      try {
+        this.stageSwiperController.changeIndex(targetIndex, !this.reduceMotion);
+      } catch {
+        // Safe when vertical Swiper is not mounted
+      }
+    }
   }
 
   private coverImageUrl(profile: AuthorProfile): string {
@@ -401,7 +426,7 @@ export struct ProfileScreen {
       })
     } else {
       Column() {
-        Text(profile.displayName.slice(0, 1))
+        Text(this.authorInitial(profile.displayName))
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
           .fontSize(fontFp)
           .fontColor(this.palette.ink)
@@ -785,7 +810,7 @@ export struct ProfileScreen {
                 {
                   value: '编辑资料（昵称 / 斋号 / 简介）',
                   action: () => {
-                    this.store.editSheetOpen = true;
+                    this.store.openEditSheet();
                   }
                 },
                 {
@@ -846,6 +871,20 @@ export struct ProfileScreen {
           }
         }
         .width('100%')
+
+        if (this.store.errorMessage.length > 0 || this.store.statusMessage.length > 0) {
+          Text(this.store.errorMessage.length > 0 ? this.store.errorMessage : this.store.statusMessage)
+            .fontSize(12)
+            .fontColor(
+              this.store.errorMessage.length > 0
+                ? (this.hasDarkCoverBackdrop(profile) ? '#FFD6CC' : this.palette.seal)
+                : (this.hasDarkCoverBackdrop(profile) ? '#E7E1D6' : this.palette.inkSecond)
+            )
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .borderRadius(10)
+            .backgroundColor(this.hasDarkCoverBackdrop(profile) ? '#731A1917' : this.palette.raised)
+            .maxLines(2)
+        }
 
         // Bottom `⌃` upward cue ONLY on compact single-pane CoverPage (shelves are already visible in two-leaf spread!)
         if (!inTwoLeafSplit && !(this.useTwoLeafSpread && this.coverFullscreenExpanded)) {
@@ -1147,7 +1186,7 @@ export struct ProfileScreen {
                   {
                     value: '编辑个人资料',
                     action: () => {
-                      this.store.editSheetOpen = true;
+                      this.store.openEditSheet();
                     }
                   },
                   {
@@ -1573,6 +1612,9 @@ export struct ProfileScreen {
           .height(46)
           .borderRadius(16)
           .backgroundColor(this.palette.grouped)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkThird)
+          .caretColor(this.palette.seal)
           .onChange((v: string) => {
             this.store.editDisplayName = v;
           })
@@ -1583,6 +1625,9 @@ export struct ProfileScreen {
             .layoutWeight(2)
             .borderRadius(16)
             .backgroundColor(this.palette.grouped)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .onChange((v: string) => {
               this.store.editStudioBase = v;
             })
@@ -1591,6 +1636,9 @@ export struct ProfileScreen {
             .layoutWeight(1)
             .borderRadius(16)
             .backgroundColor(this.palette.grouped)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .onChange((v: string) => {
               this.store.editStudioSuffix = v;
             })
@@ -1601,6 +1649,9 @@ export struct ProfileScreen {
           .height(104)
           .borderRadius(16)
           .backgroundColor(this.palette.grouped)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkThird)
+          .caretColor(this.palette.seal)
           .onChange((v: string) => {
             this.store.editBio = v;
           })
@@ -1615,6 +1666,7 @@ export struct ProfileScreen {
           .fontColor(this.palette.onSeal)
           .width('100%')
           .height(46)
+          .enabled(!this.store.savingProfile)
           .onClick(async () => {
             await this.store.saveOwnProfileEdits();
           })
@@ -1637,6 +1689,18 @@ export struct ProfileScreen {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
+      } else if (this.store.relationshipError.length > 0) {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.lock'),
+            headline: this.store.relationshipError,
+            isDark: this.isDark
+          })
+        }
+        .padding(24)
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
       } else if (this.store.relationshipItems.length === 0) {
         Column() {
           HdsEmptyStateView({
@@ -1654,7 +1718,7 @@ export struct ProfileScreen {
             ListItem() {
               Row({ space: 10 }) {
                 Column() {
-                  Text(rel.displayName.slice(0, 1))
+                  Text(this.authorInitial(rel.displayName))
                     .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                     .fontSize(15)
                     .fontColor(this.palette.ink)
@@ -1689,16 +1753,13 @@ export struct ProfileScreen {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
-                .onClick(() => {
-                  this.store.relationshipMode = 'none';
-                  this.onOpenAuthor(rel.id);
-                })
 
                 if (this.store.relationshipMode === 'blocks') {
                   Text('解除屏蔽')
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.seal)
+                    .padding({ left: 8, top: 6, bottom: 6 })
                     .onClick(() => {
                       this.store.setBlockState(rel.id, false);
                     })
@@ -1712,6 +1773,12 @@ export struct ProfileScreen {
               .padding(14)
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(this.palette.raised)
+              .onClick(() => {
+                if (this.store.relationshipMode !== 'blocks') {
+                  this.store.relationshipMode = 'none';
+                  this.onOpenAuthor(rel.id);
+                }
+              })
             }
           }, (rel: AuthorRelationshipItem) => `rel_${rel.id}`)
         }
@@ -1848,6 +1915,12 @@ export struct ProfileScreen {
             this.stageIndex = targetIndex;
             this.notifyBackdropForStage(targetIndex);
           })
+          .onAnimationEnd((idx: number) => {
+            if (idx === 0) {
+              this.coverParallaxOffsetY = 0;
+              this.coverDimOpacity = 0;
+            }
+          })
           .onChange((idx: number) => {
             if (this.stageIndex !== idx) {
               ArtVennHaptics.trigger('selection_tick');
@@ -1905,7 +1978,7 @@ export struct ProfileScreen {
           if (this.aboutSheetOpen) {
             this.aboutSheetOpen = false;
           } else if (this.store.editSheetOpen) {
-            this.store.editSheetOpen = false;
+            this.store.closeEditSheet();
           } else {
             this.store.relationshipMode = 'none';
           }

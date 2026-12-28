@@ -329,16 +329,16 @@ export function parseAppDeepLink(rawUrl: string): AppDeepLinkRoute {
     return makeRoute('search', undefined, undefined, false, qParam.duplicate ? undefined : qParam.value);
   }
   if (head === 'timeline') {
-    return makeRoute('timeline', segments.length === 2 ? segments[1] : undefined);
+    return makeRoute('timeline', segments.length === 2 && isValidBoundedId(segments[1]) ? segments[1] : undefined);
   }
   if (head === 'news') {
-    return makeRoute('news', segments.length === 2 ? segments[1] : undefined);
+    return makeRoute('news', segments.length === 2 && isValidBoundedId(segments[1]) ? segments[1] : undefined);
   }
   if (head === 'threads') {
-    return makeRoute('threads', segments.length === 2 ? segments[1] : undefined);
+    return makeRoute('threads', segments.length === 2 && isValidBoundedId(segments[1]) ? segments[1] : undefined);
   }
   if (head === 'articles') {
-    return makeRoute('articles', segments.length === 2 ? segments[1] : undefined);
+    return makeRoute('articles', segments.length === 2 && isValidBoundedId(segments[1]) ? segments[1] : undefined);
   }
   if (head === 'article-authoring') {
     if (
@@ -373,7 +373,7 @@ export function parseAppDeepLink(rawUrl: string): AppDeepLinkRoute {
     }
   }
   if (head === 'authors' || head === 'profile' || head === 'me') {
-    return makeRoute('profile', segments.length === 2 ? segments[1] : undefined);
+    return makeRoute('profile', segments.length === 2 && isValidBoundedId(segments[1]) ? segments[1] : undefined);
   }
   return makeRoute('unknown');
 }

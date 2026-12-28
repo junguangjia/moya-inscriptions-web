@@ -171,5 +171,43 @@ export default function coreStorageUnitTest() {
       expect(store.listAccounts().length).assertEqual(0);
       expect(vault.size()).assertEqual(0);
     });
+
+    it('isolates_pending_sign_out_credential_across_resign_in_and_reconciles_missing_vault_entries', 0, () => {
+      const vault = new MemoryCredentialVault();
+      const kv = new MemoryKeyValueDriver();
+      const store = new MultiAccountSessionStore(kv, vault);
+
+      const first = store.upsertSignedInSession({
+        credentialValue: 'old-opaque-sess-1',
+        expiresAt: '2027-01-01T00:00:00Z',
+        profile: { id: 'user-re', handle: 'h_re', displayName: '重登测试', studioName: undefined }
+      });
+      expect(first.ok).assertTrue();
+
+      store.markPendingSignOut('user-re');
+      expect((store.readPendingSignOutCredential('user-re')?.authorizationHeaderValue() ?? '').endsWith('old-opaque-sess-1')).assertTrue();
+
+      // Re-signing into the SAME account before pending sign-out confirmation must keep BOTH isolated!
+      const second = store.upsertSignedInSession({
+        credentialValue: 'new-opaque-sess-2',
+        expiresAt: '2027-02-01T00:00:00Z',
+        profile: { id: 'user-re', handle: 'h_re', displayName: '重登测试', studioName: undefined }
+      });
+      expect(second.ok).assertTrue();
+      expect((store.activeSessionCredential()?.authorizationHeaderValue() ?? '').endsWith('new-opaque-sess-2')).assertTrue();
+      expect((store.readPendingSignOutCredential('user-re')?.authorizationHeaderValue() ?? '').endsWith('old-opaque-sess-1')).assertTrue();
+
+      // Confirming the old pending sign-out deletes ONLY the old pending secret, never the new live session!
+      store.confirmPendingSignOut('user-re');
+      expect(store.readPendingSignOutCredential('user-re')).assertUndefined();
+      expect((store.activeSessionCredential()?.authorizationHeaderValue() ?? '').endsWith('new-opaque-sess-2')).assertTrue();
+
+      // If the underlying vault entry vanishes (e.g. restore/wipe), reconcile marks slot reauth_required!
+      vault.deleteSecret('artvenn_acct_sess_user-re');
+      const degraded = store.reconcileActiveSlotsWithVault();
+      expect(degraded).assertTrue();
+      expect(store.activeSessionCredential()).assertUndefined();
+      expect(store.activeAccountSlot()?.status).assertEqual('reauth_required');
+    });
   });
 }

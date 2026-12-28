@@ -100,93 +100,145 @@ export struct MessagesHubScreen {
 
   @Builder
   ConversationsListBody() {
-    if (this.dmStore.conversations.length === 0) {
-      Column() {
-        HdsEmptyStateView({
-          symbol: $r('sys.symbol.envelope'),
-          headline: '暂无私信会话',
-          body: '从书友主页发起私信后，会话会展示在这里。',
-          isDark: this.isDark
-        })
+    Column() {
+      if (this.dmStore.errorMessage.length > 0) {
+        Row({ space: 8 }) {
+          Text(this.dmStore.errorMessage)
+            .fontSize(12)
+            .fontColor(this.palette.seal)
+            .layoutWeight(1)
+          Text('重试')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.seal)
+            .padding({ left: 8, top: 4, bottom: 4 })
+            .onClick(() => {
+              this.dmStore.loadConversations(true);
+            })
+        }
+        .width('100%')
+        .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 8 })
       }
-      .padding(24)
-      .width('100%')
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-    } else {
-      List({ space: 10 }) {
-        ForEach(this.dmStore.conversations.slice(), (conv: DirectConversation) => {
-          ListItem() {
-            Row({ space: 12 }) {
-              Column({ space: 4 }) {
-                Row({ space: 6 }) {
-                  Text(conv.participant.displayName)
-                    .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-                    .fontSize(16)
-                    .fontColor(this.palette.ink)
-                    .flexShrink(1)
+
+      if (this.dmStore.loadingList && this.dmStore.conversations.length === 0) {
+        Column({ space: 8 }) {
+          LoadingProgress().width(28).height(28).color(this.palette.seal)
+          Text('正在载入私信列表…').fontSize(13).fontColor(this.palette.inkThird)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.dmStore.conversations.length === 0) {
+        Column() {
+          HdsEmptyStateView({
+            symbol: $r('sys.symbol.envelope'),
+            headline: '暂无私信会话',
+            body: '从书友主页发起私信后，会话会展示在这里。',
+            isDark: this.isDark
+          })
+        }
+        .padding(24)
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        List({ space: 10 }) {
+          ForEach(this.dmStore.conversations.slice(), (conv: DirectConversation) => {
+            ListItem() {
+              Row({ space: 12 }) {
+                Column({ space: 4 }) {
+                  Row({ space: 6 }) {
+                    Text(conv.participant.displayName)
+                      .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
+                      .fontSize(16)
+                      .fontColor(this.palette.ink)
+                      .flexShrink(1)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (conv.state === 'requested') {
+                      Text('消息请求').fontSize(11).fontColor(this.palette.seal).maxLines(1)
+                    }
+                    if (conv.muted) {
+                      Text('免打扰').fontSize(11).fontColor(this.palette.inkThird).maxLines(1)
+                    }
+                  }
+                  .width('100%')
+                  Text(conv.lastMessage?.text ?? '点击查看会话')
+                    .fontSize(13)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  if (conv.state === 'requested') {
-                    Text('消息请求').fontSize(11).fontColor(this.palette.seal).maxLines(1)
-                  }
-                  if (conv.muted) {
-                    Text('免打扰').fontSize(11).fontColor(this.palette.inkThird).maxLines(1)
-                  }
+                    .fontColor(this.palette.inkSecond)
                 }
-                .width('100%')
-                Text(conv.lastMessage?.text ?? '点击查看会话')
-                  .fontSize(13)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .fontColor(this.palette.inkSecond)
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
 
-              if (conv.unreadCount > 0) {
-                Text(`${conv.unreadCount}`)
-                  .fontSize(11)
-                  .fontColor(this.palette.onSeal)
-                  .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                  .borderRadius(HARMONY_RADII.capsuleVp)
-                  .backgroundColor(this.palette.seal)
-              } else {
-                SymbolGlyph($r('sys.symbol.chevron_right'))
-                  .fontSize(14)
-                  .fontColor([this.palette.inkThird])
+                if (conv.unreadCount > 0) {
+                  Text(`${conv.unreadCount}`)
+                    .fontSize(11)
+                    .fontColor(this.palette.onSeal)
+                    .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                    .borderRadius(HARMONY_RADII.capsuleVp)
+                    .backgroundColor(this.palette.seal)
+                } else {
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([this.palette.inkThird])
+                }
               }
+              .width('100%')
+              .padding(14)
+              .borderRadius(HDS_CARD_RADIUS_VP)
+              .backgroundColor(
+                this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id
+                  ? this.palette.selected
+                  : this.palette.raised
+              )
+              .border({
+                width: this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id ? 1 : 0.5,
+                color: this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id
+                  ? this.palette.seal
+                  : this.palette.borderRule
+              })
+              .onClick(() => {
+                this.dmStore.openConversation(conv.id);
+              })
             }
-            .width('100%')
-            .padding(14)
-            .borderRadius(HDS_CARD_RADIUS_VP)
-            .backgroundColor(
-              this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id
-                ? this.palette.selected
-                : this.palette.raised
-            )
-            .border({
-              width: this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id ? 1 : 0.5,
-              color: this.useSplitDirectChat && this.dmStore.activeConversation?.id === conv.id
-                ? this.palette.seal
-                : this.palette.borderRule
-            })
-            .onClick(() => {
-              this.dmStore.openConversation(conv.id);
-            })
+          }, (conv: DirectConversation) => `${conv.id}_${conv.lastMessage?.sequence ?? 0}_${conv.state}_${conv.unreadCount}_${conv.muted ? 'm' : 'n'}_${this.dmStore.activeConversation?.id === conv.id ? 'sel' : 'u'}`)
+
+          if (this.dmStore.nextCursor !== undefined) {
+            ListItem() {
+              Row() {
+                Text(this.dmStore.loadingList ? '正在加载更多…' : '加载更多会话')
+                  .fontSize(12)
+                  .fontColor(this.dmStore.loadingList ? this.palette.inkThird : this.palette.seal)
+                  .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+                  .borderRadius(HARMONY_RADII.capsuleVp)
+                  .backgroundColor(this.palette.grouped)
+                  .onClick(() => {
+                    if (!this.dmStore.loadingList) {
+                      this.dmStore.loadConversations(false);
+                    }
+                  })
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .padding({ top: 6, bottom: 6 })
+            }
           }
-        }, (conv: DirectConversation) => `${conv.id}_${conv.unreadCount}_${conv.muted ? 'm' : 'n'}_${this.dmStore.activeConversation?.id === conv.id ? 'sel' : 'u'}`)
+        }
+        .padding({
+          left: HARMONY_SPACING.sideMarginVp,
+          right: HARMONY_SPACING.sideMarginVp,
+          bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
+        })
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
+        .width('100%')
+        .layoutWeight(1)
       }
-      .padding({
-        left: HARMONY_SPACING.sideMarginVp,
-        right: HARMONY_SPACING.sideMarginVp,
-        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
-      })
-      .edgeEffect(EdgeEffect.Spring)
-      .scrollBar(BarState.Off)
-      .width('100%')
-      .layoutWeight(1)
     }
+    .width('100%')
+    .layoutWeight(1)
   }
 
   build() {
@@ -279,7 +331,34 @@ export struct MessagesHubScreen {
             .width('100%')
             .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 6 })
 
-            if (this.inboxStore.items.length === 0) {
+            if (this.inboxStore.errorMessage.length > 0) {
+              Row({ space: 8 }) {
+                Text(this.inboxStore.errorMessage)
+                  .fontSize(12)
+                  .fontColor(this.palette.seal)
+                  .layoutWeight(1)
+                Text('重试')
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.seal)
+                  .padding({ left: 8, top: 4, bottom: 4 })
+                  .onClick(() => {
+                    this.inboxStore.loadNotifications(true);
+                  })
+              }
+              .width('100%')
+              .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, bottom: 8 })
+            }
+
+            if (this.inboxStore.loading && this.inboxStore.items.length === 0) {
+              Column({ space: 8 }) {
+                LoadingProgress().width(28).height(28).color(this.palette.seal)
+                Text('正在载入通知…').fontSize(13).fontColor(this.palette.inkThird)
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+            } else if (this.inboxStore.items.length === 0) {
               Column() {
                 HdsEmptyStateView({
                   symbol: $r('sys.symbol.bell'),
@@ -345,12 +424,33 @@ export struct MessagesHubScreen {
                     })
                   }
                 }, (item: NotificationItem) => `${item.id}_${item.unread ? 'u' : 'r'}`)
+
+                if (this.inboxStore.nextCursor !== undefined) {
+                  ListItem() {
+                    Row() {
+                      Text(this.inboxStore.loading ? '正在加载更多…' : '加载更多通知')
+                        .fontSize(12)
+                        .fontColor(this.inboxStore.loading ? this.palette.inkThird : this.palette.seal)
+                        .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+                        .borderRadius(HARMONY_RADII.capsuleVp)
+                        .backgroundColor(this.palette.grouped)
+                        .onClick(() => {
+                          if (!this.inboxStore.loading) {
+                            this.inboxStore.loadNotifications(false);
+                          }
+                        })
+                    }
+                    .width('100%')
+                    .justifyContent(FlexAlign.Center)
+                    .padding({ top: 6, bottom: 6 })
+                  }
+                }
               }
               .padding({
-        left: HARMONY_SPACING.sideMarginVp,
-        right: HARMONY_SPACING.sideMarginVp,
-        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
-      })
+                left: HARMONY_SPACING.sideMarginVp,
+                right: HARMONY_SPACING.sideMarginVp,
+                bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 20
+              })
               .edgeEffect(EdgeEffect.Spring)
               .scrollBar(BarState.Off)
               .width('100%')

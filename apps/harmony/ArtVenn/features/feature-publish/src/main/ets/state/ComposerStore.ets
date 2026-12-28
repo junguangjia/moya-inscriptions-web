@@ -144,6 +144,9 @@ export class ComposerStore {
   readonly photoEditStore: PhotoEditStore = new PhotoEditStore();
   private pendingSubmissionRequestId: string | undefined = undefined;
   private itemKeyCounter: number = 0;
+  private mentionSearchGen: number = 0;
+  private accountGen: number = 0;
+  private readonly inFlightUploadKeys: Set<string> = new Set<string>();
   private readonly publishClient: PublishingClient;
   private readonly interactionClient: CommunityInteractionClient;
   private readonly recoveryStore: PublishingRecoveryStore;
@@ -158,6 +161,61 @@ export class ComposerStore {
     this.interactionClient = interactionClient;
     this.recoveryStore = recoveryStore;
     this.uploader = new ResumableUploadCoordinator(publishClient, recoveryStore);
+  }
+
+  resetForAccountChange(): void {
+    this.accountGen += 1;
+    this.mentionSearchGen += 1;
+    this.inFlightUploadKeys.clear();
+    this.currentAccountId = '';
+    this.noSaveMode = false;
+    this.drafts = [];
+    this.snapshots = [];
+    this.busy = false;
+    this.resetFields();
+  }
+
+  markDirty(): void {
+    this.dirty = true;
+    this.pendingSubmissionRequestId = undefined;
+  }
+
+  private hasLocalPixels(entry: ComposerPhotoEntry): boolean {
+    return (
+      entry.sourceFrame.width > 0 &&
+      entry.sourceFrame.height > 0 &&
+      entry.sourceFrame.rgba.length >= entry.sourceFrame.width * entry.sourceFrame.height * 4
+    );
+  }
+
+  private hasLocalRawBytes(entry: ComposerPhotoEntry): boolean {
+    return entry.rawStillBytes !== undefined && entry.rawStillBytes.byteLength > 0;
+  }
+
+  /** Restores any persisted lost-answer submission receipt state for the active account. */
+  hydratePendingRecovery(accountId: string): boolean {
+    if (accountId.length === 0) {
+      return false;
+    }
+    const rec = this.recoveryStore.readComposerRecovery(accountId);
+    if (rec === undefined) {
+      return false;
+    }
+    if (rec.pendingSubmissionRequestId !== undefined && rec.pendingSubmissionRequestId.length > 0) {
+      this.pendingSubmissionRequestId = rec.pendingSubmissionRequestId;
+      if (this.activeDraftId.length === 0 && rec.draftId !== undefined) {
+        this.activeDraftId = rec.draftId;
+      }
+      if (this.titleInput.length === 0 && rec.title.length > 0) {
+        this.titleInput = rec.title;
+      }
+      if (this.bodyInput.length === 0 && rec.body.length > 0) {
+        this.bodyInput = rec.body;
+      }
+      this.statusMessage = '检测到上次未确认回执的发布记录，可点击「核对发布状态」。';
+      return true;
+    }
+    return false;
   }
 
   private resetFields(): void {
@@ -383,11 +441,21 @@ export class ComposerStore {
     next[index] = next[target];
     next[target] = moved;
     this.photos = next;
-    this.dirty = true;
+    this.markDirty();
+  }
+
+  movePhotoByKey(key: string, delta: number): void {
+    const idx = this.photos.findIndex(p => p.key === key);
+    if (idx >= 0) {
+      this.movePhoto(idx, delta);
+    }
   }
 
   async removePhoto(key: string): Promise<void> {
     const found = this.photos.find(p => p.key === key);
+    if (this.photoEditOpen && this.selectedPhotoKey === key) {
+      this.photoEditOpen = false;
+    }
     if (found !== undefined && found.itemId !== null && found.itemId.length > 0) {
       await this.publishClient.cancelMediaItem(found.itemId, generateRequestUuid());
     }
@@ -399,13 +467,13 @@ export class ComposerStore {
     if (this.selectedPhotoKey === key) {
       this.selectedPhotoKey = next.length > 0 ? next[0].key : '';
     }
-    this.dirty = true;
+    this.markDirty();
   }
 
   setCoverPhoto(key: string): void {
     if (this.photos.some(p => p.key === key)) {
       this.coverKey = key;
-      this.dirty = true;
+      this.markDirty();
     }
   }
 
@@ -417,6 +485,10 @@ export class ComposerStore {
     }
     if (mode === 'standard' && target.kind === 'live' && target.rawMotionMime === 'video/quicktime') {
       this.errorMessage = 'MOV 实况照片需保持「原图」模式上传。';
+      return;
+    }
+    if (!this.hasLocalPixels(target) && !this.hasLocalRawBytes(target)) {
+      this.errorMessage = '该云端已上传照片缺少本地原图数据，请重新从相册添加后再切换画质。';
       return;
     }
     this.errorMessage = '';
@@ -445,7 +517,7 @@ export class ComposerStore {
         origin: p.origin
       };
     });
-    this.dirty = true;
+    this.markDirty();
   }
 
   openPhotoEditor(key: string, coverMode: boolean = false): void {
@@ -459,16 +531,73 @@ export class ComposerStore {
   }
 
   applyPhotoEditRecipe(key: string, recipe: PhotoEditRecipe): void {
+    let pixelEditWarning = '';
+    let qualityAutoSwitched = false;
     this.photos = this.photos.map((p: ComposerPhotoEntry): ComposerPhotoEntry => {
       if (p.key !== key) {
         return p;
       }
-      const needsReupload = (hasPixelLevelEdits(recipe) || hasPixelLevelEdits(p.recipe)) && p.qualityMode === 'standard' && p.itemId !== null;
+      const hasNewPixelEdits = hasPixelLevelEdits(recipe);
+      const hadPixelEdits = hasPixelLevelEdits(p.recipe);
+      const localPixelsAvailable = this.hasLocalPixels(p);
+
+      // Server-hydrated photos lack local RGBA pixels: never wipe itemId or attempt black-PNG re-upload!
+      if (!localPixelsAvailable && hasNewPixelEdits) {
+        pixelEditWarning = '云端历史照片缺少本地像素，仅保存旋转、裁剪与封面构图。';
+        const geometricOnly: PhotoEditRecipe = {
+          rotationQuarterTurns: recipe.rotationQuarterTurns,
+          straightenDeg: 0,
+          crop: recipe.crop,
+          aspectPreset: recipe.aspectPreset,
+          perspective: DEFAULT_PHOTO_EDIT_RECIPE.perspective,
+          light: DEFAULT_PHOTO_EDIT_RECIPE.light,
+          look: 'original',
+          feedFraming: recipe.feedFraming,
+          coverCrop: recipe.coverCrop
+        };
+        return {
+          key: p.key,
+          itemId: p.itemId,
+          kind: p.kind,
+          qualityMode: p.qualityMode,
+          previewUri: p.previewUri,
+          sourceFrame: p.sourceFrame,
+          rawStillBytes: p.rawStillBytes,
+          rawStillMime: p.rawStillMime,
+          rawMotionBytes: p.rawMotionBytes,
+          rawMotionMime: p.rawMotionMime,
+          rawContainerBytes: p.rawContainerBytes,
+          clientPairing: p.clientPairing,
+          recipe: geometricOnly,
+          uploadState: p.uploadState,
+          uploadProgress: p.uploadProgress,
+          errorMessage: '',
+          serverItem: p.serverItem,
+          origin: p.origin
+        };
+      }
+
+      let nextQuality: MediaQualityMode = p.qualityMode;
+      if (hasNewPixelEdits && p.qualityMode === 'original' && localPixelsAvailable) {
+        if (p.kind === 'live' && p.rawMotionMime === 'video/quicktime') {
+          pixelEditWarning = 'MOV 原图实况照片仅支持旋转与裁剪，像素调色未应用。';
+        } else {
+          nextQuality = 'standard';
+          qualityAutoSwitched = true;
+        }
+      }
+
+      const needsReupload =
+        (nextQuality !== p.qualityMode || (hasNewPixelEdits || hadPixelEdits)) &&
+        nextQuality === 'standard' &&
+        p.itemId !== null &&
+        localPixelsAvailable;
+
       return {
         key: p.key,
         itemId: needsReupload ? null : p.itemId,
         kind: p.kind,
-        qualityMode: p.qualityMode,
+        qualityMode: nextQuality,
         previewUri: p.previewUri,
         sourceFrame: p.sourceFrame,
         rawStillBytes: p.rawStillBytes,
@@ -485,11 +614,22 @@ export class ComposerStore {
         origin: p.origin
       };
     });
+    if (pixelEditWarning.length > 0) {
+      this.errorMessage = pixelEditWarning;
+    } else if (qualityAutoSwitched) {
+      this.statusMessage = '已应用像素调色/透视调整，照片已自动切换为标清模式以保留修图效果。';
+    }
     this.photoEditOpen = false;
-    this.dirty = true;
+    this.markDirty();
   }
 
   // ---- Mentions ----
+
+  clearMentionSuggestions(): void {
+    this.mentionSearchGen += 1;
+    this.mentionQuery = '';
+    this.mentionCandidates = [];
+  }
 
   async searchMentions(rawQuery: string): Promise<void> {
     this.mentionQuery = rawQuery;
@@ -498,7 +638,11 @@ export class ComposerStore {
       this.mentionCandidates = [];
       return;
     }
+    const gen = ++this.mentionSearchGen;
     const res = await this.interactionClient.lookupMentionPeople(check.normalized);
+    if (gen !== this.mentionSearchGen) {
+      return;
+    }
     this.mentionCandidates = res.ok && res.data !== undefined ? res.data.slice() : [];
   }
 
@@ -524,28 +668,46 @@ export class ComposerStore {
     this.attachedMentions = next;
     this.mentionCandidates = [];
     this.mentionQuery = '';
-    this.dirty = true;
+    this.markDirty();
     return true;
+  }
+
+  private isHandleChar(ch: string): boolean {
+    return /[A-Za-z0-9_.-]/.test(ch);
   }
 
   private resolveValidatedBodyMentions(trimmedBody: string): CommentMentionInput[] {
     const resolved: CommentMentionInput[] = [];
     const seen: Set<string> = new Set<string>();
-    let cursor = 0;
     for (let i = 0; i < this.attachedMentions.length && resolved.length < 20; i++) {
       const m = this.attachedMentions[i];
       if (seen.has(m.userId)) {
         continue;
       }
       const needle = `@${m.handle}`;
-      const idx = trimmedBody.indexOf(needle, cursor);
-      if (idx < 0) {
+      let searchFrom = 0;
+      let matchIdx = -1;
+      while (searchFrom <= trimmedBody.length - needle.length) {
+        const idx = trimmedBody.indexOf(needle, searchFrom);
+        if (idx < 0) {
+          break;
+        }
+        const beforeOk = idx === 0 || /\s/.test(trimmedBody.charAt(idx - 1));
+        const afterPos = idx + needle.length;
+        const afterOk = afterPos >= trimmedBody.length || !this.isHandleChar(trimmedBody.charAt(afterPos));
+        if (beforeOk && afterOk) {
+          matchIdx = idx;
+          break;
+        }
+        searchFrom = idx + 1;
+      }
+      if (matchIdx < 0) {
         continue;
       }
       seen.add(m.userId);
-      resolved.push({ userId: m.userId, handle: m.handle, start: idx, end: idx + needle.length });
-      cursor = idx + needle.length;
+      resolved.push({ userId: m.userId, handle: m.handle, start: matchIdx, end: matchIdx + needle.length });
     }
+    resolved.sort((a: CommentMentionInput, b: CommentMentionInput) => a.start - b.start);
     return resolved;
   }
 
@@ -670,6 +832,9 @@ export class ComposerStore {
   }
 
   async uploadPhoto(key: string): Promise<boolean> {
+    if (this.inFlightUploadKeys.has(key)) {
+      return false;
+    }
     const entry = this.photos.find(p => p.key === key);
     if (entry === undefined) {
       return false;
@@ -677,6 +842,22 @@ export class ComposerStore {
     if (entry.qualityMode === 'legacy') {
       return entry.itemId !== null;
     }
+    if (!this.hasLocalPixels(entry) && !this.hasLocalRawBytes(entry)) {
+      if (entry.itemId !== null) {
+        return true;
+      }
+      this.markPhotoFailed(key, '照片本地数据不可用，请重新从相册选择照片。');
+      return false;
+    }
+    this.inFlightUploadKeys.add(key);
+    try {
+      return await this.uploadPhotoInternal(key, entry);
+    } finally {
+      this.inFlightUploadKeys.delete(key);
+    }
+  }
+
+  private async uploadPhotoInternal(key: string, entry: ComposerPhotoEntry): Promise<boolean> {
     const holder = await this.ensureHolder();
     if (holder === undefined) {
       return false;
@@ -735,10 +916,21 @@ export class ComposerStore {
         stillBytesToSend = fallbackRes.pngBytes;
         stillMimeToSend = 'image/png';
       }
-      if (stillBytesToSend.byteLength > this.limits.originalItemMaxBytes) {
+      const motionLen = entry.kind === 'live' && entry.rawMotionBytes !== undefined ? entry.rawMotionBytes.byteLength : 0;
+      if (stillBytesToSend.byteLength + motionLen > this.limits.originalItemMaxBytes) {
         this.markPhotoFailed(key, '原图文件超出服务器大小限制，请切换为标清模式。');
         return false;
       }
+    }
+
+    if (
+      entry.kind === 'live' &&
+      entry.qualityMode === 'standard' &&
+      entry.rawMotionBytes !== undefined &&
+      entry.rawMotionBytes.byteLength > this.limits.standardComponentMaxBytes
+    ) {
+      this.markPhotoFailed(key, '标清实况视频超出服务器单组件大小限制，请切换为原图模式或静态照片。');
+      return false;
     }
 
     const isOriginalMotionContainer =
@@ -786,12 +978,13 @@ export class ComposerStore {
         }
       }
 
+      const regQualityMode: MediaUploadQualityMode = entry.qualityMode === 'original' ? 'original' : 'standard';
       const regRes = await this.publishClient.registerMediaItem({
         requestId: generateRequestUuid(),
         holder,
         kind: entry.kind,
-        qualityMode: entry.qualityMode,
-        processingProfile: entry.qualityMode === 'standard'
+        qualityMode: regQualityMode,
+        processingProfile: regQualityMode === 'standard'
           ? (entry.kind === 'live' ? 'standard-live-v1' : 'standard-image-v1')
           : undefined,
         components: declarations,
@@ -1118,6 +1311,20 @@ export class ComposerStore {
   }
 
   private hydrateFromDraft(draft: PublishingDraft): void {
+    this.noSaveMode = false;
+    this.activeSession = undefined;
+    this.editDraftCreatedByUs = false;
+    this.contextThreadId = '';
+    this.contextThreadTitle = '';
+    this.contextTimelineEntryTitle = '';
+    this.pendingSubmissionRequestId = undefined;
+    this.lastReceipt = undefined;
+    this.sealStamped = false;
+    this.readiness = undefined;
+    this.photoEditOpen = false;
+    this.sealConfirmOpen = false;
+    this.errorMessage = '';
+    this.statusMessage = '';
     this.activeDraftId = draft.id;
     this.activeDraftRevision = draft.revision;
     this.editWorkId = draft.workId ?? '';
@@ -1148,20 +1355,29 @@ export class ComposerStore {
   }
 
   async openDraft(accountId: string, draftId: string): Promise<boolean> {
-    this.currentAccountId = accountId;
-    this.busy = true;
-    const res = await this.publishClient.readPublishingDraft(draftId);
-    this.busy = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '无法打开草稿。';
+    if (this.busy) {
       return false;
     }
-    this.hydrateFromDraft(res.data);
-    this.draftPickerOpen = false;
-    return true;
+    this.currentAccountId = accountId;
+    this.busy = true;
+    try {
+      const res = await this.publishClient.readPublishingDraft(draftId);
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '无法打开草稿。';
+        return false;
+      }
+      this.hydrateFromDraft(res.data);
+      this.draftPickerOpen = false;
+      return true;
+    } finally {
+      this.busy = false;
+    }
   }
 
   async saveDraft(createSnapshotNow: boolean = false): Promise<boolean> {
+    if (this.busy) {
+      return false;
+    }
     if (this.noSaveMode) {
       this.statusMessage = '当前为无草稿快速发布模式。';
       return false;
@@ -1169,69 +1385,73 @@ export class ComposerStore {
     const content = this.buildDraftContent();
     this.busy = true;
     this.errorMessage = '';
+    try {
+      if (this.activeDraftId.length === 0) {
+        const createRes = await this.publishClient.createPublishingDraft(
+          generateRequestUuid(),
+          content,
+          this.deviceClass
+        );
+        if (!createRes.ok || createRes.data === undefined) {
+          this.errorMessage = createRes.errorMessage ?? '保存草稿失败。';
+          return false;
+        }
+        this.activeDraftId = createRes.data.id;
+        this.activeDraftRevision = createRes.data.revision;
+        this.dirty = false;
+        this.statusMessage = '已保存至草稿箱。';
+        this.persistLocalComposerRecovery();
+        return true;
+      }
 
-    if (this.activeDraftId.length === 0) {
-      const createRes = await this.publishClient.createPublishingDraft(
-        generateRequestUuid(),
-        content,
-        this.deviceClass
-      );
-      this.busy = false;
-      if (!createRes.ok || createRes.data === undefined) {
-        this.errorMessage = createRes.errorMessage ?? '保存草稿失败。';
+      const res = createSnapshotNow
+        ? await this.publishClient.savePublishingDraftNow(this.activeDraftId, this.activeDraftRevision, content, this.deviceClass)
+        : await this.publishClient.savePublishingDraft(this.activeDraftId, this.activeDraftRevision, content, this.deviceClass);
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '保存草稿失败。';
         return false;
       }
-      this.activeDraftId = createRes.data.id;
-      this.activeDraftRevision = createRes.data.revision;
+      if (res.data.status === 'conflict') {
+        // Keep local revision untouched until conflict is explicitly resolved!
+        this.activeConflict = res.data.conflict ?? res.data.draft.conflict ?? undefined;
+        this.conflictSheetOpen = true;
+        this.statusMessage = '检测到其他设备较新草稿，请选择保留版本。';
+        return false;
+      }
+      this.activeDraftRevision = res.data.draft.revision;
+      this.activeConflict = undefined;
       this.dirty = false;
-      this.statusMessage = '已保存至草稿箱。';
+      this.statusMessage = createSnapshotNow ? '已创建历史快照。' : '草稿已保存。';
       this.persistLocalComposerRecovery();
       return true;
+    } finally {
+      this.busy = false;
     }
-
-    const res = createSnapshotNow
-      ? await this.publishClient.savePublishingDraftNow(this.activeDraftId, this.activeDraftRevision, content, this.deviceClass)
-      : await this.publishClient.savePublishingDraft(this.activeDraftId, this.activeDraftRevision, content, this.deviceClass);
-    this.busy = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '保存草稿失败。';
-      return false;
-    }
-    if (res.data.status === 'conflict') {
-      this.activeDraftRevision = res.data.draft.revision;
-      this.activeConflict = res.data.conflict ?? res.data.draft.conflict ?? undefined;
-      this.conflictSheetOpen = true;
-      this.statusMessage = '检测到其他设备较新草稿，请选择保留版本。';
-      return false;
-    }
-    this.activeDraftRevision = res.data.draft.revision;
-    this.activeConflict = undefined;
-    this.dirty = false;
-    this.statusMessage = createSnapshotNow ? '已创建历史快照。' : '草稿已保存。';
-    this.persistLocalComposerRecovery();
-    return true;
   }
 
   async resolveConflict(choice: 'device' | 'account'): Promise<boolean> {
-    if (this.activeDraftId.length === 0 || this.activeConflict === undefined) {
+    if (this.busy || this.activeDraftId.length === 0 || this.activeConflict === undefined) {
       return false;
     }
     this.busy = true;
-    const res = await this.publishClient.resolvePublishingConflict(
-      this.activeDraftId,
-      generateRequestUuid(),
-      this.activeConflict.id,
-      choice
-    );
-    this.busy = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '解决草稿冲突失败。';
-      return false;
+    try {
+      const res = await this.publishClient.resolvePublishingConflict(
+        this.activeDraftId,
+        generateRequestUuid(),
+        this.activeConflict.id,
+        choice
+      );
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '解决草稿冲突失败。';
+        return false;
+      }
+      this.hydrateFromDraft(res.data);
+      this.conflictSheetOpen = false;
+      this.statusMessage = choice === 'device' ? '已保留本机版本。' : '已采用云端版本。';
+      return true;
+    } finally {
+      this.busy = false;
     }
-    this.hydrateFromDraft(res.data);
-    this.conflictSheetOpen = false;
-    this.statusMessage = choice === 'device' ? '已保留本机版本。' : '已采用云端版本。';
-    return true;
   }
 
   async loadDraftHistory(): Promise<boolean> {
@@ -1248,24 +1468,27 @@ export class ComposerStore {
   }
 
   async restoreSnapshot(snapshotId: string): Promise<boolean> {
-    if (this.activeDraftId.length === 0) {
+    if (this.busy || this.activeDraftId.length === 0) {
       return false;
     }
     this.busy = true;
-    const res = await this.publishClient.restorePublishingSnapshot(
-      this.activeDraftId,
-      generateRequestUuid(),
-      snapshotId
-    );
-    this.busy = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '恢复历史快照失败。';
-      return false;
+    try {
+      const res = await this.publishClient.restorePublishingSnapshot(
+        this.activeDraftId,
+        generateRequestUuid(),
+        snapshotId
+      );
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '恢复历史快照失败。';
+        return false;
+      }
+      this.hydrateFromDraft(res.data);
+      this.historySheetOpen = false;
+      this.statusMessage = '已恢复至所选历史快照。';
+      return true;
+    } finally {
+      this.busy = false;
     }
-    this.hydrateFromDraft(res.data);
-    this.historySheetOpen = false;
-    this.statusMessage = '已恢复至所选历史快照。';
-    return true;
   }
 
   async deleteDraft(draftId: string, expectedRevision?: number): Promise<boolean> {
@@ -1294,6 +1517,9 @@ export class ComposerStore {
   // ---- Readiness, Seal-Stamp Confirmation & Idempotent Submission ----
 
   async prepareSubmissionConfirmation(): Promise<boolean> {
+    if (this.busy) {
+      return false;
+    }
     this.errorMessage = '';
     const titleCheck = validateWorkTitle(this.titleInput);
     if (!titleCheck.valid || titleCheck.normalized.length === 0) {
@@ -1316,42 +1542,50 @@ export class ComposerStore {
       return false;
     }
 
-    const holder = await this.ensureHolder();
-    if (holder === undefined) {
-      return false;
-    }
+    this.busy = true;
+    try {
+      const holder = await this.ensureHolder();
+      if (holder === undefined) {
+        return false;
+      }
 
-    // Upload any still-local photos first
-    for (let i = 0; i < this.photos.length; i++) {
-      if (this.photos[i].itemId === null || this.photos[i].uploadState === 'local') {
-        const upOk = await this.uploadPhoto(this.photos[i].key);
-        if (!upOk) {
-          this.errorMessage = '有图片尚未上传成功，请重试后再发布。';
-          return false;
+      // Upload any local or previously failed photos first
+      for (let i = 0; i < this.photos.length; i++) {
+        const photo = this.photos[i];
+        if (photo.itemId === null || photo.uploadState === 'local' || photo.uploadState === 'failed') {
+          const upOk = photo.uploadState === 'failed'
+            ? await this.retryPhoto(photo.key)
+            : await this.uploadPhoto(photo.key);
+          if (!upOk) {
+            this.errorMessage = '有图片尚未上传成功，请重试后再发布。';
+            return false;
+          }
         }
       }
-    }
 
-    const draftContent = this.buildDraftContent();
-    const readyRes = holder.draftId !== undefined
-      ? await this.publishClient.checkPublishingDraftReadiness(holder.draftId, draftContent)
-      : await this.publishClient.checkPublishingSessionReadiness(holder.sessionId ?? '', draftContent);
+      const draftContent = this.buildDraftContent();
+      const readyRes = holder.draftId !== undefined
+        ? await this.publishClient.checkPublishingDraftReadiness(holder.draftId, draftContent)
+        : await this.publishClient.checkPublishingSessionReadiness(holder.sessionId ?? '', draftContent);
 
-    if (!readyRes.ok || readyRes.data === undefined) {
-      this.errorMessage = readyRes.errorMessage ?? '无法校验作品就绪状态。';
-      return false;
-    }
-    this.readiness = readyRes.data;
-    if (!readyRes.data.ready) {
-      this.errorMessage = readyRes.data.failedItemKeys.length > 0
-        ? '部分图片处理失败，请重试或移除后再发布。'
-        : '部分图片仍在云端生成高清版本，请稍候片刻再发布。';
-      return false;
-    }
+      if (!readyRes.ok || readyRes.data === undefined) {
+        this.errorMessage = readyRes.errorMessage ?? '无法校验作品就绪状态。';
+        return false;
+      }
+      this.readiness = readyRes.data;
+      if (!readyRes.data.ready) {
+        this.errorMessage = readyRes.data.failedItemKeys.length > 0
+          ? '部分图片处理失败，请重试或移除后再发布。'
+          : '部分图片仍在云端生成高清版本，请稍候片刻再发布。';
+        return false;
+      }
 
-    this.sealStamped = false;
-    this.sealConfirmOpen = true;
-    return true;
+      this.sealStamped = false;
+      this.sealConfirmOpen = true;
+      return true;
+    } finally {
+      this.busy = false;
+    }
   }
 
   /**
@@ -1360,56 +1594,66 @@ export class ComposerStore {
    * recover the exact receipt via `readWorkSubmissionReceipt` without duplicate works.
    */
   async confirmAndStampPublish(): Promise<boolean> {
-    const holder = await this.ensureHolder();
-    if (holder === undefined) {
+    if (this.busy) {
       return false;
     }
-    if (this.pendingSubmissionRequestId === undefined) {
-      this.pendingSubmissionRequestId = generateRequestUuid();
-      this.persistLocalComposerRecovery();
-    }
-
-    const draftContent = this.buildDraftContent();
-    const submissionContent = buildSubmissionContentFromDraft(draftContent);
     this.busy = true;
     this.errorMessage = '';
-    const res = await this.publishClient.submitWork({
-      requestId: this.pendingSubmissionRequestId,
-      holder,
-      content: submissionContent,
-      baseRevisionId: this.editBaseRevisionId,
-      threadId: this.editWorkId.length === 0 && this.contextThreadId.length > 0 ? this.contextThreadId : undefined,
-      timelineEntryId: this.editWorkId.length === 0 && this.contextTimelineEntryId.length > 0 ? this.contextTimelineEntryId : undefined
-    });
-    this.busy = false;
-
-    if (!res.ok || res.data === undefined) {
-      if (res.isNetworkError) {
-        // Attempt immediate lost-answer receipt recovery before surfacing uncertain state!
-        const recovered = await this.recoverLostSubmissionReceipt();
-        if (recovered) {
-          return true;
-        }
-        this.errorMessage = '网络波动，未收到发布回执。已保留本次提交标识，请点击「核对发布状态」避免重复发布。';
-      } else {
-        this.errorMessage = res.errorMessage ?? '发布失败，请检查内容后重试。';
+    try {
+      const holder = await this.ensureHolder();
+      if (holder === undefined) {
+        return false;
       }
-      return false;
-    }
+      if (this.pendingSubmissionRequestId === undefined) {
+        this.pendingSubmissionRequestId = generateRequestUuid();
+        this.persistLocalComposerRecovery();
+      }
 
-    if (res.data.state === 'not_ready') {
-      this.sealConfirmOpen = false;
-      this.errorMessage = '仍有图片尚未就绪，请等待处理完成后再落款发布。';
-      return false;
-    }
+      const draftContent = this.buildDraftContent();
+      const submissionContent = buildSubmissionContentFromDraft(draftContent);
+      const res = await this.publishClient.submitWork({
+        requestId: this.pendingSubmissionRequestId,
+        holder,
+        content: submissionContent,
+        baseRevisionId: this.editBaseRevisionId,
+        threadId: this.editWorkId.length === 0 && this.contextThreadId.length > 0 ? this.contextThreadId : undefined,
+        timelineEntryId: this.editWorkId.length === 0 && this.contextTimelineEntryId.length > 0 ? this.contextTimelineEntryId : undefined
+      });
 
-    this.lastReceipt = res.data.receipt;
-    this.sealStamped = true;
-    this.pendingSubmissionRequestId = undefined;
-    this.dirty = false;
-    this.recoveryStore.clearComposerRecovery(this.currentAccountId);
-    this.statusMessage = '已落款用印，作品发布成功。';
-    return true;
+      if (!res.ok || res.data === undefined) {
+        if (res.isNetworkError) {
+          // Attempt immediate lost-answer receipt recovery before surfacing uncertain state!
+          const recovered = await this.recoverLostSubmissionReceipt();
+          if (recovered) {
+            return true;
+          }
+          this.errorMessage = '网络波动，未收到发布回执。已保留本次提交标识，请点击「核对发布状态」避免重复发布。';
+        } else {
+          if (res.statusCode >= 400 && res.statusCode < 500) {
+            this.pendingSubmissionRequestId = undefined;
+          }
+          this.errorMessage = res.errorMessage ?? '发布失败，请检查内容后重试。';
+        }
+        return false;
+      }
+
+      if (res.data.state === 'not_ready') {
+        this.pendingSubmissionRequestId = undefined;
+        this.sealConfirmOpen = false;
+        this.errorMessage = '仍有图片尚未就绪，请等待处理完成后再落款发布。';
+        return false;
+      }
+
+      this.lastReceipt = res.data.receipt;
+      this.sealStamped = true;
+      this.pendingSubmissionRequestId = undefined;
+      this.dirty = false;
+      this.recoveryStore.clearComposerRecovery(this.currentAccountId);
+      this.statusMessage = '已落款用印，作品发布成功。';
+      return true;
+    } finally {
+      this.busy = false;
+    }
   }
 
   async recoverLostSubmissionReceipt(): Promise<boolean> {
@@ -1436,47 +1680,52 @@ export class ComposerStore {
   // ---- Authored Work Edit, Visibility, Timeline Entry & Permanent Delete ----
 
   async openForEditingWork(accountId: string, workId: string, useDraft: boolean = true): Promise<boolean> {
-    await this.openNew(accountId, !useDraft);
-    this.busy = true;
-    if (useDraft) {
-      const opened = await this.publishClient.openWorkEditDraft(workId, generateRequestUuid(), this.deviceClass);
-      this.busy = false;
-      if (!opened.ok || opened.data === undefined) {
-        this.errorMessage = opened.errorMessage ?? '无法打开作品编辑草稿。';
-        return false;
-      }
-      this.hydrateFromDraft(opened.data.draft);
-      this.editDraftCreatedByUs = opened.data.created;
-      return true;
-    }
-
-    const editable = await this.publishClient.readEditableWork(workId);
-    this.busy = false;
-    if (!editable.ok || editable.data === undefined) {
-      this.errorMessage = editable.errorMessage ?? '无法载入可编辑作品。';
+    if (this.busy) {
       return false;
     }
-    this.editWorkId = editable.data.workId;
-    this.editBaseRevisionId = editable.data.revisionId;
-    this.titleInput = editable.data.content.title;
-    this.bodyInput = editable.data.content.body;
-    this.visibility = editable.data.visibility;
-    this.coverKey = editable.data.content.coverKey ?? '';
-    this.attachedMentions = editable.data.content.mentions !== undefined ? editable.data.content.mentions.slice() : [];
-    if (editable.data.content.authorship === null) {
-      this.authorshipKind = 'none';
-      this.referenceTitleInput = '';
-      this.originalAuthorInput = '';
-      this.sourceNoteInput = '';
-    } else {
-      this.authorshipKind = editable.data.content.authorship.kind;
-      this.referenceTitleInput = editable.data.content.authorship.referenceTitle ?? '';
-      this.originalAuthorInput = editable.data.content.authorship.originalAuthor ?? '';
-      this.sourceNoteInput = editable.data.content.authorship.sourceNote ?? '';
+    await this.openNew(accountId, !useDraft);
+    this.busy = true;
+    try {
+      if (useDraft) {
+        const opened = await this.publishClient.openWorkEditDraft(workId, generateRequestUuid(), this.deviceClass);
+        if (!opened.ok || opened.data === undefined) {
+          this.errorMessage = opened.errorMessage ?? '无法打开作品编辑草稿。';
+          return false;
+        }
+        this.hydrateFromDraft(opened.data.draft);
+        this.editDraftCreatedByUs = opened.data.created;
+        return true;
+      }
+
+      const editable = await this.publishClient.readEditableWork(workId);
+      if (!editable.ok || editable.data === undefined) {
+        this.errorMessage = editable.errorMessage ?? '无法载入可编辑作品。';
+        return false;
+      }
+      this.editWorkId = editable.data.workId;
+      this.editBaseRevisionId = editable.data.revisionId;
+      this.titleInput = editable.data.content.title;
+      this.bodyInput = editable.data.content.body;
+      this.visibility = editable.data.visibility;
+      this.coverKey = editable.data.content.coverKey ?? '';
+      this.attachedMentions = editable.data.content.mentions !== undefined ? editable.data.content.mentions.slice() : [];
+      if (editable.data.content.authorship === null) {
+        this.authorshipKind = 'none';
+        this.referenceTitleInput = '';
+        this.originalAuthorInput = '';
+        this.sourceNoteInput = '';
+      } else {
+        this.authorshipKind = editable.data.content.authorship.kind;
+        this.referenceTitleInput = editable.data.content.authorship.referenceTitle ?? '';
+        this.originalAuthorInput = editable.data.content.authorship.originalAuthor ?? '';
+        this.sourceNoteInput = editable.data.content.authorship.sourceNote ?? '';
+      }
+      this.hydratePhotosFromServerContent(editable.data.content, editable.data.mediaItems);
+      this.dirty = false;
+      return true;
+    } finally {
+      this.busy = false;
     }
-    this.hydratePhotosFromServerContent(editable.data.content, editable.data.mediaItems);
-    this.dirty = false;
-    return true;
   }
 
   /**

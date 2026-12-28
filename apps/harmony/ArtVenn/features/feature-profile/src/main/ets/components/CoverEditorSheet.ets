@@ -153,7 +153,7 @@ export struct CoverEditorSheet {
           Column({ space: 8 }) {
             Row({ space: 10 }) {
               Row() {
-                Text(this.previewDisplayName.slice(0, 1))
+                Text(Array.from(this.previewDisplayName.trim())[0] ?? '书')
                   .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                   .fontSize(17)
                   .fontColor('#F4F0E6')

@@ -71,7 +71,7 @@ export struct AvatarEditorSheet {
             y: this.store.panY * (sizeVp * 0.32)
           })
       } else {
-        Text(this.previewDisplayName.slice(0, 1))
+        Text(Array.from(this.previewDisplayName.trim())[0] ?? '书')
           .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
           .fontSize(Math.max(10, Math.round(sizeVp * 0.42)))
           .fontColor(this.palette.ink)
@@ -274,7 +274,7 @@ export struct AvatarEditorSheet {
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
-              this.store.fineAngleDeg = Math.round(val);
+              this.store.setFineAngleDeg(val);
             })
           Text(`${Math.round(this.store.fineAngleDeg)}°`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
@@ -286,7 +286,7 @@ export struct AvatarEditorSheet {
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
-              this.store.exposure = Math.round(val * 100) / 100;
+              this.store.setExposure(val);
             })
           Text(`${Math.round(this.store.exposure * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
@@ -298,7 +298,7 @@ export struct AvatarEditorSheet {
             .selectedColor(this.palette.seal)
             .layoutWeight(1)
             .onChange((val: number) => {
-              this.store.contrast = Math.round(val * 100) / 100;
+              this.store.setContrast(val);
             })
           Text(`${Math.round(this.store.contrast * 100)}`).fontSize(12).fontColor(this.palette.inkThird).constraintSize({ minWidth: 44 }).maxLines(1).textAlign(TextAlign.End)
         }
@@ -318,7 +318,7 @@ export struct AvatarEditorSheet {
             .backgroundColor(this.store.tonePreset === opt.id ? this.palette.seal : this.palette.grouped)
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
-              this.store.tonePreset = opt.id;
+              this.store.setTonePreset(opt.id);
             })
         }, (opt: ProfileToneOption) => `av_tone_${opt.id}`)
       }
@@ -333,7 +333,7 @@ export struct AvatarEditorSheet {
       Button(
         this.store.savePhase === 'waiting_network'
           ? '继续保存头像'
-          : this.store.savePhase === 'uploading' || this.store.savePhase === 'applying'
+          : this.store.isSaving()
             ? '正在保存…'
             : '保存头像'
       )
@@ -344,6 +344,7 @@ export struct AvatarEditorSheet {
         .fontWeight(FontWeight.Medium)
         .width('100%')
         .height(46)
+        .enabled(!this.store.isSaving())
         .onClick(async () => {
           const ok = this.store.hasPendingResumableSave()
             ? await this.store.resumePendingSave()

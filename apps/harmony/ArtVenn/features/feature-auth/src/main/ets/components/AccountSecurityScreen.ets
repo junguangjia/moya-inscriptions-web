@@ -43,11 +43,13 @@ export struct AccountSecurityScreen {
         Text('身份再验证')
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.seal)
+          .fontColor(this.store.loading ? this.palette.inkThird : this.palette.seal)
           .padding({ left: 10, right: 10, top: 8, bottom: 8 })
           .borderRadius(HARMONY_RADII.capsuleVp)
           .backgroundColor(this.palette.sealWash)
+          .enabled(!this.store.loading)
           .onClick(async () => {
+            if (this.store.loading) return;
             await this.store.startReauthentication(channel);
           })
       } else if (this.store.hasReauth) {
@@ -55,9 +57,11 @@ export struct AccountSecurityScreen {
           Text(state === 'verified' ? '更换' : '绑定')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.seal)
+            .fontColor(this.store.loading ? this.palette.inkThird : this.palette.seal)
             .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+            .enabled(!this.store.loading)
             .onClick(async () => {
+              if (this.store.loading) return;
               await this.store.startFactorChange(channel, state === 'verified' ? 'replace' : 'link');
             })
           if (state === 'verified') {
@@ -65,7 +69,9 @@ export struct AccountSecurityScreen {
               .fontSize(12)
               .fontColor(this.palette.inkThird)
               .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+              .enabled(!this.store.loading)
               .onClick(async () => {
+                if (this.store.loading) return;
                 await this.store.unlinkFactor(channel);
               })
           }
@@ -148,7 +154,9 @@ export struct AccountSecurityScreen {
                 .fontSize(12)
                 .fontColor(this.palette.inkThird)
                 .padding({ left: 10, right: 8, top: 10, bottom: 10 })
+                .enabled(!this.store.loading)
                 .onClick(async () => {
+                  if (this.store.loading) return;
                   await this.store.removeHeldAccount(slot.accountId);
                 })
             }
@@ -181,7 +189,9 @@ export struct AccountSecurityScreen {
                 .fontColor(this.palette.ink)
                 .height(44)
                 .margin({ right: 8, bottom: 8 })
+                .enabled(!this.store.loading)
                 .onClick(async () => {
+                  if (this.store.loading) return;
                   await this.store.signOutCurrentAccount();
                 })
             }
@@ -193,7 +203,9 @@ export struct AccountSecurityScreen {
                 .fontColor(this.palette.inkSecond)
                 .height(44)
                 .margin({ bottom: 8 })
+                .enabled(!this.store.loading)
                 .onClick(async () => {
+                  if (this.store.loading) return;
                   await this.store.signOutAllAccounts();
                 })
             }
@@ -262,7 +274,9 @@ export struct AccountSecurityScreen {
                   .backgroundColor(this.palette.seal)
                   .fontColor(this.palette.onSeal)
                   .height(40)
+                  .enabled(!this.store.loading)
                   .onClick(async () => {
+                    if (this.store.loading) return;
                     await this.store.verifyReauthentication();
                   })
               }
@@ -294,7 +308,9 @@ export struct AccountSecurityScreen {
                   .backgroundColor(this.palette.seal)
                   .fontColor(this.palette.onSeal)
                   .height(40)
+                  .enabled(!this.store.loading)
                   .onClick(async () => {
+                    if (this.store.loading) return;
                     await this.store.completeFactorChange();
                   })
               }

@@ -65,8 +65,13 @@ export class CatalogBrowseStore {
   // Single-page Word-Cell Filter state (HM05)
   @Trace filterSheetOpen: boolean = false;
   @Trace filterOptions: CatalogFilterOptions | undefined = undefined;
+  @Trace filterOptionsError: string = '';
+  @Trace filterOptionsLoading: boolean = false;
   @Trace activeFilters: CatalogActiveFilters = EMPTY_ACTIVE_FILTERS;
   @Trace qaScenario: QaScenarioId = 'live_backend';
+
+  private filterOptionsKind: CatalogTabMode | undefined = undefined;
+  private filterOptionsLoadGen: number = 0;
 
   private inscriptionPage: number = 1;
   private calligraphyPage: number = 1;
@@ -110,6 +115,24 @@ export class CatalogBrowseStore {
     this.qaScenario = scenario;
     this.inscriptionLoadedSignature = '';
     this.calligraphyLoadedSignature = '';
+  }
+
+  private mergeUniqueCatalogItems(
+    existing: ReadonlyArray<CatalogSummaryItem>,
+    incoming: ReadonlyArray<CatalogSummaryItem>
+  ): CatalogSummaryItem[] {
+    const out = existing.slice();
+    const seen = new Set<string>();
+    for (let i = 0; i < existing.length; i++) {
+      seen.add(existing[i].id);
+    }
+    for (let i = 0; i < incoming.length; i++) {
+      if (!seen.has(incoming[i].id)) {
+        seen.add(incoming[i].id);
+        out.push(incoming[i]);
+      }
+    }
+    return out;
   }
 
   activeFilterCount(): number {
@@ -190,6 +213,7 @@ export class CatalogBrowseStore {
 
   updateSearchInput(nextText: string): void {
     this.searchInput = nextText;
+    this.searchError = '';
     // Immediately cancel in-flight search on any input change (HM05).
     if (this.activeSearchToken !== undefined) {
       this.activeSearchToken.cancel();
@@ -198,7 +222,6 @@ export class CatalogBrowseStore {
     if (nextText.trim().length === 0) {
       this.submittedQuery = '';
       this.searchResults = [];
-      this.searchError = '';
       this.searching = false;
     }
   }
@@ -280,15 +303,41 @@ export class CatalogBrowseStore {
   }
 
   async loadFilterOptions(): Promise<void> {
+    const kind: 'inscription' | 'calligraphy' = this.activeTab === 'calligraphy' ? 'calligraphy' : 'inscription';
     if (this.qaScenario !== 'live_backend' && isQaEnabledForEnvironment(this.api.getConfig().environment)) {
       this.filterOptions = buildQaFilterOptions();
+      this.filterOptionsKind = kind;
+      this.filterOptionsError = '';
+      this.filterOptionsLoading = false;
       return;
     }
-    const kind: 'inscription' | 'calligraphy' = this.activeTab === 'calligraphy' ? 'calligraphy' : 'inscription';
+    if (this.filterOptionsKind !== kind) {
+      this.filterOptions = undefined;
+    }
+    const gen = ++this.filterOptionsLoadGen;
+    this.filterOptionsLoading = true;
+    this.filterOptionsError = '';
     const res = await this.api.readFilterOptions(kind);
+    if (gen !== this.filterOptionsLoadGen) {
+      return;
+    }
+    this.filterOptionsLoading = false;
     if (res.ok && res.data !== undefined) {
       this.filterOptions = res.data;
+      this.filterOptionsKind = kind;
+    } else {
+      this.filterOptionsError = res.errorMessage ?? '筛选项暂时无法载入，请重试。';
     }
+  }
+
+  applyCommittedFilters(next: CatalogActiveFilters): void {
+    this.activeFilters = {
+      dynasty: next.dynasty.slice(),
+      script: next.script.slice(),
+      originalRegion: next.originalRegion.slice(),
+      calligrapher: next.calligrapher.slice(),
+      textAuthor: next.textAuthor.slice()
+    };
   }
 
   toggleFilterValue(dimension: CatalogFilterDimension, value: string): void {
@@ -334,7 +383,8 @@ export class CatalogBrowseStore {
       const sibling: CatalogTabMode = this.activeTab === 'inscription' ? 'calligraphy' : 'inscription';
       const siblingSig = this.buildLoadSignature(sibling);
       const loadedSig = sibling === 'calligraphy' ? this.calligraphyLoadedSignature : this.inscriptionLoadedSignature;
-      if (loadedSig !== siblingSig && !this.isLoadingTab(sibling)) {
+      const inflightSig = sibling === 'calligraphy' ? this.calligraphyInflightSignature : this.inscriptionInflightSignature;
+      if (loadedSig !== siblingSig && !(this.isLoadingTab(sibling) && inflightSig === siblingSig)) {
         // Warm the sibling tab so horizontal swiping immediately reveals populated steles/calligraphy.
         this.loadTab(sibling, true);
       }
@@ -477,13 +527,13 @@ export class CatalogBrowseStore {
       if (tab === 'calligraphy') {
         this.calligraphyDiscoverSequence = scoped.data.sequence.length > 0 ? scoped.data.sequence : this.calligraphyDiscoverSequence;
         this.calligraphyDiscoverNextAfter = scoped.data.nextAfter;
-        this.calligraphyItems = reset ? mapped : this.calligraphyItems.concat(mapped);
+        this.calligraphyItems = reset ? mapped : this.mergeUniqueCatalogItems(this.calligraphyItems, mapped);
         this.calligraphyHasMore = scoped.data.hasMore;
         this.calligraphyLoadedSignature = sig;
       } else {
         this.inscriptionDiscoverSequence = scoped.data.sequence.length > 0 ? scoped.data.sequence : this.inscriptionDiscoverSequence;
         this.inscriptionDiscoverNextAfter = scoped.data.nextAfter;
-        this.inscriptionItems = reset ? mapped : this.inscriptionItems.concat(mapped);
+        this.inscriptionItems = reset ? mapped : this.mergeUniqueCatalogItems(this.inscriptionItems, mapped);
         this.inscriptionHasMore = scoped.data.hasMore;
         this.inscriptionLoadedSignature = sig;
       }
@@ -520,12 +570,12 @@ export class CatalogBrowseStore {
       return;
     }
     if (tab === 'calligraphy') {
-      this.calligraphyItems = reset ? res.data.items.slice() : this.calligraphyItems.concat(res.data.items);
+      this.calligraphyItems = reset ? res.data.items.slice() : this.mergeUniqueCatalogItems(this.calligraphyItems, res.data.items);
       this.calligraphyHasMore = res.data.page < res.data.totalPages;
       this.calligraphyPage = res.data.page + 1;
       this.calligraphyLoadedSignature = sig;
     } else {
-      this.inscriptionItems = reset ? res.data.items.slice() : this.inscriptionItems.concat(res.data.items);
+      this.inscriptionItems = reset ? res.data.items.slice() : this.mergeUniqueCatalogItems(this.inscriptionItems, res.data.items);
       this.inscriptionHasMore = res.data.page < res.data.totalPages;
       this.inscriptionPage = res.data.page + 1;
       this.inscriptionLoadedSignature = sig;

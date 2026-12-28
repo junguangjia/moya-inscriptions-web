@@ -73,9 +73,28 @@ export struct PhotoEditStudioSheet {
   @Local private smartStraightened: boolean = false;
   @Local private selectedLightKey: LightChannelKey = 'exposure';
   @Local private quadModeActive: boolean = true;
-  @Local private quadTopInsetPct: number = 0;
-  @Local private quadSideSkewPct: number = 0;
+  @Local private draftVerticalKeystone: number = 0;
+  @Local private draftHorizontalKeystone: number = 0;
   @Local private measuredWidthVp: number = 0;
+
+  aboutToAppear(): void {
+    this.syncLocalFromRecipe();
+  }
+
+  @Monitor('store.recipe')
+  onStoreRecipeChanged(): void {
+    this.syncLocalFromRecipe();
+  }
+
+  private syncLocalFromRecipe(): void {
+    const r = this.store.recipe;
+    this.draftVerticalKeystone = Math.round(r.perspective.verticalKeystoneDeg);
+    this.draftHorizontalKeystone = Math.round(r.perspective.horizontalKeystoneDeg);
+    this.smartStraightened =
+      Math.abs(r.straightenDeg + 1.5) < 0.05 &&
+      Math.abs(r.perspective.verticalKeystoneDeg + 4) < 0.05 &&
+      Math.abs(r.perspective.horizontalKeystoneDeg) < 0.05;
+  }
 
   @Computed
   get palette(): HarmonyPalette {
@@ -159,7 +178,7 @@ export struct PhotoEditStudioSheet {
     // Stage Top Row (`42vp`): [向右旋转] | Smart `摆正` | Hold-to-Compare `对比原图`
     Row({ space: 8 }) {
       Row({ space: 5 }) {
-        SymbolGlyph($r('sys.symbol.rotate_left'))
+        SymbolGlyph($r('sys.symbol.arrow_clockwise'))
           .fontSize(14)
           .fontColor([this.palette.ink])
         Text('旋转')
@@ -187,15 +206,7 @@ export struct PhotoEditStudioSheet {
       .backgroundColor(this.smartStraightened ? this.palette.seal : this.palette.raised)
       .onClick(() => {
         ArtVennHaptics.trigger('toggle_on');
-        if (this.smartStraightened) {
-          this.smartStraightened = false;
-          this.store.setStraightenDeg(0);
-          this.store.resetPerspective();
-        } else {
-          this.smartStraightened = true;
-          this.store.setStraightenDeg(-1.5);
-          this.store.setKeystone(-4, 0);
-        }
+        this.store.applySmartStraighten(!this.smartStraightened);
       })
 
       Blank()
@@ -241,7 +252,7 @@ export struct PhotoEditStudioSheet {
               .border({ width: 1.4, color: this.palette.seal, style: BorderStyle.Dashed })
 
             Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
-              .position({ x: -5 + this.quadTopInsetPct, y: -5 })
+              .position({ x: -5 + Math.abs(this.draftVerticalKeystone), y: -5 })
             Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
               .position({ x: '95%', y: -5 })
             Row().width(14).height(14).borderRadius(7).backgroundColor(this.palette.seal)
@@ -369,15 +380,18 @@ export struct PhotoEditStudioSheet {
               .padding({ top: 4, bottom: 4 })
               .onClick(() => {
                 ArtVennHaptics.trigger('toggle_on');
-                this.store.setKeystone(-8 + Math.round(this.quadTopInsetPct * 0.4), Math.round(this.quadSideSkewPct * 0.4));
+                const nextV = this.draftVerticalKeystone === 0 ? -8 : this.draftVerticalKeystone;
+                const nextH = this.draftHorizontalKeystone;
+                this.draftVerticalKeystone = nextV;
+                this.store.setKeystone(nextV, nextH);
               })
             Text('还原')
               .fontSize(12)
               .fontColor(this.palette.inkThird)
               .padding({ top: 4, bottom: 4 })
               .onClick(() => {
-                this.quadTopInsetPct = 0;
-                this.quadSideSkewPct = 0;
+                this.draftVerticalKeystone = 0;
+                this.draftHorizontalKeystone = 0;
                 this.store.resetPerspective();
               })
           }
@@ -388,7 +402,7 @@ export struct PhotoEditStudioSheet {
         Row({ space: 10 }) {
           Text('仰俯校正').fontSize(12).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 56 }).maxLines(1)
           Slider({
-            value: Math.round(this.store.recipe.perspective.verticalKeystoneDeg),
+            value: this.draftVerticalKeystone,
             min: -30,
             max: 30,
             step: 1
@@ -397,12 +411,13 @@ export struct PhotoEditStudioSheet {
             .trackColor(this.palette.slot)
             .layoutWeight(1)
             .onChange((v: number, mode: SliderChangeMode) => {
-              this.quadTopInsetPct = Math.abs(v);
+              const rounded = Math.round(v);
+              this.draftVerticalKeystone = rounded;
               if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                this.store.setKeystone(v, this.store.recipe.perspective.horizontalKeystoneDeg);
+                this.store.setKeystone(rounded, this.draftHorizontalKeystone);
               }
             })
-          Text(`${Math.round(this.store.recipe.perspective.verticalKeystoneDeg)}°`)
+          Text(`${this.draftVerticalKeystone}°`)
             .fontSize(11)
             .fontColor(this.palette.inkThird)
             .constraintSize({ minWidth: 34 })
@@ -414,7 +429,7 @@ export struct PhotoEditStudioSheet {
         Row({ space: 10 }) {
           Text('侧拍校正').fontSize(12).fontColor(this.palette.inkSecond).constraintSize({ minWidth: 56 }).maxLines(1)
           Slider({
-            value: Math.round(this.store.recipe.perspective.horizontalKeystoneDeg),
+            value: this.draftHorizontalKeystone,
             min: -30,
             max: 30,
             step: 1
@@ -423,12 +438,13 @@ export struct PhotoEditStudioSheet {
             .trackColor(this.palette.slot)
             .layoutWeight(1)
             .onChange((v: number, mode: SliderChangeMode) => {
-              this.quadSideSkewPct = v;
+              const rounded = Math.round(v);
+              this.draftHorizontalKeystone = rounded;
               if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                this.store.setKeystone(this.store.recipe.perspective.verticalKeystoneDeg, v);
+                this.store.setKeystone(this.draftVerticalKeystone, rounded);
               }
             })
-          Text(`${Math.round(this.store.recipe.perspective.horizontalKeystoneDeg)}°`)
+          Text(`${this.draftHorizontalKeystone}°`)
             .fontSize(11)
             .fontColor(this.palette.inkThird)
             .constraintSize({ minWidth: 34 })
@@ -673,9 +689,6 @@ export struct PhotoEditStudioSheet {
             .padding({ top: 8, bottom: 8 })
             .onClick(() => {
               ArtVennHaptics.trigger('selection_tick');
-              this.smartStraightened = false;
-              this.quadTopInsetPct = 0;
-              this.quadSideSkewPct = 0;
               this.store.resetAll();
             })
         }

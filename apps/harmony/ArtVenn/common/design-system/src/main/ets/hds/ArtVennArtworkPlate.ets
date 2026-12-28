@@ -739,7 +739,7 @@ function drawQuietNoMediaPlateOn(
   c.lineWidth = Math.max(1, w * 0.0025);
   c.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
-  const label = title.length > 0 ? title.slice(0, 12) : '无图像档案';
+  const label = title.length > 0 ? Array.from(title).slice(0, 12).join('') : '无图像档案';
   const maxTitlePx = Math.max(12, Math.floor((w - pad * 2.8) / Math.max(label.length, 1)));
   const titlePx = Math.round(Math.min(Math.min(w, h) * 0.072, maxTitlePx));
   c.fillStyle = isDark ? '#DBD3C6' : '#4A443B';

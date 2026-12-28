@@ -36,6 +36,7 @@ import {
   insertManagedImageIntoDoc,
   moveBlockSibling,
   outdentListItemBlock,
+  pruneUnusedReferencesAndGalleries,
   removeBlockById,
   sanitizeBlockForWire,
   updateBlockInlineStyle,
@@ -118,6 +119,8 @@ export class ArticleAuthoringStore {
   @Trace coverRefId: string | null = null;
   @Trace document: ArticleDocument = createEmptyArticleDocument();
   @Trace flattenedBlocks: EditableBlockRow[] = flattenForEditor(createEmptyArticleDocument().blocks);
+  @Trace documentEpoch: number = 0;
+  @Trace mediaUrlRevision: number = 0;
   @Trace activeBlockId: string = 'start';
   @Trace dirty: boolean = false;
   @Trace localEncryptedSaved: boolean = false;
@@ -156,6 +159,11 @@ export class ArticleAuthoringStore {
   private readonly undoHistory: ArticleUndoHistory = new ArticleUndoHistory();
   private readonly mediaUrlByItemId: Map<string, string> = new Map<string, string>();
   private draftKey: string = 'new_draft';
+  private lastTextUndoTarget: string = '';
+  private lastTextUndoAtMs: number = 0;
+  private pendingCreateRequestId: string = '';
+  private pendingPublishRequestId: string = '';
+  private pendingPublishFingerprint: string = '';
 
   constructor(client: ArticleAuthoringClient, cryptoStore: ArticleDraftCryptoStore) {
     this.client = client;
@@ -180,12 +188,28 @@ export class ArticleAuthoringStore {
     }
   }
 
-  private snapshotForUndo(): void {
+  private snapshotForUndo(coalesceKey: string = ''): void {
+    const now = Date.now();
+    if (
+      coalesceKey.length > 0 &&
+      coalesceKey === this.lastTextUndoTarget &&
+      now - this.lastTextUndoAtMs < 800
+    ) {
+      this.lastTextUndoAtMs = now;
+      return;
+    }
+    this.lastTextUndoTarget = coalesceKey;
+    this.lastTextUndoAtMs = now;
     this.undoHistory.record({
       title: this.title,
       coverRefId: this.coverRefId,
       document: this.document
     });
+  }
+
+  private resetUndoCoalescing(): void {
+    this.lastTextUndoTarget = '';
+    this.lastTextUndoAtMs = 0;
   }
 
   resetForAccountChange(): void {
@@ -213,12 +237,21 @@ export class ArticleAuthoringStore {
     this.draftsDrawerOpen = false;
     this.publishSheetOpen = false;
     this.imageEditBlockId = '';
+    this.pendingCreateRequestId = '';
+    this.pendingPublishRequestId = '';
+    this.pendingPublishFingerprint = '';
+    this.resetUndoCoalescing();
     this.undoHistory.clear();
     this.mediaUrlByItemId.clear();
+    this.mediaUrlRevision += 1;
+    this.documentEpoch += 1;
     this.syncFlattened();
   }
 
   async openNewDraft(accountId: string): Promise<void> {
+    if (this.dirty && this.accountId.length > 0 && this.accountId === accountId) {
+      await this.persistLocalEncryptedDraft();
+    }
     this.accountId = accountId;
     this.articleId = null;
     this.draftKey = 'new_draft';
@@ -231,6 +264,10 @@ export class ArticleAuthoringStore {
     this.lastPreview = undefined;
     this.errorMessage = '';
     this.statusMessage = '';
+    this.pendingCreateRequestId = '';
+    this.pendingPublishRequestId = '';
+    this.pendingPublishFingerprint = '';
+    this.resetUndoCoalescing();
     this.undoHistory.clear();
 
     // Attempt HUKS-encrypted local recovery draft for this account first
@@ -250,6 +287,7 @@ export class ArticleAuthoringStore {
       this.localEncryptedSaved = false;
     }
     this.activeBlockId = this.document.blocks[0].id;
+    this.documentEpoch += 1;
     this.syncFlattened();
     if (this.accountId.length > 0) {
       this.loadDraftsList(true);
@@ -278,32 +316,47 @@ export class ArticleAuthoringStore {
   }
 
   async openCloudDraft(articleId: string, ignoreLocalRecovery: boolean = false): Promise<boolean> {
-    this.saving = true;
-    this.errorMessage = '';
-    const res = await this.client.readOwnedArticleDraft(articleId);
-    this.saving = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '无法打开该草稿。';
+    if (this.saving || this.publishing) {
       return false;
     }
-    this.applyServerDraft(res.data);
-    this.draftsDrawerOpen = false;
-    if (!ignoreLocalRecovery && this.accountId.length > 0) {
-      const recovered = await this.cryptoStore.loadEncryptedDraft(this.accountId, articleId);
-      if (recovered !== undefined && recovered.baseVersion === res.data.version) {
-        this.title = recovered.title;
-        this.coverRefId = recovered.coverRefId;
-        this.document = cloneArticleDocument(recovered.document);
-        this.dirty = true;
-        this.localEncryptedSaved = true;
-        this.statusMessage = '已恢复该草稿的本机加密未提交改动。';
-        this.syncFlattened();
+    if (this.dirty && this.accountId.length > 0 && this.articleId !== articleId) {
+      await this.persistLocalEncryptedDraft();
+    }
+    this.saving = true;
+    this.errorMessage = '';
+    try {
+      const res = await this.client.readOwnedArticleDraft(articleId);
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '无法打开该草稿。';
+        return false;
       }
+      this.applyServerDraft(res.data);
+      this.draftsDrawerOpen = false;
+      if (!ignoreLocalRecovery && this.accountId.length > 0) {
+        const recovered = await this.cryptoStore.loadEncryptedDraft(this.accountId, articleId);
+        if (recovered !== undefined) {
+          this.title = recovered.title;
+          this.coverRefId = recovered.coverRefId;
+          this.document = cloneArticleDocument(recovered.document);
+          this.dirty = true;
+          this.localEncryptedSaved = true;
+          if (recovered.baseVersion === res.data.version) {
+            this.statusMessage = '已恢复该草稿的本机加密未提交改动。';
+          } else {
+            this.conflictDetected = true;
+            this.statusMessage = `已恢复基于 v${recovered.baseVersion} 的本机加密改动（云端已至 v${res.data.version}），可点击「采用云端版本」覆盖。`;
+          }
+          this.documentEpoch += 1;
+          this.syncFlattened();
+        }
+      }
+      if (Object.keys(this.document.references).length > 0 && this.readyMedia.length === 0) {
+        this.loadReadyMedia(true);
+      }
+      return true;
+    } finally {
+      this.saving = false;
     }
-    if (Object.keys(this.document.references).length > 0 && this.readyMedia.length === 0) {
-      this.loadReadyMedia(true);
-    }
-    return true;
   }
 
   async reloadCloudDraftDiscardingConflict(): Promise<boolean> {
@@ -366,7 +419,12 @@ export class ArticleAuthoringStore {
     this.activeBlockId = this.document.blocks[0].id;
     this.dirty = false;
     this.conflictDetected = false;
+    this.pendingCreateRequestId = '';
+    this.pendingPublishRequestId = '';
+    this.pendingPublishFingerprint = '';
+    this.resetUndoCoalescing();
     this.undoHistory.clear();
+    this.documentEpoch += 1;
     this.syncFlattened();
   }
 
@@ -378,7 +436,7 @@ export class ArticleAuthoringStore {
     if (nextTitle === this.title) {
       return;
     }
-    this.snapshotForUndo();
+    this.snapshotForUndo('__title__');
     this.title = nextTitle;
     this.dirty = true;
     this.syncFlattened();
@@ -389,7 +447,7 @@ export class ArticleAuthoringStore {
   }
 
   updateBlockText(blockId: string, nextText: string): void {
-    this.snapshotForUndo();
+    this.snapshotForUndo(`blk:${blockId}`);
     this.document = updateBlockTextPreservingStyle(this.document, blockId, nextText);
     this.dirty = true;
     this.syncFlattened();
@@ -400,6 +458,30 @@ export class ArticleAuthoringStore {
     this.document = updateBlockInlineStyle(this.document, this.activeBlockId, patch);
     this.dirty = true;
     this.syncFlattened();
+  }
+
+  toggleInlineStyleFlag(flag: 'bold' | 'italic' | 'underline'): void {
+    const cur = this.activeBlock();
+    if (cur === undefined || cur.content === undefined) {
+      return;
+    }
+    let currentlyOn = false;
+    for (let i = 0; i < cur.content.length; i++) {
+      const part = cur.content[i];
+      if (part.type === 'text') {
+        currentlyOn = flag === 'bold'
+          ? part.styles.bold === true
+          : (flag === 'italic' ? part.styles.italic === true : part.styles.underline === true);
+        break;
+      }
+    }
+    if (flag === 'bold') {
+      this.applyStyleToActiveBlock({ bold: !currentlyOn });
+    } else if (flag === 'italic') {
+      this.applyStyleToActiveBlock({ italic: !currentlyOn });
+    } else {
+      this.applyStyleToActiveBlock({ underline: !currentlyOn });
+    }
   }
 
   appendLinkToActiveBlock(label: string, href: string): boolean {
@@ -480,8 +562,8 @@ export class ArticleAuthoringStore {
 
   insertCatalogReferenceAfterActive(catalogId: string): boolean {
     const trimmed = catalogId.trim();
-    if (trimmed.length === 0) {
-      this.errorMessage = '请输入碑帖档案标识。';
+    if (trimmed.length === 0 || /\s/.test(trimmed)) {
+      this.errorMessage = '请输入不含空白字符的有效碑帖档案标识。';
       return false;
     }
     this.snapshotForUndo();
@@ -500,7 +582,7 @@ export class ArticleAuthoringStore {
 
   deleteBlock(blockId: string): void {
     this.snapshotForUndo();
-    this.document = removeBlockById(this.document, blockId);
+    this.document = pruneUnusedReferencesAndGalleries(removeBlockById(this.document, blockId), this.coverRefId);
     this.dirty = true;
     this.syncFlattened();
   }
@@ -521,10 +603,12 @@ export class ArticleAuthoringStore {
     if (prev === undefined) {
       return false;
     }
+    this.resetUndoCoalescing();
     this.title = prev.title;
     this.coverRefId = prev.coverRefId;
     this.document = prev.document;
     this.dirty = true;
+    this.documentEpoch += 1;
     this.syncFlattened();
     return true;
   }
@@ -538,10 +622,12 @@ export class ArticleAuthoringStore {
     if (next === undefined) {
       return false;
     }
+    this.resetUndoCoalescing();
     this.title = next.title;
     this.coverRefId = next.coverRefId;
     this.document = next.document;
     this.dirty = true;
+    this.documentEpoch += 1;
     this.syncFlattened();
     return true;
   }
@@ -560,12 +646,17 @@ export class ArticleAuthoringStore {
       return;
     }
     this.readyMediaNextCursor = res.data.nextCursor;
+    let urlMapUpdated = false;
     for (let i = 0; i < res.data.items.length; i++) {
       const item = res.data.items[i];
       const previewSrc = item.media?.displaySrc ?? item.media?.thumbSrc;
       if (previewSrc !== undefined && previewSrc.length > 0) {
         this.mediaUrlByItemId.set(item.id, previewSrc);
+        urlMapUpdated = true;
       }
+    }
+    if (urlMapUpdated) {
+      this.mediaUrlRevision += 1;
     }
     if (reset) {
       this.readyMedia = res.data.items.slice();
@@ -579,6 +670,9 @@ export class ArticleAuthoringStore {
   }
 
   resolveLocalPreviewForRef(refId: string | null | undefined): string {
+    if (this.mediaUrlRevision < 0) {
+      return '';
+    }
     if (refId === null || refId === undefined) {
       return '';
     }
@@ -596,6 +690,7 @@ export class ArticleAuthoringStore {
     const previewSrc = item.media?.displaySrc ?? item.media?.thumbSrc;
     if (previewSrc !== undefined && previewSrc.length > 0) {
       this.mediaUrlByItemId.set(item.id, previewSrc);
+      this.mediaUrlRevision += 1;
     }
     this.snapshotForUndo();
     const ref: ArticleMediaReference = { type: 'managed', itemId: item.id };
@@ -609,12 +704,17 @@ export class ArticleAuthoringStore {
       return;
     }
     const refs: ArticleMediaReference[] = [];
+    let urlMapUpdated = false;
     for (let i = 0; i < items.length; i++) {
       const previewSrc = items[i].media?.displaySrc ?? items[i].media?.thumbSrc;
       if (previewSrc !== undefined && previewSrc.length > 0) {
         this.mediaUrlByItemId.set(items[i].id, previewSrc);
+        urlMapUpdated = true;
       }
       refs.push({ type: 'managed', itemId: items[i].id });
+    }
+    if (urlMapUpdated) {
+      this.mediaUrlRevision += 1;
     }
     this.snapshotForUndo();
     this.document = insertImageGalleryIntoDoc(this.document, this.activeBlockId, refs);
@@ -626,12 +726,13 @@ export class ArticleAuthoringStore {
     const previewSrc = item.media?.displaySrc ?? item.media?.thumbSrc;
     if (previewSrc !== undefined && previewSrc.length > 0) {
       this.mediaUrlByItemId.set(item.id, previewSrc);
+      this.mediaUrlRevision += 1;
     }
     this.snapshotForUndo();
     const cloned = cloneArticleDocument(this.document);
     const refId = generateStableArticleId('cover');
     cloned.references[refId] = { type: 'managed', itemId: item.id };
-    this.document = cloned;
+    this.document = pruneUnusedReferencesAndGalleries(cloned, refId);
     this.coverRefId = refId;
     this.dirty = true;
     this.syncFlattened();
@@ -640,6 +741,7 @@ export class ArticleAuthoringStore {
   clearCover(): void {
     this.snapshotForUndo();
     this.coverRefId = null;
+    this.document = pruneUnusedReferencesAndGalleries(this.document, null);
     this.dirty = true;
     this.syncFlattened();
   }
@@ -675,7 +777,11 @@ export class ArticleAuthoringStore {
   }
 
   async saveToCloud(): Promise<boolean> {
-    const check = validateArticleDraftLocal(this.title, this.coverRefId, this.document);
+    if (this.saving || this.publishing) {
+      return false;
+    }
+    const wireDoc = pruneUnusedReferencesAndGalleries(this.document, this.coverRefId);
+    const check = validateArticleDraftLocal(this.title, this.coverRefId, wireDoc);
     this.localValidationIssues = check.issues.slice();
     if (!check.ok) {
       this.errorMessage = check.issues[0];
@@ -684,57 +790,60 @@ export class ArticleAuthoringStore {
 
     this.saving = true;
     this.errorMessage = '';
-    const wireDoc = cloneArticleDocument(this.document);
+    try {
+      if (this.articleId === null) {
+        if (this.pendingCreateRequestId.length === 0) {
+          this.pendingCreateRequestId = generateRequestUuid();
+        }
+        const res = await this.client.createOwnedArticleDraft({
+          requestId: this.pendingCreateRequestId,
+          title: this.title,
+          coverRefId: this.coverRefId,
+          document: wireDoc
+        });
+        if (!res.ok || res.data === undefined) {
+          await this.persistLocalEncryptedDraft();
+          this.errorMessage = res.errorMessage ?? '创建云端草稿失败，已暂存本机加密草稿。';
+          return false;
+        }
+        this.cryptoStore.deleteDraft(this.accountId, this.draftKey);
+        this.applyServerDraft(res.data);
+        this.localEncryptedSaved = false;
+        this.statusMessage = `已保存云端草稿 v${res.data.version}`;
+        this.loadDraftsList(true);
+        return true;
+      }
 
-    if (this.articleId === null) {
-      const res = await this.client.createOwnedArticleDraft({
+      const res = await this.client.saveOwnedArticleDraft(this.articleId, {
         requestId: generateRequestUuid(),
+        expectedVersion: this.version,
         title: this.title,
         coverRefId: this.coverRefId,
         document: wireDoc
       });
-      this.saving = false;
       if (!res.ok || res.data === undefined) {
-        await this.persistLocalEncryptedDraft();
-        this.errorMessage = res.errorMessage ?? '创建云端草稿失败，已暂存本机加密草稿。';
+        if (res.errorCode === 'article_changed' || res.statusCode === 409) {
+          this.conflictDetected = true;
+          await this.persistLocalEncryptedDraft();
+          this.errorMessage = '该草稿已在其他端更新，请先载入云端最新版本以防覆盖。';
+        } else {
+          await this.persistLocalEncryptedDraft();
+          this.errorMessage = res.errorMessage ?? '保存失败，已本机加密暂存。';
+        }
         return false;
       }
       this.cryptoStore.deleteDraft(this.accountId, this.draftKey);
       this.applyServerDraft(res.data);
       this.localEncryptedSaved = false;
       this.statusMessage = `已保存云端草稿 v${res.data.version}`;
-      this.loadDraftsList(true);
       return true;
+    } finally {
+      this.saving = false;
     }
-
-    const res = await this.client.saveOwnedArticleDraft(this.articleId, {
-      requestId: generateRequestUuid(),
-      expectedVersion: this.version,
-      title: this.title,
-      coverRefId: this.coverRefId,
-      document: wireDoc
-    });
-    this.saving = false;
-    if (!res.ok || res.data === undefined) {
-      if (res.errorCode === 'article_changed' || res.statusCode === 409) {
-        this.conflictDetected = true;
-        await this.persistLocalEncryptedDraft();
-        this.errorMessage = '该草稿已在其他端更新，请先载入云端最新版本以防覆盖。';
-      } else {
-        await this.persistLocalEncryptedDraft();
-        this.errorMessage = res.errorMessage ?? '保存失败，已本机加密暂存。';
-      }
-      return false;
-    }
-    this.cryptoStore.deleteDraft(this.accountId, this.draftKey);
-    this.applyServerDraft(res.data);
-    this.localEncryptedSaved = false;
-    this.statusMessage = `已保存云端草稿 v${res.data.version}`;
-    return true;
   }
 
   async applyRemoteBlockEdits(edits: ReadonlyArray<ArticleBlockEdit>): Promise<boolean> {
-    if (this.articleId === null || edits.length === 0) {
+    if (this.saving || this.publishing || this.articleId === null || edits.length === 0) {
       return false;
     }
     const sanitizedEdits: ArticleBlockEdit[] = [];
@@ -753,49 +862,70 @@ export class ArticleAuthoringStore {
     }
     this.saving = true;
     this.errorMessage = '';
-    const res = await this.client.editOwnedArticleBlocks(this.articleId, {
-      requestId: generateRequestUuid(),
-      expectedVersion: this.version,
-      edits: sanitizedEdits
-    });
-    this.saving = false;
-    if (!res.ok || res.data === undefined) {
-      if (res.errorCode === 'article_changed' || res.statusCode === 409) {
-        this.conflictDetected = true;
+    try {
+      const res = await this.client.editOwnedArticleBlocks(this.articleId, {
+        requestId: generateRequestUuid(),
+        expectedVersion: this.version,
+        edits: sanitizedEdits
+      });
+      if (!res.ok || res.data === undefined) {
+        if (res.errorCode === 'article_changed' || res.statusCode === 409) {
+          this.conflictDetected = true;
+        }
+        this.errorMessage = res.errorMessage ?? '块级更新失败。';
+        return false;
       }
-      this.errorMessage = res.errorMessage ?? '块级更新失败。';
-      return false;
+      this.applyServerDraft(res.data);
+      this.statusMessage = `已同步块级编辑 v${res.data.version}`;
+      return true;
+    } finally {
+      this.saving = false;
     }
-    this.applyServerDraft(res.data);
-    this.statusMessage = `已同步块级编辑 v${res.data.version}`;
-    return true;
   }
 
   async deleteCurrentDraft(): Promise<boolean> {
+    if (this.saving || this.publishing) {
+      return false;
+    }
     if (this.articleId === null) {
       this.cryptoStore.deleteDraft(this.accountId, this.draftKey);
       this.title = '';
       this.coverRefId = null;
       this.document = createEmptyArticleDocument();
+      this.activeBlockId = this.document.blocks[0].id;
       this.dirty = false;
+      this.localEncryptedSaved = false;
+      this.pendingCreateRequestId = '';
+      this.resetUndoCoalescing();
+      this.undoHistory.clear();
+      this.documentEpoch += 1;
       this.syncFlattened();
+      this.statusMessage = '已清空未保存草稿';
       return true;
     }
-    const res = await this.client.deleteOwnedArticleDraft(this.articleId, {
-      requestId: generateRequestUuid(),
-      expectedVersion: this.version
-    });
-    if (!res.ok) {
-      this.errorMessage = res.errorMessage ?? '删除草稿失败。';
-      return false;
+    this.saving = true;
+    try {
+      const res = await this.client.deleteOwnedArticleDraft(this.articleId, {
+        requestId: generateRequestUuid(),
+        expectedVersion: this.version
+      });
+      if (!res.ok) {
+        this.errorMessage = res.errorMessage ?? '删除草稿失败。';
+        return false;
+      }
+      this.cryptoStore.deleteDraft(this.accountId, this.draftKey);
+    } finally {
+      this.saving = false;
     }
-    this.cryptoStore.deleteDraft(this.accountId, this.draftKey);
     await this.openNewDraft(this.accountId);
     this.statusMessage = '草稿已删除';
     return true;
   }
 
   async runValidateAndPreview(): Promise<boolean> {
+    if (this.saving || this.publishing) {
+      return false;
+    }
     if (this.dirty || this.articleId === null) {
       const saved = await this.saveToCloud();
       if (!saved) {
@@ -807,77 +937,89 @@ export class ArticleAuthoringStore {
     }
     this.publishing = true;
     this.errorMessage = '';
-    const valRes = await this.client.validateOwnedArticleCandidate(this.articleId, {
-      requestId: generateRequestUuid(),
-      expectedVersion: this.version,
-      fingerprint: this.fingerprint
-    });
-    if (!valRes.ok || valRes.data === undefined) {
-      this.publishing = false;
-      this.errorMessage = valRes.errorMessage ?? '候选校验失败。';
-      return false;
-    }
-    this.lastValidation = valRes.data;
+    try {
+      const valRes = await this.client.validateOwnedArticleCandidate(this.articleId, {
+        requestId: generateRequestUuid(),
+        expectedVersion: this.version,
+        fingerprint: this.fingerprint
+      });
+      if (!valRes.ok || valRes.data === undefined) {
+        this.errorMessage = valRes.errorMessage ?? '候选校验失败。';
+        return false;
+      }
+      this.lastValidation = valRes.data;
 
-    const prevRes = await this.client.previewOwnedArticleCandidate(this.articleId, {
-      requestId: generateRequestUuid(),
-      expectedVersion: this.version,
-      fingerprint: this.fingerprint
-    });
-    this.publishing = false;
-    if (!prevRes.ok || prevRes.data === undefined) {
-      this.errorMessage = prevRes.errorMessage ?? '预览生成失败。';
-      return false;
+      const prevRes = await this.client.previewOwnedArticleCandidate(this.articleId, {
+        requestId: generateRequestUuid(),
+        expectedVersion: this.version,
+        fingerprint: this.fingerprint
+      });
+      if (!prevRes.ok || prevRes.data === undefined) {
+        this.errorMessage = prevRes.errorMessage ?? '预览生成失败。';
+        return false;
+      }
+      this.lastPreview = prevRes.data;
+      this.lastValidation = prevRes.data.validation;
+      this.publishSheetOpen = true;
+      return true;
+    } finally {
+      this.publishing = false;
     }
-    this.lastPreview = prevRes.data;
-    this.lastValidation = prevRes.data.validation;
-    this.publishSheetOpen = true;
-    return true;
   }
 
   async publishCurrentCandidate(): Promise<boolean> {
-    if (this.articleId === null) {
+    if (this.saving || this.publishing || this.articleId === null) {
       return false;
+    }
+    if (this.pendingPublishFingerprint !== this.fingerprint || this.pendingPublishRequestId.length === 0) {
+      this.pendingPublishFingerprint = this.fingerprint;
+      this.pendingPublishRequestId = generateRequestUuid();
     }
     this.publishing = true;
     this.errorMessage = '';
-    const res = await this.client.publishOwnedArticleCandidate(this.articleId, {
-      requestId: generateRequestUuid(),
-      expectedVersion: this.version,
-      fingerprint: this.fingerprint
-    });
-    this.publishing = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '发布文章失败，请核对校验项后重试。';
-      return false;
+    try {
+      const res = await this.client.publishOwnedArticleCandidate(this.articleId, {
+        requestId: this.pendingPublishRequestId,
+        expectedVersion: this.version,
+        fingerprint: this.fingerprint
+      });
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '发布文章失败，请核对校验项后重试。';
+        return false;
+      }
+      this.applyServerDraft(res.data.draft);
+      this.statusMessage = res.data.status === 'published' ? '文章已公开发布' : '文章已提交审核队列';
+      this.publishSheetOpen = false;
+      this.loadDraftsList(true);
+      return true;
+    } finally {
+      this.publishing = false;
     }
-    this.applyServerDraft(res.data.draft);
-    this.statusMessage = res.data.status === 'published' ? '文章已公开发布' : '文章已提交审核队列';
-    this.publishSheetOpen = false;
-    this.loadDraftsList(true);
-    return true;
   }
 
   async withdrawCurrentArticle(): Promise<boolean> {
-    if (this.articleId === null) {
+    if (this.saving || this.publishing || this.articleId === null) {
       return false;
     }
     this.publishing = true;
     this.errorMessage = '';
-    const res = await this.client.withdrawOwnedArticle(this.articleId, {
-      requestId: generateRequestUuid(),
-      expectedVersion: this.version,
-      fingerprint: this.fingerprint
-    });
-    this.publishing = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '撤回文章失败。';
-      return false;
+    try {
+      const res = await this.client.withdrawOwnedArticle(this.articleId, {
+        requestId: generateRequestUuid(),
+        expectedVersion: this.version,
+        fingerprint: this.fingerprint
+      });
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '撤回文章失败。';
+        return false;
+      }
+      this.applyServerDraft(res.data);
+      this.statusMessage = '已撤回公开发布，恢复为草稿状态';
+      this.publishSheetOpen = false;
+      this.loadDraftsList(true);
+      return true;
+    } finally {
+      this.publishing = false;
     }
-    this.applyServerDraft(res.data);
-    this.statusMessage = '已撤回公开发布，恢复为草稿状态';
-    this.publishSheetOpen = false;
-    this.loadDraftsList(true);
-    return true;
   }
 }

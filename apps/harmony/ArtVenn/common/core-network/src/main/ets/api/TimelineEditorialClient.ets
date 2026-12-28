@@ -110,6 +110,13 @@ export class TimelineEditorialClient {
     return headers;
   }
 
+  private apiUrl(pathWithQuery: string): string {
+    const base = this.config.backendOrigin.endsWith('/')
+      ? this.config.backendOrigin.slice(0, -1)
+      : this.config.backendOrigin;
+    return `${base}${pathWithQuery}`;
+  }
+
   private async getJson<T>(
     pathWithQuery: string,
     includeSession: boolean,
@@ -118,7 +125,7 @@ export class TimelineEditorialClient {
   ): Promise<ApiCallResult<T>> {
     const req: HttpRequestSpec = {
       method: 'GET',
-      url: `${this.config.backendOrigin}${pathWithQuery}`,
+      url: this.apiUrl(pathWithQuery),
       headers: this.buildHeaders(includeSession),
       body: undefined,
       timeoutMs: this.config.timeoutMs
@@ -153,7 +160,7 @@ export class TimelineEditorialClient {
   ): Promise<ApiCallResult<ConditionalReadResult<T>>> {
     const req: HttpRequestSpec = {
       method: 'GET',
-      url: `${this.config.backendOrigin}${path}`,
+      url: this.apiUrl(path),
       headers: this.buildHeaders(true, ifNoneMatch),
       body: undefined,
       timeoutMs: this.config.timeoutMs

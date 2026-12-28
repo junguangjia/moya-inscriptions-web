@@ -125,10 +125,21 @@ export struct WorkPageScreen {
     if (this.store.sheetMode === 'colophon') {
       if (this.isCalligraphyMode && hasMedia) {
         this.onColophonFinalPage = true;
+        this.store.resetZoomAndDeepZoom();
         this.swiperController.changeIndex(0, false);
       } else {
         this.onColophonFinalPage = false;
         this.activeRecordPart = 'comments';
+      }
+    } else if (this.store.sheetMode === 'archive') {
+      if (this.isCalligraphyMode && hasMedia && this.activeRecordPart === 'comments') {
+        this.activeRecordPart = 'transcription';
+      }
+      if (this.onColophonFinalPage) {
+        this.onColophonFinalPage = false;
+        if (hasMedia) {
+          this.swiperController.changeIndex(this.logicalToVisualIndex(this.lastArtworkLogicalIdx), !this.reduceMotion);
+        }
       }
     } else if (this.onColophonFinalPage) {
       this.onColophonFinalPage = false;
@@ -141,9 +152,19 @@ export struct WorkPageScreen {
   @Monitor('store.catalogId')
   onCatalogIdChanged(): void {
     this.recordSheetExpanded = false;
+    this.isGestureTransforming = false;
     this.lastArtworkLogicalIdx = 0;
-    this.activeRecordPart = this.store.sheetMode === 'colophon' ? 'comments' : 'transcription';
+    const hasMedia = this.store.mediaList().length > 0;
+    this.activeRecordPart = this.store.sheetMode === 'colophon' && !(this.isCalligraphyMode && hasMedia)
+      ? 'comments'
+      : 'transcription';
     this.syncSheetAndColophonPosition();
+  }
+
+  @Monitor('useSideBySidePairedReading', 'isHoverLayout')
+  onPostureLayoutChanged(): void {
+    this.recordSheetExpanded = false;
+    this.isGestureTransforming = false;
   }
 
   @Computed
@@ -163,7 +184,7 @@ export struct WorkPageScreen {
 
   @Computed
   get isHoverLayout(): boolean {
-    return ART_VENN_ADAPTIVE.isHoverMode;
+    return this.isHalfFolded || ART_VENN_ADAPTIVE.isHoverMode;
   }
 
   @Computed
@@ -297,7 +318,7 @@ export struct WorkPageScreen {
           this.onColophonFinalPage = false;
           this.lastArtworkLogicalIdx = idx;
           this.store.jumpToMedia(idx);
-          this.swiperController.changeIndex(this.logicalToVisualIndex(idx), true);
+          this.swiperController.changeIndex(this.logicalToVisualIndex(idx), !this.reduceMotion);
         }
       });
     }
@@ -319,8 +340,9 @@ export struct WorkPageScreen {
         action: () => {
           ArtVennHaptics.trigger('selection_tick');
           this.onOpenColophonSheet();
+          this.store.resetZoomAndDeepZoom();
           this.onColophonFinalPage = true;
-          this.swiperController.changeIndex(0, true);
+          this.swiperController.changeIndex(0, !this.reduceMotion);
         }
       });
     }
@@ -462,12 +484,13 @@ export struct WorkPageScreen {
               // Tapping `题跋` while already on ColophonPage toggles back to the last viewed artwork page!
               this.onColophonFinalPage = false;
               this.store.closeSheet();
-              this.swiperController.changeIndex(this.logicalToVisualIndex(this.lastArtworkLogicalIdx), true);
+              this.swiperController.changeIndex(this.logicalToVisualIndex(this.lastArtworkLogicalIdx), !this.reduceMotion);
             } else {
               this.lastArtworkLogicalIdx = this.store.currentMediaIndex;
+              this.store.resetZoomAndDeepZoom();
               this.onColophonFinalPage = true;
               this.store.openSheet('colophon');
-              this.swiperController.changeIndex(0, true);
+              this.swiperController.changeIndex(0, !this.reduceMotion);
             }
           } else {
             if (this.store.sheetMode === 'colophon' && this.activeRecordPart === 'comments') {
@@ -514,6 +537,9 @@ export struct WorkPageScreen {
           this.store.closeSheet();
         } else {
           this.recordSheetExpanded = false;
+          if (this.isCalligraphyMode && this.store.mediaList().length > 0 && this.activeRecordPart === 'comments') {
+            this.activeRecordPart = 'transcription';
+          }
           this.store.openSheet('archive');
         }
       }
@@ -972,8 +998,14 @@ export struct WorkPageScreen {
         }
         .width('100%')
         .height('100%')
-        .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
-        .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
+        .scale({
+          x: logicalIdx === this.store.currentMediaIndex ? this.store.zoomScale : 1.0,
+          y: logicalIdx === this.store.currentMediaIndex ? this.store.zoomScale : 1.0
+        })
+        .translate({
+          x: logicalIdx === this.store.currentMediaIndex ? this.store.panOffsetX : 0,
+          y: logicalIdx === this.store.currentMediaIndex ? this.store.panOffsetY : 0
+        })
         .animation(
           this.isGestureTransforming || this.reduceMotion
             ? { duration: 0, curve: Curve.Linear }
@@ -993,13 +1025,41 @@ export struct WorkPageScreen {
         }
         .width(this.fitArtworkWidthVp(media))
         .height(this.fitArtworkHeightVp(media))
-        .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
-        .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
+        .scale({
+          x: logicalIdx === this.store.currentMediaIndex ? this.store.zoomScale : 1.0,
+          y: logicalIdx === this.store.currentMediaIndex ? this.store.zoomScale : 1.0
+        })
+        .translate({
+          x: logicalIdx === this.store.currentMediaIndex ? this.store.panOffsetX : 0,
+          y: logicalIdx === this.store.currentMediaIndex ? this.store.panOffsetY : 0
+        })
         .animation(
           this.isGestureTransforming || this.reduceMotion
             ? { duration: 0, curve: Curve.Linear }
             : { curve: resolveSnappySpringCurve(false) }
         )
+      }
+
+      if (logicalIdx === this.store.currentMediaIndex && this.resolveLiveMotionUrl(media.id).length > 0) {
+        Row({ space: 4 }) {
+          SymbolGlyph(this.playingLiveMediaId === media.id ? $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'))
+            .fontSize(11)
+            .fontColor(['#F4F0E6'])
+          Text(this.playingLiveMediaId === media.id ? '实况中' : '实况')
+            .fontSize(11)
+            .fontColor('#F4F0E6')
+        }
+        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .borderRadius(HARMONY_RADII.capsuleVp)
+        .backgroundColor('#A81A1917')
+        .position({
+          x: Math.max(16, ART_VENN_WINDOW_INSETS.leftVp + 16),
+          y: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 6
+        })
+        .onClick(() => {
+          ArtVennHaptics.trigger('selection_tick');
+          this.playingLiveMediaId = this.playingLiveMediaId === media.id ? '' : media.id;
+        })
       }
 
       if (
@@ -1052,52 +1112,58 @@ export struct WorkPageScreen {
             this.store.toggleChrome();
           }
         }),
-        PinchGesture()
-          .onActionStart(() => {
-            this.isGestureTransforming = true;
-            this.pinchStartScale = this.store.zoomScale;
-          })
-          .onActionUpdate((event: GestureEvent) => {
-            this.store.updateZoomScale(this.pinchStartScale * event.scale);
-          })
-          .onActionEnd(() => {
-            this.isGestureTransforming = false;
-          })
-          .onActionCancel(() => {
-            this.isGestureTransforming = false;
-          }),
-        PanGesture({
-          direction: this.store.zoomScale > 1.05 ? PanDirection.All : PanDirection.Vertical,
-          distance: 10
-        })
-          .onActionStart(() => {
-            if (this.store.zoomScale > 1.05) {
+        GestureGroup(
+          GestureMode.Parallel,
+          PinchGesture()
+            .onActionStart(() => {
               this.isGestureTransforming = true;
-            }
-            this.panStartX = this.store.panOffsetX;
-            this.panStartY = this.store.panOffsetY;
+              this.pinchStartScale = this.store.zoomScale;
+            })
+            .onActionUpdate((event: GestureEvent) => {
+              this.store.updateZoomScale(this.pinchStartScale * event.scale);
+            })
+            .onActionEnd(() => {
+              this.isGestureTransforming = false;
+            })
+            .onActionCancel(() => {
+              this.isGestureTransforming = false;
+            }),
+          PanGesture({
+            direction: this.store.zoomScale > 1.05 ? PanDirection.All : PanDirection.Vertical,
+            distance: 10
           })
-          .onActionUpdate((event: GestureEvent) => {
-            if (this.store.zoomScale > 1.05) {
-              this.store.updatePanOffset(this.panStartX + event.offsetX, this.panStartY + event.offsetY);
-            }
-          })
-          .onActionEnd((event: GestureEvent) => {
-            this.isGestureTransforming = false;
-            if (this.store.zoomScale <= 1.05) {
-              if (!this.pairedReadingOpen && (event.offsetY < -28 || event.velocityY < -650)) {
-                ArtVennHaptics.trigger('selection_tick');
-                this.recordSheetExpanded = false;
-                this.store.openSheet('archive');
-              } else if (this.pairedReadingOpen && (event.offsetY > 28 || event.velocityY > 650)) {
-                ArtVennHaptics.trigger('selection_tick');
-                this.store.closeSheet();
+            .onActionStart(() => {
+              if (this.store.zoomScale > 1.05) {
+                this.isGestureTransforming = true;
               }
-            }
-          })
-          .onActionCancel(() => {
-            this.isGestureTransforming = false;
-          })
+              this.panStartX = this.store.panOffsetX;
+              this.panStartY = this.store.panOffsetY;
+            })
+            .onActionUpdate((event: GestureEvent) => {
+              if (this.store.zoomScale > 1.05) {
+                this.store.updatePanOffset(this.panStartX + event.offsetX, this.panStartY + event.offsetY);
+              }
+            })
+            .onActionEnd((event: GestureEvent) => {
+              this.isGestureTransforming = false;
+              if (this.store.zoomScale <= 1.05) {
+                if (!this.pairedReadingOpen && (event.offsetY < -28 || event.velocityY < -650)) {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.recordSheetExpanded = false;
+                  if (this.isCalligraphyMode && this.store.mediaList().length > 0 && this.activeRecordPart === 'comments') {
+                    this.activeRecordPart = 'transcription';
+                  }
+                  this.store.openSheet('archive');
+                } else if (this.pairedReadingOpen && (event.offsetY > 28 || event.velocityY > 650)) {
+                  ArtVennHaptics.trigger('selection_tick');
+                  this.store.closeSheet();
+                }
+              }
+            })
+            .onActionCancel(() => {
+              this.isGestureTransforming = false;
+            })
+        )
       )
     )
   }
@@ -1152,7 +1218,7 @@ export struct WorkPageScreen {
                   this.store.publishedWork.authorStudioName !== undefined &&
                   this.store.publishedWork.authorStudioName.length > 0
                 ) {
-                  ArtVennWoodenPlaque({ studioName: this.store.publishedWork.authorStudioName })
+                  ArtVennWoodenPlaque({ studioName: this.store.publishedWork.authorStudioName, isDark: this.isDark })
                 }
               }
               .width('100%')
@@ -1263,6 +1329,7 @@ export struct WorkPageScreen {
           const count = this.store.mediaList().length;
           if (this.isCalligraphyMode) {
             if (visualIdx === 0) {
+              this.store.resetZoomAndDeepZoom();
               this.onColophonFinalPage = true;
               this.store.openSheet('colophon');
               this.onOpenColophonSheet();
@@ -1764,10 +1831,11 @@ export struct WorkPageScreen {
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
                 this.onOpenColophonSheet();
-                if (this.isCalligraphyMode && this.store.mediaList().length > 0) {
+                if (this.isCalligraphyMode && this.store.mediaList().length > 0 && !this.isHoverLayout) {
+                  this.store.resetZoomAndDeepZoom();
                   this.onColophonFinalPage = true;
                   this.store.openSheet('colophon');
-                  this.swiperController.changeIndex(0, true);
+                  this.swiperController.changeIndex(0, !this.reduceMotion);
                 } else {
                   this.activeRecordPart = 'comments';
                   this.store.openSheet('colophon');

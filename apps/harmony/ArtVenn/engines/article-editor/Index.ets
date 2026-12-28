@@ -22,5 +22,6 @@ export {
   insertManagedImageIntoDoc,
   updateManagedImageBlockFrame,
   insertImageGalleryIntoDoc,
+  pruneUnusedReferencesAndGalleries,
   ArticleUndoHistory
 } from './src/main/ets/BlockNoteDocumentEngine';

@@ -156,11 +156,12 @@ export struct ModerationCenterScreen {
                     .onChange((v: string) => {
                       this.store.setAppealDraft(d.decision.id, v);
                     })
-                  Button('提交申诉')
+                  Button(this.store.submitting ? '正在提交…' : '提交申诉')
                     .type(ButtonType.Capsule)
                     .backgroundColor(this.palette.seal)
                     .fontColor(this.palette.onSeal)
                     .height(44)
+                    .enabled(!this.store.submitting && !this.store.loading)
                     .onClick(() => {
                       this.store.submitDecisionAppeal(d.decision.id);
                     })
@@ -213,6 +214,73 @@ export struct ModerationCenterScreen {
           .borderRadius(HDS_CARD_RADIUS_VP)
           .backgroundColor(this.palette.raised)
           .border({ width: 0.5, color: this.palette.borderRule })
+        }
+
+        // Selected Report Case Detail & Supplement Card
+        if (this.store.selectedReport !== undefined) {
+          Column({ space: 10 }) {
+            Row() {
+              Text(`案件详情 · ${this.store.selectedReport.status}`)
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              Text('关闭')
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+                .padding({ left: 10, top: 6, bottom: 6 })
+                .onClick(() => {
+                  this.store.closeSelectedReport();
+                })
+            }
+            .width('100%')
+
+            Text(`对象：${this.store.selectedReport.target.type} (${this.store.selectedReport.target.id}) · 证据 ${this.store.selectedReport.evidence.length} 份`)
+              .fontSize(12)
+              .fontColor(this.palette.inkThird)
+              .width('100%')
+
+            if (this.store.selectedReport.description.length > 0) {
+              Text(this.store.selectedReport.description)
+                .fontSize(13)
+                .lineHeight(20)
+                .fontColor(this.palette.inkSecond)
+                .width('100%')
+            }
+
+            if (!this.isAppealSessionActive) {
+              TextArea({
+                placeholder: '填写案件补充说明…',
+                text: this.store.followUpText
+              })
+                .height(72)
+                .padding(10)
+                .borderRadius(HARMONY_RADII.filterCellVp)
+                .backgroundColor(this.palette.slot)
+                .fontColor(this.palette.ink)
+                .placeholderColor(this.palette.inkThird)
+                .caretColor(this.palette.seal)
+                .onChange((v: string) => {
+                  this.store.followUpText = v;
+                })
+              Button(this.store.submitting ? '正在提交…' : '提交补充材料')
+                .type(ButtonType.Capsule)
+                .backgroundColor(this.palette.seal)
+                .fontColor(this.palette.onSeal)
+                .height(44)
+                .enabled(!this.store.submitting && !this.store.loading)
+                .onClick(() => {
+                  if (this.store.selectedReport !== undefined) {
+                    this.store.submitSupplement(this.store.selectedReport.id);
+                  }
+                })
+            }
+          }
+          .width('100%')
+          .padding(16)
+          .borderRadius(HDS_CARD_RADIUS_VP)
+          .backgroundColor(this.palette.raised)
+          .border({ width: 0.8, color: this.palette.seal })
         }
       }
       .padding({

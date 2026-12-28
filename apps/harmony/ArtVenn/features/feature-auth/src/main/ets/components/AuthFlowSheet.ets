@@ -36,6 +36,7 @@ export struct AuthFlowSheet {
   @Local private codeShakeOffsetX: number = 0;
   @Local private caretVisible: boolean = true;
   private caretTimerId: number = -1;
+  private shakeTimerIds: number[] = [];
   private autoSubmittingCode: boolean = false;
 
   @Computed
@@ -63,26 +64,57 @@ export struct AuthFlowSheet {
   }
 
   aboutToAppear(): void {
-    this.caretTimerId = setInterval(() => {
-      this.caretVisible = !this.caretVisible;
-    }, 520);
+    this.syncCaretTimer();
   }
 
   aboutToDisappear(): void {
+    this.stopCaretTimer();
+    this.clearShakeTimers();
+    this.store.resetFlow('choose_method');
+  }
+
+  @Monitor('store.step')
+  onAuthStepChanged(): void {
+    this.syncCaretTimer();
+  }
+
+  private syncCaretTimer(): void {
+    if (this.store.step === 'verify_code') {
+      if (this.caretTimerId < 0) {
+        this.caretVisible = true;
+        this.caretTimerId = setInterval(() => {
+          this.caretVisible = !this.caretVisible;
+        }, 520);
+      }
+    } else {
+      this.stopCaretTimer();
+    }
+  }
+
+  private stopCaretTimer(): void {
     if (this.caretTimerId >= 0) {
       clearInterval(this.caretTimerId);
       this.caretTimerId = -1;
     }
   }
 
+  private clearShakeTimers(): void {
+    for (let i = 0; i < this.shakeTimerIds.length; i++) {
+      clearTimeout(this.shakeTimerIds[i]);
+    }
+    this.shakeTimerIds = [];
+  }
+
   private triggerCodeErrorShake(): void {
     ArtVennHaptics.trigger('error');
+    this.clearShakeTimers();
     const keyframes: ReadonlyArray<number> = [-8, 7, -4, 3, 0];
     for (let i = 0; i < keyframes.length; i++) {
       const targetX = keyframes[i];
-      setTimeout(() => {
+      const tid = setTimeout(() => {
         this.codeShakeOffsetX = targetX;
       }, i * 65);
+      this.shakeTimerIds.push(tid);
     }
   }
 
@@ -378,7 +410,7 @@ export struct AuthFlowSheet {
             .enabled(!this.store.loading)
             .onClick(async () => {
               ArtVennHaptics.trigger('selection_tick');
-              await this.store.sendChallenge(this.store.challengePurpose);
+              await this.store.sendChallenge('sign_in');
             })
 
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
@@ -386,16 +418,20 @@ export struct AuthFlowSheet {
               .fontSize(14)
               .fontColor(this.palette.inkSecond)
               .padding({ top: 8, bottom: 8, right: 8 })
+              .enabled(!this.store.loading)
               .onClick(() => {
                 this.store.errorMessage = '';
+                this.store.challengePurpose = 'sign_in';
                 this.store.step = 'password_login';
               })
 
             Text('注册新账号')
               .fontSize(14)
-              .fontColor(this.palette.inkSecond)
+              .fontColor(this.store.loading ? this.palette.inkThird : this.palette.inkSecond)
               .padding({ top: 8, bottom: 8, left: 4, right: 4 })
+              .enabled(!this.store.loading)
               .onClick(async () => {
+                if (this.store.loading) return;
                 await this.store.sendChallenge('register');
               })
 
@@ -403,7 +439,9 @@ export struct AuthFlowSheet {
               .fontSize(14)
               .fontColor(this.palette.inkThird)
               .padding({ top: 8, bottom: 8, left: 8 })
+              .enabled(!this.store.loading)
               .onClick(async () => {
+                if (this.store.loading) return;
                 await this.store.sendChallenge('password_reset');
               })
           }
@@ -435,16 +473,20 @@ export struct AuthFlowSheet {
           Row({ space: 18 }) {
             Text('重新发送')
               .fontSize(14)
-              .fontColor(this.palette.seal)
+              .fontColor(this.store.loading ? this.palette.inkThird : this.palette.seal)
+              .enabled(!this.store.loading)
               .onClick(async () => {
+                if (this.store.loading) return;
                 await this.store.sendChallenge(this.store.challengePurpose);
               })
             Blank()
             Text('返回修改账号')
               .fontSize(14)
               .fontColor(this.palette.inkSecond)
+              .enabled(!this.store.loading)
               .onClick(() => {
                 this.store.errorMessage = '';
+                this.store.challengePurpose = 'sign_in';
                 this.store.step = 'choose_method';
               })
           }
@@ -668,7 +710,7 @@ export struct AuthFlowSheet {
                 .constraintSize({ minWidth: 78 })
                 .maxLines(1)
                 .padding({ right: 8 })
-              TextInput({ placeholder: '选填（至少 6 位含字母和数字）', text: this.store.registerPasswordInput })
+              TextInput({ placeholder: '选填（6–20 位含大写字母和数字）', text: this.store.registerPasswordInput })
                 .type(InputType.Password)
                 .layoutWeight(1)
                 .height(52)
@@ -766,7 +808,7 @@ export struct AuthFlowSheet {
         } else if (this.store.step === 'reset_password') {
           this.StepHeaderWithMotto(
             '设置新密码',
-            '新密码至少 6 位，需同时包含字母与数字。',
+            '新密码 6–20 位，需包含至少一个大写字母与数字。',
             '依于仁',
             false
           )

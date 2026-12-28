@@ -56,11 +56,43 @@ export struct AppealSignInSheet {
             .fontColor(this.palette.ink)
             .width('100%')
             .height(44)
+            .enabled(!this.store.loading)
             .onClick(async () => {
               await this.store.signOut();
             })
         } else {
-          TextInput({ placeholder: '输入受限账号的邮箱 / 手机号', text: this.store.identifierInput })
+          Row({ space: 8 }) {
+            Text('邮箱')
+              .fontSize(12)
+              .fontWeight(this.store.channel === 'email' ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.store.channel === 'email' ? this.palette.seal : this.palette.inkSecond)
+              .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+              .borderRadius(HARMONY_RADII.capsuleVp)
+              .backgroundColor(this.store.channel === 'email' ? this.palette.sealWash : this.palette.slot)
+              .onClick(() => {
+                if (this.store.challengeId.length === 0 && !this.store.loading) {
+                  this.store.setChannel('email');
+                }
+              })
+            Text('手机号')
+              .fontSize(12)
+              .fontWeight(this.store.channel === 'phone' ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.store.channel === 'phone' ? this.palette.seal : this.palette.inkSecond)
+              .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+              .borderRadius(HARMONY_RADII.capsuleVp)
+              .backgroundColor(this.store.channel === 'phone' ? this.palette.sealWash : this.palette.slot)
+              .onClick(() => {
+                if (this.store.challengeId.length === 0 && !this.store.loading) {
+                  this.store.setChannel('phone');
+                }
+              })
+          }
+          .width('100%')
+
+          TextInput({
+            placeholder: this.store.channel === 'phone' ? '输入受限账号手机号' : '输入受限账号邮箱',
+            text: this.store.identifierInput
+          })
             .height(46)
             .borderRadius(HARMONY_RADII.inputFieldVp)
             .backgroundColor(this.palette.slot)
@@ -68,8 +100,14 @@ export struct AppealSignInSheet {
             .placeholderColor(this.palette.inkThird)
             .caretColor(this.palette.seal)
             .padding({ left: 16, right: 16 })
+            .enabled(this.store.challengeId.length === 0 && !this.store.loading)
             .onChange((v: string) => {
               this.store.identifierInput = v;
+              if (v.indexOf('@') >= 0 && this.store.channel !== 'email') {
+                this.store.setChannel('email');
+              } else if (/^\+?[0-9\-\s]{6,20}$/.test(v.trim()) && this.store.channel !== 'phone') {
+                this.store.setChannel('phone');
+              }
             })
 
           if (this.usePasswordMode) {
@@ -92,6 +130,7 @@ export struct AppealSignInSheet {
               .fontColor(this.palette.onSeal)
               .width('100%')
               .height(46)
+              .enabled(!this.store.loading)
               .onClick(async () => {
                 const ok = await this.store.signInWithPassword();
                 if (ok) {
@@ -106,6 +145,7 @@ export struct AppealSignInSheet {
               .fontColor(this.palette.onSeal)
               .width('100%')
               .height(46)
+              .enabled(!this.store.loading)
               .onClick(async () => {
                 await this.store.sendChallenge();
               })
@@ -128,6 +168,7 @@ export struct AppealSignInSheet {
               .fontColor(this.palette.onSeal)
               .width('100%')
               .height(46)
+              .enabled(!this.store.loading)
               .onClick(async () => {
                 const ok = await this.store.verifyChallenge();
                 if (ok) {
@@ -135,6 +176,28 @@ export struct AppealSignInSheet {
                   this.onSignedInForAppeal();
                 }
               })
+
+            Row({ space: 16 }) {
+              Text('重新发送')
+                .fontSize(12)
+                .fontColor(this.store.loading ? this.palette.inkThird : this.palette.seal)
+                .padding({ top: 6, bottom: 6 })
+                .onClick(() => {
+                  if (!this.store.loading) {
+                    this.store.sendChallenge();
+                  }
+                })
+              Text('更换账号')
+                .fontSize(12)
+                .fontColor(this.palette.inkSecond)
+                .padding({ top: 6, bottom: 6 })
+                .onClick(() => {
+                  if (!this.store.loading) {
+                    this.store.resetChallenge();
+                  }
+                })
+            }
+            .width('100%')
           }
 
           Text(this.usePasswordMode ? '改用验证码验证' : '改用密码进入申诉')
@@ -142,8 +205,10 @@ export struct AppealSignInSheet {
             .fontColor(this.palette.inkSecond)
             .padding({ top: 10, bottom: 10, right: 12 })
             .onClick(() => {
-              this.usePasswordMode = !this.usePasswordMode;
-              this.store.errorMessage = '';
+              if (!this.store.loading) {
+                this.usePasswordMode = !this.usePasswordMode;
+                this.store.resetChallenge();
+              }
             })
         }
       }

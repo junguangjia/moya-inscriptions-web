@@ -21,11 +21,12 @@ export struct ArtVennIcon {
     this.settings,
     LengthMetricsUnit.PX
   );
-  private canvasReady: boolean = false;
+  private iconCanvasReady: boolean = false;
+  private lastIconSizeVp: number = -1;
 
   @Monitor('color', 'sizeVp', 'parts')
   onVisualPropsChanged(): void {
-    if (this.canvasReady) {
+    if (this.iconCanvasReady) {
       this.redraw();
     }
   }
@@ -66,8 +67,16 @@ export struct ArtVennIcon {
       .width(this.sizeVp)
       .height(this.sizeVp)
       .onReady(() => {
-        this.canvasReady = true;
+        this.iconCanvasReady = true;
+        this.lastIconSizeVp = this.sizeVp;
         this.redraw();
+      })
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const w = Number(newArea.width);
+        if (this.iconCanvasReady && Number.isFinite(w) && w > 0 && Math.abs(w - this.lastIconSizeVp) >= 1) {
+          this.lastIconSizeVp = w;
+          this.redraw();
+        }
       })
   }
 }
@@ -87,11 +96,12 @@ export struct ArtVennBrandMark {
     this.settings,
     LengthMetricsUnit.PX
   );
-  private canvasReady: boolean = false;
+  private brandCanvasReady: boolean = false;
+  private lastBrandHeightVp: number = -1;
 
   @Monitor('color', 'accentColor', 'heightVp')
   onBrandPropsChanged(): void {
-    if (this.canvasReady) {
+    if (this.brandCanvasReady) {
       this.redraw();
     }
   }
@@ -131,8 +141,16 @@ export struct ArtVennBrandMark {
       .width(this.computedWidthVp())
       .height(this.heightVp)
       .onReady(() => {
-        this.canvasReady = true;
+        this.brandCanvasReady = true;
+        this.lastBrandHeightVp = this.heightVp;
         this.redraw();
+      })
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const h = Number(newArea.height);
+        if (this.brandCanvasReady && Number.isFinite(h) && h > 0 && Math.abs(h - this.lastBrandHeightVp) >= 1) {
+          this.lastBrandHeightVp = h;
+          this.redraw();
+        }
       })
   }
 }

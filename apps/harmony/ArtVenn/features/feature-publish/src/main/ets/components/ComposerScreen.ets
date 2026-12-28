@@ -151,7 +151,7 @@ export struct ComposerScreen {
       .onClick(() => {
         ArtVennHaptics.trigger('selection_tick');
         this.store.authorshipKind = kind;
-        this.store.dirty = true;
+        this.store.markDirty();
       })
   }
 
@@ -259,7 +259,7 @@ export struct ComposerScreen {
               .padding({ top: 10, bottom: 10 })
               .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
             }
-          }, (d: PublishingDraftSummary) => d.id)
+          }, (d: PublishingDraftSummary) => `${d.id}_${d.updatedAt}_${d.itemCount}`)
         }
         .width('100%')
         .layoutWeight(1)
@@ -505,6 +505,8 @@ export struct ComposerScreen {
               if (ok && this.store.lastReceipt !== undefined) {
                 ArtVennHaptics.trigger('success');
                 this.onPublished(this.store.lastReceipt.workId);
+              } else {
+                this.sealAnimStamped = false;
               }
             })
         }
@@ -808,7 +810,7 @@ export struct ComposerScreen {
                                 .fontColor(this.palette.inkThird)
                                 .onClick(() => {
                                   ArtVennHaptics.trigger('selection_tick');
-                                  this.store.movePhoto(idx, 1);
+                                  this.store.movePhotoByKey(photo.key, 1);
                                 })
                             }
                             if (idx > 0) {
@@ -817,7 +819,7 @@ export struct ComposerScreen {
                                 .fontColor(this.palette.inkThird)
                                 .onClick(() => {
                                   ArtVennHaptics.trigger('selection_tick');
-                                  this.store.movePhoto(idx, -1);
+                                  this.store.movePhotoByKey(photo.key, -1);
                                 })
                             }
                           }
@@ -837,7 +839,7 @@ export struct ComposerScreen {
                         }
                       }
                       .width(114)
-                    }, (p: ComposerPhotoEntry) => `${p.key}_${p.uploadState}_${p.uploadProgress}_${p.qualityMode}`)
+                    }, (p: ComposerPhotoEntry, idx: number) => `${p.key}_${idx}_${this.store.photos.length}_${p.uploadState}_${p.uploadProgress}_${p.qualityMode}_${this.store.coverKey === p.key ? 'c' : 'n'}`)
 
                     // Leftmost `+` add tile at end of RTL unroll
                     Column({ space: 6 }) {
@@ -898,7 +900,7 @@ export struct ComposerScreen {
                 .padding({ left: 0, right: 0, top: 6, bottom: 8 })
                 .onChange((v: string) => {
                   this.store.titleInput = v;
-                  this.store.dirty = true;
+                  this.store.markDirty();
                 })
               if (countCodePoints(this.store.titleInput.trim()) > this.store.limits.titleMax * 0.8) {
                 Text(`${countCodePoints(this.store.titleInput.trim())} / ${this.store.limits.titleMax}`)
@@ -923,13 +925,17 @@ export struct ComposerScreen {
                 .padding({ left: 0, right: 0 })
                 .onChange((v: string) => {
                   this.store.bodyInput = v;
-                  this.store.dirty = true;
+                  this.store.markDirty();
                   const atIdx = v.lastIndexOf('@');
                   if (atIdx >= 0 && atIdx < v.length - 1) {
                     const tail = v.slice(atIdx + 1);
                     if (!tail.includes(' ') && !tail.includes('\n')) {
                       this.store.searchMentions(tail);
+                    } else {
+                      this.store.clearMentionSuggestions();
                     }
+                  } else {
+                    this.store.clearMentionSuggestions();
                   }
                 })
 
@@ -1056,7 +1062,7 @@ export struct ComposerScreen {
                     .onClick(() => {
                       ArtVennHaptics.trigger('selection_tick');
                       this.store.visibility = 'public';
-                      this.store.dirty = true;
+                      this.store.markDirty();
                     })
                   Text('仅自己可见')
                     .fontSize(13)
@@ -1068,7 +1074,7 @@ export struct ComposerScreen {
                     .onClick(() => {
                       ArtVennHaptics.trigger('selection_tick');
                       this.store.visibility = 'self';
-                      this.store.dirty = true;
+                      this.store.markDirty();
                     })
                 }
                 .margin({ top: 6, bottom: 6 })

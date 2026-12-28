@@ -769,18 +769,23 @@ export class CommunityInteractionClient {
       timeoutMs: this.config.timeoutMs
     };
     const collected: NotificationStreamEvent[] = [];
+    const maxSseBufferBytes = 65536;
     let pendingBuffer = '';
     const processChunk = (chunkText: string): void => {
       pendingBuffer = (pendingBuffer + chunkText).replace(/\r\n/g, '\n');
+      if (pendingBuffer.length > maxSseBufferBytes) {
+        pendingBuffer = pendingBuffer.slice(pendingBuffer.length - maxSseBufferBytes);
+      }
       let sepIdx = pendingBuffer.indexOf('\n\n');
       while (sepIdx >= 0) {
         const frame = pendingBuffer.slice(0, sepIdx + 2);
         pendingBuffer = pendingBuffer.slice(sepIdx + 2);
         const parsed = parseSseEvents(frame);
         for (let i = 0; i < parsed.length; i++) {
-          collected.push(parsed[i]);
           if (onEvent !== undefined) {
             onEvent(parsed[i]);
+          } else {
+            collected.push(parsed[i]);
           }
         }
         sepIdx = pendingBuffer.indexOf('\n\n');

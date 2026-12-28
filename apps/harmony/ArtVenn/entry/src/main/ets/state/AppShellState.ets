@@ -315,22 +315,21 @@ export class AppShellState {
       this.interactionClient,
       this.sessionStore,
       (deletedAccountId: string) => {
-        // Stop foreground SSE stream and erase ONLY the deleted account's bound Discover queue, caches, upload checkpoints & HUKS article drafts.
-        this.inboxStore.stopForegroundStream();
+        // Erase ONLY the deleted account's bound Discover queue, caches, upload checkpoints & HUKS article drafts,
+        // and cleanly reset every account-scoped runtime store & overlay.
         this.publishingRecovery.clearAccountRecovery(deletedAccountId);
         this.articleDraftCryptoStore.clearAccountDrafts(deletedAccountId);
-        this.articleAuthoringStore.resetForAccountChange();
-        this.agentOAuthStore.reset();
-        this.articleEditorOpen = false;
-        this.agentOAuthSheetOpen = false;
-        this.closeEditorialOverlays();
-        this.navHistory.clear();
         this.cache.clearAllAccountScopedCaches();
-        this.discoverStore.clearSocialPreviewCaches();
-    this.discoverStore.clearItemsAndResetForAccountChange();
         this.syncAccountHeaderState();
-        this.ownProfileLoadedForAccount = '';
+        const nextAcct = this.sessionStore.activeAccountSlot();
+        this.resetAllAccountScopedRuntimeState(nextAcct?.accountId ?? '');
         this.discoverStore.loadInitial(true);
+        this.timelineStore.refreshPostCounts();
+        if (nextAcct !== undefined && nextAcct.status === 'active') {
+          this.ownProfileLoadedForAccount = nextAcct.accountId;
+          this.ownProfileStore.openAuthor(nextAcct.accountId);
+          this.composerStore.loadDrafts(1);
+        }
       }
     );
     this.composerStore = new ComposerStore(
@@ -351,6 +350,56 @@ export class AppShellState {
     return this.sessionStore.activeSessionCredential() !== undefined;
   }
 
+  private resetAllAccountScopedRuntimeState(nextAccountId: string): void {
+    this.inboxStore.resetForAccountChange();
+    this.dmStore.resetForAccountChange();
+    this.ownProfileStore.resetForAccountChange();
+    this.viewedAuthorProfileStore.resetForAccountChange();
+    this.avatarEditorStore.resetForAccountChange(nextAccountId);
+    this.coverEditorStore.resetForAccountChange();
+    this.composerStore.resetForAccountChange();
+    this.moderationStore.resetForAccountChange();
+    this.feedbackStore.resetForAccountChange();
+    this.colophonStore.resetForAccountChange();
+    this.threadsStore.resetForAccountChange(nextAccountId.length > 0 ? nextAccountId : 'guest');
+    this.workPageStore.resetForAccountChange();
+    this.articleAuthoringStore.resetForAccountChange();
+    this.agentOAuthStore.reset();
+    this.discoverStore.clearSocialPreviewCaches();
+    this.discoverStore.clearItemsAndResetForAccountChange();
+
+    this.composerOpen = false;
+    this.messagesSheetOpen = false;
+    this.feedbackSheetOpen = false;
+    this.moderationSheetOpen = false;
+    this.reportSheetOpen = false;
+    this.avatarEditorOpen = false;
+    this.coverEditorOpen = false;
+    this.accountDeletionSheetOpen = false;
+    this.articleEditorOpen = false;
+    this.agentOAuthSheetOpen = false;
+    this.workPageOpen = false;
+    this.viewingAuthorProfileId = '';
+    this.ownProfileLoadedForAccount = '';
+    this.closeEditorialOverlays();
+    this.navHistory.clear();
+  }
+
+  private closeAllModalSheets(): void {
+    this.settingsSheetOpen = false;
+    this.authSheetOpen = false;
+    this.accountSecuritySheetOpen = false;
+    this.avatarEditorOpen = false;
+    this.coverEditorOpen = false;
+    this.messagesSheetOpen = false;
+    this.feedbackSheetOpen = false;
+    this.moderationSheetOpen = false;
+    this.reportSheetOpen = false;
+    this.appealSignInSheetOpen = false;
+    this.accountDeletionSheetOpen = false;
+    this.agentOAuthSheetOpen = false;
+  }
+
   hydrateFirstFrame(): void {
     this.themePreference = this.prefs.getTheme();
     this.feedLayout = this.prefs.getFeedLayout();
@@ -358,8 +407,21 @@ export class AppShellState {
     this.reduceMotion = this.prefs.isReduceMotionEnabled();
     this.highContrast = this.prefs.isHighContrastEnabled();
     this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+    this.sessionStore.reconcileActiveSlotsWithVault();
+    if (!this.isQaAvailable()) {
+      // Strictly strip any leftover Debug QA state when running in Release builds.
+      this.purgeQaDemoAccounts();
+      this.rawDriver.deleteKey(DEBUG_QA_SCENARIO_PREF_KEY);
+    }
     this.syncAccountHeaderState();
     this.discoverStore.hydrateFromCache();
+    if (!this.isQaAvailable()) {
+      const hasSyntheticDiscover = this.discoverStore.items.some((it: DiscoverItem) => it.target.id.startsWith('qa-synthetic-'));
+      if (hasSyntheticDiscover) {
+        this.cache.clearAllAccountScopedCaches();
+        this.discoverStore.clearItemsAndResetForAccountChange();
+      }
+    }
     this.timelineStore.hydrateFromCache();
   }
 
@@ -390,6 +452,7 @@ export class AppShellState {
     this.activeAccount = this.sessionStore.activeAccountSlot();
     this.heldAccountCount = this.sessionStore.listAccounts().length;
     this.colophonStore.setCurrentAccountId(this.activeAccount?.accountId);
+    this.avatarEditorStore.setActiveAccountId(this.activeAccount?.accountId ?? '');
     this.accountSecurityStore.syncFromVault();
   }
 
@@ -430,8 +493,9 @@ export class AppShellState {
 
   /** Resumes any pending background avatar save and pending sign-out revocations on foreground (HM09 / HD4). */
   onForegroundResume(): void {
-    if (this.avatarEditorStore.hasPendingResumableSave()) {
-      this.avatarEditorStore.resumePendingSave().then((ok: boolean) => {
+    const activeAcctId = this.activeAccount?.accountId;
+    if (this.avatarEditorStore.hasPendingResumableSave(activeAcctId)) {
+      this.avatarEditorStore.resumePendingSave(activeAcctId).then((ok: boolean) => {
         if (ok) {
           this.refreshOwnProfile();
         }
@@ -460,16 +524,17 @@ export class AppShellState {
     await this.mergeLocalGuestFavoritesIntoAccount(payload.profile.id);
 
     // HM07 / behavior-discover-account-queue:
-    // Continue eligible guest queue on guest -> signed-in; start fresh on account owner change.
+    // Continue eligible guest queue on guest -> signed-in; start fresh and reset all account-scoped stores on owner change.
     if (prevAccount !== undefined && prevAccount !== payload.profile.id) {
-      this.inboxStore.stopForegroundStream();
       this.cache.clearAllAccountScopedCaches();
+      this.resetAllAccountScopedRuntimeState(payload.profile.id);
       this.discoverStore.loadInitial(true);
     } else {
       this.discoverStore.loadInitial(false);
     }
     this.ownProfileLoadedForAccount = payload.profile.id;
     this.ownProfileStore.openAuthor(payload.profile.id);
+    this.composerStore.loadDrafts(1);
     this.timelineStore.refreshPostCounts();
     this.statusBanner = `已登录：${payload.profile.displayName}`;
   }
@@ -512,36 +577,22 @@ export class AppShellState {
   }
 
   private onAccountTopologyChanged(reason: 'switch' | 'sign_out' | 'reauth'): void {
-    const previousAccountId = this.activeAccount?.accountId ?? '';
-    this.inboxStore.stopForegroundStream();
-    this.syncAccountHeaderState();
-    // HM07 / behavior-account-bounded-media-cache: clear account-scoped caches on switch or sign-out.
-    this.cache.clearAllAccountScopedCaches();
-    if (reason === 'sign_out' && previousAccountId.length > 0) {
-      this.articleDraftCryptoStore.clearAccountDrafts(previousAccountId);
-    }
-    this.articleAuthoringStore.resetForAccountChange();
-    this.agentOAuthStore.reset();
-    this.articleEditorOpen = false;
-    this.agentOAuthSheetOpen = false;
-    this.closeEditorialOverlays();
-    this.workPageOpen = false;
-    this.ownProfileLoadedForAccount = '';
-    this.viewingAuthorProfileId = '';
-    this.navHistory.clear();
     if (reason === 'reauth') {
       // Recover Discover as guest when active session expires.
       this.sessionStore.enterGuestMode();
-      this.syncAccountHeaderState();
     }
-    this.discoverStore.clearSocialPreviewCaches();
-    this.discoverStore.clearItemsAndResetForAccountChange();
+    this.syncAccountHeaderState();
+    // HM07 / behavior-account-bounded-media-cache: clear account-scoped caches on switch or sign-out.
+    // Note: `AccountSecurityStore.onAccountsRemoved` already cleared `articleDraftCryptoStore` & `publishingRecovery` for removed accounts.
+    this.cache.clearAllAccountScopedCaches();
+    const nextAcct = this.sessionStore.activeAccountSlot();
+    this.resetAllAccountScopedRuntimeState(nextAcct?.accountId ?? '');
     this.discoverStore.loadInitial(true);
     this.timelineStore.refreshPostCounts();
-    const nextAcct = this.sessionStore.activeAccountSlot();
     if (nextAcct !== undefined && nextAcct.status === 'active') {
       this.ownProfileLoadedForAccount = nextAcct.accountId;
       this.ownProfileStore.openAuthor(nextAcct.accountId);
+      this.composerStore.loadDrafts(1);
     }
   }
 
@@ -570,6 +621,10 @@ export class AppShellState {
   selectTab(tab: PrimaryTabId): void {
     const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP2_TAB_SWITCH);
     this.activeTab = tab;
+    this.workPageOpen = false;
+    this.composerOpen = false;
+    this.articleEditorOpen = false;
+    this.closeEditorialOverlays();
     this.viewingAuthorProfileId = '';
     this.navHistory.clear();
     if (tab === 'catalog' && !this.catalogLoadedOnce) {
@@ -593,9 +648,14 @@ export class AppShellState {
       this.guestFavoriteKeys = this.prefs.getGuestFavorites();
       this.syncAccountHeaderState();
       const acct = this.sessionStore.activeAccountSlot();
-      if (acct !== undefined && acct.status === 'active' && this.ownProfileLoadedForAccount !== acct.accountId) {
-        this.ownProfileLoadedForAccount = acct.accountId;
-        this.ownProfileStore.openAuthor(acct.accountId);
+      if (acct !== undefined && acct.status === 'active') {
+        if (this.ownProfileLoadedForAccount !== acct.accountId) {
+          this.ownProfileLoadedForAccount = acct.accountId;
+          this.ownProfileStore.openAuthor(acct.accountId);
+        }
+        if (this.composerStore.drafts.length === 0) {
+          this.composerStore.loadDrafts(1);
+        }
       }
     }
     PerfTraceMeter.end(PerfTraceMeter.HP2_TAB_SWITCH, traceId);
@@ -622,6 +682,7 @@ export class AppShellState {
   }
 
   openAuthFlow(): void {
+    this.settingsSheetOpen = false;
     this.authFlowStore.resetFlow('choose_method');
     this.authSheetOpen = true;
     this.authFlowStore.loadAccessAndCapabilities();
@@ -686,6 +747,7 @@ export class AppShellState {
       return;
     }
     this.settingsSheetOpen = false;
+    this.feedbackStore.prepareOpen();
     this.feedbackSheetOpen = true;
   }
 
@@ -732,7 +794,9 @@ export class AppShellState {
       return;
     }
     const acctId = this.activeAccount?.accountId ?? '';
-    this.composerStore.openNew(acctId, false);
+    this.composerStore.openNew(acctId, false).then(() => {
+      this.composerStore.hydratePendingRecovery(acctId);
+    });
     this.composerOpen = true;
     this.navHistory.push({ kind: 'composer', targetId: 'new', openerTab: this.activeTab, openerFocusKey: '' });
   }
@@ -921,8 +985,14 @@ export class AppShellState {
         }
       } else if (nextTop.kind === 'collection_detail') {
         this.newsStore.collectionDetailOpen = true;
+        if (this.newsStore.activeCollectionId !== nextTop.targetId) {
+          this.newsStore.openCollection(nextTop.targetId);
+        }
       } else if (nextTop.kind === 'article_reader') {
         this.newsStore.articleReaderOpen = true;
+        if (this.newsStore.activeArticleId !== nextTop.targetId) {
+          this.newsStore.openArticle(nextTop.targetId, false);
+        }
       }
     }
     return true;
@@ -1161,21 +1231,16 @@ export class AppShellState {
   }
 
   async quickToggleFavoriteFromFeed(item: DiscoverItem): Promise<void> {
-    const key = `${item.target.type}:${item.target.id}`;
-    if (!this.isSignedIn()) {
-      const next = this.prefs.toggleGuestFavorite(key);
-      this.guestFavoriteKeys = this.prefs.getGuestFavorites();
-      this.statusBanner = next ? `已收藏「${item.title}」到本机` : `已取消本机收藏「${item.title}」`;
+    const res = await this.discoverStore.toggleItemFavorite(item);
+    this.guestFavoriteKeys = this.prefs.getGuestFavorites();
+    if (!res.ok) {
+      this.statusBanner = res.errorMessage ?? '收藏操作失败';
       return;
     }
-    const targetRef: ContentTargetRef = { type: item.target.type, id: item.target.id };
-    const stateRes = await this.communityClient.readOwnContentState(item.target.type, item.target.id);
-    const nextEnabled = stateRes.ok && stateRes.data !== undefined ? !stateRes.data.favorite : true;
-    const res = await this.communityClient.setContentFavorite(targetRef, nextEnabled, generateRequestUuid());
-    if (res.ok) {
-      this.statusBanner = nextEnabled ? `已收藏「${item.title}」` : `已取消收藏「${item.title}」`;
+    if (res.isGuest) {
+      this.statusBanner = res.enabled ? `已收藏「${item.title}」到本机` : `已取消本机收藏「${item.title}」`;
     } else {
-      this.statusBanner = res.errorMessage ?? '收藏操作失败';
+      this.statusBanner = res.enabled ? `已收藏「${item.title}」` : `已取消收藏「${item.title}」`;
     }
   }
 
@@ -1242,6 +1307,7 @@ export class AppShellState {
     }
     this.pendingExternalLinkFallbackUrl = '';
     if (route.kind !== 'unknown') {
+      this.closeAllModalSheets();
       this.closeEditorialOverlays();
     }
     switch (route.kind) {
@@ -1288,18 +1354,44 @@ export class AppShellState {
         }
         break;
       case 'timeline':
-        this.workPageOpen = false;
-        this.selectTab('timeline');
+        if (route.targetId !== undefined && route.targetId.length > 0) {
+          this.openTimelineEntryFromContent(route.targetId);
+        } else {
+          this.workPageOpen = false;
+          this.selectTab('timeline');
+          if (route.timelineYear !== undefined) {
+            const targetYear = route.timelineYear;
+            const applyJump = () => {
+              this.timelineStore.yearInputBce = targetYear < 0;
+              this.timelineStore.updateYearInput(String(Math.abs(targetYear)));
+              this.timelineStore.submitYearJump();
+            };
+            if (this.timelineStore.rows.length > 0) {
+              applyJump();
+            } else {
+              this.timelineLoadedOnce = true;
+              this.timelineStore.loadTimeline(false).then(() => {
+                applyJump();
+              });
+            }
+          }
+        }
         break;
       case 'news':
         this.workPageOpen = false;
         this.discussionSubTab = 'news';
         this.selectTab('news');
+        if (route.targetId !== undefined && route.targetId.length > 0) {
+          this.openArticleReaderWithHistory(route.targetId, false);
+        }
         break;
       case 'threads':
         this.workPageOpen = false;
         this.discussionSubTab = 'threads';
         this.selectTab('news');
+        if (route.targetId !== undefined && route.targetId.length > 0) {
+          this.threadsStore.openThread(route.targetId, this.isSignedIn(), true);
+        }
         break;
       case 'articles':
         this.workPageOpen = false;

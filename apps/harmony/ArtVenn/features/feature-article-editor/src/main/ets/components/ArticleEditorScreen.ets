@@ -129,10 +129,14 @@ export struct ArticleEditorScreen {
   @Local private editCropW: number = 1;
   @Local private editCropH: number = 1;
   @Local private modalSheetPresented: boolean = false;
+  @Local private confirmDeleteDraft: boolean = false;
 
   @Monitor('activeEditorSheetKind')
   onActiveEditorSheetKindChanged(): void {
     this.modalSheetPresented = this.activeEditorSheetKind.length > 0;
+    if (this.activeEditorSheetKind !== 'drafts') {
+      this.confirmDeleteDraft = false;
+    }
   }
 
   aboutToAppear(): void {
@@ -257,6 +261,36 @@ export struct ArticleEditorScreen {
       this.gallerySelectedIds = [];
       this.store.activeToolbarPanel = 'none';
     }
+  }
+
+  private liveBlock(row: EditableBlockRow): ArticleBlock {
+    return this.store.findBlockById(row.block.id) ?? row.block;
+  }
+
+  private isStyleFlagActive(block: ArticleBlock | undefined, flag: 'bold' | 'italic' | 'underline'): boolean {
+    if (block === undefined || block.content === undefined) {
+      return false;
+    }
+    for (let i = 0; i < block.content.length; i++) {
+      const part = block.content[i];
+      if (part.type === 'text') {
+        if (flag === 'bold') return part.styles.bold === true;
+        if (flag === 'italic') return part.styles.italic === true;
+        return part.styles.underline === true;
+      }
+    }
+    return false;
+  }
+
+  private blockLineHeight(block: ArticleBlock): number {
+    const base = this.blockFontSize(block);
+    if (block.props.lineSpacing === 'compact') {
+      return Math.round(base * 1.45);
+    }
+    if (block.props.lineSpacing === 'relaxed') {
+      return Math.round(base * 2.1);
+    }
+    return Math.round(base * 1.75);
   }
 
   private primaryTextColor(block: ArticleBlock): string {
@@ -581,45 +615,45 @@ export struct ArticleEditorScreen {
       } else if (row.block.type === 'managedImage') {
         Column({ space: 8 }) {
           Column() {
-            if (this.resolveRefImageUrl(row.block.props.refId).length > 0) {
-              Image(this.resolveRefImageUrl(row.block.props.refId))
-                .width(`${Math.round((row.block.props.displayWidth ?? 1) * 100)}%`)
+            if (this.resolveRefImageUrl(this.liveBlock(row).props.refId).length > 0) {
+              Image(this.resolveRefImageUrl(this.liveBlock(row).props.refId))
+                .width(`${Math.round((this.liveBlock(row).props.displayWidth ?? 1) * 100)}%`)
                 .aspectRatio(
-                  row.block.props.cropWidth !== undefined && row.block.props.cropHeight !== undefined
-                    ? Math.max(0.35, Math.min(3.0, row.block.props.cropWidth / row.block.props.cropHeight))
+                  this.liveBlock(row).props.cropWidth !== undefined && this.liveBlock(row).props.cropHeight !== undefined
+                    ? Math.max(0.35, Math.min(3.0, this.liveBlock(row).props.cropWidth! / this.liveBlock(row).props.cropHeight!))
                     : 1.5
                 )
                 .objectFit(ImageFit.Cover)
                 .backgroundColor(this.palette.mat)
-            } else if (this.qaShowcaseEnabled && this.resolveRefSyntheticMediaId(row.block.props.refId).startsWith('qa-m-')) {
+            } else if (this.qaShowcaseEnabled && this.resolveRefSyntheticMediaId(this.liveBlock(row).props.refId).startsWith('qa-m-')) {
               Column() {
                 ArtVennArtworkPlate({
                   itemId: '',
-                  mediaId: this.resolveRefSyntheticMediaId(row.block.props.refId),
-                  title: row.block.props.caption ?? '',
+                  mediaId: this.resolveRefSyntheticMediaId(this.liveBlock(row).props.refId),
+                  title: this.liveBlock(row).props.caption ?? '',
                   subtitle: '',
                   isDark: this.isDark,
                   allowQaShowcase: this.qaShowcaseEnabled
                 })
               }
-              .width(`${Math.round((row.block.props.displayWidth ?? 1) * 100)}%`)
+              .width(`${Math.round((this.liveBlock(row).props.displayWidth ?? 1) * 100)}%`)
               .aspectRatio(
-                row.block.props.cropWidth !== undefined && row.block.props.cropHeight !== undefined
-                  ? Math.max(0.35, Math.min(3.0, row.block.props.cropWidth / row.block.props.cropHeight))
+                this.liveBlock(row).props.cropWidth !== undefined && this.liveBlock(row).props.cropHeight !== undefined
+                  ? Math.max(0.35, Math.min(3.0, this.liveBlock(row).props.cropWidth! / this.liveBlock(row).props.cropHeight!))
                   : 1.5
               )
               .borderRadius(12)
               .clip(true)
             } else {
               Column({ space: 4 }) {
-                Text(`插图引用 · ${row.block.props.refId ?? ''}`)
+                Text(`插图引用 · ${this.liveBlock(row).props.refId ?? ''}`)
                   .fontSize(12)
                   .fontColor(this.palette.inkSecond)
-                Text(`宽 ${Math.round((row.block.props.displayWidth ?? 1) * 100)}%`)
+                Text(`宽 ${Math.round((this.liveBlock(row).props.displayWidth ?? 1) * 100)}%`)
                   .fontSize(11)
                   .fontColor(this.palette.inkThird)
               }
-              .width(`${Math.round((row.block.props.displayWidth ?? 1) * 100)}%`)
+              .width(`${Math.round((this.liveBlock(row).props.displayWidth ?? 1) * 100)}%`)
               .height(110)
               .justifyContent(FlexAlign.Center)
               .backgroundColor(this.palette.grouped)
@@ -629,8 +663,8 @@ export struct ArticleEditorScreen {
           .width('100%')
           .alignItems(HorizontalAlign.Center)
 
-          if ((row.block.props.caption ?? '').length > 0) {
-            Text(row.block.props.caption ?? '')
+          if ((this.liveBlock(row).props.caption ?? '').length > 0) {
+            Text(this.liveBlock(row).props.caption ?? '')
               .fontSize(12)
               .fontColor(this.palette.inkThird)
               .textAlign(TextAlign.Center)
@@ -639,8 +673,8 @@ export struct ArticleEditorScreen {
 
           Row({ space: 10 }) {
             Text(
-              `宽度 ${Math.round((row.block.props.displayWidth ?? 1) * 100)}%` +
-                (row.block.props.cropWidth !== undefined ? ' · 已裁剪' : '')
+              `宽度 ${Math.round((this.liveBlock(row).props.displayWidth ?? 1) * 100)}%` +
+                (this.liveBlock(row).props.cropWidth !== undefined ? ' · 已裁剪' : '')
             )
               .fontSize(11)
               .fontColor(this.palette.inkThird)
@@ -649,7 +683,7 @@ export struct ArticleEditorScreen {
               .fontSize(12)
               .fontColor(this.palette.seal)
               .onClick(() => {
-                this.openImageEditSheet(row.block);
+                this.openImageEditSheet(this.liveBlock(row));
               })
             Text('删除')
               .fontSize(12)
@@ -746,7 +780,7 @@ export struct ArticleEditorScreen {
               .fontColor(this.palette.inkSecond)
               .padding({ top: 7 })
           } else if (row.block.type === 'heading') {
-            Text(row.block.props.level === 3 ? 'H3' : 'H2')
+            Text(this.liveBlock(row).props.level === 3 ? 'H3' : 'H2')
               .fontSize(10)
               .fontColor(this.palette.seal)
               .padding({ top: 10 })
@@ -757,20 +791,29 @@ export struct ArticleEditorScreen {
             placeholder: row.block.type === 'heading' ? '小节标题…' : '落笔成文…'
           })
             .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
-            .fontSize(this.blockFontSize(row.block))
-            .fontWeight(this.primaryFontWeight(row.block))
-            .fontStyle(this.primaryFontStyle(row.block))
-            .fontColor(this.primaryTextColor(row.block))
+            .fontSize(this.blockFontSize(this.liveBlock(row)))
+            .lineHeight(this.blockLineHeight(this.liveBlock(row)))
+            .fontWeight(this.primaryFontWeight(this.liveBlock(row)))
+            .fontStyle(this.primaryFontStyle(this.liveBlock(row)))
+            .decoration({
+              type: this.isStyleFlagActive(this.liveBlock(row), 'underline')
+                ? TextDecorationType.Underline
+                : TextDecorationType.None,
+              color: this.primaryTextColor(this.liveBlock(row))
+            })
+            .fontColor(this.primaryTextColor(this.liveBlock(row)))
             .placeholderColor(this.palette.inkThird)
-            .textAlign(this.mapTextAlign(row.block.props.textAlignment))
-            .backgroundColor(this.primaryHighlightBg(row.block))
+            .caretColor(this.palette.seal)
+            .textAlign(this.mapTextAlign(this.liveBlock(row).props.textAlignment))
+            .backgroundColor(this.primaryHighlightBg(this.liveBlock(row)))
             .padding({ left: 4, right: 4, top: 4, bottom: 4 })
             .layoutWeight(1)
             .onFocus(() => {
               this.store.selectBlock(row.block.id);
             })
             .onChange((val: string) => {
-              if (val !== this.extractEditableTextOnly(row.block)) {
+              const currentText = this.extractEditableTextOnly(this.liveBlock(row));
+              if (val !== currentText) {
                 this.store.updateBlockText(row.block.id, val);
               }
             })
@@ -779,9 +822,9 @@ export struct ArticleEditorScreen {
         .alignItems(VerticalAlign.Top)
         .padding({ left: row.depth * 18 })
 
-        if (this.extractInlineLinks(row.block).length > 0) {
+        if (this.extractInlineLinks(this.liveBlock(row)).length > 0) {
           Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(this.extractInlineLinks(row.block), (linkDesc: string, idx: number) => {
+            ForEach(this.extractInlineLinks(this.liveBlock(row)), (linkDesc: string, idx: number) => {
               Row({ space: 4 }) {
                 SymbolGlyph($r('sys.symbol.link'))
                   .fontSize(11)
@@ -870,31 +913,31 @@ export struct ArticleEditorScreen {
           .type(ButtonType.Capsule)
           .height(32)
           .fontSize(12)
-          .backgroundColor(this.palette.slot)
-          .fontColor(this.palette.ink)
+          .backgroundColor(this.isStyleFlagActive(this.store.activeBlock(), 'bold') ? this.palette.seal : this.palette.slot)
+          .fontColor(this.isStyleFlagActive(this.store.activeBlock(), 'bold') ? this.palette.onSeal : this.palette.ink)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
-            this.store.applyStyleToActiveBlock({ bold: true });
+            this.store.toggleInlineStyleFlag('bold');
           })
         Button('斜体')
           .type(ButtonType.Capsule)
           .height(32)
           .fontSize(12)
-          .backgroundColor(this.palette.slot)
-          .fontColor(this.palette.ink)
+          .backgroundColor(this.isStyleFlagActive(this.store.activeBlock(), 'italic') ? this.palette.seal : this.palette.slot)
+          .fontColor(this.isStyleFlagActive(this.store.activeBlock(), 'italic') ? this.palette.onSeal : this.palette.ink)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
-            this.store.applyStyleToActiveBlock({ italic: true });
+            this.store.toggleInlineStyleFlag('italic');
           })
         Button('下划线')
           .type(ButtonType.Capsule)
           .height(32)
           .fontSize(12)
-          .backgroundColor(this.palette.slot)
-          .fontColor(this.palette.ink)
+          .backgroundColor(this.isStyleFlagActive(this.store.activeBlock(), 'underline') ? this.palette.seal : this.palette.slot)
+          .fontColor(this.isStyleFlagActive(this.store.activeBlock(), 'underline') ? this.palette.onSeal : this.palette.ink)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
-            this.store.applyStyleToActiveBlock({ underline: true });
+            this.store.toggleInlineStyleFlag('underline');
           })
         Button('清样式')
           .type(ButtonType.Capsule)
@@ -1380,16 +1423,38 @@ export struct ArticleEditorScreen {
               this.store.openNewDraft(this.store.accountId);
             })
 
-          Button('删除当前草稿')
-            .type(ButtonType.Capsule)
-            .backgroundColor(this.palette.slot)
-            .fontColor(this.palette.seal)
-            .fontSize(13)
-            .height(36)
-            .onClick(() => {
-              this.store.deleteCurrentDraft();
-              this.store.draftsDrawerOpen = false;
-            })
+          if (this.confirmDeleteDraft) {
+            Button('取消')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.grouped)
+              .fontColor(this.palette.inkSecond)
+              .fontSize(13)
+              .height(36)
+              .onClick(() => {
+                this.confirmDeleteDraft = false;
+              })
+            Button('确认删除')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.seal)
+              .fontColor(this.palette.onSeal)
+              .fontSize(13)
+              .height(36)
+              .onClick(async () => {
+                this.confirmDeleteDraft = false;
+                await this.store.deleteCurrentDraft();
+                this.store.draftsDrawerOpen = false;
+              })
+          } else {
+            Button('删除当前草稿')
+              .type(ButtonType.Capsule)
+              .backgroundColor(this.palette.slot)
+              .fontColor(this.palette.seal)
+              .fontSize(13)
+              .height(36)
+              .onClick(() => {
+                this.confirmDeleteDraft = true;
+              })
+          }
         }
         .width('100%')
 
@@ -1746,11 +1811,11 @@ export struct ArticleEditorScreen {
           .padding({ bottom: 8 })
           .border({ width: { bottom: 0.6 }, color: this.palette.borderRule })
 
-          // Editable BlockNote v1 blocks
+          // Editable BlockNote v1 blocks (keyed by id/structure/epoch ONLY — zero TextArea teardown while typing or styling!)
           Column({ space: 8 }) {
             ForEach(this.store.flattenedBlocks.slice(), (row: EditableBlockRow) => {
               this.BlockRowView(row)
-            }, (row: EditableBlockRow) => `eb_${row.block.id}_${row.block.type}_${row.depth}_${row.ordinal}_${row.renderSignature}`)
+            }, (row: EditableBlockRow) => `eb_${row.block.id}_${row.block.type}_${row.depth}_${row.ordinal}_${this.store.documentEpoch}`)
           }
           .width('100%')
         }

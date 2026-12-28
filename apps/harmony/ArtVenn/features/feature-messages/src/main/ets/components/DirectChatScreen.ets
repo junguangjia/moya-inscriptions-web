@@ -40,6 +40,42 @@ export struct DirectChatScreen {
   @Local private flashedMessageId: string = '';
   private readonly chatListScroller: Scroller = new Scroller();
   private readonly chatInputId: string = 'direct_chat_composer_input';
+  private flashTimerId: number | undefined = undefined;
+  private lastTailMessageId: string = '';
+
+  aboutToAppear(): void {
+    this.scrollToLatestIfNeeded(false);
+  }
+
+  aboutToDisappear(): void {
+    if (this.flashTimerId !== undefined) {
+      clearTimeout(this.flashTimerId);
+      this.flashTimerId = undefined;
+    }
+  }
+
+  @Monitor('store.activeConversation', 'store.messages.length')
+  onThreadOrMessagesChanged(): void {
+    this.scrollToLatestIfNeeded(true);
+  }
+
+  private scrollToLatestIfNeeded(animated: boolean): void {
+    const count = this.store.messages.length;
+    if (count === 0) {
+      this.lastTailMessageId = '';
+      return;
+    }
+    const tailId = this.store.messages[count - 1].id;
+    if (tailId !== this.lastTailMessageId) {
+      this.lastTailMessageId = tailId;
+      const offset = this.store.nextBefore !== undefined ? 1 : 0;
+      try {
+        this.chatListScroller.scrollToIndex(count - 1 + offset, animated);
+      } catch {
+        // Safe when list has not laid out yet
+      }
+    }
+  }
 
   private focusChatInput(): void {
     try {
@@ -84,9 +120,14 @@ export struct DirectChatScreen {
       const parsed = this.parseQuotedBody(candidate.text);
       if (!candidate.removed && parsed.bodyText.indexOf(quoteSnippet) >= 0) {
         ArtVennHaptics.trigger('selection_tick');
-        this.chatListScroller.scrollToIndex(i, true);
+        const offset = this.store.nextBefore !== undefined ? 1 : 0;
+        this.chatListScroller.scrollToIndex(i + offset, true);
         this.flashedMessageId = candidate.id;
-        setTimeout(() => {
+        if (this.flashTimerId !== undefined) {
+          clearTimeout(this.flashTimerId);
+        }
+        this.flashTimerId = setTimeout(() => {
+          this.flashTimerId = undefined;
           if (this.flashedMessageId === candidate.id) {
             this.flashedMessageId = '';
           }
@@ -175,7 +216,36 @@ export struct DirectChatScreen {
       }
 
       // Chat Messages List with Asymmetric Pull-Left Timestamp Reveal (`TimeShift`)
+      if (this.store.loadingThread && this.store.messages.length === 0) {
+        Column({ space: 8 }) {
+          LoadingProgress().width(28).height(28).color(this.palette.seal)
+          Text('正在载入私信记录…').fontSize(13).fontColor(this.palette.inkThird)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
       List({ scroller: this.chatListScroller }) {
+        if (this.store.nextBefore !== undefined) {
+          ListItem() {
+            Row() {
+              Text(this.store.loadingOlder ? '正在加载更早消息…' : '加载更早消息')
+                .fontSize(12)
+                .fontColor(this.store.loadingOlder ? this.palette.inkThird : this.palette.seal)
+                .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                .borderRadius(HARMONY_RADII.capsuleVp)
+                .backgroundColor(this.palette.grouped)
+                .onClick(() => {
+                  if (!this.store.loadingOlder) {
+                    this.store.loadOlderMessages();
+                  }
+                })
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
+            .padding({ bottom: 12 })
+          }
+        }
         ForEach(this.store.messages.slice(), (msg: DirectMessageItem, idx: number) => {
           ListItem() {
             Stack({ alignContent: Alignment.End }) {
@@ -322,6 +392,7 @@ export struct DirectChatScreen {
             this.store.setTimestampsRevealed(false);
           })
       )
+      }
 
       if (this.store.activeConversation !== undefined && !this.store.activeConversation.canSend) {
         Text(describeSendRefusal(this.store.activeConversation.sendRefusal))
@@ -391,6 +462,9 @@ export struct DirectChatScreen {
                 this.store.composerText = v;
               })
               .onSubmit(async () => {
+                if (this.store.sending) {
+                  return;
+                }
                 const ok = await this.store.sendMessage();
                 if (ok) {
                   ArtVennHaptics.trigger('rigid_send_or_stamp');

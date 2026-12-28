@@ -148,11 +148,11 @@ export struct TimelineScreen {
   }
 
   private ensureSplitEntryPostsLoaded(): void {
-    if (!this.useSplitChronology) {
+    if (!this.useSplitChronology || this.store.deckOpen) {
       return;
     }
     const entry = this.splitSelectedEntry;
-    if (entry !== undefined && this.lastLoadedSplitEntryId !== entry.id) {
+    if (entry !== undefined && (this.lastLoadedSplitEntryId !== entry.id || this.store.deckPostsEntryId !== entry.id)) {
       this.lastLoadedSplitEntryId = entry.id;
       this.store.loadDeckEntryPosts(entry.id, true);
     }
@@ -162,7 +162,7 @@ export struct TimelineScreen {
     this.ensureSplitEntryPostsLoaded();
   }
 
-  @Monitor('useSplitChronology', 'store.entries.length')
+  @Monitor('useSplitChronology', 'store.entries.length', 'store.deckOpen', 'store.activeRowIndex')
   onSplitChronologyReady(): void {
     this.ensureSplitEntryPostsLoaded();
   }
@@ -171,7 +171,7 @@ export struct TimelineScreen {
     ArtVennHaptics.trigger('selection_tick');
     if (this.useSplitChronology) {
       this.splitSelectedEntryId = entry.id;
-      if (this.lastLoadedSplitEntryId !== entry.id) {
+      if (this.lastLoadedSplitEntryId !== entry.id || this.store.deckPostsEntryId !== entry.id) {
         this.lastLoadedSplitEntryId = entry.id;
         this.store.loadDeckEntryPosts(entry.id, true);
       }
@@ -182,12 +182,26 @@ export struct TimelineScreen {
 
   private stepSplitSelectedEntry(delta: number): void {
     const active = this.splitSelectedEntry;
-    if (active === undefined || this.store.entries.length === 0) {
+    if (active === undefined || this.store.rows.length === 0) {
       return;
     }
+    const ordered: TimelineEntry[] = [];
+    const rowByEntryId: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < this.store.rows.length; i++) {
+      const row = this.store.rows[i];
+      if (row.kind === 'entry' && row.entry !== undefined) {
+        ordered.push(row.entry);
+        rowByEntryId.set(row.entry.id, i);
+      } else if (row.kind === 'group' && row.groupEntries !== undefined) {
+        for (let j = 0; j < row.groupEntries.length; j++) {
+          ordered.push(row.groupEntries[j]);
+          rowByEntryId.set(row.groupEntries[j].id, i);
+        }
+      }
+    }
     let idx = -1;
-    for (let i = 0; i < this.store.entries.length; i++) {
-      if (this.store.entries[i].id === active.id) {
+    for (let i = 0; i < ordered.length; i++) {
+      if (ordered[i].id === active.id) {
         idx = i;
         break;
       }
@@ -195,9 +209,14 @@ export struct TimelineScreen {
     if (idx < 0) {
       return;
     }
-    const nextIdx = Math.max(0, Math.min(this.store.entries.length - 1, idx + delta));
+    const nextIdx = Math.max(0, Math.min(ordered.length - 1, idx + delta));
     if (nextIdx !== idx) {
-      this.selectEntryFromTimeline(this.store.entries[nextIdx]);
+      const nextEntry = ordered[nextIdx];
+      this.selectEntryFromTimeline(nextEntry);
+      const targetRow = rowByEntryId.get(nextEntry.id);
+      if (targetRow !== undefined) {
+        this.listScroller.scrollToIndex(targetRow, true);
+      }
     }
   }
 
@@ -243,6 +262,10 @@ export struct TimelineScreen {
 
   @Monitor('store.jumpRevision')
   onJumpRevisionChanged(): void {
+    if (this.timelineSearchOpen) {
+      this.timelineSearchOpen = false;
+      this.timelineSearchQuery = '';
+    }
     if (this.store.pendingJumpRowIndex >= 0 && this.store.pendingJumpRowIndex < this.store.rows.length) {
       this.listScroller.scrollToIndex(this.store.pendingJumpRowIndex, true);
     }
@@ -324,10 +347,8 @@ export struct TimelineScreen {
     YearSheet({
       store: this.store,
       isDark: this.isDark,
-      onJumped: (rowIdx: number) => {
-        if (rowIdx >= 0) {
-          this.listScroller.scrollToIndex(rowIdx, true);
-        }
+      onJumped: (_rowIdx: number) => {
+        // `store.jumpToRowIndex` increments `jumpRevision`, which scrolls `listScroller` once.
       }
     })
   }
@@ -793,6 +814,7 @@ export struct TimelineScreen {
             .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
             .onClick(() => {
               this.timelineSearchOpen = false;
+              this.timelineSearchQuery = '';
               this.selectEntryFromTimeline(entry);
             })
           }
@@ -983,7 +1005,7 @@ export struct TimelineScreen {
             Row() {
               Text(
                 timelinePostCountText(
-                  this.lastLoadedSplitEntryId === entry.id
+                  this.store.deckPostsEntryId === entry.id
                     ? Math.max(this.store.deckPostsTotal, this.store.postCountFor(entry.id))
                     : this.store.postCountFor(entry.id)
                 ) ?? '书友临习与考记'
@@ -992,13 +1014,28 @@ export struct TimelineScreen {
                 .fontSize(15)
                 .fontColor(this.palette.ink)
                 .layoutWeight(1)
-              if (this.store.deckPostsLoading && this.lastLoadedSplitEntryId === entry.id) {
+              if (this.store.deckPostsLoading && this.store.deckPostsEntryId === entry.id) {
                 LoadingProgress().width(14).height(14).color(this.palette.seal)
               }
             }
             .width('100%')
 
-            if (this.lastLoadedSplitEntryId === entry.id && this.store.deckPosts.length > 0) {
+            if (this.store.deckPostsEntryId === entry.id && this.store.deckPostsError.length > 0) {
+              Row({ space: 8 }) {
+                Text(this.store.deckPostsError)
+                  .fontSize(12)
+                  .fontColor(this.palette.seal)
+                  .layoutWeight(1)
+                Text('重试')
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.seal)
+                  .onClick(() => {
+                    this.store.loadDeckEntryPosts(entry.id, true);
+                  })
+              }
+              .width('100%')
+            } else if (this.store.deckPostsEntryId === entry.id && this.store.deckPosts.length > 0) {
               ForEach(this.store.deckPosts.slice(), (work: PublishedWorkItem) => {
                 Row({ space: 10 }) {
                   Column({ space: 3 }) {
@@ -1028,6 +1065,20 @@ export struct TimelineScreen {
                   this.onOpenWork(work.id, work.title);
                 })
               }, (work: PublishedWorkItem) => `split_tl_post_${work.id}`)
+
+              if (this.store.hasMoreDeckPosts()) {
+                Button(this.store.deckPostsLoading ? '载入中…' : '更多帖子')
+                  .type(ButtonType.Capsule)
+                  .backgroundColor(this.palette.grouped)
+                  .fontColor(this.palette.ink)
+                  .fontSize(12)
+                  .height(34)
+                  .width('100%')
+                  .enabled(!this.store.deckPostsLoading)
+                  .onClick(() => {
+                    this.store.loadDeckEntryPosts(entry.id, false);
+                  })
+              }
             } else {
               Text('轻点左侧编年词条即可切换展阅，或点「+ 关联发布」补充临习考记。')
                 .fontSize(12.5)
@@ -1136,6 +1187,9 @@ export struct TimelineScreen {
             iconSizeFp: 17,
             onTap: () => {
               this.timelineSearchOpen = !this.timelineSearchOpen;
+              if (!this.timelineSearchOpen) {
+                this.timelineSearchQuery = '';
+              }
             }
           })
         }

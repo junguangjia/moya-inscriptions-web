@@ -12,6 +12,7 @@ import {
   exportStandardImageV1,
   hasPixelLevelEdits,
   renderEditedPhotoFrame,
+  sanitizeCropRect,
   solveUnitSquareToQuadHomography,
   toBackendMediaEdit
 } from '../../Index';
@@ -144,6 +145,52 @@ export default function photoEditUnitTest() {
       expect(matched.pairing?.method).assertEqual('apple-content-identifier');
       expect(matched.pairing?.identifierSha256?.length).assertEqual(64);
       expect(matched.pairing?.stillTimeMs).assertEqual(300);
+    });
+
+    it('clamps_boundary_crop_guards_crossed_quad_rejects_truncated_rgba_and_respects_jpeg_eoi', 0, () => {
+      // Boundary & NaN crop sanitization keeps x+width <= 1 and minimum >= MEDIA_CROP_MINIMUM (0.01)
+      const safeCrop = sanitizeCropRect({ x: 0.99, y: Number.NaN, width: 0.5, height: 0.001 });
+      expect(safeCrop.width >= 0.01).assertTrue();
+      expect(safeCrop.height >= 0.01).assertTrue();
+      expect(safeCrop.x + safeCrop.width <= 1.0001).assertTrue();
+      expect(safeCrop.y + safeCrop.height <= 1.0001).assertTrue();
+
+      // Crossed bow-tie quad falls back to non-crossed unit square
+      const safeQuad = buildEffectiveSourceQuad({
+        topLeft: { x: 0.9, y: 0.1 },
+        topRight: { x: 0.1, y: 0.1 },
+        bottomRight: { x: 0.9, y: 0.9 },
+        bottomLeft: { x: 0.1, y: 0.9 },
+        verticalKeystoneDeg: 0,
+        horizontalKeystoneDeg: 0
+      });
+      expect(safeQuad[0].x < safeQuad[1].x).assertTrue();
+
+      // Truncated RGBA buffer fails closed without throwing
+      const badExport = exportStandardImageV1(
+        { width: 20, height: 20, rgba: new Uint8Array(4), sourceUri: 'unit://truncated' },
+        DEFAULT_PHOTO_EDIT_RECIPE
+      );
+      expect(badExport.ok).assertFalse();
+
+      // Fake 'ftyp' inside XMP before JPEG EOI (FF D9) is skipped in favor of real MP4 after EOI!
+      const xmp = 'MotionPhoto="1" comment="fakeftypinside"';
+      const mp4 = '    ftypisom00000000mp41';
+      const bytes = new Uint8Array(2 + xmp.length + 2 + mp4.length);
+      bytes[0] = 0xff;
+      bytes[1] = 0xd8;
+      for (let i = 0; i < xmp.length; i++) {
+        bytes[2 + i] = xmp.charCodeAt(i);
+      }
+      bytes[2 + xmp.length] = 0xff;
+      bytes[2 + xmp.length + 1] = 0xd9;
+      for (let i = 0; i < mp4.length; i++) {
+        bytes[4 + xmp.length + i] = mp4.charCodeAt(i);
+      }
+      const det = detectMotionPhotoContainer(bytes);
+      expect(det.isMotionPhoto).assertTrue();
+      expect(det.motionBytes?.length).assertEqual(mp4.length);
+      expect(det.stillBytes.length).assertEqual(4 + xmp.length);
     });
   });
 }

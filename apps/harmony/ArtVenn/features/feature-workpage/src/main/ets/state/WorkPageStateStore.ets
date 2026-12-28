@@ -94,10 +94,14 @@ export class WorkPageStateStore {
   private timelineEditorialClient: TimelineEditorialClient | undefined;
   private isSignedInProvider: () => boolean;
   private readonly zoomGridCache: Map<string, DeepZoomGrid> = new Map<string, DeepZoomGrid>();
+  private readonly failedZoomManifestAtMs: Map<string, number> = new Map<string, number>();
   private readonly zoomCoordinator: DeepZoomTileCoordinator = new DeepZoomTileCoordinator();
   private zoomRequestToken: HttpCancellationToken | undefined = undefined;
   private zoomInflightKey: string = '';
   private zoomInflightPromise: Promise<boolean> | undefined = undefined;
+  private openGeneration: number = 0;
+  private likeInFlight: boolean = false;
+  private favoriteInFlight: boolean = false;
 
   constructor(
     api: PublicApiClient,
@@ -190,6 +194,9 @@ export class WorkPageStateStore {
     titleHint: string,
     initialSheet: WorkPageSheetMode
   ): void {
+    this.openGeneration += 1;
+    this.likeInFlight = false;
+    this.favoriteInFlight = false;
     this.targetType = type;
     this.catalogId = id;
     this.titleHint = titleHint;
@@ -207,6 +214,36 @@ export class WorkPageStateStore {
     this.commentCount = 0;
     this.favorited = this.prefs.isGuestFavorite(`${type}:${id}`);
     this.contentTimelineEntry = null;
+    this.resetDeepZoomState();
+  }
+
+  resetForAccountChange(): void {
+    this.openGeneration += 1;
+    this.likeInFlight = false;
+    this.favoriteInFlight = false;
+    this.detail = undefined;
+    this.publishedWork = undefined;
+    this.catalogId = '';
+    this.titleHint = '';
+    this.loading = false;
+    this.errorMessage = '';
+    this.liked = false;
+    this.favorited = false;
+    this.likeCount = 0;
+    this.favoriteCount = 0;
+    this.commentCount = 0;
+    this.inlineNotice = '';
+    this.contentTimelineEntry = null;
+    this.sheetMode = 'none';
+    this.zoomGridCache.clear();
+    this.failedZoomManifestAtMs.clear();
+    this.resetZoomAndDeepZoom();
+  }
+
+  resetZoomAndDeepZoom(): void {
+    this.zoomScale = 1.0;
+    this.panOffsetX = 0;
+    this.panOffsetY = 0;
     this.resetDeepZoomState();
   }
 
@@ -336,6 +373,10 @@ export class WorkPageStateStore {
       this.refreshDeepZoomViewport();
       return true;
     }
+    const failedAt = this.failedZoomManifestAtMs.get(key);
+    if (failedAt !== undefined && Date.now() - failedAt < 30000) {
+      return false;
+    }
     if (this.zoomInflightPromise !== undefined && this.zoomInflightKey === key) {
       return this.zoomInflightPromise;
     }
@@ -374,11 +415,23 @@ export class WorkPageStateStore {
       this.zoomInflightKey = '';
       this.zoomInflightPromise = undefined;
     }
-    if (!res.ok || res.data === undefined || cancelSignal.isCancelled()) {
+    if (cancelSignal.isCancelled()) {
       return false;
     }
+    if (!res.ok || res.data === undefined) {
+      // Back off failed manifest fetches for 30s so 120Hz pinch/pan gestures never trigger an HTTP storm!
+      this.failedZoomManifestAtMs.set(key, Date.now());
+      return false;
+    }
+    this.failedZoomManifestAtMs.delete(key);
     const cfg = this.api.getConfig();
     const grid = buildDeepZoomGrid(res.data, cfg.backendOrigin, cfg.allowLoopbackHttp);
+    if (this.zoomGridCache.size >= 16) {
+      const oldest = this.zoomGridCache.keys().next();
+      if (!oldest.done) {
+        this.zoomGridCache.delete(oldest.value);
+      }
+    }
     this.zoomGridCache.set(key, grid);
     if (this.catalogId === catalogId && this.currentMedia()?.id === mediaId) {
       this.refreshDeepZoomViewport();
@@ -410,6 +463,7 @@ export class WorkPageStateStore {
   ): Promise<void> {
     this.publishedWork = undefined;
     this.resetStageState('catalog', catalogId, titleHint, initialSheet);
+    const gen = this.openGeneration;
 
     if (isQaSyntheticId(catalogId) && isQaEnabledForEnvironment(this.api.getConfig().environment)) {
       const qaDetail = buildQaCatalogDetail(catalogId);
@@ -437,6 +491,9 @@ export class WorkPageStateStore {
     this.detail = undefined;
     this.loading = true;
     const res = await this.api.getCatalogById(catalogId);
+    if (gen !== this.openGeneration) {
+      return;
+    }
     this.loading = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '作品档案暂时无法载入，请重试。';
@@ -458,6 +515,7 @@ export class WorkPageStateStore {
     this.detail = undefined;
     this.publishedWork = undefined;
     this.resetStageState('work', workId, titleHint, initialSheet);
+    const gen = this.openGeneration;
 
     if (this.communityClient === undefined) {
       this.errorMessage = '作品读取服务未就绪。';
@@ -465,6 +523,9 @@ export class WorkPageStateStore {
     }
     this.loading = true;
     const res = await this.communityClient.readExistingWork(workId);
+    if (gen !== this.openGeneration) {
+      return;
+    }
     this.loading = false;
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '作品暂时无法载入，请重试。';
@@ -494,13 +555,17 @@ export class WorkPageStateStore {
   }
 
   updateZoomScale(nextScale: number): void {
-    const clamped = Math.max(WORKPAGE_MIN_ZOOM, Math.min(this.effectiveMaxZoom(), nextScale));
+    const safeScale = Number.isFinite(nextScale) ? nextScale : WORKPAGE_MIN_ZOOM;
+    const clamped = Math.max(WORKPAGE_MIN_ZOOM, Math.min(this.effectiveMaxZoom(), safeScale));
     this.zoomScale = Math.round(clamped * 100) / 100;
     if (this.zoomScale <= 1.05) {
       this.panOffsetX = 0;
       this.panOffsetY = 0;
+      this.refreshDeepZoomViewport();
+    } else {
+      // Re-clamp existing pan offset against the new zoom bounds so pinching out never strands the artwork off-screen!
+      this.updatePanOffset(this.panOffsetX, this.panOffsetY);
     }
-    this.refreshDeepZoomViewport();
   }
 
   updatePanOffset(nextX: number, nextY: number): void {
@@ -509,11 +574,13 @@ export class WorkPageStateStore {
       this.panOffsetY = 0;
       return;
     }
+    const safeX = Number.isFinite(nextX) ? nextX : 0;
+    const safeY = Number.isFinite(nextY) ? nextY : 0;
     const fitBox = this.fittedMediaBox();
-    const maxOffsetX = Math.max(0, Math.round((fitBox.fitWidth * this.zoomScale - this.stageWidthVp) / 2 + 120));
-    const maxOffsetY = Math.max(0, Math.round((fitBox.fitHeight * this.zoomScale - this.stageHeightVp) / 2 + 120));
-    this.panOffsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, Math.round(nextX)));
-    this.panOffsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, Math.round(nextY)));
+    const maxOffsetX = Math.max(0, Math.round((fitBox.fitWidth * this.zoomScale - this.stageWidthVp) / 2));
+    const maxOffsetY = Math.max(0, Math.round((fitBox.fitHeight * this.zoomScale - this.stageHeightVp) / 2));
+    this.panOffsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, Math.round(safeX)));
+    this.panOffsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, Math.round(safeY)));
     this.refreshDeepZoomViewport();
   }
 
@@ -544,25 +611,39 @@ export class WorkPageStateStore {
       this.inlineNotice = '登录后可以喜欢内容';
       return false;
     }
+    if (this.likeInFlight) {
+      return false;
+    }
+    const gen = this.openGeneration;
     const prevLiked = this.liked;
     const prevCount = this.likeCount;
     const nextLiked = !prevLiked;
+    this.likeInFlight = true;
     this.liked = nextLiked;
     this.likeCount = Math.max(0, prevCount + (nextLiked ? 1 : -1));
     this.inlineNotice = nextLiked ? '已喜欢' : '已取消喜欢';
 
-    const res = await this.communityClient.setContentLike(
-      { type: this.targetType, id: this.catalogId },
-      nextLiked,
-      generateRequestUuid()
-    );
-    if (!res.ok) {
-      this.liked = prevLiked;
-      this.likeCount = prevCount;
-      this.inlineNotice = res.errorMessage ?? '喜欢操作失败，已恢复原状态。';
-      return false;
+    try {
+      const res = await this.communityClient.setContentLike(
+        { type: this.targetType, id: this.catalogId },
+        nextLiked,
+        generateRequestUuid()
+      );
+      if (gen !== this.openGeneration) {
+        return res.ok;
+      }
+      if (!res.ok) {
+        this.liked = prevLiked;
+        this.likeCount = prevCount;
+        this.inlineNotice = res.errorMessage ?? '喜欢操作失败，已恢复原状态。';
+        return false;
+      }
+      return true;
+    } finally {
+      if (gen === this.openGeneration) {
+        this.likeInFlight = false;
+      }
     }
-    return true;
   }
 
   /** Live backend favorite when signed in; on-device guest favorite when signed out. */
@@ -570,25 +651,39 @@ export class WorkPageStateStore {
     if (!this.isSignedInProvider() || this.communityClient === undefined) {
       return this.toggleGuestFavorite();
     }
+    if (this.favoriteInFlight) {
+      return false;
+    }
+    const gen = this.openGeneration;
     const prevFav = this.favorited;
     const prevCount = this.favoriteCount;
     const nextFav = !prevFav;
+    this.favoriteInFlight = true;
     this.favorited = nextFav;
     this.favoriteCount = Math.max(0, prevCount + (nextFav ? 1 : -1));
     this.inlineNotice = nextFav ? '已收藏到账户' : '已取消收藏';
 
-    const res = await this.communityClient.setContentFavorite(
-      { type: this.targetType, id: this.catalogId },
-      nextFav,
-      generateRequestUuid()
-    );
-    if (!res.ok) {
-      this.favorited = prevFav;
-      this.favoriteCount = prevCount;
-      this.inlineNotice = res.errorMessage ?? '收藏操作失败，已恢复原状态。';
-      return false;
+    try {
+      const res = await this.communityClient.setContentFavorite(
+        { type: this.targetType, id: this.catalogId },
+        nextFav,
+        generateRequestUuid()
+      );
+      if (gen !== this.openGeneration) {
+        return res.ok;
+      }
+      if (!res.ok) {
+        this.favorited = prevFav;
+        this.favoriteCount = prevCount;
+        this.inlineNotice = res.errorMessage ?? '收藏操作失败，已恢复原状态。';
+        return false;
+      }
+      return true;
+    } finally {
+      if (gen === this.openGeneration) {
+        this.favoriteInFlight = false;
+      }
     }
-    return true;
   }
 
   toggleGuestFavorite(): boolean {

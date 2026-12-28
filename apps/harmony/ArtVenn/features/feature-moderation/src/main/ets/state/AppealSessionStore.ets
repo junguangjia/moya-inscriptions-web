@@ -39,6 +39,45 @@ export class AppealSessionStore {
     this.client = client;
   }
 
+  resetForAccountChange(): void {
+    this.clearLocalAppealSession();
+    this.identifierInput = '';
+    this.passwordInput = '';
+    this.verifyCodeInput = '';
+    this.challengeId = '';
+    this.maskedTarget = '';
+    this.continuationSecret = '';
+    this.loading = false;
+    this.errorMessage = '';
+    this.statusMessage = '';
+  }
+
+  setChannel(ch: AuthChannel): void {
+    this.channel = ch;
+    this.passwordChannel = ch;
+    this.errorMessage = '';
+  }
+
+  resetChallenge(): void {
+    this.challengeId = '';
+    this.maskedTarget = '';
+    this.verifyCodeInput = '';
+    this.continuationSecret = '';
+    this.errorMessage = '';
+    this.statusMessage = '';
+  }
+
+  private resolveChannelFromIdentifier(raw: string): AuthChannel {
+    const trimmed = raw.trim();
+    if (trimmed.indexOf('@') >= 0) {
+      return 'email';
+    }
+    if (/^\+?[0-9\-\s]{6,20}$/.test(trimmed)) {
+      return 'phone';
+    }
+    return this.channel;
+  }
+
   getActiveAppealCredential(nowMs: number = Date.now()): AppealCredential | undefined {
     if (this.credential === undefined) {
       return undefined;
@@ -75,69 +114,99 @@ export class AppealSessionStore {
   }
 
   async sendChallenge(): Promise<boolean> {
-    if (this.identifierInput.trim().length === 0) {
+    if (this.loading) {
+      return false;
+    }
+    const identifier = this.identifierInput.trim();
+    if (identifier.length === 0) {
       this.errorMessage = '请输入受限账号的邮箱或手机号。';
       return false;
     }
+    const resolvedChannel = this.resolveChannelFromIdentifier(identifier);
+    this.channel = resolvedChannel;
+    this.passwordChannel = resolvedChannel;
     this.loading = true;
     this.errorMessage = '';
-    const res = await this.client.createAppealSignInChallenge(this.channel, this.identifierInput.trim(), generateRequestUuid());
-    this.loading = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '发送申诉验证码失败。';
-      return false;
+    try {
+      const res = await this.client.createAppealSignInChallenge(resolvedChannel, identifier, generateRequestUuid());
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '发送申诉验证码失败。';
+        return false;
+      }
+      this.challengeId = res.data.challengeId;
+      this.maskedTarget = res.data.maskedTarget;
+      if (res.data.continuationCredential !== undefined && res.data.continuationCredential.length > 0) {
+        this.continuationSecret = res.data.continuationCredential;
+      }
+      this.statusMessage = `申诉验证码已发送至 ${res.data.maskedTarget}`;
+      return true;
+    } finally {
+      this.loading = false;
     }
-    this.challengeId = res.data.challengeId;
-    this.maskedTarget = res.data.maskedTarget;
-    if (res.data.continuationCredential !== undefined && res.data.continuationCredential.length > 0) {
-      this.continuationSecret = res.data.continuationCredential;
-    }
-    this.statusMessage = `申诉验证码已发送至 ${res.data.maskedTarget}`;
-    return true;
   }
 
   async verifyChallenge(): Promise<boolean> {
+    if (this.loading) {
+      return false;
+    }
+    if (this.challengeId.length === 0) {
+      this.errorMessage = '请先获取申诉验证码。';
+      return false;
+    }
     if (this.verifyCodeInput.trim().length === 0) {
       this.errorMessage = '请输入申诉验证码。';
       return false;
     }
     this.loading = true;
     this.errorMessage = '';
-    const res = await this.client.verifyAppealSignInChallenge(
-      this.challengeId,
-      this.verifyCodeInput.trim(),
-      this.continuationSecret,
-      generateRequestUuid()
-    );
-    this.loading = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '申诉验证码校验失败。';
-      return false;
+    try {
+      const res = await this.client.verifyAppealSignInChallenge(
+        this.challengeId,
+        this.verifyCodeInput.trim(),
+        this.continuationSecret,
+        generateRequestUuid()
+      );
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '申诉验证码校验失败。';
+        return false;
+      }
+      this.commitAppealSession(res.data);
+      return true;
+    } finally {
+      this.loading = false;
     }
-    this.commitAppealSession(res.data);
-    return true;
   }
 
   async signInWithPassword(): Promise<boolean> {
-    if (this.identifierInput.trim().length === 0 || this.passwordInput.length === 0) {
+    if (this.loading) {
+      return false;
+    }
+    const identifier = this.identifierInput.trim();
+    if (identifier.length === 0 || this.passwordInput.length === 0) {
       this.errorMessage = '请输入受限账号与密码。';
       return false;
     }
+    const resolvedChannel = this.resolveChannelFromIdentifier(identifier);
+    this.channel = resolvedChannel;
+    this.passwordChannel = resolvedChannel;
     this.loading = true;
     this.errorMessage = '';
-    const res = await this.client.signInForAppeal({
-      channel: this.passwordChannel,
-      identifier: this.identifierInput.trim(),
-      password: this.passwordInput,
-      idempotencyKey: generateRequestUuid()
-    });
-    this.loading = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '申诉登录失败，请检查凭证。';
-      return false;
+    try {
+      const res = await this.client.signInForAppeal({
+        channel: resolvedChannel,
+        identifier,
+        password: this.passwordInput,
+        idempotencyKey: generateRequestUuid()
+      });
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '申诉登录失败，请检查凭证。';
+        return false;
+      }
+      this.commitAppealSession(res.data);
+      return true;
+    } finally {
+      this.loading = false;
     }
-    this.commitAppealSession(res.data);
-    return true;
   }
 
   async refreshAppealSession(): Promise<boolean> {
@@ -158,11 +227,19 @@ export class AppealSessionStore {
   }
 
   async signOut(): Promise<void> {
-    const cred = this.credential;
-    if (cred !== undefined) {
-      await this.client.signOutAppealSession(cred);
+    if (this.loading) {
+      return;
     }
-    this.clearLocalAppealSession();
-    this.statusMessage = '已退出申诉专用会话。';
+    const cred = this.credential;
+    this.loading = true;
+    try {
+      if (cred !== undefined) {
+        await this.client.signOutAppealSession(cred);
+      }
+    } finally {
+      this.loading = false;
+      this.clearLocalAppealSession();
+      this.statusMessage = '已退出申诉专用会话。';
+    }
   }
 }

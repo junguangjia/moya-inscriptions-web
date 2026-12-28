@@ -1,4 +1,4 @@
-import { generateRequestUuid, sanitizePngForCommunityMedia } from '@artvenn/core-model';
+import { generateRequestUuid } from '@artvenn/core-model';
 import { CommunityAuthProfileClient } from '@artvenn/core-network';
 import {
   AVATAR_CANONICAL_SIZE_PX,
@@ -7,7 +7,6 @@ import {
   ProfileImageAdjustments,
   ProfileTonePreset,
   RgbaSourceBitmap,
-  buildXuanSampleBitmap,
   isUnsupportedHeicPathOrError,
   renderAdjustedRgba,
   tryEncodeRgbaToSanitizedPng
@@ -48,10 +47,14 @@ export class AvatarEditorStore {
   @Trace nextAvatarChangeAt: string = '';
 
   private sourceBitmap: RgbaSourceBitmap | undefined = undefined;
+  private activeAccountId: string = '';
+  private pendingAccountId: string = '';
   private pendingUploadRequestId: string | undefined = undefined;
   private pendingCommitRequestId: string | undefined = undefined;
   private pendingPngBytes: Uint8Array | undefined = undefined;
   private pendingUploadedMediaId: string | undefined = undefined;
+  private saveInFlight: boolean = false;
+  private accountGen: number = 0;
 
   private readonly client: CommunityAuthProfileClient;
   private readonly exportSizePx: number;
@@ -59,6 +62,35 @@ export class AvatarEditorStore {
   constructor(client: CommunityAuthProfileClient, exportSizePx: number = AVATAR_CANONICAL_SIZE_PX) {
     this.client = client;
     this.exportSizePx = exportSizePx;
+  }
+
+  setActiveAccountId(accountId: string): void {
+    this.activeAccountId = accountId;
+  }
+
+  resetForAccountChange(nextAccountId: string = ''): void {
+    this.accountGen += 1;
+    this.activeAccountId = nextAccountId;
+    this.sourceBitmap = undefined;
+    this.sourceUri = '';
+    this.zoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+    this.rotationQuarterTurns = 0;
+    this.fineAngleDeg = 0;
+    this.tonePreset = 'original';
+    this.exposure = 0;
+    this.contrast = 0;
+    this.clearPendingUpload();
+    this.savePhase = 'idle';
+    this.statusCopy = '';
+    this.errorMessage = '';
+    this.nextAvatarChangeAt = '';
+    this.saveInFlight = false;
+  }
+
+  hasSelectedPhoto(): boolean {
+    return this.sourceBitmap !== undefined;
   }
 
   selectSourceBitmap(bitmap: RgbaSourceBitmap): void {
@@ -69,7 +101,6 @@ export class AvatarEditorStore {
     this.sourceBitmap = bitmap;
     this.sourceUri = bitmap.sourceUri;
     this.resetAdjustments();
-    this.clearPendingUpload();
     this.errorMessage = '';
     this.statusCopy = '';
   }
@@ -78,6 +109,16 @@ export class AvatarEditorStore {
     this.errorMessage = isUnsupportedHeicPathOrError(uri, rawError)
       ? HEIC_UNSUPPORTED_COPY
       : '无法读取所选照片，请尝试其他 JPG 或 PNG 图片。';
+  }
+
+  private invalidatePendingForEdit(): void {
+    if (this.pendingPngBytes !== undefined || this.pendingUploadRequestId !== undefined) {
+      this.clearPendingUpload();
+      if (!this.saveInFlight) {
+        this.savePhase = 'idle';
+        this.statusCopy = '';
+      }
+    }
   }
 
   resetAdjustments(): void {
@@ -89,19 +130,49 @@ export class AvatarEditorStore {
     this.tonePreset = 'original';
     this.exposure = 0;
     this.contrast = 0;
+    this.invalidatePendingForEdit();
   }
 
   rotate90(): void {
     this.rotationQuarterTurns = (this.rotationQuarterTurns + 1) % 4;
+    this.invalidatePendingForEdit();
   }
 
   setZoom(next: number): void {
-    this.zoom = Math.max(1.0, Math.min(4.0, Math.round(next * 100) / 100));
+    const safe = Number.isFinite(next) ? next : 1.0;
+    this.zoom = Math.max(1.0, Math.min(4.0, Math.round(safe * 100) / 100));
+    this.invalidatePendingForEdit();
   }
 
   setPan(nextX: number, nextY: number): void {
-    this.panX = Math.max(-1.0, Math.min(1.0, nextX));
-    this.panY = Math.max(-1.0, Math.min(1.0, nextY));
+    const sx = Number.isFinite(nextX) ? nextX : 0;
+    const sy = Number.isFinite(nextY) ? nextY : 0;
+    this.panX = Math.max(-1.0, Math.min(1.0, sx));
+    this.panY = Math.max(-1.0, Math.min(1.0, sy));
+    this.invalidatePendingForEdit();
+  }
+
+  setFineAngleDeg(next: number): void {
+    const safe = Number.isFinite(next) ? Math.round(next) : 0;
+    this.fineAngleDeg = Math.max(-45, Math.min(45, safe));
+    this.invalidatePendingForEdit();
+  }
+
+  setExposure(next: number): void {
+    const safe = Number.isFinite(next) ? next : 0;
+    this.exposure = Math.max(-1.0, Math.min(1.0, Math.round(safe * 100) / 100));
+    this.invalidatePendingForEdit();
+  }
+
+  setContrast(next: number): void {
+    const safe = Number.isFinite(next) ? next : 0;
+    this.contrast = Math.max(-1.0, Math.min(1.0, Math.round(safe * 100) / 100));
+    this.invalidatePendingForEdit();
+  }
+
+  setTonePreset(preset: ProfileTonePreset): void {
+    this.tonePreset = preset;
+    this.invalidatePendingForEdit();
   }
 
   currentAdjustments(): ProfileImageAdjustments {
@@ -125,11 +196,28 @@ export class AvatarEditorStore {
     return this.pendingCommitRequestId;
   }
 
-  hasPendingResumableSave(): boolean {
-    return this.pendingUploadRequestId !== undefined && this.pendingPngBytes !== undefined;
+  hasPendingResumableSave(currentAccountId?: string): boolean {
+    if (this.pendingUploadRequestId === undefined || this.pendingPngBytes === undefined) {
+      return false;
+    }
+    const effectiveAcct = currentAccountId ?? this.activeAccountId;
+    if (this.pendingAccountId.length > 0 && effectiveAcct.length > 0 && this.pendingAccountId !== effectiveAcct) {
+      return false;
+    }
+    return true;
+  }
+
+  isSaving(): boolean {
+    return (
+      this.saveInFlight ||
+      this.savePhase === 'exporting' ||
+      this.savePhase === 'uploading' ||
+      this.savePhase === 'applying'
+    );
   }
 
   private clearPendingUpload(): void {
+    this.pendingAccountId = '';
     this.pendingUploadRequestId = undefined;
     this.pendingCommitRequestId = undefined;
     this.pendingPngBytes = undefined;
@@ -142,76 +230,98 @@ export class AvatarEditorStore {
    * 2. `POST /v1/community/me/avatar` (stable `requestId` UUID across retries)
    */
   async saveAvatar(): Promise<boolean> {
+    if (this.saveInFlight) {
+      return false;
+    }
     this.errorMessage = '';
     if (this.pendingPngBytes === undefined) {
+      if (this.sourceBitmap === undefined) {
+        this.savePhase = 'error';
+        this.errorMessage = '请先从相册选择一张头像照片。';
+        return false;
+      }
       this.savePhase = 'exporting';
       this.statusCopy = '正在保存头像，回到应用后会继续。';
-      const src = this.sourceBitmap ?? buildXuanSampleBitmap(64, 64);
-      const rgba = renderAdjustedRgba(src, this.exportSizePx, this.exportSizePx, this.currentAdjustments());
+      const rgba = renderAdjustedRgba(this.sourceBitmap, this.exportSizePx, this.exportSizePx, this.currentAdjustments());
       const encoded = tryEncodeRgbaToSanitizedPng(this.exportSizePx, this.exportSizePx, rgba);
       if (!encoded.ok || encoded.bytes === undefined) {
         this.savePhase = 'error';
         this.errorMessage = '头像导出校验失败，请重试。';
         return false;
       }
-      const check = sanitizePngForCommunityMedia(encoded.bytes);
-      if (!check.ok || check.sanitizedBytes === undefined) {
-        this.savePhase = 'error';
-        this.errorMessage = '头像导出校验失败，请重试。';
-        return false;
-      }
-      this.pendingPngBytes = check.sanitizedBytes;
+      this.pendingAccountId = this.activeAccountId;
+      this.pendingPngBytes = encoded.bytes;
       this.pendingUploadRequestId = generateRequestUuid();
       this.pendingCommitRequestId = generateRequestUuid();
     }
 
-    return this.resumePendingSave();
+    return this.resumePendingSave(this.activeAccountId);
   }
 
-  async resumePendingSave(): Promise<boolean> {
-    if (this.pendingPngBytes === undefined || this.pendingUploadRequestId === undefined) {
+  async resumePendingSave(currentAccountId?: string): Promise<boolean> {
+    if (this.saveInFlight || this.pendingPngBytes === undefined || this.pendingUploadRequestId === undefined) {
       return false;
     }
+    const effectiveAcct = currentAccountId ?? this.activeAccountId;
+    if (this.pendingAccountId.length > 0 && effectiveAcct.length > 0 && this.pendingAccountId !== effectiveAcct) {
+      this.clearPendingUpload();
+      this.savePhase = 'idle';
+      this.statusCopy = '';
+      return false;
+    }
+    const gen = this.accountGen;
+    this.saveInFlight = true;
     this.errorMessage = '';
+    try {
+      if (this.pendingUploadedMediaId === undefined) {
+        this.savePhase = 'uploading';
+        this.statusCopy = '正在保存头像，回到应用后会继续。';
+        const uploadRes = await this.client.uploadOwnedMedia(this.pendingPngBytes, this.pendingUploadRequestId);
+        if (gen !== this.accountGen) {
+          return false;
+        }
+        if (uploadRes.isNetworkError) {
+          // Keep exact `pendingUploadRequestId` & bytes for idempotent auto-resume!
+          this.savePhase = 'waiting_network';
+          this.statusCopy = '头像保存等待网络恢复，回到应用后会自动继续。';
+          return false;
+        }
+        if (!uploadRes.ok || uploadRes.data === undefined) {
+          this.savePhase = 'error';
+          this.errorMessage = uploadRes.errorMessage ?? '头像上传失败，请重试。';
+          return false;
+        }
+        this.pendingUploadedMediaId = uploadRes.data.id;
+      }
 
-    if (this.pendingUploadedMediaId === undefined) {
-      this.savePhase = 'uploading';
-      this.statusCopy = '正在保存头像，回到应用后会继续。';
-      const uploadRes = await this.client.uploadOwnedMedia(this.pendingPngBytes, this.pendingUploadRequestId);
-      if (uploadRes.isNetworkError) {
-        // Keep exact `pendingUploadRequestId` & bytes for idempotent auto-resume!
+      if (this.pendingCommitRequestId === undefined) {
+        this.pendingCommitRequestId = generateRequestUuid();
+      }
+      this.savePhase = 'applying';
+      const commitRes = await this.client.changeOwnAvatar(this.pendingUploadedMediaId, this.pendingCommitRequestId);
+      if (gen !== this.accountGen) {
+        return false;
+      }
+      if (commitRes.isNetworkError) {
         this.savePhase = 'waiting_network';
         this.statusCopy = '头像保存等待网络恢复，回到应用后会自动继续。';
         return false;
       }
-      if (!uploadRes.ok || uploadRes.data === undefined) {
+      if (!commitRes.ok || commitRes.data === undefined) {
         this.savePhase = 'error';
-        this.errorMessage = uploadRes.errorMessage ?? '头像上传失败，请重试。';
+        this.errorMessage = commitRes.errorMessage ?? '头像更新未能完成，请重试。';
         return false;
       }
-      this.pendingUploadedMediaId = uploadRes.data.id;
-    }
 
-    if (this.pendingCommitRequestId === undefined) {
-      this.pendingCommitRequestId = generateRequestUuid();
+      this.nextAvatarChangeAt = commitRes.data;
+      this.savePhase = 'saved';
+      this.statusCopy = '头像已更新。';
+      this.clearPendingUpload();
+      return true;
+    } finally {
+      if (gen === this.accountGen) {
+        this.saveInFlight = false;
+      }
     }
-    this.savePhase = 'applying';
-    const commitRes = await this.client.changeOwnAvatar(this.pendingUploadedMediaId, this.pendingCommitRequestId);
-    if (commitRes.isNetworkError) {
-      this.savePhase = 'waiting_network';
-      this.statusCopy = '头像保存等待网络恢复，回到应用后会自动继续。';
-      return false;
-    }
-    if (!commitRes.ok || commitRes.data === undefined) {
-      this.savePhase = 'error';
-      this.errorMessage = commitRes.errorMessage ?? '头像更新未能完成，请重试。';
-      return false;
-    }
-
-    this.nextAvatarChangeAt = commitRes.data;
-    this.savePhase = 'saved';
-    this.statusCopy = '头像已更新。';
-    this.clearPendingUpload();
-    return true;
   }
 }

@@ -156,6 +156,9 @@ export function computeBoundedStandardDimensions(
   maxEdgePx: number = STANDARD_IMAGE_V1_MAX_EDGE_PX,
   maxPixels: number = STANDARD_IMAGE_V1_LONG_SCROLL_MAX_PIXELS
 ): ReadonlyArray<number> {
+  if (!Number.isFinite(srcWidth) || !Number.isFinite(srcHeight) || srcWidth <= 0 || srcHeight <= 0) {
+    return [1, 1];
+  }
   let w = Math.max(1, Math.floor(srcWidth));
   let h = Math.max(1, Math.floor(srcHeight));
   const aspect = Math.max(w, h) / Math.min(w, h);
@@ -296,9 +299,30 @@ function sampleBilinearRgba(frame: PhotoRgbaFrame, fx: number, fy: number): numb
   const w01 = (1 - tx) * ty;
   const w11 = tx * ty;
 
-  const r = frame.rgba[i00] * w00 + frame.rgba[i10] * w10 + frame.rgba[i01] * w01 + frame.rgba[i11] * w11;
-  const g = frame.rgba[i00 + 1] * w00 + frame.rgba[i10 + 1] * w10 + frame.rgba[i01 + 1] * w01 + frame.rgba[i11 + 1] * w11;
-  const b = frame.rgba[i00 + 2] * w00 + frame.rgba[i10 + 2] * w10 + frame.rgba[i01 + 2] * w01 + frame.rgba[i11 + 2] * w11;
+  const sampleOverXuan = (idx: number, ch: number, paperCh: number): number => {
+    const a = frame.rgba[idx + 3];
+    if (a >= 255) {
+      return frame.rgba[idx + ch];
+    }
+    const alpha = a / 255.0;
+    return frame.rgba[idx + ch] * alpha + paperCh * (1.0 - alpha);
+  };
+
+  const r =
+    sampleOverXuan(i00, 0, 244) * w00 +
+    sampleOverXuan(i10, 0, 244) * w10 +
+    sampleOverXuan(i01, 0, 244) * w01 +
+    sampleOverXuan(i11, 0, 244) * w11;
+  const g =
+    sampleOverXuan(i00, 1, 240) * w00 +
+    sampleOverXuan(i10, 1, 240) * w10 +
+    sampleOverXuan(i01, 1, 240) * w01 +
+    sampleOverXuan(i11, 1, 240) * w11;
+  const b =
+    sampleOverXuan(i00, 2, 230) * w00 +
+    sampleOverXuan(i10, 2, 230) * w10 +
+    sampleOverXuan(i01, 2, 230) * w01 +
+    sampleOverXuan(i11, 2, 230) * w11;
   return [r, g, b];
 }
 
@@ -334,9 +358,24 @@ export function renderEditedPhotoFrame(
   const angleRad = (-recipe.straightenDeg * Math.PI) / 180.0;
   const cosA = Math.cos(angleRad);
   const sinA = Math.sin(angleRad);
-  const hasStraighten = Math.abs(recipe.straightenDeg) > 1e-4;
+  const hasStraighten = Number.isFinite(recipe.straightenDeg) && Math.abs(recipe.straightenDeg) > 1e-4;
+  const rotAspect = rotatedW / Math.max(1, rotatedH);
 
   const outRgba = new Uint8Array(outW * outH * 4);
+  if (
+    source.width <= 0 ||
+    source.height <= 0 ||
+    source.rgba.length < source.width * source.height * 4
+  ) {
+    for (let i = 0; i < outRgba.length; i += 4) {
+      outRgba[i] = 244;
+      outRgba[i + 1] = 240;
+      outRgba[i + 2] = 230;
+      outRgba[i + 3] = 255;
+    }
+    return { width: outW, height: outH, rgba: outRgba, sourceUri: source.sourceUri };
+  }
+
   for (let y = 0; y < outH; y++) {
     const vCrop = crop.y + ((y + 0.5) / outH) * crop.height;
     for (let x = 0; x < outW; x++) {
@@ -344,9 +383,10 @@ export function renderEditedPhotoFrame(
       let v = vCrop;
 
       if (hasStraighten) {
-        const du = u - 0.5;
+        // Aspect-corrected rotation so non-square photos rotate isotropically without shear
+        const du = (u - 0.5) * rotAspect;
         const dv = v - 0.5;
-        u = 0.5 + du * cosA - dv * sinA;
+        u = 0.5 + (du * cosA - dv * sinA) / rotAspect;
         v = 0.5 + du * sinA + dv * cosA;
       }
 
@@ -412,6 +452,25 @@ export function exportStandardImageV1(
       standardOutcome: 'retained',
       bakedPixelEdits: false,
       errorMessage: ''
+    };
+  }
+
+  if (
+    !Number.isFinite(source.width) ||
+    !Number.isFinite(source.height) ||
+    source.width <= 0 ||
+    source.height <= 0 ||
+    source.rgba.length < source.width * source.height * 4
+  ) {
+    return {
+      ok: false,
+      width: 0,
+      height: 0,
+      pngBytes: undefined,
+      sha256: '',
+      standardOutcome: 'optimized',
+      bakedPixelEdits: needsBake,
+      errorMessage: '照片本地像素未就绪，请重新从相册选择照片后再尝试像素编辑或重新上传。'
     };
   }
 

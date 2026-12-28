@@ -58,6 +58,7 @@ export struct ArticleReaderScreen {
   @Local private measuredWidthVp: number = 0;
   @Local private measuredHeightVp: number = 0;
   private readonly readerPagerController: SwiperController = new SwiperController();
+  private readonly bodyScroller: Scroller = new Scroller();
   private loadedCommentsForArticleId: string = '';
 
   @Computed
@@ -103,6 +104,23 @@ export struct ArticleReaderScreen {
     }
   }
 
+  @Monitor('store.activeArticleId')
+  onActiveArticleIdChanged(): void {
+    this.loadedCommentsForArticleId = '';
+    this.readerSwiping = false;
+    const targetPage = this.store.articleColophonOpen ? 1 : 0;
+    this.activeReaderPage = targetPage;
+    this.readerSwipeProgress = targetPage;
+    try {
+      this.bodyScroller.scrollEdge(Edge.Top);
+    } catch {
+      // Safe before first layout
+    }
+    if (targetPage === 1) {
+      this.ensureArticleCommentsLoaded();
+    }
+  }
+
   @Monitor('store.articleColophonOpen')
   onColophonFlagChanged(): void {
     if (this.store.articleColophonOpen && this.activeReaderPage !== 1) {
@@ -114,10 +132,24 @@ export struct ArticleReaderScreen {
 
   private ensureArticleCommentsLoaded(): void {
     const artId = this.store.activeArticle?.id ?? this.store.activeArticleId;
-    if (artId.length > 0 && this.loadedCommentsForArticleId !== artId) {
-      this.loadedCommentsForArticleId = artId;
-      this.onOpenColophon(artId, this.store.activeArticle?.title ?? '');
+    if (artId.length === 0 || this.loadedCommentsForArticleId === artId) {
+      return;
     }
+    this.loadedCommentsForArticleId = artId;
+    // Do not clobber an in-progress notification deep-link (`locateComment`) already targeting this article!
+    if (
+      this.colophonStore !== undefined &&
+      this.colophonStore.targetType === 'article' &&
+      this.colophonStore.targetId === artId &&
+      (
+        this.colophonStore.loading ||
+        this.colophonStore.highlightedCommentId.length > 0 ||
+        this.colophonStore.comments.length > 0
+      )
+    ) {
+      return;
+    }
+    this.onOpenColophon(artId, this.store.activeArticle?.title ?? '');
   }
 
   private switchToReaderPage(pageIdx: number): void {
@@ -129,7 +161,7 @@ export struct ArticleReaderScreen {
     if (clamped === 1) {
       this.ensureArticleCommentsLoaded();
     }
-    if (!this.useSideBySideComments) {
+    if (!this.useSideBySideComments && this.store.activeArticle !== undefined) {
       this.readerPagerController.changeIndex(clamped, !this.reduceMotion);
     }
   }
@@ -156,7 +188,7 @@ export struct ArticleReaderScreen {
 
   @Builder
   ArticleBodyScroll(article: ArticleDetail) {
-    Scroll() {
+    Scroll(this.bodyScroller) {
       Column({ space: 18 }) {
         // News articles place cover image above title; academic papers place title above raised Abstract card
         if (article.presentation !== 'academic') {

@@ -120,31 +120,39 @@ export const DEFAULT_PHOTO_EDIT_RECIPE: PhotoEditRecipe = {
 };
 
 export function clampUnit(v: number): number {
-  if (Number.isNaN(v)) {
+  if (!Number.isFinite(v)) {
     return 0;
   }
   return Math.max(0, Math.min(1, v));
 }
 
 export function clampSignedUnit(v: number): number {
-  if (Number.isNaN(v)) {
+  if (!Number.isFinite(v)) {
     return 0;
   }
   return Math.max(-1, Math.min(1, v));
 }
 
 export function sanitizeCropRect(crop: MediaCrop): MediaCrop {
-  const x = clampUnit(crop.x);
-  const y = clampUnit(crop.y);
+  const x = Math.min(1 - MEDIA_CROP_MINIMUM, clampUnit(crop.x));
+  const y = Math.min(1 - MEDIA_CROP_MINIMUM, clampUnit(crop.y));
+  const rawW = Number.isFinite(crop.width) ? crop.width : 1 - x;
+  const rawH = Number.isFinite(crop.height) ? crop.height : 1 - y;
   const maxW = Math.max(MEDIA_CROP_MINIMUM, 1 - x);
   const maxH = Math.max(MEDIA_CROP_MINIMUM, 1 - y);
-  const width = Math.max(MEDIA_CROP_MINIMUM, Math.min(maxW, crop.width));
-  const height = Math.max(MEDIA_CROP_MINIMUM, Math.min(maxH, crop.height));
+  const width = Math.max(MEDIA_CROP_MINIMUM, Math.min(maxW, rawW));
+  const height = Math.max(MEDIA_CROP_MINIMUM, Math.min(maxH, rawH));
   return { x, y, width, height };
 }
 
 export function computeAspectCrop(sourceWidth: number, sourceHeight: number, preset: CropAspectPreset): MediaCrop | null {
-  if (preset === 'free' || sourceWidth <= 0 || sourceHeight <= 0) {
+  if (
+    preset === 'free' ||
+    !Number.isFinite(sourceWidth) ||
+    !Number.isFinite(sourceHeight) ||
+    sourceWidth <= 0 ||
+    sourceHeight <= 0
+  ) {
     return null;
   }
   let targetRatio = 1.0;

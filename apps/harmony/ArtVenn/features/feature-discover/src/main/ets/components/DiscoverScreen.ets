@@ -221,9 +221,30 @@ struct DiscoverCalligraphyPostRow {
     return this.item.target.type === 'catalog' ? txt.length > 42 : txt.length > 64;
   }
 
+  private lastBoundItemKey: string = '';
+  private lastBoundSlideCount: number = -1;
+
   aboutToAppear(): void {
-    this.currentVisualIndex = this.slides.length;
-    this.visualSwipeProgress = this.slides.length;
+    this.syncRowItemState(true);
+  }
+
+  @Monitor('item', 'store.previewRevision')
+  onRowItemOrPreviewChanged(): void {
+    this.syncRowItemState(false);
+  }
+
+  private syncRowItemState(forceReset: boolean): void {
+    const key = `${this.item.target.type}:${this.item.target.id}`;
+    const slideCount = this.slides.length;
+    if (forceReset || key !== this.lastBoundItemKey || slideCount !== this.lastBoundSlideCount) {
+      this.lastBoundItemKey = key;
+      this.lastBoundSlideCount = slideCount;
+      this.currentVisualIndex = slideCount;
+      this.visualSwipeProgress = slideCount;
+      this.overscrollPullVp = 0;
+      this.armedForOverscrollOpen = false;
+      this.thresholdTickFired = false;
+    }
     this.store.ensureItemPreviewLoaded(this.item);
   }
 
@@ -234,7 +255,7 @@ struct DiscoverCalligraphyPostRow {
       Row({ space: 10 }) {
         Row({ space: 10 }) {
           Column() {
-            Text((this.item.contributors.length > 0 ? this.item.contributors[0].name : '书').slice(0, 1))
+            Text(Array.from(this.item.contributors.length > 0 ? this.item.contributors[0].name : '书')[0] ?? '书')
               .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
               .fontSize(15)
               .fontColor(this.palette.ink)
@@ -558,6 +579,7 @@ struct DiscoverCalligraphyPostRow {
         })
       }
       .width('100%')
+      .padding({ left: 26 })
       .height(276)
       .clip(true)
       .justifyContent(FlexAlign.End)
@@ -663,7 +685,7 @@ struct DiscoverCalligraphyPostRow {
             )
           }, (media: CatalogMediaItem, revIdx: number) => `${this.item.target.id}_rtl_${media.id}_${revIdx}`)
         }
-        .index(this.slides.length)
+        .index(this.effectiveVisualIndex())
         .loop(false)
         .indicator(false)
         .cachedCount(1)
@@ -861,7 +883,6 @@ struct DiscoverCalligraphyPostRow {
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
           ArtVennHaptics.trigger('toggle_on');
-          this.store.markOptimisticFavoriteToggle(this.item);
           this.onQuickFavorite(this.item);
         })
 
@@ -984,6 +1005,7 @@ export struct DiscoverScreen {
   private readonly listScroller: Scroller = new Scroller();
   private readonly normalScroller: Scroller = new Scroller();
   private restoredScrollOnce: boolean = false;
+  private pendingScrollTopMode: FeedLayoutPreference | '' = '';
 
   @Computed
   get palette(): HarmonyPalette {
@@ -1154,8 +1176,8 @@ export struct DiscoverScreen {
             action: () => {
               if (this.feedLayout !== 'calligraphy') {
                 ArtVennHaptics.trigger('selection_tick');
+                this.pendingScrollTopMode = 'calligraphy';
                 this.onToggleLayout();
-                this.listScroller.scrollToIndex(0, false);
               }
             }
           },
@@ -1166,8 +1188,8 @@ export struct DiscoverScreen {
             action: () => {
               if (this.feedLayout !== 'normal') {
                 ArtVennHaptics.trigger('selection_tick');
+                this.pendingScrollTopMode = 'normal';
                 this.onToggleLayout();
-                this.normalScroller.scrollEdge(Edge.Top);
               }
             }
           },
@@ -1261,7 +1283,6 @@ export struct DiscoverScreen {
       })
         .onClick(() => {
           ArtVennHaptics.trigger('toggle_on');
-          this.store.markOptimisticFavoriteToggle(item);
           this.onQuickFavorite(item);
         })
       MenuItem({
@@ -1532,6 +1553,18 @@ export struct DiscoverScreen {
         })
         .alignItems(VerticalAlign.Top)
 
+        if (this.store.interestCardVisible) {
+          Column() {
+            this.InterestPickerBody()
+          }
+          .padding({
+            left: this.effectiveLeftPadVp(),
+            right: this.effectiveRightPadVp(),
+            top: 8
+          })
+          .width('100%')
+        }
+
         this.FeedFooter(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
       }
       .width('100%')
@@ -1543,6 +1576,11 @@ export struct DiscoverScreen {
     .width('100%')
     .height('100%')
     .onAppear(() => {
+      if (this.pendingScrollTopMode === 'normal') {
+        this.pendingScrollTopMode = '';
+        this.normalScroller.scrollEdge(Edge.Top);
+        return;
+      }
       if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.store.items.length) {
         this.restoredScrollOnce = true;
         const buckets = this.normalMasonryBuckets;

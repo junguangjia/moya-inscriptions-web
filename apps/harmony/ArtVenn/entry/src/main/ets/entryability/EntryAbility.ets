@@ -3,7 +3,7 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { text } from '@kit.ArkGraphics2D';
 import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { KeyboardAvoidMode, display, window } from '@kit.ArkUI';
+import { AppStorageV2, KeyboardAvoidMode, display, window } from '@kit.ArkUI';
 import {
   ART_VENN_ADAPTIVE,
   ART_VENN_WINDOW_INSETS,
@@ -16,7 +16,7 @@ import {
   classifyFoldStatusCode,
   mapSystemHeightBreakpointEnum
 } from '@artvenn/design-system';
-import { QaScenarioId } from '@artvenn/feature-qa';
+import { QA_SCENARIO_OPTIONS, QaScenarioId } from '@artvenn/feature-qa';
 import { mapSystemWidthBreakpoint } from '../adaptive/LayoutMetrics';
 import { HarmonyVibratorSink } from '../runtime/HarmonyHapticsSink';
 import { PreferencesKeyValueDriver } from '../runtime/PreferencesKeyValueDriver';
@@ -24,6 +24,7 @@ import { AssetStoreVaultDriver } from '../runtime/AssetStoreVaultDriver';
 import { HuksDraftCipherDriver } from '../runtime/HuksDraftCipherDriver';
 import { PerfTraceMeter } from '../runtime/PerfTraceMeter';
 import {
+  APP_SHELL_STORAGE_KEY,
   AppShellState,
   configureAppShellCredentialVault,
   configureAppShellDraftCipherDriver,
@@ -41,6 +42,7 @@ export default class EntryAbility extends UIAbility {
   private foldStatusCallback: ((status: display.FoldStatus) => void) | undefined = undefined;
   private foldDisplayModeCallback: ((mode: display.FoldDisplayMode) => void) | undefined = undefined;
   private shellState: AppShellState | undefined = undefined;
+  private windowStageGeneration: number = 0;
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     const traceId = PerfTraceMeter.begin(PerfTraceMeter.HP1_COLD_START);
@@ -79,14 +81,24 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onDestroy');
+    this.windowStageGeneration += 1;
+    this.detachObservers();
     if (this.shellState !== undefined) {
       this.shellState.close();
+      this.shellState = undefined;
+    }
+    try {
+      AppStorageV2.remove(APP_SHELL_STORAGE_KEY);
+    } catch {
+      // Safe fallback when AppStorageV2 entry was never connected.
     }
     ArtVennHaptics.resetSink();
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onWindowStageCreate');
+    this.windowStageGeneration += 1;
+    const stageGen = this.windowStageGeneration;
     this.shellState = connectAppShellState();
 
     try {
@@ -96,15 +108,19 @@ export default class EntryAbility extends UIAbility {
     }
 
     windowStage.loadContent('pages/Index', (err) => {
+      if (stageGen !== this.windowStageGeneration) {
+        return;
+      }
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'Failed to load Index: %{public}s', JSON.stringify(err));
         return;
       }
-      this.attachWindowAndFoldObservers(windowStage);
+      this.attachWindowAndFoldObservers(windowStage, stageGen);
     });
   }
 
   onWindowStageDestroy(): void {
+    this.windowStageGeneration += 1;
     this.detachObservers();
   }
 
@@ -216,11 +232,23 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private parseValidatedQaScenario(raw: string): QaScenarioId | undefined {
+    for (let i = 0; i < QA_SCENARIO_OPTIONS.length; i++) {
+      if (QA_SCENARIO_OPTIONS[i].id === raw) {
+        return QA_SCENARIO_OPTIONS[i].id;
+      }
+    }
+    return undefined;
+  }
+
   private consumeIncomingWant(want: Want): void {
     if (want.parameters !== undefined) {
       const qaParam: Object | undefined = want.parameters['artvennQaScenario'] as Object | undefined;
       if (typeof qaParam === 'string' && qaParam.length > 0 && this.getShellState().isQaAvailable()) {
-        this.getShellState().applyQaScenario(qaParam as QaScenarioId);
+        const validated = this.parseValidatedQaScenario(qaParam);
+        if (validated !== undefined) {
+          this.getShellState().applyQaScenario(validated);
+        }
       }
     }
     if (want.uri !== undefined && want.uri.length > 0) {
@@ -228,7 +256,11 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  private attachWindowAndFoldObservers(windowStage: window.WindowStage): void {
+  private attachWindowAndFoldObservers(windowStage: window.WindowStage, stageGen: number): void {
+    if (stageGen !== this.windowStageGeneration) {
+      return;
+    }
+    this.detachObservers();
     const state = this.getShellState();
 
     try {
@@ -336,8 +368,14 @@ export default class EntryAbility extends UIAbility {
       };
 
       win.setWindowLayoutFullScreen(true).then(() => {
+        if (stageGen !== this.windowStageGeneration) {
+          return;
+        }
         refreshAvoidAreas(true);
       }).catch((fsErr: Object) => {
+        if (stageGen !== this.windowStageGeneration) {
+          return;
+        }
         hilog.warn(DOMAIN, TAG, 'setWindowLayoutFullScreen fallback: %{public}s', JSON.stringify(fsErr));
         refreshAvoidAreas(false);
       });

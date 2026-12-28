@@ -70,12 +70,13 @@ export const DEFAULT_COLOPHON_REPLY_VERTICAL_CONFIG: VerticalLayoutConfig = {
   fillsColumns: true
 };
 
-const ROTATED_PUNCTUATION: string = '「」『』《》〈〉（）【】—…－–—~～';
+const ROTATED_PUNCTUATION: string = '「」『』《》〈〉（）【】〔〕“”‘’()—…－–—~～';
 const UPPER_RIGHT_PUNCTUATION: string = '。，、｡､,.';
 const COLON_SEMI_PUNCTUATION: string = '；：;:';
 const CENTERED_END_PUNCTUATION: string = '！？!?';
-const LINE_HEAD_FORBIDDEN: string = '。，、；：！？」』》〉）】.,;:!?';
-const LINE_END_FORBIDDEN: string = '「『《〈（【';
+const LINE_HEAD_FORBIDDEN: string = '。，、；：！？」』》〉）】〕”’).,;:!?';
+const LINE_END_FORBIDDEN: string = '「『《〈（【〔“‘(';
+const MAX_HUNG_MARKS_PER_COLUMN: number = 2;
 
 function isAsciiDigit(code: number): boolean {
   return code >= 48 && code <= 57;
@@ -139,7 +140,7 @@ export function tokenizeVerticalParagraph(paragraph: string): VerticalGlyphToken
       i += 1;
     }
 
-    if (glyph === ' ' || glyph === '\u3000') {
+    if (glyph === ' ' || glyph === '\u3000' || glyph === '\t') {
       tokens.push({
         text: '',
         kind: 'space',
@@ -251,16 +252,18 @@ export function layoutVerticalText(
         continue;
       }
 
-      // Strict kinsoku 1: never start the next column with closing/forbidden marks (including consecutive pairs like 」。).
+      // Strict kinsoku 1: never start the next column with closing/forbidden marks (capped to 2 hung marks to prevent overflow).
       if (glyph.text.length === 1 && LINE_HEAD_FORBIDDEN.includes(glyph.text)) {
-        // Hang the punctuation mark (and any immediately following closing mark) at the foot of the current column.
+        let hung = 1;
         current.push(glyph);
         while (
+          hung < MAX_HUNG_MARKS_PER_COLUMN &&
           t + 1 < tokens.length &&
           tokens[t + 1].text.length === 1 &&
           LINE_HEAD_FORBIDDEN.includes(tokens[t + 1].text)
         ) {
           t += 1;
+          hung += 1;
           current.push(tokens[t]);
         }
         columns.push({ index: columnIndex, indentTopChars: indent, tokens: current });

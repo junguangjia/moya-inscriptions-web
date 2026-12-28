@@ -56,6 +56,18 @@ export struct TimelineCardDeck {
   @Local private liveScrollPositionVp: number = -1;
   private readonly deckSwiperController: SwiperController = new SwiperController();
 
+  @Monitor('calligraphyMode', 'store.deckIndex', 'store.deckEntries.length')
+  onDeckProjectionChanged(): void {
+    this.liveScrollPositionVp = -1;
+    if (this.store.deckEntries.length > 0) {
+      try {
+        this.deckSwiperController.changeIndex(this.activeVisualIndex, false);
+      } catch {
+        // Safe before Swiper mounts
+      }
+    }
+  }
+
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
@@ -448,6 +460,7 @@ export struct TimelineCardDeck {
       })
 
       // 1-Card-Per-Flick Mounted Deck Swiper (RTL in 书法模式, LTR in 正常模式)
+      if (this.physicalSlides.length > 0) {
       Swiper(this.deckSwiperController) {
         ForEach(this.physicalSlides, (slide: PhysicalDeckSlide) => {
           Column() {
@@ -469,7 +482,7 @@ export struct TimelineCardDeck {
       .curve(resolveSmoothSpringCurve(this.reduceMotion))
       .duration(this.reduceMotion ? 0 : 280)
       .onContentDidScroll((selectedIndex: number, index: number, position: number, _mainAxisLength: number) => {
-        if (!this.reduceMotion && index === selectedIndex && Number.isFinite(position)) {
+        if (!this.reduceMotion && index === selectedIndex && Number.isFinite(position) && this.physicalSlides.length > 0) {
           this.liveScrollPositionVp = Math.max(0, Math.min(this.physicalSlides.length - 1, selectedIndex - position));
         }
       })
@@ -484,16 +497,23 @@ export struct TimelineCardDeck {
       })
       .width('100%')
       .layoutWeight(1)
+      } else {
+        Blank().layoutWeight(1)
+      }
 
       // Bottom Footer: Monospaced Counter + Seal-Red `+ 发布` Capsule
       Row({ space: 14 }) {
-        Text(`${this.store.deckIndex + 1} / ${this.store.deckEntries.length}`)
+        Text(
+          this.store.deckEntries.length > 0
+            ? `${this.store.deckIndex + 1} / ${this.store.deckEntries.length}`
+            : '0 / 0'
+        )
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.inkSecond)
 
         if (this.calligraphyMode) {
-          Text('向左滑看下一条')
+          Text('向右滑看下一条')
             .fontSize(12)
             .fontColor(this.palette.inkThird)
             .maxLines(1)

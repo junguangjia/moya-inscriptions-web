@@ -240,7 +240,7 @@ export struct VerticalTextView {
             config: this.config,
             isDark: this.isDark
           })
-        }, (chunk: VerticalColumn[], visualIdx: number) => `vchunk_${visualIdx}_${chunk.length}_${this.text.length}_${this.text.slice(0, 4)}_${this.config.maxColumnHeightVp}_${this.isDark ? 'd' : 'l'}`)
+        }, (chunk: VerticalColumn[], visualIdx: number) => `vchunk_${visualIdx}_${chunk.length}_${this.text.length}_${this.text.slice(0, 4)}_${this.config.maxColumnHeightVp}`)
       }
       .justifyContent(FlexAlign.End)
       .constraintSize({ minWidth: '100%' })
@@ -310,8 +310,10 @@ export struct VerticalBlockCanvas {
     'fontSizeFp',
     'columnWidthVp',
     'columnHeightVp',
+    'glyphStepVp',
     'firstColumnTopInsetVp',
     'maxColumns',
+    'minColumns',
     'showCaret',
     'caretVisible',
     'isDark'
@@ -366,9 +368,13 @@ export struct VerticalBlockCanvas {
       current.push(allTokens[i]);
     }
 
+    const blockLineHeadForbidden = '。，、；：！？」』》〉）】〕”’).,;:!?';
+    const blockLineEndForbidden = '「『《〈（【〔“‘(';
+
     for (let p = 0; p < paragraphs.length; p++) {
       const pText = paragraphs[p];
-      if (p > 0 && current.length > 0) {
+      if (p > 0) {
+        // Explicit newline always commits the previous column (including blank breathing columns & trailing Enter).
         cols.push({ topOffsetVp: colTop, tokens: current });
         colTop = 6;
         limit = maxForTop(colTop);
@@ -376,9 +382,9 @@ export struct VerticalBlockCanvas {
       }
       const bToks = tokenizeVerticalParagraph(pText);
       for (let t = 0; t < bToks.length; t++) {
+        const g = bToks[t];
         if (current.length >= limit) {
-          const g = bToks[t];
-          if (g.kind === 'punctuation_corner' && current.length <= limit) {
+          if (g.text.length === 1 && blockLineHeadForbidden.includes(g.text) && current.length < limit + 1) {
             current.push({ glyph: g, tone: 'ink', fontScale: 1.0 });
             cols.push({ topOffsetVp: colTop, tokens: current });
             colTop = 6;
@@ -386,17 +392,33 @@ export struct VerticalBlockCanvas {
             current = [];
             continue;
           }
-          cols.push({ topOffsetVp: colTop, tokens: current });
-          colTop = 6;
-          limit = maxForTop(colTop);
-          current = [];
+          const prev = current[current.length - 1];
+          if (prev !== undefined && prev.glyph.text.length === 1 && blockLineEndForbidden.includes(prev.glyph.text)) {
+            const carried = current.pop();
+            cols.push({ topOffsetVp: colTop, tokens: current });
+            colTop = 6;
+            limit = maxForTop(colTop);
+            current = carried !== undefined ? [carried] : [];
+          } else {
+            cols.push({ topOffsetVp: colTop, tokens: current });
+            colTop = 6;
+            limit = maxForTop(colTop);
+            current = [];
+          }
         }
-        current.push({ glyph: bToks[t], tone: 'ink', fontScale: 1.0 });
+        current.push({ glyph: g, tone: 'ink', fontScale: 1.0 });
       }
     }
 
-    if (current.length > 0 || cols.length === 0) {
+    if (current.length > 0 || cols.length === 0 || (this.showCaret && bodySource.endsWith('\n'))) {
       cols.push({ topOffsetVp: colTop, tokens: current });
+    } else if (this.showCaret && cols.length > 0) {
+      // Advance caret into a fresh column once the last column reaches its capacity so caret never overlaps the last glyph.
+      const lastCol = cols[cols.length - 1];
+      const lastLimit = maxForTop(lastCol.topOffsetVp);
+      if (lastCol.tokens.length >= lastLimit) {
+        cols.push({ topOffsetVp: 6, tokens: [] });
+      }
     }
 
     if (this.maxColumns > 0 && cols.length > this.maxColumns) {

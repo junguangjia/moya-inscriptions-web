@@ -92,7 +92,7 @@ export struct AccountDeletionSheet {
           } else {
             Flex({ wrap: FlexWrap.Wrap }) {
               if (this.store.emailUsable) {
-                Button('发送到绑定邮箱')
+                Button(this.store.loading && this.store.selectedChannel === 'email' ? '正在发送…' : '发送到绑定邮箱')
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.palette.seal)
                   .fontColor(this.palette.onSeal)
@@ -100,12 +100,13 @@ export struct AccountDeletionSheet {
                   .flexGrow(1)
                   .height(44)
                   .margin({ right: 10, bottom: 8 })
+                  .enabled(!this.store.loading)
                   .onClick(async () => {
                     await this.store.sendReauthChallenge('email');
                   })
               }
               if (this.store.phoneUsable) {
-                Button('发送到绑定手机')
+                Button(this.store.loading && this.store.selectedChannel === 'phone' ? '正在发送…' : '发送到绑定手机')
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.store.emailUsable ? this.palette.slot : this.palette.seal)
                   .fontColor(this.store.emailUsable ? this.palette.ink : this.palette.onSeal)
@@ -113,6 +114,7 @@ export struct AccountDeletionSheet {
                   .flexGrow(1)
                   .height(44)
                   .margin({ bottom: 8 })
+                  .enabled(!this.store.loading)
                   .onClick(async () => {
                     await this.store.sendReauthChallenge('phone');
                   })
@@ -144,9 +146,30 @@ export struct AccountDeletionSheet {
             .fontColor(this.palette.onSeal)
             .width('100%')
             .height(46)
+            .enabled(!this.store.loading)
             .onClick(async () => {
               await this.store.verifyReauthCode();
             })
+
+          Row({ space: 16 }) {
+            Text('重新发送验证码')
+              .fontSize(12)
+              .fontColor(this.store.loading ? this.palette.inkThird : this.palette.seal)
+              .padding({ top: 6, bottom: 6 })
+              .onClick(() => {
+                if (!this.store.loading) {
+                  this.store.sendReauthChallenge(this.store.selectedChannel);
+                }
+              })
+            Text('更换验证方式')
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+              .padding({ top: 6, bottom: 6 })
+              .onClick(() => {
+                this.store.goBackToChannelSelection();
+              })
+          }
+          .width('100%')
         } else if (this.store.step === 5) {
           Row({ space: 10 }) {
             Checkbox({ name: 'confirm_delete' })

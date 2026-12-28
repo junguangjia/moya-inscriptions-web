@@ -12,8 +12,11 @@ import {
   clampSignedUnit,
   clampUnit,
   computeAspectCrop,
+  isLightToneIdentity,
+  isPerspectiveIdentity,
   sanitizeCropRect
 } from '../model/PhotoEditRecipe';
+import { isConvexNonCrossedQuad } from '../pipeline/HomographyWarp';
 import {
   PhotoRgbaFrame,
   buildSampleCalligraphyFrame
@@ -103,8 +106,77 @@ export class PhotoEditStore {
     return true;
   }
 
+  private isRecipeDefault(r: PhotoEditRecipe): boolean {
+    return (
+      r.rotationQuarterTurns === 0 &&
+      Math.abs(r.straightenDeg) < 1e-4 &&
+      r.crop === null &&
+      r.aspectPreset === 'free' &&
+      isPerspectiveIdentity(r.perspective) &&
+      isLightToneIdentity(r.light) &&
+      r.look === 'original' &&
+      r.feedFraming === undefined &&
+      r.coverCrop === null
+    );
+  }
+
+  private rotateRectClockwise90(r: MediaCrop): MediaCrop {
+    return sanitizeCropRect({
+      x: 1 - (r.y + r.height),
+      y: r.x,
+      width: r.height,
+      height: r.width
+    });
+  }
+
+  private rotatePointClockwise90(pt: NormalizedPoint): NormalizedPoint {
+    return { x: clampUnit(1 - pt.y), y: clampUnit(pt.x) };
+  }
+
+  private rotatePerspectiveClockwise90(q: PerspectiveQuad): PerspectiveQuad {
+    if (isPerspectiveIdentity(q)) {
+      return q;
+    }
+    return {
+      topLeft: this.rotatePointClockwise90(q.bottomLeft),
+      topRight: this.rotatePointClockwise90(q.topLeft),
+      bottomRight: this.rotatePointClockwise90(q.topRight),
+      bottomLeft: this.rotatePointClockwise90(q.bottomRight),
+      verticalKeystoneDeg: Math.max(-45, Math.min(45, -q.horizontalKeystoneDeg)),
+      horizontalKeystoneDeg: Math.max(-45, Math.min(45, q.verticalKeystoneDeg))
+    };
+  }
+
   resetAll(): void {
+    if (this.isRecipeDefault(this.recipe)) {
+      return;
+    }
     this.commitRecipe(DEFAULT_PHOTO_EDIT_RECIPE);
+  }
+
+  applySmartStraighten(enabled: boolean): void {
+    const prev = this.recipe.perspective;
+    const nextPerspective: PerspectiveQuad = enabled
+      ? {
+          topLeft: prev.topLeft,
+          topRight: prev.topRight,
+          bottomRight: prev.bottomRight,
+          bottomLeft: prev.bottomLeft,
+          verticalKeystoneDeg: -4,
+          horizontalKeystoneDeg: 0
+        }
+      : IDENTITY_PERSPECTIVE_QUAD;
+    this.commitRecipe({
+      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
+      straightenDeg: enabled ? -1.5 : 0,
+      crop: this.recipe.crop,
+      aspectPreset: this.recipe.aspectPreset,
+      perspective: nextPerspective,
+      light: this.recipe.light,
+      look: this.recipe.look,
+      feedFraming: this.recipe.feedFraming,
+      coverCrop: this.recipe.coverCrop
+    });
   }
 
   rotateClockwise90(): void {
@@ -114,21 +186,25 @@ export class PhotoEditStore {
     const effH = swapped ? this.sourceFrame.width : this.sourceFrame.height;
     const nextCrop = this.recipe.aspectPreset !== 'free'
       ? computeAspectCrop(effW, effH, this.recipe.aspectPreset)
-      : this.recipe.crop;
+      : (this.recipe.crop !== null ? this.rotateRectClockwise90(this.recipe.crop) : null);
+    const nextCoverCrop = this.recipe.coverCrop !== null ? this.rotateRectClockwise90(this.recipe.coverCrop) : null;
     this.commitRecipe({
       rotationQuarterTurns: nextTurns,
       straightenDeg: this.recipe.straightenDeg,
       crop: nextCrop,
       aspectPreset: this.recipe.aspectPreset,
-      perspective: this.recipe.perspective,
+      perspective: this.rotatePerspectiveClockwise90(this.recipe.perspective),
       light: this.recipe.light,
       look: this.recipe.look,
       feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
+      coverCrop: nextCoverCrop
     });
   }
 
   setStraightenDeg(deg: number): void {
+    if (!Number.isFinite(deg)) {
+      return;
+    }
     const clamped = Math.max(-45, Math.min(45, deg));
     this.commitRecipe({
       rotationQuarterTurns: this.recipe.rotationQuarterTurns,
@@ -176,6 +252,9 @@ export class PhotoEditStore {
   }
 
   setKeystone(verticalDeg: number, horizontalDeg: number): void {
+    if (!Number.isFinite(verticalDeg) || !Number.isFinite(horizontalDeg)) {
+      return;
+    }
     const prev = this.recipe.perspective;
     const nextQuad: PerspectiveQuad = {
       topLeft: prev.topLeft,
@@ -209,6 +288,9 @@ export class PhotoEditStore {
       verticalKeystoneDeg: prev.verticalKeystoneDeg,
       horizontalKeystoneDeg: prev.horizontalKeystoneDeg
     };
+    if (!isConvexNonCrossedQuad([nextQuad.topLeft, nextQuad.topRight, nextQuad.bottomRight, nextQuad.bottomLeft])) {
+      return;
+    }
     this.commitRecipe({
       rotationQuarterTurns: this.recipe.rotationQuarterTurns,
       straightenDeg: this.recipe.straightenDeg,

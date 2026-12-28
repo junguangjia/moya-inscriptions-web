@@ -61,20 +61,41 @@ function concatUint8Arrays(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
 export class HuksDraftCipherDriver implements DraftCipherDriver {
   private readonly encoder: util.TextEncoder = new util.TextEncoder();
   private readonly decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+  private readonly inflightEnsureKey: Map<string, Promise<boolean>> = new Map<string, Promise<boolean>>();
 
   private keyAlias(accountId: string): string {
     return `${KEY_ALIAS_PREFIX}${accountId}`;
   }
 
   private async ensureKey(alias: string): Promise<boolean> {
+    const existing = this.inflightEnsureKey.get(alias);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const flight = this.runEnsureKey(alias);
+    this.inflightEnsureKey.set(alias, flight);
+    try {
+      return await flight;
+    } finally {
+      if (this.inflightEnsureKey.get(alias) === flight) {
+        this.inflightEnsureKey.delete(alias);
+      }
+    }
+  }
+
+  private async runEnsureKey(alias: string): Promise<boolean> {
     const emptyOpts: huks.HuksOptions = { properties: [] };
     try {
       const exists = await huks.isKeyItemExist(alias, emptyOpts);
       if (exists) {
         return true;
       }
-    } catch {
-      // Proceed to key generation.
+    } catch (err) {
+      // Fail closed on transient HUKS/IPC errors so existing AES-256 keys are NEVER overwritten!
+      const errCode = (err as Record<string, Object> | undefined)?.['code'];
+      if (errCode !== huks.HuksExceptionErrCode.HUKS_ERR_CODE_ITEM_NOT_EXIST && errCode !== 12000011) {
+        return false;
+      }
     }
     const genProps: Array<huks.HuksParam> = [
       { tag: huks.HuksTag.HUKS_TAG_ALGORITHM, value: huks.HuksKeyAlg.HUKS_ALG_AES },

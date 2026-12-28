@@ -197,7 +197,7 @@ export struct ColophonScrollView {
     }
   }
 
-  @Monitor('store.comments', 'store.loading', 'store.targetId')
+  @Monitor('store.comments', 'store.loading', 'store.targetId', 'isCalligraphyMode', 'customColumnHeightVp')
   onRollCommentsUpdated(): void {
     if (this.store.loading) {
       this.wasRollLoading = true;
@@ -616,20 +616,24 @@ export struct ColophonScrollView {
         Button(this.store.submitting ? '落款中…' : '落款')
           .type(ButtonType.Capsule)
           .backgroundColor(
-            this.store.composerText.trim().length > 0 ? this.palette.seal : this.palette.grouped
+            (this.store.composerText.trim().length > 0 || this.store.attachedImages.length > 0) ? this.palette.seal : this.palette.grouped
           )
           .fontColor(
-            this.store.composerText.trim().length > 0 ? this.palette.onSeal : this.palette.inkThird
+            (this.store.composerText.trim().length > 0 || this.store.attachedImages.length > 0) ? this.palette.onSeal : this.palette.inkThird
           )
           .height(36)
           .fontSize(13)
+          .enabled(!this.store.submitting)
           .onClick(async () => {
+            if (this.store.submitting) {
+              return;
+            }
             if (!this.isSignedIn) {
               this.onRequestSignIn();
               return;
             }
-            if (this.store.composerText.trim().length === 0) {
-              this.store.errorMessage = '请先于宣纸上题写文字后再落款。';
+            if (this.store.composerText.trim().length === 0 && this.store.attachedImages.length === 0) {
+              this.store.errorMessage = '请先于宣纸上题写文字或附带图片后再落款。';
               return;
             }
             const ok = await this.store.submitComposer();
@@ -678,13 +682,13 @@ export struct ColophonScrollView {
                 const tail = v.slice(atIdx + 1);
                 if (!tail.includes(' ') && !tail.includes('\n')) {
                   this.store.searchMentions(tail);
+                } else {
+                  this.store.mentionCandidates = [];
                 }
               } else {
                 this.store.mentionCandidates = [];
               }
-              setTimeout(() => {
-                this.writePaperScroller.scrollEdge(Edge.Start);
-              }, 16);
+              this.writePaperScroller.scrollEdge(Edge.Start);
             })
         }
 
@@ -876,8 +880,13 @@ export struct ColophonScrollView {
               const tail = v.slice(atIdx + 1);
               if (!tail.includes(' ') && !tail.includes('\n')) {
                 this.store.searchMentions(tail);
+              } else {
+                this.store.mentionCandidates = [];
               }
+            } else {
+              this.store.mentionCandidates = [];
             }
+            this.writePaperScroller.scrollEdge(Edge.Start);
           })
       }
 
@@ -952,8 +961,8 @@ export struct ColophonScrollView {
 
         Blank()
 
-        if (countCodePoints(this.store.composerText) >= 850) {
-          Text(`${countCodePoints(this.store.composerText)} / ${TEXT_LIMITS.commentMaxUtf16Units}`)
+        if (this.store.composerText.length >= 850) {
+          Text(`${this.store.composerText.length} / ${TEXT_LIMITS.commentMaxUtf16Units}`)
             .fontSize(11)
             .fontColor(this.palette.seal)
             .maxLines(1)
@@ -1069,14 +1078,20 @@ export struct ColophonScrollView {
             this.inputHasFocus = false;
           })
           .onChange((v: string) => {
-            this.store.composerOpen = true;
+            if (v.length > 0) {
+              this.store.composerOpen = true;
+            }
             this.store.composerText = v;
             const atIdx = v.lastIndexOf('@');
             if (atIdx >= 0 && atIdx < v.length - 1) {
               const tail = v.slice(atIdx + 1);
               if (!tail.includes(' ') && !tail.includes('\n')) {
                 this.store.searchMentions(tail);
+              } else {
+                this.store.mentionCandidates = [];
               }
+            } else {
+              this.store.mentionCandidates = [];
             }
           })
 
@@ -1088,6 +1103,9 @@ export struct ColophonScrollView {
           buttonSizeVp: 40,
           iconSizeFp: 18,
           onTap: async () => {
+            if (this.store.submitting) {
+              return;
+            }
             if (!this.isSignedIn) {
               this.onRequestSignIn();
               return;
@@ -1271,7 +1289,7 @@ export struct ColophonScrollView {
               Column({ space: 8 }) {
                 Row({ space: 10 }) {
                   Column() {
-                    Text(comment.author.displayName.slice(0, 1))
+                    Text(Array.from(comment.author.displayName)[0] ?? '艺')
                       .fontFamily(ArtVennFontRegistry.resolveFamily('editorial'))
                       .fontSize(15)
                       .fontColor(this.palette.ink)
@@ -1384,7 +1402,7 @@ export struct ColophonScrollView {
                         Column({ space: 4 }) {
                           Row({ space: 6 }) {
                             Column() {
-                              Text(reply.author.displayName.slice(0, 1))
+                              Text(Array.from(reply.author.displayName)[0] ?? '艺')
                                 .fontSize(10)
                                 .fontColor(this.palette.ink)
                             }
@@ -1426,7 +1444,17 @@ export struct ColophonScrollView {
                           .width('100%')
                         }
                         .width('100%')
-                      }, (reply: DiscussionReply) => `hr_${reply.id}`)
+                      }, (reply: DiscussionReply) => `hr_${reply.id}_${reply.deleted ? '1' : '0'}_${reply.liked ? '1' : '0'}_${reply.likeCount}`)
+                      if (comment.replyTotal > comment.replies.length) {
+                        Text(`展开更多回复（已示 ${comment.replies.length} / ${comment.replyTotal}）`)
+                          .fontSize(12)
+                          .fontColor(this.palette.seal)
+                          .padding({ top: 4, bottom: 4 })
+                          .onClick(() => {
+                            const nextReplyPage = Math.max(1, Math.floor(comment.replies.length / 20) + 1);
+                            this.store.loadMoreReplies(comment.id, nextReplyPage);
+                          })
+                      }
                     }
                     .layoutWeight(1)
                   }
@@ -1440,7 +1468,24 @@ export struct ColophonScrollView {
               .backgroundColor(
                 this.store.highlightedCommentId === comment.id ? this.palette.sealWash : Color.Transparent
               )
-            }, (comment: DiscussionComment) => `hc_${comment.id}_${comment.liked ? '1' : '0'}_${comment.likeCount}_${comment.replies.length}`)
+            }, (comment: DiscussionComment) => `hc_${comment.id}_${comment.deleted ? '1' : '0'}_${comment.liked ? '1' : '0'}_${comment.likeCount}_${comment.replies.length}`)
+
+            if (this.store.page < this.store.totalPages) {
+              Row() {
+                Text(`加载第 ${this.store.page + 1} / ${this.store.totalPages} 页评论`)
+                  .fontSize(13)
+                  .fontColor(this.palette.seal)
+                  .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+                  .borderRadius(HARMONY_RADII.capsuleVp)
+                  .backgroundColor(this.palette.sealWash)
+                  .onClick(() => {
+                    this.store.loadPage(this.store.page + 1);
+                  })
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .padding({ top: 12, bottom: 6 })
+            }
           }
           .width('100%')
         }

@@ -16,10 +16,14 @@ import {
 } from '@artvenn/design-system';
 import {
   CalligraphySubCategory,
+  CatalogActiveFilters,
   CatalogMediaItem,
   CatalogSearchItem,
   CatalogSummaryItem,
-  FilterDimensionBucket
+  EMPTY_ACTIVE_FILTERS,
+  FilterDimensionBucket,
+  MAX_ACTIVE_FILTER_SELECTIONS,
+  countActiveFilterSelections
 } from '@artvenn/core-model';
 import { pickRenditionForSlot } from '@artvenn/core-media';
 import {
@@ -69,6 +73,7 @@ export struct CatalogScreen {
   @Local private measuredWidthVp: number = 0;
   @Local private catalogSwipeProgress: number = 0;
   @Local private catalogSwiping: boolean = false;
+  @Local private draftFilters: CatalogActiveFilters = EMPTY_ACTIVE_FILTERS;
 
   private readonly catalogSwiperController: SwiperController = new SwiperController();
   private readonly inscriptionSteleScroller: Scroller = new Scroller();
@@ -101,9 +106,33 @@ export struct CatalogScreen {
   @Monitor('store.activeTab')
   onActiveTabChanged(): void {
     const idx = this.tabIndexForMode(this.store.activeTab);
+    this.catalogSwiping = false;
     if (Math.abs(this.catalogSwipeProgress - idx) > 0.01) {
       this.catalogSwipeProgress = idx;
-      this.catalogSwiperController.changeIndex(idx, !this.reduceMotion);
+      if (!this.store.searchOpen) {
+        this.catalogSwiperController.changeIndex(idx, !this.reduceMotion);
+      }
+    }
+  }
+
+  @Monitor('store.searchOpen')
+  onSearchOpenChanged(): void {
+    if (this.store.searchOpen) {
+      this.catalogSwiping = false;
+      this.catalogSwipeProgress = this.tabIndexForMode(this.store.activeTab);
+    }
+  }
+
+  @Monitor('store.filterSheetOpen')
+  onFilterSheetOpenChanged(): void {
+    if (this.store.filterSheetOpen) {
+      this.draftFilters = {
+        dynasty: this.store.activeFilters.dynasty.slice(),
+        script: this.store.activeFilters.script.slice(),
+        originalRegion: this.store.activeFilters.originalRegion.slice(),
+        calligrapher: this.store.activeFilters.calligrapher.slice(),
+        textAuthor: this.store.activeFilters.textAuthor.slice()
+      };
     }
   }
 
@@ -260,7 +289,7 @@ export struct CatalogScreen {
   }
 
   private isFilterSelected(dim: CatalogFilterDimension, value: string): boolean {
-    const f = this.store.activeFilters;
+    const f = this.draftFilters;
     if (dim === 'dynasty') {
       return f.dynasty.indexOf(value) >= 0;
     }
@@ -444,6 +473,36 @@ export struct CatalogScreen {
       .onClick(onTap)
   }
 
+  private toggleDraftFilterValue(dim: CatalogFilterDimension, value: string): void {
+    const nextDynasty = this.draftFilters.dynasty.slice();
+    const nextScript = this.draftFilters.script.slice();
+    const nextRegion = this.draftFilters.originalRegion.slice();
+    const nextCalligrapher = this.draftFilters.calligrapher.slice();
+    const nextTextAuthor = this.draftFilters.textAuthor.slice();
+    const target = dim === 'dynasty'
+      ? nextDynasty
+      : dim === 'script'
+        ? nextScript
+        : dim === 'originalRegion'
+          ? nextRegion
+          : dim === 'calligrapher'
+            ? nextCalligrapher
+            : nextTextAuthor;
+    const idx = target.indexOf(value);
+    if (idx >= 0) {
+      target.splice(idx, 1);
+    } else if (countActiveFilterSelections(this.draftFilters) < MAX_ACTIVE_FILTER_SELECTIONS) {
+      target.push(value);
+    }
+    this.draftFilters = {
+      dynasty: nextDynasty,
+      script: nextScript,
+      originalRegion: nextRegion,
+      calligrapher: nextCalligrapher,
+      textAuthor: nextTextAuthor
+    };
+  }
+
   @Builder
   FilterDimensionSection(title: string, dim: CatalogFilterDimension, bucket: FilterDimensionBucket) {
     if (bucket.values.length > 0 || bucket.unknownCount > 0 || bucket.unsuppliedCount > 0) {
@@ -462,7 +521,7 @@ export struct CatalogScreen {
               false,
               () => {
                 ArtVennHaptics.trigger('selection_tick');
-                this.store.toggleFilterValue(dim, val);
+                this.toggleDraftFilterValue(dim, val);
               }
             )
           }, (val: string) => `${dim}:${val}`)
@@ -474,7 +533,7 @@ export struct CatalogScreen {
               true,
               () => {
                 ArtVennHaptics.trigger('selection_tick');
-                this.store.toggleFilterValue(dim, '@unknown');
+                this.toggleDraftFilterValue(dim, '@unknown');
               }
             )
           }
@@ -485,7 +544,7 @@ export struct CatalogScreen {
               true,
               () => {
                 ArtVennHaptics.trigger('selection_tick');
-                this.store.toggleFilterValue(dim, '@unsupplied');
+                this.toggleDraftFilterValue(dim, '@unsupplied');
               }
             )
           }
@@ -531,10 +590,14 @@ export struct CatalogScreen {
           .height(36)
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
+            this.store.applyCommittedFilters(this.draftFilters);
             this.store.filterSheetOpen = false;
             this.store.loadCatalog(true);
-            this.steleScrollerFor(this.store.activeTab).scrollToIndex(0, false);
-            this.gridScrollerFor(this.store.activeTab).scrollEdge(Edge.Top);
+            if (this.store.displayMode === 'stele_wall') {
+              this.steleScrollerFor(this.store.activeTab).scrollToIndex(0, false);
+            } else {
+              this.gridScrollerFor(this.store.activeTab).scrollEdge(Edge.Top);
+            }
           })
       }
       .width('100%')
@@ -551,10 +614,10 @@ export struct CatalogScreen {
             this.FilterDimensionSection('书者', 'calligrapher', this.store.filterOptions.calligrapher)
             this.FilterDimensionSection('撰者', 'textAuthor', this.store.filterOptions.textAuthor)
 
-            // Conditional 重置 row ONLY when active filters are non-empty
-            if (this.store.activeFilterCount() > 0) {
+            // Conditional 重置 row ONLY when draft filters are non-empty
+            if (countActiveFilterSelections(this.draftFilters) > 0) {
               Row() {
-                Text(`重置已选（${this.store.activeFilterCount()} 项）`)
+                Text(`重置已选（${countActiveFilterSelections(this.draftFilters)} 项）`)
                   .fontSize(15)
                   .fontColor(this.palette.seal)
                   .width('100%')
@@ -566,9 +629,20 @@ export struct CatalogScreen {
               .backgroundColor(this.palette.grouped)
               .onClick(() => {
                 ArtVennHaptics.trigger('selection_tick');
-                this.store.clearFilters();
+                this.draftFilters = EMPTY_ACTIVE_FILTERS;
               })
             }
+          } else if (this.store.filterOptionsError.length > 0) {
+            HdsEmptyStateView({
+              symbol: $r('sys.symbol.exclamationmark_circle'),
+              headline: '筛选项加载失败',
+              body: this.store.filterOptionsError,
+              primaryActionLabel: '重试',
+              isDark: this.isDark,
+              onPrimaryAction: () => {
+                this.store.loadFilterOptions();
+              }
+            })
           } else {
             Column({ space: 10 }) {
               LoadingProgress().width(24).height(24).color(this.palette.seal)
@@ -605,7 +679,7 @@ export struct CatalogScreen {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
-      } else if (this.store.searchError.length > 0) {
+      } else if (this.store.searchError.length > 0 && this.store.submittedQuery.length > 0) {
         Column() {
           HdsEmptyStateView({
             symbol: $r('sys.symbol.exclamationmark_circle'),
@@ -624,6 +698,12 @@ export struct CatalogScreen {
       } else if (this.store.submittedQuery.length === 0 && this.store.searchResults.length === 0) {
         // Recent search chips (`最近搜索`)
         Column({ space: 12 }) {
+          if (this.store.searchError.length > 0) {
+            Text(this.store.searchError)
+              .fontSize(13)
+              .fontColor(this.palette.seal)
+              .width('100%')
+          }
           if (this.recentQueries.length > 0) {
             Row() {
               Text('最近搜索')

@@ -50,7 +50,8 @@ export struct YearSheet {
   @Local private scrubYear: number = 353;
   @Local private isScrubbing: boolean = false;
   @Local private rulerWidthVp: number = 340;
-  private scrubStartYear: number = 353;
+  private exactScrubYear: number = 353;
+  private lastScrubOffsetX: number = 0;
   private lastRegimeKey: string = '';
   private initializedYear: boolean = false;
 
@@ -173,12 +174,15 @@ export struct YearSheet {
 
   private isEraCoexisting(era: TimelineEra): boolean {
     const list = this.coexistingEras;
+    if (list.length === 0) {
+      return this.store.pinnedEra === era;
+    }
     for (let i = 0; i < list.length; i++) {
       if (list[i].era === era) {
         return true;
       }
     }
-    return this.store.pinnedEra === era;
+    return false;
   }
 
   private setScrubYearWithHaptic(rawYear: number): void {
@@ -370,26 +374,41 @@ export struct YearSheet {
             .onClick((event: ClickEvent) => {
               const frac = Math.max(0, Math.min(1, event.x / Math.max(1, this.rulerWidthVp)));
               const targetY = HISTOGRAM_START_YEAR + frac * (TIMELINE_NOW_YEAR - HISTOGRAM_START_YEAR);
+              if (this.store.yearInputText.length > 0) {
+                this.store.updateYearInput('');
+              }
               this.setScrubYearWithHaptic(targetY);
             })
             .gesture(
               PanGesture({ direction: PanDirection.Horizontal, distance: 4 })
                 .onActionStart(() => {
                   this.isScrubbing = true;
-                  this.scrubStartYear = this.scrubYear;
+                  this.exactScrubYear = this.scrubYear;
+                  this.lastScrubOffsetX = 0;
+                  if (this.store.yearInputText.length > 0) {
+                    this.store.updateYearInput('');
+                  }
                 })
                 .onActionUpdate((event: GestureEvent) => {
                   const localY = event.fingerList.length > 0 ? event.fingerList[0].localY : 60;
-                  // Moving finger downward (`localY > 130`) engages 0.2x fine-scrubbing!
+                  // Moving finger downward (`localY > 130`) engages continuous incremental 0.2x fine-scrubbing!
                   const gain = localY > 130 ? 0.2 : 1.0;
+                  const deltaX = event.offsetX - this.lastScrubOffsetX;
+                  this.lastScrubOffsetX = event.offsetX;
                   const yearsPerVp = (TIMELINE_NOW_YEAR - HISTOGRAM_START_YEAR) / Math.max(120, this.rulerWidthVp);
-                  this.setScrubYearWithHaptic(this.scrubStartYear + event.offsetX * yearsPerVp * gain);
+                  this.exactScrubYear = Math.max(
+                    HISTOGRAM_START_YEAR,
+                    Math.min(TIMELINE_NOW_YEAR, this.exactScrubYear + deltaX * yearsPerVp * gain)
+                  );
+                  this.setScrubYearWithHaptic(this.exactScrubYear);
                 })
                 .onActionEnd(() => {
                   this.isScrubbing = false;
+                  this.lastScrubOffsetX = 0;
                 })
                 .onActionCancel(() => {
                   this.isScrubbing = false;
+                  this.lastScrubOffsetX = 0;
                 })
             )
 

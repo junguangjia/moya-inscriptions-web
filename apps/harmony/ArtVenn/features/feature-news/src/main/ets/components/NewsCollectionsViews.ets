@@ -14,7 +14,7 @@ import {
   ArticleCollectionSummary,
   ArticleSummary
 } from '@artvenn/core-model';
-import { NewsPresentationFilter, NewsStore } from '../state/NewsStore';
+import { NewsStore } from '../state/NewsStore';
 
 interface ExhibitionHighlight {
   readonly id: string;
@@ -128,22 +128,6 @@ export struct NewsArticlesListView {
 
   private isCalendarSaved(exhId: string): boolean {
     return this.calendarSavedIds.indexOf(exhId) >= 0;
-  }
-
-  @Builder
-  FilterChip(id: NewsPresentationFilter, label: string) {
-    Text(label)
-      .fontSize(13)
-      .fontWeight(this.store.presentationFilter === id ? FontWeight.Medium : FontWeight.Normal)
-      .fontColor(this.store.presentationFilter === id ? this.palette.onSeal : this.palette.ink)
-      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-      .borderRadius(HARMONY_RADII.filterCellVp)
-      .backgroundColor(this.store.presentationFilter === id ? this.palette.seal : this.palette.grouped)
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-      .onClick(() => {
-        ArtVennHaptics.trigger('selection_tick');
-        this.store.setPresentationFilter(id);
-      })
   }
 
   @Builder
@@ -592,6 +576,34 @@ export struct NewsArticlesListView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
+        if (this.store.articlesError.length > 0) {
+          Row({ space: 8 }) {
+            Text(this.store.articlesError)
+              .fontSize(12)
+              .fontColor(this.palette.seal)
+              .layoutWeight(1)
+            Text('重试')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.seal)
+              .padding({ left: 8, top: 4, bottom: 4 })
+              .onClick(() => {
+                this.store.loadArticles(false);
+              })
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: 960 })
+          .padding({
+            left: Math.max(
+              ART_VENN_ADAPTIVE.sideMarginVp,
+              ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp
+            ),
+            right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
+            top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4,
+            bottom: 4
+          })
+        }
+
         List({ space: 16 }) {
           ForEach(this.store.articles.slice(), (item: ArticleSummary, idx: number) => {
             ListItem() {
@@ -600,12 +612,12 @@ export struct NewsArticlesListView {
                   Column() {
                     this.LeadCardView(item)
                   }
-                  .padding({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
+                  .padding({ top: idx === 0 && this.store.articlesError.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
                 } else {
                   Column() {
                     this.StoryCardView(item)
                   }
-                  .padding({ top: idx === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
+                  .padding({ top: idx === 0 && this.store.articlesError.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
                 }
 
                 // Directly below Card 0 sits the horizontal QA showcase ExhibitionShelf (`展览`) strictly in Debug QA mode
@@ -807,6 +819,33 @@ export struct CollectionsListView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
+        if (this.store.collectionsError.length > 0) {
+          Row({ space: 8 }) {
+            Text(this.store.collectionsError)
+              .fontSize(12)
+              .fontColor(this.palette.seal)
+              .layoutWeight(1)
+            Text('重试')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.seal)
+              .padding({ left: 8, top: 4, bottom: 4 })
+              .onClick(() => {
+                this.store.loadCollections(false);
+              })
+          }
+          .width('100%')
+          .padding({
+            left: Math.max(
+              ART_VENN_ADAPTIVE.sideMarginVp,
+              ART_VENN_ADAPTIVE.useVerticalTabRail ? 0 : ART_VENN_WINDOW_INSETS.leftVp
+            ),
+            right: Math.max(ART_VENN_ADAPTIVE.sideMarginVp, ART_VENN_WINDOW_INSETS.rightVp),
+            top: ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4,
+            bottom: 4
+          })
+        }
+
         List({ space: 16 }) {
           ForEach(this.store.collections.slice(), (col: ArticleCollectionSummary, idx: number) => {
             ListItem() {
@@ -867,7 +906,7 @@ export struct CollectionsListView {
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(this.palette.raised)
               .border({ width: 0.6, color: this.palette.borderRule })
-              .margin({ top: idx < this.collectionLaneCount ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
+              .margin({ top: idx < this.collectionLaneCount && this.store.collectionsError.length === 0 ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
               .alignItems(VerticalAlign.Top)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onClick(() => {
