@@ -21,7 +21,8 @@ import {
   formatChineseCount,
   formatProvinceStageBadge,
   formatQuietFeedDate,
-  resolveHarmonyPalette
+  resolveHarmonyPalette,
+  resolveSmoothSpringCurve
 } from '@artvenn/design-system';
 import {
   CatalogMediaItem,
@@ -601,12 +602,16 @@ struct DiscoverCalligraphyPostRow {
       }
 
       Row({ space: 7 }) {
-        // Leftmost: `题跋` square vermilion seal (`8x8 @ 0.28` -> `10x10 @ 1.0` continuously with finger!)
+        // Leftmost: `题跋` square vermilion seal (`8x8 @ 0.28` -> `10x10 @ 1.0` via GPU-composited scale, zero layout thrash!)
         Row()
-          .width(8 + 2 * this.colophonSealProximity())
-          .height(8 + 2 * this.colophonSealProximity())
+          .width(10)
+          .height(10)
           .borderRadius(2)
           .backgroundColor(this.palette.seal)
+          .scale({
+            x: 0.8 + 0.2 * this.colophonSealProximity(),
+            y: 0.8 + 0.2 * this.colophonSealProximity()
+          })
           .opacity(0.28 + 0.72 * this.colophonSealProximity())
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
@@ -618,10 +623,14 @@ struct DiscoverCalligraphyPostRow {
         if (this.slides.length > 1) {
           ForEach(this.reversedSlides, (media: CatalogMediaItem, revIdx: number) => {
             Row()
-              .width(6 + 2 * this.photoDotProximity(revIdx + 1))
-              .height(6 + 2 * this.photoDotProximity(revIdx + 1))
+              .width(8)
+              .height(8)
               .borderRadius(4)
               .backgroundColor(this.palette.ink)
+              .scale({
+                x: 0.75 + 0.25 * this.photoDotProximity(revIdx + 1),
+                y: 0.75 + 0.25 * this.photoDotProximity(revIdx + 1)
+              })
               .opacity(0.20 + 0.65 * this.photoDotProximity(revIdx + 1))
               .onClick(() => {
                 this.stripSwiper.changeIndex(revIdx + 1, true);
@@ -656,6 +665,10 @@ struct DiscoverCalligraphyPostRow {
         .index(this.slides.length)
         .loop(false)
         .indicator(false)
+        .cachedCount(1)
+        .effectMode(EdgeEffect.Spring)
+        .curve(resolveSmoothSpringCurve(false))
+        .duration(260)
         .width('100%')
         .height(this.stageHeightVp())
         .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
@@ -1025,7 +1038,8 @@ export struct DiscoverScreen {
     return Math.max(120, Math.floor(innerW / cols));
   }
 
-  private buildNormalMasonryColumns(): IndexedDiscoverTile[][] {
+  @Computed
+  get normalMasonryBuckets(): IndexedDiscoverTile[][] {
     const cols = this.normalColumnCount;
     const colW = this.normalColumnWidthVp;
     const gridStartYVp = ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4;
@@ -1052,7 +1066,7 @@ export struct DiscoverScreen {
   }
 
   private normalColumnTiles(colIdx: number): IndexedDiscoverTile[] {
-    const buckets = this.buildNormalMasonryColumns();
+    const buckets = this.normalMasonryBuckets;
     return colIdx >= 0 && colIdx < buckets.length ? buckets[colIdx] : [];
   }
 
@@ -1062,7 +1076,7 @@ export struct DiscoverScreen {
       return;
     }
     let highestPassed = -1;
-    const buckets = this.buildNormalMasonryColumns();
+    const buckets = this.normalMasonryBuckets;
     for (let c = 0; c < buckets.length; c++) {
       const col = buckets[c];
       for (let i = 0; i < col.length; i++) {
@@ -1476,7 +1490,8 @@ export struct DiscoverScreen {
     .borderRadius(16)
     .clip(true)
     .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .border({ width: 0.6, color: this.palette.borderRule })
+    .renderGroup(true)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
@@ -1529,7 +1544,7 @@ export struct DiscoverScreen {
     .onAppear(() => {
       if (!this.restoredScrollOnce && this.initialScrollIndex > 0 && this.initialScrollIndex < this.store.items.length) {
         this.restoredScrollOnce = true;
-        const buckets = this.buildNormalMasonryColumns();
+        const buckets = this.normalMasonryBuckets;
         for (let c = 0; c < buckets.length; c++) {
           for (let i = 0; i < buckets[c].length; i++) {
             if (buckets[c][i].index === this.initialScrollIndex) {
@@ -1540,13 +1555,11 @@ export struct DiscoverScreen {
         }
       }
     })
-    .onDidScroll(() => {
-      this.syncNormalModePassedCards();
-    })
     .onScrollStop(() => {
       this.syncNormalModePassedCards();
     })
     .onReachEnd(() => {
+      this.syncNormalModePassedCards();
       this.store.loadNextPage();
     })
   }
@@ -1668,6 +1681,7 @@ export struct DiscoverScreen {
             }
             .width('100%')
             .height('100%')
+            .cachedCount(3)
             .edgeEffect(EdgeEffect.Spring)
             .scrollBar(BarState.Off)
             .onAppear(() => {

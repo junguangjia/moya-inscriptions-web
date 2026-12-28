@@ -23,9 +23,15 @@ import {
   HdsSectionHeader,
   HdsSegmentOption,
   HdsStretchingTabStrip,
+  buildBottomBarSlideTransition,
+  buildBottomSheetSlideTransition,
+  buildSideLeafSlideTransition,
+  buildTopBarSlideTransition,
   formatChineseCount,
   resolveHarmonyPalette,
-  resolveHdsSpringCurve
+  resolveHdsSpringCurve,
+  resolveSmoothSpringCurve,
+  resolveSnappySpringCurve
 } from '@artvenn/design-system';
 import {
   CatalogContributor,
@@ -97,6 +103,7 @@ export struct WorkPageScreen {
   @Local private lastArtworkLogicalIdx: number = 0;
   @Local private rootWidthVp: number = 0;
   @Local private rootHeightVp: number = 0;
+  @Local private isGestureTransforming: boolean = false;
 
   private readonly swiperController: SwiperController = new SwiperController();
   private pinchStartScale: number = 1.0;
@@ -729,6 +736,7 @@ export struct WorkPageScreen {
       top: ART_VENN_WINDOW_INSETS.topBarPadVp,
       bottom: 4
     })
+    .transition(buildTopBarSlideTransition(this.reduceMotion))
   }
 
   @Builder
@@ -846,6 +854,7 @@ export struct WorkPageScreen {
       right: Math.max(0, ART_VENN_WINDOW_INSETS.rightVp),
       bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp
     })
+    .transition(buildBottomBarSlideTransition(this.reduceMotion))
   }
 
   @Builder
@@ -965,10 +974,11 @@ export struct WorkPageScreen {
         .height('100%')
         .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
         .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
-        .animation({
-          duration: this.reduceMotion ? 120 : 240,
-          curve: resolveHdsSpringCurve(this.reduceMotion)
-        })
+        .animation(
+          this.isGestureTransforming || this.reduceMotion
+            ? { duration: 0, curve: Curve.Linear }
+            : { curve: resolveSnappySpringCurve(false) }
+        )
       } else {
         // Frameless square-cornered high-DPI procedural calligraphy / rubbing plate strictly fitted inside unobstructed stage
         Column() {
@@ -985,10 +995,11 @@ export struct WorkPageScreen {
         .height(this.fitArtworkHeightVp(media))
         .scale({ x: this.store.zoomScale, y: this.store.zoomScale })
         .translate({ x: this.store.panOffsetX, y: this.store.panOffsetY })
-        .animation({
-          duration: this.reduceMotion ? 120 : 260,
-          curve: resolveHdsSpringCurve(this.reduceMotion)
-        })
+        .animation(
+          this.isGestureTransforming || this.reduceMotion
+            ? { duration: 0, curve: Curve.Linear }
+            : { curve: resolveSnappySpringCurve(false) }
+        )
       }
 
       if (
@@ -1021,14 +1032,16 @@ export struct WorkPageScreen {
       top: this.artworkTopClearanceVp(),
       bottom: this.artworkBottomClearanceVp()
     })
-    .animation({
-      duration: this.reduceMotion ? 120 : 260,
-      curve: resolveHdsSpringCurve(this.reduceMotion)
-    })
+    .animation(
+      this.isGestureTransforming || this.reduceMotion
+        ? { duration: 0, curve: Curve.Linear }
+        : { curve: resolveSmoothSpringCurve(false) }
+    )
     .gesture(
       GestureGroup(
         GestureMode.Exclusive,
         TapGesture({ count: 2 }).onAction(() => {
+          this.isGestureTransforming = false;
           this.store.toggleDoubleTapZoom();
         }),
         TapGesture({ count: 1 }).onAction(() => {
@@ -1041,16 +1054,26 @@ export struct WorkPageScreen {
         }),
         PinchGesture()
           .onActionStart(() => {
+            this.isGestureTransforming = true;
             this.pinchStartScale = this.store.zoomScale;
           })
           .onActionUpdate((event: GestureEvent) => {
             this.store.updateZoomScale(this.pinchStartScale * event.scale);
+          })
+          .onActionEnd(() => {
+            this.isGestureTransforming = false;
+          })
+          .onActionCancel(() => {
+            this.isGestureTransforming = false;
           }),
         PanGesture({
           direction: this.store.zoomScale > 1.05 ? PanDirection.All : PanDirection.Vertical,
           distance: 10
         })
           .onActionStart(() => {
+            if (this.store.zoomScale > 1.05) {
+              this.isGestureTransforming = true;
+            }
             this.panStartX = this.store.panOffsetX;
             this.panStartY = this.store.panOffsetY;
           })
@@ -1060,6 +1083,7 @@ export struct WorkPageScreen {
             }
           })
           .onActionEnd((event: GestureEvent) => {
+            this.isGestureTransforming = false;
             if (this.store.zoomScale <= 1.05) {
               if (!this.pairedReadingOpen && (event.offsetY < -28 || event.velocityY < -650)) {
                 ArtVennHaptics.trigger('selection_tick');
@@ -1070,6 +1094,9 @@ export struct WorkPageScreen {
                 this.store.closeSheet();
               }
             }
+          })
+          .onActionCancel(() => {
+            this.isGestureTransforming = false;
           })
       )
     )
@@ -1223,6 +1250,10 @@ export struct WorkPageScreen {
         .index(this.activeSwiperVisualIndex)
         .loop(false)
         .indicator(false)
+        .cachedCount(1)
+        .effectMode(EdgeEffect.Spring)
+        .curve(resolveSmoothSpringCurve(this.reduceMotion))
+        .duration(this.reduceMotion ? 0 : 280)
         .disableSwipe(this.store.zoomScale > 1.05)
         .width('100%')
         .height('100%')
@@ -1653,12 +1684,13 @@ export struct WorkPageScreen {
     .height(this.recordSheetExpanded ? '88%' : '52%')
     .backgroundColor(this.palette.raised)
     .borderRadius({ topLeft: 22, topRight: 22 })
-    .border({ width: { top: 0.6 }, color: this.palette.borderRule })
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_MD)
-    .animation({
-      duration: this.reduceMotion ? 120 : 340,
-      curve: resolveHdsSpringCurve(this.reduceMotion)
-    })
+    .border({ width: { top: 0.8 }, color: this.palette.borderRule })
+    .animation(
+      this.reduceMotion
+        ? { duration: 100, curve: Curve.Linear }
+        : { curve: resolveSmoothSpringCurve(false) }
+    )
+    .transition(buildBottomSheetSlideTransition(this.reduceMotion))
   }
 
   @Builder
@@ -2190,27 +2222,7 @@ export struct WorkPageScreen {
               this.store.chromeVisible &&
               !(this.onColophonFinalPage && this.colophonStore !== undefined && this.colophonStore.composerOpen)
             ) {
-              if (this.pairedReadingOpen) {
-                Column() {
-                  HdsActionBar({
-                    primaryButton: this.buildPrimaryActionButton(),
-                    startButtons: this.buildStartActionButtons(),
-                    endButtons: this.buildEndActionButtons(),
-                    actionBarStyle: new ActionBarStyle({
-                      backgroundBlurStyle: this.highContrast ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK,
-                      backgroundColor: this.highContrast ? this.safeColorMetrics(this.palette.raised) : undefined,
-                      isHorizontal: true
-                    }),
-                    isExpand: true,
-                    blurStrategy: this.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE
-                  })
-                }
-                .width('100%')
-                .alignItems(HorizontalAlign.Center)
-                .padding({ bottom: ART_VENN_WINDOW_INSETS.actionBarBottomPadVp })
-              } else {
-                this.BottomTitleAndActionBar()
-              }
+              this.BottomTitleAndActionBar()
             }
           }
           .layoutWeight(
@@ -2248,15 +2260,17 @@ export struct WorkPageScreen {
             )
             .height('100%')
             .backgroundColor(this.palette.raised)
+            .transition(buildSideLeafSlideTransition(this.reduceMotion))
           }
         }
         .width('100%')
         .height('100%')
         .backgroundColor(this.palette.paper)
-        .animation({
-          duration: this.reduceMotion ? 120 : 300,
-          curve: resolveHdsSpringCurve(this.reduceMotion)
-        })
+        .animation(
+          this.reduceMotion
+            ? { duration: 100, curve: Curve.Linear }
+            : { curve: resolveSmoothSpringCurve(false) }
+        )
       } else {
         // Folded Phone / Compact Undimmed 4-in-1 Paired Reading Layout (and Full-Canvas Unfolded Viewing when sheet closed)
         Stack({ alignContent: Alignment.Bottom }) {
@@ -2273,10 +2287,11 @@ export struct WorkPageScreen {
                 ? (this.recordSheetExpanded ? '12%' : '48%')
                 : '100%'
             )
-            .animation({
-              duration: this.reduceMotion ? 120 : 340,
-              curve: resolveHdsSpringCurve(this.reduceMotion)
-            })
+            .animation(
+              this.reduceMotion
+                ? { duration: 100, curve: Curve.Linear }
+                : { curve: resolveSmoothSpringCurve(false) }
+            )
             Blank()
           }
           .width('100%')

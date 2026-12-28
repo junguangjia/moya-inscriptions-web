@@ -31,7 +31,73 @@ export function resolveHdsSpringCurve(reduceMotion: boolean): ICurve | Curve {
   if (reduceMotion) {
     return Curve.Linear;
   }
-  return curves.springMotion(0.32, 0.86);
+  return curves.interpolatingSpring(0, 1, 320, 32);
+}
+
+/** Snappy physical spring for taps, pill selections, zoom snap-backs, and sheet reveals (~220ms). */
+export function resolveSnappySpringCurve(reduceMotion: boolean): ICurve | Curve {
+  if (reduceMotion) {
+    return Curve.Linear;
+  }
+  return curves.interpolatingSpring(0, 1, 360, 34);
+}
+
+/** Smooth critically-damped physical spring for full-page swipes, leaves, and modal slides (~280ms). */
+export function resolveSmoothSpringCurve(reduceMotion: boolean): ICurve | Curve {
+  if (reduceMotion) {
+    return Curve.Linear;
+  }
+  return curves.interpolatingSpring(0, 1, 240, 29);
+}
+
+/** GPU-composited fade + gentle top slide transition for floating navigation/toolbars. */
+export function buildTopBarSlideTransition(reduceMotion: boolean): TransitionEffect {
+  if (reduceMotion) {
+    return TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.Linear });
+  }
+  return TransitionEffect.OPACITY
+    .combine(TransitionEffect.translate({ y: -18 }))
+    .animation({ curve: curves.interpolatingSpring(0, 1, 340, 34) });
+}
+
+/** GPU-composited fade + gentle bottom slide transition for floating action bars. */
+export function buildBottomBarSlideTransition(reduceMotion: boolean): TransitionEffect {
+  if (reduceMotion) {
+    return TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.Linear });
+  }
+  return TransitionEffect.OPACITY
+    .combine(TransitionEffect.translate({ y: 24 }))
+    .animation({ curve: curves.interpolatingSpring(0, 1, 340, 34) });
+}
+
+/** GPU-composited trailing leaf slide + fade transition for unfolded side-by-side panes. */
+export function buildSideLeafSlideTransition(reduceMotion: boolean): TransitionEffect {
+  if (reduceMotion) {
+    return TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.Linear });
+  }
+  return TransitionEffect.move(TransitionEdge.END)
+    .combine(TransitionEffect.OPACITY)
+    .animation({ curve: curves.interpolatingSpring(0, 1, 280, 31) });
+}
+
+/** GPU-composited bottom slide + fade transition for docked compact paired-reading sheets. */
+export function buildBottomSheetSlideTransition(reduceMotion: boolean): TransitionEffect {
+  if (reduceMotion) {
+    return TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.Linear });
+  }
+  return TransitionEffect.move(TransitionEdge.BOTTOM)
+    .combine(TransitionEffect.OPACITY)
+    .animation({ curve: curves.interpolatingSpring(0, 1, 280, 30) });
+}
+
+/** GPU-composited scale + fade transition for full-screen overlays (e.g. TimelineCardDeck). */
+export function buildOverlayScaleTransition(reduceMotion: boolean): TransitionEffect {
+  if (reduceMotion) {
+    return TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.Linear });
+  }
+  return TransitionEffect.OPACITY
+    .combine(TransitionEffect.scale({ x: 0.94, y: 0.94 }))
+    .animation({ curve: curves.interpolatingSpring(0, 1, 300, 31) });
 }
 
 /**
@@ -145,12 +211,12 @@ export struct HdsCircularIconButton {
       return this.palette.seal;
     }
     if (this.onDarkMedia) {
-      return '#661B1A17';
+      return '#8C1B1A17';
     }
     if (this.highContrast) {
       return this.palette.slot;
     }
-    return this.isDark ? '#38E7E1D6' : '#1A27241F';
+    return this.isDark ? '#D634312C' : '#E8EBE5DA';
   }
 
   private resolvedIconColor(): ResourceColor {
@@ -177,10 +243,15 @@ export struct HdsCircularIconButton {
     .width(this.buttonSizeVp)
     .height(this.buttonSizeVp)
     .backgroundColor(this.resolvedBgColor())
-    .backgroundBlurStyle(
-      this.prominent || this.highContrast
-        ? BlurStyle.NONE
-        : (this.onDarkMedia ? BlurStyle.BACKGROUND_THICK : BlurStyle.COMPONENT_THICK)
+    .border(
+      this.prominent
+        ? undefined
+        : {
+            width: 0.5,
+            color: this.onDarkMedia
+              ? '#2EFFFFFF'
+              : (this.isDark ? '#24FFFFFF' : '#1627241F')
+          }
     )
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
     .accessibilityText(this.label)
@@ -277,11 +348,12 @@ export struct HdsSegmentControl {
         .alignItems(VerticalAlign.Center)
         .borderRadius(16)
         .backgroundColor(this.selectedId === opt.id ? this.palette.raised : Color.Transparent)
-        .shadow(this.selectedId === opt.id && !this.isDark ? ShadowStyle.OUTER_DEFAULT_XS : undefined)
-        .animation({
-          duration: this.reduceMotion ? 0 : 220,
-          curve: Curve.FastOutSlowIn
-        })
+        .border(this.selectedId === opt.id ? { width: 0.5, color: this.palette.borderRule } : undefined)
+        .animation(
+          this.reduceMotion
+            ? { duration: 0, curve: Curve.Linear }
+            : { curve: resolveSnappySpringCurve(false) }
+        )
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick(() => {
           if (this.selectedId !== opt.id) {
@@ -385,7 +457,7 @@ export struct HdsEmptyStateView {
     .padding({ left: 28, right: 28, top: 36, bottom: 36 })
     .borderRadius(HDS_CARD_RADIUS_VP)
     .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .border({ width: 0.6, color: this.palette.borderRule })
     .alignItems(HorizontalAlign.Center)
   }
 }

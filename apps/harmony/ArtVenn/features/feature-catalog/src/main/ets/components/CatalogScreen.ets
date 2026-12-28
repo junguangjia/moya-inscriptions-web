@@ -11,7 +11,8 @@ import {
   HdsSegmentOption,
   HdsStretchingTabStrip,
   formatProvinceStageBadge,
-  resolveHarmonyPalette
+  resolveHarmonyPalette,
+  resolveSmoothSpringCurve
 } from '@artvenn/design-system';
 import {
   CalligraphySubCategory,
@@ -67,6 +68,7 @@ export struct CatalogScreen {
   @Local private recentQueries: string[] = ['石门颂', '兰亭序', '颜真卿', '瘗鹤铭'];
   @Local private measuredWidthVp: number = 0;
   @Local private catalogSwipeProgress: number = 0;
+  @Local private catalogSwiping: boolean = false;
 
   private readonly catalogSwiperController: SwiperController = new SwiperController();
   private readonly inscriptionSteleScroller: Scroller = new Scroller();
@@ -1022,6 +1024,7 @@ export struct CatalogScreen {
           Row().width('100%').height(ART_VENN_WINDOW_INSETS.floatingTabClearanceVp)
         }
       }
+      .cachedCount(3)
       .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Off)
       .width('100%')
@@ -1060,11 +1063,13 @@ export struct CatalogScreen {
               options: CATALOG_TABS,
               selectedId: this.store.activeTab,
               progress: this.catalogSwipeProgress,
+              isDragging: this.catalogSwiping,
               rightToLeft: false,
               isDark: this.isDark,
               reduceMotion: this.reduceMotion,
               itemWidthVp: this.effectiveWidthVp < 360 ? 62 : 70,
               onSelect: (id: string, logicalIdx: number) => {
+                this.catalogSwiping = false;
                 this.catalogSwipeProgress = logicalIdx;
                 this.store.selectTab(id as CatalogTabMode);
                 this.catalogSwiperController.changeIndex(logicalIdx, !this.reduceMotion);
@@ -1172,16 +1177,20 @@ export struct CatalogScreen {
           .indicator(false)
           .cachedCount(1)
           .effectMode(EdgeEffect.Spring)
-          .duration(this.reduceMotion ? 0 : 250)
+          .curve(resolveSmoothSpringCurve(this.reduceMotion))
+          .duration(this.reduceMotion ? 0 : 260)
           .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
             const w = Math.max(240, this.effectiveWidthVp);
+            this.catalogSwiping = true;
             this.catalogSwipeProgress = Math.max(0, Math.min(1, index - extraInfo.currentOffset / w));
           })
           .onAnimationStart((_index: number, targetIndex: number) => {
+            this.catalogSwiping = false;
             this.catalogSwipeProgress = targetIndex;
           })
           .onChange((idx: number) => {
             ArtVennHaptics.trigger('selection_tick');
+            this.catalogSwiping = false;
             this.catalogSwipeProgress = idx;
             this.store.selectTab(idx === 1 ? 'calligraphy' : 'inscription');
           })

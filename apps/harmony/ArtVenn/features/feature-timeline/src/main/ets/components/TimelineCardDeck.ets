@@ -7,7 +7,8 @@ import {
   HARMONY_RADII,
   HDS_CARD_RADIUS_VP,
   HarmonyPalette,
-  resolveHarmonyPalette
+  resolveHarmonyPalette,
+  resolveSmoothSpringCurve
 } from '@artvenn/design-system';
 import {
   PublishedWorkItem,
@@ -51,6 +52,7 @@ export struct TimelineCardDeck {
   @Param onPostToTimelineEntry: (entryId: string, entryTitle: string) => void = () => {};
 
   @Local private measuredWidthVp: number = 0;
+  @Local private liveScrollPositionVp: number = -1;
   private readonly deckSwiperController: SwiperController = new SwiperController();
 
   @Computed
@@ -123,16 +125,24 @@ export struct TimelineCardDeck {
     return parts.join(' · ');
   }
 
+  private slideDeltaFromCenter(slide: PhysicalDeckSlide): number {
+    const center = this.liveScrollPositionVp >= 0 ? this.liveScrollPositionVp : this.activeVisualIndex;
+    return Math.max(-1.2, Math.min(1.2, slide.visualIndex - center));
+  }
+
   private cardTiltAngle(slide: PhysicalDeckSlide): number {
-    const delta = slide.visualIndex - this.activeVisualIndex;
-    if (delta === 0) {
-      return 0;
-    }
-    return delta < 0 ? -TIMELINE_DECK_FAN_DEGREES : TIMELINE_DECK_FAN_DEGREES;
+    const delta = this.slideDeltaFromCenter(slide);
+    return Math.round(delta * TIMELINE_DECK_FAN_DEGREES * 10) / 10;
   }
 
   private cardScale(slide: PhysicalDeckSlide): number {
-    return slide.visualIndex === this.activeVisualIndex ? 1.0 : 0.93;
+    const absDelta = Math.min(1, Math.abs(this.slideDeltaFromCenter(slide)));
+    return Math.round((1.0 - absDelta * 0.07) * 1000) / 1000;
+  }
+
+  private cardOpacity(slide: PhysicalDeckSlide): number {
+    const absDelta = Math.min(1, Math.abs(this.slideDeltaFromCenter(slide)));
+    return Math.round((1.0 - absDelta * 0.24) * 100) / 100;
   }
 
   @Builder
@@ -349,12 +359,11 @@ export struct TimelineCardDeck {
     .borderRadius(HDS_CARD_RADIUS_VP)
     .clip(true)
     .backgroundColor(this.palette.raised)
-    .border({ width: 0.6, color: this.palette.borderRule })
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_MD)
+    .border({ width: 0.8, color: this.palette.borderStrong })
+    .renderGroup(true)
     .scale({ x: this.cardScale(slide), y: this.cardScale(slide) })
     .rotate({ y: 1, angle: this.cardTiltAngle(slide), perspective: 800 })
-    .opacity(slide.visualIndex === this.activeVisualIndex ? 1.0 : 0.78)
-    .animation({ duration: 240, curve: Curve.FastOutSlowIn })
+    .opacity(this.cardOpacity(slide))
   }
 
   build() {
@@ -442,13 +451,20 @@ export struct TimelineCardDeck {
       .index(this.activeVisualIndex)
       .loop(false)
       .indicator(false)
+      .cachedCount(2)
       .itemSpace(14)
       .prevMargin(this.deckSideMarginVp)
       .nextMargin(this.deckSideMarginVp)
       .effectMode(EdgeEffect.Spring)
-      .curve(Curve.FastOutSlowIn)
-      .duration(260)
+      .curve(resolveSmoothSpringCurve(false))
+      .duration(280)
+      .onContentDidScroll((selectedIndex: number, index: number, position: number, _mainAxisLength: number) => {
+        if (index === selectedIndex && Number.isFinite(position)) {
+          this.liveScrollPositionVp = Math.max(0, Math.min(this.physicalSlides.length - 1, selectedIndex - position));
+        }
+      })
       .onChange((visualIdx: number) => {
+        this.liveScrollPositionVp = visualIdx;
         const total = this.store.deckEntries.length;
         const logicalIdx = this.calligraphyMode ? (total - 1 - visualIdx) : visualIdx;
         if (logicalIdx >= 0 && logicalIdx < total && logicalIdx !== this.store.deckIndex) {
@@ -514,8 +530,7 @@ export struct TimelineCardDeck {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.isDark ? '#D61B1A17' : '#DBF4F0E6')
-    .backdropBlur(22)
+    .backgroundColor(this.isDark ? '#F01B1A17' : '#F2F4F0E6')
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       const w = Number(newArea.width);
       if (Number.isFinite(w) && w > 180 && Math.abs(w - this.measuredWidthVp) >= 1) {

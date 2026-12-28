@@ -535,7 +535,7 @@ export struct ThreadsScreen {
     .padding(16)
     .borderRadius(HDS_CARD_RADIUS_VP)
     .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .border({ width: 0.6, color: this.palette.borderRule })
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onAppear(() => {
       this.store.ensureWorkPreviewLoaded(post.id, this.isSignedIn);
@@ -735,7 +735,7 @@ export struct ThreadsScreen {
                 width: inSplitPane && this.store.selectedThread?.id === thread.id ? 1 : 0,
                 color: this.palette.seal
               })
-              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+              .border({ width: 0.6, color: this.palette.borderRule })
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onAppear(() => {
                 this.store.ensureThreadTopAnswerLoaded(thread);

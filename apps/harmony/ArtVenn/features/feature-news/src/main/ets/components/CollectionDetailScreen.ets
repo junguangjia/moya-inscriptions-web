@@ -165,7 +165,7 @@ export struct CollectionDetailScreen {
             .padding(18)
             .borderRadius(HDS_CARD_RADIUS_VP)
             .backgroundColor(this.palette.raised)
-            .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+            .border({ width: 0.6, color: this.palette.borderRule })
             .alignItems(HorizontalAlign.Start)
 
             ForEach(this.store.activeCollection.members.slice(), (member: ArticleCollectionMember, idx: number) => {
@@ -202,7 +202,7 @@ export struct CollectionDetailScreen {
                 .padding(16)
                 .borderRadius(HDS_CARD_RADIUS_VP)
                 .backgroundColor(this.palette.raised)
-                .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+                .border({ width: 0.6, color: this.palette.borderRule })
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                 .onClick(() => {
                   const artId = member.article?.id;
@@ -261,7 +261,7 @@ export struct CollectionDetailScreen {
                 .padding(16)
                 .borderRadius(HDS_CARD_RADIUS_VP)
                 .backgroundColor(this.palette.raised)
-                .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+                .border({ width: 0.6, color: this.palette.borderRule })
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                 .onClick(() => {
                   const rec = member.record;

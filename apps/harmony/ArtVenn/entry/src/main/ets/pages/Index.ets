@@ -32,7 +32,9 @@ import {
   HdsStretchingTabStrip,
   buildHdsTitleBarStyle,
   mapSystemHeightBreakpointEnum,
-  resolveHarmonyPalette
+  resolveHarmonyPalette,
+  resolveSmoothSpringCurve,
+  resolveSnappySpringCurve
 } from '@artvenn/design-system';
 import {
   AuthorProfile,
@@ -164,6 +166,7 @@ struct Index {
   @Local private modalSheetPresented: boolean = false;
   @Local private tabBounceCounters: number[] = [0, 0, 0, 0, 0];
   @Local private discussionSwipeProgress: number = 0;
+  @Local private discussionSwiping: boolean = false;
   @Local private ownProfileCoverDark: boolean = false;
   @Local private visitorProfileCoverDark: boolean = false;
 
@@ -715,22 +718,27 @@ struct Index {
       .index(this.discussionTabIndex())
       .loop(false)
       .indicator(false)
+      .cachedCount(2)
       .disableSwipe(
         this.shell.discussionSubTab === 'threads' &&
         this.shell.threadsStore.selectedThread !== undefined &&
         !ART_VENN_ADAPTIVE.supportsTwoLeafLayout
       )
       .effectMode(EdgeEffect.Spring)
-      .duration(this.shell.reduceMotion ? 0 : 250)
+      .curve(resolveSmoothSpringCurve(this.shell.reduceMotion))
+      .duration(this.shell.reduceMotion ? 0 : 260)
       .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
         const w = Math.max(260, this.contentPaneWidthVp);
+        this.discussionSwiping = true;
         this.discussionSwipeProgress = Math.max(0, Math.min(2, index - extraInfo.currentOffset / w));
       })
       .onAnimationStart((_index: number, targetIndex: number) => {
+        this.discussionSwiping = false;
         this.discussionSwipeProgress = targetIndex;
       })
       .onChange((idx: number) => {
         ArtVennHaptics.trigger('selection_tick');
+        this.discussionSwiping = false;
         this.discussionSwipeProgress = idx;
         const nextId: DiscussionSubTab = idx === 1 ? 'threads' : (idx === 2 ? 'articles' : 'news');
         this.shell.selectDiscussionSubTab(nextId);
@@ -747,10 +755,12 @@ struct Index {
                 options: DISCUSSION_STRETCHING_TABS,
                 selectedId: this.shell.discussionSubTab,
                 progress: this.discussionSwipeProgress,
+                isDragging: this.discussionSwiping,
                 isDark: this.isDark,
                 reduceMotion: this.shell.reduceMotion,
                 itemWidthVp: this.discussionTabItemWidthVp,
                 onSelect: (id: string, logicalIdx: number) => {
+                  this.discussionSwiping = false;
                   this.discussionSwipeProgress = logicalIdx;
                   this.shell.selectDiscussionSubTab(id as DiscussionSubTab);
                   this.discussionSwiperController.changeIndex(logicalIdx, !this.shell.reduceMotion);
@@ -1279,6 +1289,11 @@ struct Index {
         ? this.palette.sealWash
         : Color.Transparent
     )
+    .animation(
+      this.useVerticalTabRail && !this.shell.reduceMotion
+        ? { curve: resolveSnappySpringCurve(false) }
+        : undefined
+    )
     .margin(
       this.useVerticalTabRail
         ? {
@@ -1334,7 +1349,7 @@ struct Index {
       .barWidth(this.useVerticalTabRail ? this.effectiveRailWidthVp : this.floatingCapsuleWidthVp)
       .barHeight(this.useVerticalTabRail ? '100%' : 50)
       .scrollable(false)
-      .animationDuration(this.shell.reduceMotion ? 0 : 240)
+      .animationDuration(0)
       .blurStrategy(this.shell.highContrast ? BlurStrategy.DISABLE : BlurStrategy.ADAPTIVE)
       .barBackgroundColor(
         this.useVerticalTabRail

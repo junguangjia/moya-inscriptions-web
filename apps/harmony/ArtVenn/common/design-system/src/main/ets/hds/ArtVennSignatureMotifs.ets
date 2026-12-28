@@ -4,7 +4,7 @@ import {
 } from '../tokens/GeneratedHarmonyTokens';
 import { ArtVennFontRegistry } from '../typography/ArtVennFontRegistry';
 import { ArtVennHaptics } from '../haptics/ArtVennHaptics';
-import { HdsSegmentOption, resolveHdsSpringCurve } from './HdsHarmonyPrimitives';
+import { HdsSegmentOption, resolveSnappySpringCurve } from './HdsHarmonyPrimitives';
 
 const CN_DIGITS: ReadonlyArray<string> = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
@@ -285,6 +285,7 @@ export struct ArtVennPersonalSeal {
     Canvas(this.ctx)
       .width(this.sizeVp)
       .height(this.sizeVp)
+      .renderGroup(true)
       .onReady(() => {
         this.ready = true;
         this.drawSeal();
@@ -304,6 +305,7 @@ export struct HdsStretchingTabStrip {
   @Param @Require options: ReadonlyArray<HdsSegmentOption>;
   @Param @Require selectedId: string;
   @Param progress: number = -1;
+  @Param isDragging: boolean = false;
   @Param rightToLeft: boolean = false;
   @Param isDark: boolean = false;
   @Param reduceMotion: boolean = false;
@@ -429,18 +431,20 @@ export struct HdsStretchingTabStrip {
         }, (opt: HdsSegmentOption, vIdx: number) => `st_tab_${vIdx}_${opt.id}_${opt.label}`)
       }
 
-      // 3vp stretching seal-red capsule indicator track
+      // 3vp stretching seal-red capsule indicator track:
+      // 1:1 zero-lag finger tracking during active swipe (`isDragging`), crisp physical spring settle on tap/release!
       Stack({ alignContent: Alignment.TopStart }) {
         Row()
           .width(this.indicatorWidthVp())
           .height(3)
           .borderRadius(1.5)
           .backgroundColor(this.palette.seal)
-          .offset({ x: this.indicatorLeftVp(), y: 0 })
-          .animation({
-            duration: this.reduceMotion ? 0 : 240,
-            curve: resolveHdsSpringCurve(this.reduceMotion)
-          })
+          .translate({ x: this.indicatorLeftVp(), y: 0 })
+          .animation(
+            this.isDragging || this.reduceMotion
+              ? { duration: 0, curve: Curve.Linear }
+              : { curve: resolveSnappySpringCurve(false) }
+          )
       }
       .width(this.options.length * this.itemWidthVp)
       .height(4)

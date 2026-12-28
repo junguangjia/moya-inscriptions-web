@@ -377,6 +377,469 @@ function resolveScrollSpec(itemId: string, mediaId: string, slideIndex: number):
  *   authentic Han cliff/obsidian stone rubbings and antique Tang silk/Xuan-paper scrolls.
  * - Release builds and all real records missing media: quiet Xuan-paper `暂无公开图像` plate.
  */
+interface PlateSizeBucket {
+  readonly id: string;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+const PLATE_CACHE_MAX_ENTRIES: number = 48;
+const PLATE_PIXELMAP_CACHE: Map<string, PixelMap> = new Map<string, PixelMap>();
+
+function resolvePlateBucket(
+  mediaId: string,
+  containerWidthVp: number,
+  containerHeightVp: number
+): PlateSizeBucket {
+  if (mediaId.startsWith('qa-m-bg')) {
+    if (containerWidthVp > 0 && containerHeightVp > 0 && (containerWidthVp / containerHeightVp) >= 0.75) {
+      return { id: 'cover_wide', widthPx: 960, heightPx: 860 };
+    }
+    return { id: 'cover_portrait', widthPx: 540, heightPx: 1120 };
+  }
+  const hiRes = containerWidthVp >= 320 || containerHeightVp >= 380;
+  if (containerWidthVp > 0 && containerHeightVp > 0) {
+    const ratio = containerWidthVp / containerHeightVp;
+    if (ratio >= 1.26) {
+      return hiRes
+        ? { id: 'stage_wide', widthPx: 960, heightPx: 620 }
+        : { id: 'thumb_wide', widthPx: 640, heightPx: 420 };
+    }
+    if (ratio <= 0.80) {
+      return hiRes
+        ? { id: 'stage_tall', widthPx: 720, heightPx: 960 }
+        : { id: 'thumb_tall', widthPx: 480, heightPx: 640 };
+    }
+    if (ratio <= 0.94) {
+      return hiRes
+        ? { id: 'stage_mid', widthPx: 780, heightPx: 900 }
+        : { id: 'thumb_mid', widthPx: 500, heightPx: 580 };
+    }
+  }
+  return hiRes
+    ? { id: 'stage_sq', widthPx: 840, heightPx: 840 }
+    : { id: 'thumb_sq', widthPx: 540, heightPx: 540 };
+}
+
+function drawRoundedRectPath(
+  c: CanvasRenderer,
+  x: number,
+  y: number,
+  rw: number,
+  rh: number,
+  r: number
+): void {
+  const rad = Math.max(0, Math.min(r, Math.min(rw, rh) * 0.5));
+  c.beginPath();
+  c.moveTo(x + rad, y);
+  c.lineTo(x + rw - rad, y);
+  c.quadraticCurveTo(x + rw, y, x + rw, y + rad);
+  c.lineTo(x + rw, y + rh - rad);
+  c.quadraticCurveTo(x + rw, y + rh, x + rw - rad, y + rh);
+  c.lineTo(x + rad, y + rh);
+  c.quadraticCurveTo(x, y + rh, x, y + rh - rad);
+  c.lineTo(x, y + rad);
+  c.quadraticCurveTo(x, y, x + rad, y);
+  c.closePath();
+}
+
+function drawPlateSealStamp(c: CanvasRenderer, x: number, y: number, size: number, text: string): void {
+  const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+  const s = Math.max(18, size);
+  drawRoundedRectPath(c, x, y, s, s, Math.max(1.5, s * 0.06));
+  c.fillStyle = '#B34A32';
+  c.fill();
+
+  c.strokeStyle = '#F4F0E6';
+  c.lineWidth = Math.max(1, s * 0.045);
+  c.strokeRect(x + s * 0.08, y + s * 0.08, s * 0.84, s * 0.84);
+
+  c.fillStyle = '#F8F4EA';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  if (text.length <= 2) {
+    c.font = `${Math.round(s * 0.42)}px ${family}`;
+    c.fillText(text.charAt(0), x + s * 0.5, y + s * 0.32);
+    if (text.length > 1) {
+      c.fillText(text.charAt(1), x + s * 0.5, y + s * 0.7);
+    }
+  } else {
+    c.font = `${Math.round(s * 0.34)}px ${family}`;
+    c.fillText(text.charAt(0), x + s * 0.68, y + s * 0.33);
+    c.fillText(text.charAt(1), x + s * 0.68, y + s * 0.7);
+    c.fillText(text.charAt(2), x + s * 0.32, y + s * 0.33);
+    if (text.length > 3) {
+      c.fillText(text.charAt(3), x + s * 0.32, y + s * 0.7);
+    }
+  }
+}
+
+function drawProfileCoverRubbingOn(c: CanvasRenderer, w: number, h: number, mediaId: string): void {
+  const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+  c.fillStyle = '#181714';
+  c.fillRect(0, 0, w, h);
+
+  c.strokeStyle = '#24211C';
+  c.lineWidth = Math.max(1, w * 0.0025);
+  for (let i = 0; i < 18; i++) {
+    const y0 = (h / 18) * i;
+    c.beginPath();
+    c.moveTo(0, y0);
+    c.bezierCurveTo(w * 0.34, y0 - h * 0.018, w * 0.68, y0 + h * 0.02, w, y0 - h * 0.01);
+    c.stroke();
+  }
+
+  let seed = 0x811c9dc5;
+  for (let i = 0; i < mediaId.length; i++) {
+    seed = Math.imul(seed ^ mediaId.charCodeAt(i), 16777619) >>> 0;
+  }
+  c.fillStyle = 'rgba(224, 216, 200, 0.08)';
+  for (let p = 0; p < 90; p++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const px = ((seed & 0xffff) / 65535) * w;
+    const py = (((seed >>> 16) & 0xffff) / 65535) * h * 0.72;
+    const pr = Math.max(0.8, w * 0.0028 * ((p % 3) + 1));
+    c.beginPath();
+    c.arc(px, py, pr, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  const cols = mediaId.includes('gu')
+    ? ['關中訪碑', '貞石永年', '吉金善拓']
+    : ['惟坤靈定', '川澤股躬', '鑿通石門'];
+  const glyphSize = Math.round(Math.min(w * 0.145, h * 0.095));
+  c.fillStyle = 'rgba(226, 218, 201, 0.24)';
+  c.font = `${glyphSize}px ${family}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  for (let col = 0; col < cols.length; col++) {
+    const cx = w * (0.76 - col * 0.24);
+    const str = cols[col];
+    for (let r = 0; r < str.length; r++) {
+      const cy = h * (0.14 + r * 0.118);
+      c.fillText(str.charAt(r), cx, cy);
+    }
+  }
+
+  const coverSealSize = Math.min(w, h) * 0.095;
+  drawPlateSealStamp(
+    c,
+    w * 0.76 - coverSealSize * 0.5,
+    h * 0.57,
+    coverSealSize,
+    mediaId.includes('gu') ? '觀碑閣印' : '清風齋藏'
+  );
+}
+
+function drawStoneRubbingOn(
+  c: CanvasRenderer,
+  w: number,
+  h: number,
+  groundHex: string,
+  grainHex: string,
+  inkHex: string,
+  spec: RubbingInscriptionSpec,
+  detailZoom: boolean
+): void {
+  const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+  c.fillStyle = groundHex;
+  c.fillRect(0, 0, w, h);
+
+  c.strokeStyle = 'rgba(232, 224, 208, 0.14)';
+  c.lineWidth = Math.max(1, Math.min(w, h) * 0.004);
+  c.strokeRect(0, 0, w, h);
+
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, w, h);
+  c.clip();
+
+  c.strokeStyle = grainHex;
+  c.lineWidth = Math.max(1, w * 0.0022);
+  for (let i = 0; i < 16; i++) {
+    const y = (h / 16) * i + ((i * 29) % 11);
+    c.beginPath();
+    c.moveTo(0, y);
+    c.bezierCurveTo(
+      w * 0.35,
+      y + ((i % 3) - 1) * (h * 0.014),
+      w * 0.68,
+      y - ((i % 2) - 0.5) * (h * 0.016),
+      w,
+      y + ((i % 3) - 1) * (h * 0.012)
+    );
+    c.stroke();
+  }
+
+  let seed = 2166136261;
+  for (let i = 0; i < spec.seal.length; i++) {
+    seed = Math.imul(seed ^ spec.seal.charCodeAt(i), 16777619) >>> 0;
+  }
+  c.fillStyle = 'rgba(232, 224, 208, 0.085)';
+  for (let f = 0; f < 92; f++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const fx = ((seed & 0xffff) / 65535) * w;
+    const fy = (((seed >>> 16) & 0xffff) / 65535) * h;
+    const fr = Math.max(0.7, Math.min(w, h) * 0.0032 * (0.5 + (f % 4) * 0.35));
+    c.beginPath();
+    c.arc(fx, fy, fr, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  if (detailZoom) {
+    const glyphSize = Math.round(Math.min(w, h) * 0.46);
+    c.fillStyle = inkHex;
+    c.font = `${glyphSize}px ${family}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(spec.zoomGlyph, w * 0.5, h * 0.46);
+    c.fillText(spec.zoomGlyph, w * 0.5 + glyphSize * 0.004, h * 0.46);
+
+    c.fillStyle = '#A09788';
+    c.font = `${Math.round(Math.min(w, h) * 0.042)}px ${family}`;
+    c.fillText(spec.zoomCaption, w * 0.5, h * 0.82);
+  } else {
+    const cols = spec.columns;
+    const rightPad = w * 0.085;
+    const leftPad = w * 0.14;
+    const topPad = h * 0.13;
+    const bottomPad = h * 0.11;
+    const innerW = Math.max(40, w - rightPad - leftPad);
+    const innerH = Math.max(40, h - topPad - bottomPad);
+    const colStep = innerW / cols.length;
+    const fontSize = Math.round(Math.min(colStep * 0.72, innerH / 6.3));
+
+    c.fillStyle = inkHex;
+    c.font = `${fontSize}px ${family}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    for (let colIdx = 0; colIdx < cols.length; colIdx++) {
+      const x = w - rightPad - colStep * (colIdx + 0.5);
+      const chars = cols[colIdx];
+      const rowStep = innerH / chars.length;
+      for (let r = 0; r < chars.length; r++) {
+        const jitterX = (((colIdx * 7 + r * 13) % 5) - 2) * (fontSize * 0.016);
+        const jitterY = (((colIdx * 11 + r * 5) % 5) - 2) * (fontSize * 0.014);
+        const y = topPad + rowStep * (r + 0.5) + jitterY;
+        const ch = chars.charAt(r);
+        c.fillText(ch, x + jitterX, y);
+        c.fillText(ch, x + jitterX + fontSize * 0.004, y);
+      }
+    }
+  }
+  c.restore();
+
+  const sealSize = Math.min(w, h) * 0.092;
+  drawPlateSealStamp(c, w * 0.06, h - h * 0.055 - sealSize, sealSize, spec.seal.slice(0, 4));
+}
+
+function drawInkScrollOn(c: CanvasRenderer, w: number, h: number, spec: ScrollInscriptionSpec): void {
+  const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+  const isWideHandscroll = w / Math.max(1, h) >= 1.45;
+
+  c.fillStyle = '#CFC3AC';
+  c.fillRect(0, 0, w, h);
+
+  const silkX = isWideHandscroll ? w * 0.065 : w * 0.045;
+  const silkY = isWideHandscroll ? h * 0.085 : h * 0.055;
+  const paperW = w - silkX * 2;
+  const paperH = h - silkY * 2;
+
+  c.fillStyle = '#F1E9D7';
+  c.fillRect(silkX, silkY, paperW, paperH);
+
+  c.strokeStyle = 'rgba(186, 170, 142, 0.20)';
+  c.lineWidth = 1;
+  for (let f = 1; f < 10; f++) {
+    const fy = silkY + (paperH / 10) * f;
+    c.beginPath();
+    c.moveTo(silkX, fy);
+    c.lineTo(silkX + paperW, fy);
+    c.stroke();
+  }
+
+  c.strokeStyle = '#C2B49A';
+  c.lineWidth = Math.max(1, Math.min(w, h) * 0.003);
+  c.strokeRect(silkX, silkY, paperW, paperH);
+
+  const cols = spec.columns;
+  const rightInset = silkX + paperW * 0.09;
+  const leftInset = silkX + paperW * 0.14;
+  const topInset = silkY + paperH * 0.13;
+  const bottomInset = silkY + paperH * 0.11;
+  const innerW = Math.max(40, w - rightInset - leftInset);
+  const innerH = Math.max(40, h - topInset - bottomInset);
+  const colStep = innerW / cols.length;
+  const fontSize = Math.round(Math.min(colStep * 0.62, innerH / 6.9));
+
+  c.strokeStyle = 'rgba(194, 178, 150, 0.42)';
+  c.lineWidth = 0.8;
+  for (let i = 1; i < cols.length; i++) {
+    const gx = w - rightInset - colStep * i;
+    c.beginPath();
+    c.moveTo(gx, topInset * 0.92);
+    c.lineTo(gx, h - bottomInset * 0.92);
+    c.stroke();
+  }
+
+  c.font = `${fontSize}px ${family}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+
+  for (let colIdx = 0; colIdx < cols.length; colIdx++) {
+    const x = w - rightInset - colStep * (colIdx + 0.5);
+    const chars = cols[colIdx];
+    const rowStep = innerH / chars.length;
+    for (let r = 0; r < chars.length; r++) {
+      const inkStep = (colIdx * 3 + r) % 4;
+      c.fillStyle = inkStep === 0 ? '#1F1B16' : (inkStep === 3 ? '#342E26' : '#27231C');
+      const swayX = (((colIdx * 5 + r * 9) % 5) - 2) * (fontSize * 0.018);
+      const y = topInset + rowStep * (r + 0.5);
+      const ch = chars.charAt(r);
+      c.fillText(ch, x + swayX, y);
+      if (inkStep === 0) {
+        c.fillText(ch, x + swayX + fontSize * 0.004, y);
+      }
+    }
+  }
+
+  const topSealSize = Math.min(w, h) * 0.078;
+  const botSealSize = Math.min(w, h) * 0.088;
+  drawPlateSealStamp(
+    c,
+    silkX + paperW - paperW * 0.03 - topSealSize,
+    h - bottomInset - topSealSize * 1.05,
+    topSealSize,
+    spec.topSeal.slice(0, 4)
+  );
+  drawPlateSealStamp(
+    c,
+    silkX + paperW * 0.03,
+    h - bottomInset - botSealSize * 0.92,
+    botSealSize,
+    spec.bottomSeal.slice(0, 4)
+  );
+}
+
+function drawQuietNoMediaPlateOn(
+  c: CanvasRenderer,
+  w: number,
+  h: number,
+  isDark: boolean,
+  title: string,
+  subtitle: string
+): void {
+  const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
+  c.fillStyle = isDark ? '#24221E' : '#EAE3D5';
+  c.fillRect(0, 0, w, h);
+
+  const pad = Math.min(w, h) * 0.085;
+  c.strokeStyle = isDark ? '#3F3B34' : '#CFC5B4';
+  c.lineWidth = Math.max(1, w * 0.0025);
+  c.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+
+  const label = title.length > 0 ? title.slice(0, 12) : '无图像档案';
+  const maxTitlePx = Math.max(12, Math.floor((w - pad * 2.8) / Math.max(label.length, 1)));
+  const titlePx = Math.round(Math.min(Math.min(w, h) * 0.072, maxTitlePx));
+  c.fillStyle = isDark ? '#DBD3C6' : '#4A443B';
+  c.font = `${titlePx}px ${family}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(label, w * 0.5, h * 0.45);
+
+  c.fillStyle = isDark ? '#8E867B' : '#7B7368';
+  c.font = `${Math.round(Math.min(w, h) * 0.042)}px sans-serif`;
+  c.fillText(subtitle.length > 0 ? subtitle : '暂无公开图像', w * 0.5, h * 0.58);
+}
+
+function renderArtworkPlateToRenderer(
+  c: CanvasRenderer,
+  w: number,
+  h: number,
+  allowQaShowcase: boolean,
+  itemId: string,
+  mediaId: string,
+  title: string,
+  subtitle: string,
+  isDark: boolean
+): void {
+  c.clearRect(0, 0, w, h);
+  const kind = resolveArtworkPlateStyle(allowQaShowcase, itemId, mediaId);
+  if (kind !== 'no_media' && mediaId.startsWith('qa-m-bg')) {
+    drawProfileCoverRubbingOn(c, w, h, mediaId);
+    return;
+  }
+  const spec = resolveRubbingSpec(itemId, mediaId);
+  if (kind === 'rubbing_cliff') {
+    drawStoneRubbingOn(c, w, h, '#22201C', '#2E2A24', '#E2DAC9', spec, mediaId.endsWith('-2'));
+  } else if (kind === 'rubbing_obsidian') {
+    drawStoneRubbingOn(c, w, h, '#181715', '#25231F', '#ECE6DA', spec, mediaId.endsWith('-2'));
+  } else if (kind === 'scroll_ink') {
+    const slide = mediaId.endsWith('-2') ? 2 : (mediaId.endsWith('-3') ? 3 : 1);
+    drawInkScrollOn(c, w, h, resolveScrollSpec(itemId, mediaId, slide));
+  } else {
+    drawQuietNoMediaPlateOn(c, w, h, isDark, title, subtitle);
+  }
+}
+
+function getOrRenderCachedPlatePixelMap(
+  allowQaShowcase: boolean,
+  itemId: string,
+  mediaId: string,
+  title: string,
+  subtitle: string,
+  isDark: boolean,
+  bucket: PlateSizeBucket
+): PixelMap | undefined {
+  const kind = resolveArtworkPlateStyle(allowQaShowcase, itemId, mediaId);
+  const key = kind === 'no_media'
+    ? `nm|${bucket.id}|${isDark ? 'd' : 'l'}|${title.slice(0, 14)}|${subtitle.slice(0, 14)}`
+    : `${kind}|${bucket.id}|${itemId}|${mediaId}`;
+  const hit = PLATE_PIXELMAP_CACHE.get(key);
+  if (hit !== undefined) {
+    return hit;
+  }
+  try {
+    const offscreen = new OffscreenCanvasRenderingContext2D(
+      bucket.widthPx,
+      bucket.heightPx,
+      new RenderingContextSettings(true),
+      LengthMetricsUnit.PX
+    );
+    renderArtworkPlateToRenderer(
+      offscreen,
+      bucket.widthPx,
+      bucket.heightPx,
+      allowQaShowcase,
+      itemId,
+      mediaId,
+      title,
+      subtitle,
+      isDark
+    );
+    const pm: PixelMap = offscreen.getPixelMap(0, 0, bucket.widthPx, bucket.heightPx);
+    if (PLATE_PIXELMAP_CACHE.size >= PLATE_CACHE_MAX_ENTRIES) {
+      const oldestKey = PLATE_PIXELMAP_CACHE.keys().next().value as string | undefined;
+      if (oldestKey !== undefined) {
+        PLATE_PIXELMAP_CACHE.delete(oldestKey);
+      }
+    }
+    PLATE_PIXELMAP_CACHE.set(key, pm);
+    return pm;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * High-performance museum-grade procedural artwork plate:
+ * - Renders deterministic plates ONCE offscreen via `OffscreenCanvasRenderingContext2D` into a
+ *   shared LRU `PixelMap` GPU texture cache (`Image(pixelMap)`), achieving locked 120fps scrolling
+ *   with zero live Canvas redraw storms on scroll/swipe!
+ * - Strictly behind `allowQaShowcase` (Debug QA only) + exact `qa-synthetic-` / `qa-m-` IDs.
+ * - Falls back cleanly to a size-change-only guarded `Canvas` in headless test hosts without OffscreenCanvas.
+ */
 @ComponentV2
 export struct ArtVennArtworkPlate {
   @Param itemId: string = '';
@@ -386,379 +849,127 @@ export struct ArtVennArtworkPlate {
   @Param isDark: boolean = false;
   @Param allowQaShowcase: boolean = false;
 
+  @Local private cachedPixelMap: PixelMap | undefined = undefined;
+  @Local private useFallbackCanvas: boolean = false;
+
   private readonly settings: RenderingContextSettings = new RenderingContextSettings(true);
   private readonly ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings, LengthMetricsUnit.PX);
+  private lastBucketId: string = '';
+  private lastMeasuredW: number = 0;
+  private lastMeasuredH: number = 0;
+  private lastFallbackW: number = -1;
+  private lastFallbackH: number = -1;
 
   @Computed
   get palette(): HarmonyPalette {
     return resolveHarmonyPalette(this.isDark);
   }
 
+  aboutToAppear(): void {
+    this.refreshCachedPlate(false);
+  }
+
   @Monitor('itemId', 'mediaId', 'title', 'subtitle', 'isDark', 'allowQaShowcase')
   onPlateInputsChanged(): void {
-    this.drawPlate();
+    this.refreshCachedPlate(true);
   }
 
-  private plateStyle(): ArtworkPlateStyle {
-    return resolveArtworkPlateStyle(this.allowQaShowcase, this.itemId, this.mediaId);
+  private refreshCachedPlate(force: boolean): void {
+    const bucket = resolvePlateBucket(this.mediaId, this.lastMeasuredW, this.lastMeasuredH);
+    if (!force && this.cachedPixelMap !== undefined && bucket.id === this.lastBucketId) {
+      return;
+    }
+    this.lastBucketId = bucket.id;
+    const pm = getOrRenderCachedPlatePixelMap(
+      this.allowQaShowcase,
+      this.itemId,
+      this.mediaId,
+      this.title,
+      this.subtitle,
+      this.isDark,
+      bucket
+    );
+    if (pm !== undefined) {
+      this.cachedPixelMap = pm;
+      this.useFallbackCanvas = false;
+    } else {
+      this.cachedPixelMap = undefined;
+      this.useFallbackCanvas = true;
+      this.drawFallbackPlate(true);
+    }
   }
 
-  private drawPlate(): void {
+  private drawFallbackPlate(force: boolean): void {
     const w = this.ctx.width;
     const h = this.ctx.height;
     if (w <= 0 || h <= 0) {
       return;
     }
-    this.ctx.clearRect(0, 0, w, h);
-    const kind = this.plateStyle();
-    if (kind !== 'no_media' && this.mediaId.startsWith('qa-m-bg')) {
-      this.drawProfileCoverRubbing(w, h);
+    if (!force && Math.abs(w - this.lastFallbackW) < 2 && Math.abs(h - this.lastFallbackH) < 2) {
       return;
     }
-    const spec = resolveRubbingSpec(this.itemId, this.mediaId);
-    if (kind === 'rubbing_cliff') {
-      this.drawStoneRubbing(w, h, '#22201C', '#2E2A24', '#E2DAC9', spec, this.mediaId.endsWith('-2'));
-    } else if (kind === 'rubbing_obsidian') {
-      this.drawStoneRubbing(w, h, '#181715', '#25231F', '#ECE6DA', spec, this.mediaId.endsWith('-2'));
-    } else if (kind === 'scroll_ink') {
-      const slide = this.mediaId.endsWith('-2') ? 2 : (this.mediaId.endsWith('-3') ? 3 : 1);
-      this.drawInkScroll(w, h, resolveScrollSpec(this.itemId, this.mediaId, slide));
-    } else {
-      this.drawQuietNoMediaPlate(w, h);
-    }
-  }
-
-  private drawRoundedRect(x: number, y: number, rw: number, rh: number, r: number): void {
-    const c = this.ctx;
-    const rad = Math.max(0, Math.min(r, Math.min(rw, rh) * 0.5));
-    c.beginPath();
-    c.moveTo(x + rad, y);
-    c.lineTo(x + rw - rad, y);
-    c.quadraticCurveTo(x + rw, y, x + rw, y + rad);
-    c.lineTo(x + rw, y + rh - rad);
-    c.quadraticCurveTo(x + rw, y + rh, x + rw - rad, y + rh);
-    c.lineTo(x + rad, y + rh);
-    c.quadraticCurveTo(x, y + rh, x, y + rh - rad);
-    c.lineTo(x, y + rad);
-    c.quadraticCurveTo(x, y, x + rad, y);
-    c.closePath();
-  }
-
-  private drawProfileCoverRubbing(w: number, h: number): void {
-    const c = this.ctx;
-    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
-    c.fillStyle = '#181714';
-    c.fillRect(0, 0, w, h);
-
-    // Subtle diagonal cliff-rock mineral grain & stone-flower speckles
-    c.strokeStyle = '#24211C';
-    c.lineWidth = Math.max(1, w * 0.0025);
-    for (let i = 0; i < 18; i++) {
-      const y0 = (h / 18) * i;
-      c.beginPath();
-      c.moveTo(0, y0);
-      c.bezierCurveTo(w * 0.34, y0 - h * 0.018, w * 0.68, y0 + h * 0.02, w, y0 - h * 0.01);
-      c.stroke();
-    }
-
-    let seed = 0x811c9dc5;
-    for (let i = 0; i < this.mediaId.length; i++) {
-      seed = Math.imul(seed ^ this.mediaId.charCodeAt(i), 16777619) >>> 0;
-    }
-    c.fillStyle = 'rgba(224, 216, 200, 0.08)';
-    for (let p = 0; p < 90; p++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const px = ((seed & 0xffff) / 65535) * w;
-      const py = (((seed >>> 16) & 0xffff) / 65535) * h * 0.72;
-      const pr = Math.max(0.8, w * 0.0028 * ((p % 3) + 1));
-      c.beginPath();
-      c.arc(px, py, pr, 0, Math.PI * 2);
-      c.fill();
-    }
-
-    // Monumental low-contrast cliff inscription in upper-right 58% so lower-left white identity pops cleanly
-    const cols = this.mediaId.includes('gu')
-      ? ['關中訪碑', '貞石永年', '吉金善拓']
-      : ['惟坤靈定', '川澤股躬', '鑿通石門'];
-    const glyphSize = Math.round(Math.min(w * 0.16, h * 0.105));
-    c.fillStyle = 'rgba(226, 218, 201, 0.24)';
-    c.font = `${glyphSize}px ${family}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    for (let col = 0; col < cols.length; col++) {
-      const cx = w * (0.84 - col * 0.22);
-      const str = cols[col];
-      for (let r = 0; r < str.length; r++) {
-        const cy = h * (0.14 + r * 0.125);
-        c.fillText(str.charAt(r), cx, cy);
-      }
-    }
-
-    this.drawSealStamp(w * 0.80, h * 0.56, Math.min(w, h) * 0.09, this.mediaId.includes('gu') ? '觀碑閣印' : '清風齋藏');
-  }
-
-  private drawStoneRubbing(
-    w: number,
-    h: number,
-    groundHex: string,
-    grainHex: string,
-    inkHex: string,
-    spec: RubbingInscriptionSpec,
-    detailZoom: boolean
-  ): void {
-    const c = this.ctx;
-    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
-
-    // Full-bleed edge-to-edge tamped-ink stone rubbing (`0vp` outer frame so `ProvinceBadge` sits cleanly inside)
-    c.fillStyle = groundHex;
-    c.fillRect(0, 0, w, h);
-
-    // Subtle weathered stone border patina
-    c.strokeStyle = 'rgba(232, 224, 208, 0.14)';
-    c.lineWidth = Math.max(1, Math.min(w, h) * 0.004);
-    c.strokeRect(0, 0, w, h);
-
-    // Organic curved stone-fissure striations & mineral `石花` mottling (NO rigid grid boxes!)
-    c.save();
-    c.beginPath();
-    c.rect(0, 0, w, h);
-    c.clip();
-
-    c.strokeStyle = grainHex;
-    c.lineWidth = Math.max(1, w * 0.0022);
-    for (let i = 0; i < 16; i++) {
-      const y = (h / 16) * i + ((i * 29) % 11);
-      c.beginPath();
-      c.moveTo(0, y);
-      c.bezierCurveTo(
-        w * 0.35,
-        y + ((i % 3) - 1) * (h * 0.014),
-        w * 0.68,
-        y - ((i % 2) - 0.5) * (h * 0.016),
-        w,
-        y + ((i % 3) - 1) * (h * 0.012)
-      );
-      c.stroke();
-    }
-
-    let seed = 2166136261;
-    for (let i = 0; i < spec.seal.length; i++) {
-      seed = Math.imul(seed ^ spec.seal.charCodeAt(i), 16777619) >>> 0;
-    }
-    c.fillStyle = 'rgba(232, 224, 208, 0.085)';
-    for (let f = 0; f < 92; f++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const fx = ((seed & 0xffff) / 65535) * w;
-      const fy = (((seed >>> 16) & 0xffff) / 65535) * h;
-      const fr = Math.max(0.7, Math.min(w, h) * 0.0032 * (0.5 + (f % 4) * 0.35));
-      c.beginPath();
-      c.arc(fx, fy, fr, 0, Math.PI * 2);
-      c.fill();
-    }
-
-    if (detailZoom) {
-      const glyphSize = Math.round(Math.min(w, h) * 0.46);
-      c.fillStyle = inkHex;
-      c.font = `${glyphSize}px ${family}`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(spec.zoomGlyph, w * 0.5, h * 0.46);
-      c.fillText(spec.zoomGlyph, w * 0.5 + glyphSize * 0.004, h * 0.46);
-
-      c.fillStyle = '#A09788';
-      c.font = `${Math.round(Math.min(w, h) * 0.042)}px ${family}`;
-      c.fillText(spec.zoomCaption, w * 0.5, h * 0.82);
-    } else {
-      // Safe clearance at top-right so `ProvinceBadge` (`陕西` / `山东`) never touches characters
-      const cols = spec.columns;
-      const rightPad = w * 0.085;
-      const leftPad = w * 0.14;
-      const topPad = h * 0.13;
-      const bottomPad = h * 0.11;
-      const innerW = Math.max(40, w - rightPad - leftPad);
-      const innerH = Math.max(40, h - topPad - bottomPad);
-      const colStep = innerW / cols.length;
-      const fontSize = Math.round(Math.min(colStep * 0.72, innerH / 6.3));
-
-      c.fillStyle = inkHex;
-      c.font = `${fontSize}px ${family}`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-
-      for (let colIdx = 0; colIdx < cols.length; colIdx++) {
-        const x = w - rightPad - colStep * (colIdx + 0.5);
-        const chars = cols[colIdx];
-        const rowStep = innerH / chars.length;
-        for (let r = 0; r < chars.length; r++) {
-          const jitterX = (((colIdx * 7 + r * 13) % 5) - 2) * (fontSize * 0.016);
-          const jitterY = (((colIdx * 11 + r * 5) % 5) - 2) * (fontSize * 0.014);
-          const y = topPad + rowStep * (r + 0.5) + jitterY;
-          const ch = chars.charAt(r);
-          c.fillText(ch, x + jitterX, y);
-          c.fillText(ch, x + jitterX + fontSize * 0.004, y);
-        }
-      }
-    }
-    c.restore();
-
-    const sealSize = Math.min(w, h) * 0.092;
-    this.drawSealStamp(w * 0.045, h - h * 0.045 - sealSize, sealSize, spec.seal.slice(0, 4));
-  }
-
-  private drawInkScroll(w: number, h: number, spec: ScrollInscriptionSpec): void {
-    const c = this.ctx;
-    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
-    const isWideHandscroll = w / Math.max(1, h) >= 1.45;
-
-    // Antique silk brocade mounting (`包首/隔水`)
-    c.fillStyle = '#CFC3AC';
-    c.fillRect(0, 0, w, h);
-
-    const silkX = isWideHandscroll ? w * 0.065 : w * 0.045;
-    const silkY = isWideHandscroll ? h * 0.085 : h * 0.055;
-    const paperW = w - silkX * 2;
-    const paperH = h - silkY * 2;
-
-    // Aged 澄心堂 Xuan/hemp paper core
-    c.fillStyle = '#F1E9D7';
-    c.fillRect(silkX, silkY, paperW, paperH);
-
-    // Subtle paper fiber horizontal warmth lines
-    c.strokeStyle = 'rgba(186, 170, 142, 0.20)';
-    c.lineWidth = 1;
-    for (let f = 1; f < 10; f++) {
-      const fy = silkY + (paperH / 10) * f;
-      c.beginPath();
-      c.moveTo(silkX, fy);
-      c.lineTo(silkX + paperW, fy);
-      c.stroke();
-    }
-
-    c.strokeStyle = '#C2B49A';
-    c.lineWidth = Math.max(1, Math.min(w, h) * 0.003);
-    c.strokeRect(silkX, silkY, paperW, paperH);
-
-    const cols = spec.columns;
-    const rightInset = silkX + paperW * 0.09;
-    const leftInset = silkX + paperW * 0.14;
-    const topInset = silkY + paperH * 0.13;
-    const bottomInset = silkY + paperH * 0.11;
-    const innerW = Math.max(40, w - rightInset - leftInset);
-    const innerH = Math.max(40, h - topInset - bottomInset);
-    const colStep = innerW / cols.length;
-    const fontSize = Math.round(Math.min(colStep * 0.62, innerH / 6.9));
-
-    // Faint classical `乌丝栏` inner column hairlines only
-    c.strokeStyle = 'rgba(194, 178, 150, 0.42)';
-    c.lineWidth = 0.8;
-    for (let i = 1; i < cols.length; i++) {
-      const gx = w - rightInset - colStep * i;
-      c.beginPath();
-      c.moveTo(gx, topInset * 0.92);
-      c.lineTo(gx, h - bottomInset * 0.92);
-      c.stroke();
-    }
-
-    c.font = `${fontSize}px ${family}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-
-    for (let colIdx = 0; colIdx < cols.length; colIdx++) {
-      const x = w - rightInset - colStep * (colIdx + 0.5);
-      const chars = cols[colIdx];
-      const rowStep = innerH / chars.length;
-      for (let r = 0; r < chars.length; r++) {
-        // Subtle wet-to-dry brush ink tonal rhythm
-        const inkStep = (colIdx * 3 + r) % 4;
-        c.fillStyle = inkStep === 0 ? '#1F1B16' : (inkStep === 3 ? '#342E26' : '#27231C');
-        const swayX = (((colIdx * 5 + r * 9) % 5) - 2) * (fontSize * 0.018);
-        const y = topInset + rowStep * (r + 0.5);
-        const ch = chars.charAt(r);
-        c.fillText(ch, x + swayX, y);
-        if (inkStep === 0) {
-          c.fillText(ch, x + swayX + fontSize * 0.004, y);
-        }
-      }
-    }
-
-    const topSealSize = Math.min(w, h) * 0.082;
-    const botSealSize = Math.min(w, h) * 0.094;
-    this.drawSealStamp(w - rightInset * 0.92, h - bottomInset - topSealSize * 1.15, topSealSize, spec.topSeal.slice(0, 4));
-    this.drawSealStamp(silkX + paperW * 0.035, h - bottomInset - botSealSize * 0.95, botSealSize, spec.bottomSeal.slice(0, 4));
-  }
-
-  private drawQuietNoMediaPlate(w: number, h: number): void {
-    const c = this.ctx;
-    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
-    c.fillStyle = this.isDark ? '#24221E' : '#EAE3D5';
-    c.fillRect(0, 0, w, h);
-
-    const pad = Math.min(w, h) * 0.085;
-    c.strokeStyle = this.isDark ? '#3F3B34' : '#CFC5B4';
-    c.lineWidth = Math.max(1, w * 0.0025);
-    c.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
-
-    const label = this.title.length > 0 ? this.title.slice(0, 12) : '无图像档案';
-    const maxTitlePx = Math.max(12, Math.floor((w - pad * 2.8) / Math.max(label.length, 1)));
-    const titlePx = Math.round(Math.min(Math.min(w, h) * 0.072, maxTitlePx));
-    c.fillStyle = this.isDark ? '#DBD3C6' : '#4A443B';
-    c.font = `${titlePx}px ${family}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(label, w * 0.5, h * 0.45);
-
-    c.fillStyle = this.isDark ? '#8E867B' : '#7B7368';
-    c.font = `${Math.round(Math.min(w, h) * 0.042)}px sans-serif`;
-    c.fillText(this.subtitle.length > 0 ? this.subtitle : '暂无公开图像', w * 0.5, h * 0.58);
-  }
-
-  private drawSealStamp(x: number, y: number, size: number, text: string): void {
-    const c = this.ctx;
-    const family = ArtVennFontRegistry.resolveCanvasFamily('editorial');
-    const s = Math.max(18, size);
-    this.drawRoundedRect(x, y, s, s, Math.max(1.5, s * 0.06));
-    c.fillStyle = '#B34A32';
-    c.fill();
-
-    c.strokeStyle = '#F4F0E6';
-    c.lineWidth = Math.max(1, s * 0.045);
-    c.strokeRect(x + s * 0.08, y + s * 0.08, s * 0.84, s * 0.84);
-
-    c.fillStyle = '#F8F4EA';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    if (text.length <= 2) {
-      c.font = `${Math.round(s * 0.42)}px ${family}`;
-      c.fillText(text.charAt(0), x + s * 0.5, y + s * 0.32);
-      if (text.length > 1) {
-        c.fillText(text.charAt(1), x + s * 0.5, y + s * 0.7);
-      }
-    } else {
-      c.font = `${Math.round(s * 0.34)}px ${family}`;
-      c.fillText(text.charAt(0), x + s * 0.68, y + s * 0.33);
-      c.fillText(text.charAt(1), x + s * 0.68, y + s * 0.7);
-      c.fillText(text.charAt(2), x + s * 0.32, y + s * 0.33);
-      if (text.length > 3) {
-        c.fillText(text.charAt(3), x + s * 0.32, y + s * 0.7);
-      }
-    }
+    this.lastFallbackW = w;
+    this.lastFallbackH = h;
+    renderArtworkPlateToRenderer(
+      this.ctx,
+      w,
+      h,
+      this.allowQaShowcase,
+      this.itemId,
+      this.mediaId,
+      this.title,
+      this.subtitle,
+      this.isDark
+    );
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Canvas(this.ctx)
-        .width('100%')
-        .height('100%')
-        .onReady(() => {
-          this.drawPlate();
-        })
-        .onAreaChange(() => {
-          this.drawPlate();
-        })
+      if (this.cachedPixelMap !== undefined && !this.useFallbackCanvas) {
+        Image(this.cachedPixelMap)
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+          .syncLoad(true)
+          .draggable(false)
+          .interpolation(ImageInterpolation.Medium)
+      } else {
+        Canvas(this.ctx)
+          .width('100%')
+          .height('100%')
+          .onReady(() => {
+            this.drawFallbackPlate(true);
+          })
+          .onAreaChange((_oldArea: Area, newArea: Area) => {
+            const w = Number(newArea.width);
+            const h = Number(newArea.height);
+            if (Number.isFinite(w) && Number.isFinite(h) && (Math.abs(w - this.lastMeasuredW) >= 2 || Math.abs(h - this.lastMeasuredH) >= 2)) {
+              this.lastMeasuredW = w;
+              this.lastMeasuredH = h;
+              this.drawFallbackPlate(false);
+            }
+          })
+      }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.mat)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      const h = Number(newArea.height);
+      if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+        return;
+      }
+      if (Math.abs(w - this.lastMeasuredW) < 32 && Math.abs(h - this.lastMeasuredH) < 32) {
+        return;
+      }
+      this.lastMeasuredW = w;
+      this.lastMeasuredH = h;
+      const nextBucket = resolvePlateBucket(this.mediaId, w, h);
+      if (nextBucket.id !== this.lastBucketId) {
+        this.refreshCachedPlate(true);
+      }
+    })
   }
 }
 

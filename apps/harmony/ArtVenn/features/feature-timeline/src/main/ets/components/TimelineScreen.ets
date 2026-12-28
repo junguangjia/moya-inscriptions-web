@@ -16,6 +16,7 @@ import {
   HdsCircularIconButton,
   HdsEmptyStateView,
   buildHdsTitleBarStyle,
+  buildOverlayScaleTransition,
   formatProvinceStageBadge,
   resolveHarmonyPalette
 } from '@artvenn/design-system';
@@ -1040,7 +1041,7 @@ export struct TimelineScreen {
         .padding(18)
         .borderRadius(HDS_CARD_RADIUS_VP)
         .backgroundColor(this.palette.raised)
-        .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+        .border({ width: 0.6, color: this.palette.borderRule })
         .margin({
           left: 16,
           right: ART_VENN_ADAPTIVE.sideMarginVp,
@@ -1229,6 +1230,7 @@ export struct TimelineScreen {
                 }
                 .width('100%')
                 .height('100%')
+                .cachedCount(4)
                 .edgeEffect(EdgeEffect.Spring)
                 .scrollBar(BarState.Off)
                 .onScrollIndex((firstIndex: number) => {
@@ -1388,18 +1390,23 @@ export struct TimelineScreen {
         }
       })
 
-      // Frosted-paper mounted `装裱` card deck overlay
+      // Mounted `装裱` card deck overlay with crisp spring scale+fade transition
       if (this.store.deckOpen) {
-        TimelineCardDeck({
-          store: this.store,
-          calligraphyMode: this.calligraphyMode,
-          isDark: this.isDark,
-          qaShowcaseEnabled: this.qaShowcaseEnabled,
-          resolveMediaUrl: this.resolveMediaUrl,
-          onOpenCatalog: this.onOpenCatalog,
-          onOpenWork: this.onOpenWork,
-          onPostToTimelineEntry: this.onPostToTimelineEntry
-        })
+        Column() {
+          TimelineCardDeck({
+            store: this.store,
+            calligraphyMode: this.calligraphyMode,
+            isDark: this.isDark,
+            qaShowcaseEnabled: this.qaShowcaseEnabled,
+            resolveMediaUrl: this.resolveMediaUrl,
+            onOpenCatalog: this.onOpenCatalog,
+            onOpenWork: this.onOpenWork,
+            onPostToTimelineEntry: this.onPostToTimelineEntry
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .transition(buildOverlayScaleTransition(this.reduceMotion))
       }
     }
     .width('100%')

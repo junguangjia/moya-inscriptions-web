@@ -14,7 +14,9 @@ import {
   HdsEmptyStateView,
   HdsSegmentOption,
   HdsStretchingTabStrip,
-  resolveHarmonyPalette
+  buildSideLeafSlideTransition,
+  resolveHarmonyPalette,
+  resolveSmoothSpringCurve
 } from '@artvenn/design-system';
 import { ArticleDetail } from '@artvenn/core-model';
 import { ColophonScrollView, ColophonStore } from '@artvenn/feature-colophon';
@@ -52,6 +54,7 @@ export struct ArticleReaderScreen {
 
   @Local private activeReaderPage: number = 0;
   @Local private readerSwipeProgress: number = 0;
+  @Local private readerSwiping: boolean = false;
   @Local private measuredWidthVp: number = 0;
   @Local private measuredHeightVp: number = 0;
   private readonly readerPagerController: SwiperController = new SwiperController();
@@ -245,7 +248,7 @@ export struct ArticleReaderScreen {
           .padding(16)
           .borderRadius(16)
           .backgroundColor(this.palette.raised)
-          .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+          .border({ width: 0.6, color: this.palette.borderRule })
         }
 
         BlockNoteReaderView({
@@ -388,10 +391,12 @@ export struct ArticleReaderScreen {
               options: this.readerTabs,
               selectedId: this.activeReaderPage === 0 ? 'body' : 'comments',
               progress: this.readerSwipeProgress,
+              isDragging: this.readerSwiping,
               isDark: this.isDark,
               reduceMotion: this.reduceMotion,
               itemWidthVp: this.effectiveWidthVp < 360 ? 64 : 74,
               onSelect: (id: string) => {
+                this.readerSwiping = false;
                 this.switchToReaderPage(id === 'comments' ? 1 : 0);
               }
             })
@@ -553,6 +558,7 @@ export struct ArticleReaderScreen {
               .layoutWeight(100 - Math.round(ART_VENN_ADAPTIVE.fullScreenLeftLeafRatio * 100))
               .height('100%')
               .backgroundColor(this.palette.raised)
+              .transition(buildSideLeafSlideTransition(this.reduceMotion))
             }
           }
           .width('100%')
@@ -566,15 +572,23 @@ export struct ArticleReaderScreen {
           .index(this.activeReaderPage)
           .loop(false)
           .indicator(false)
+          .cachedCount(1)
           .effectMode(EdgeEffect.Spring)
-          .duration(260)
+          .curve(resolveSmoothSpringCurve(this.reduceMotion))
+          .duration(this.reduceMotion ? 0 : 260)
           .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
             const w = Math.max(260, this.effectiveWidthVp);
+            this.readerSwiping = true;
             const frac = Math.max(-1, Math.min(1, -extraInfo.currentOffset / w));
             this.readerSwipeProgress = Math.max(0, Math.min(1, index + frac));
           })
+          .onAnimationStart((_index: number, targetIndex: number) => {
+            this.readerSwiping = false;
+            this.readerSwipeProgress = targetIndex;
+          })
           .onChange((idx: number) => {
             ArtVennHaptics.trigger('selection_tick');
+            this.readerSwiping = false;
             this.activeReaderPage = idx;
             this.readerSwipeProgress = idx;
             this.store.articleColophonOpen = idx === 1;

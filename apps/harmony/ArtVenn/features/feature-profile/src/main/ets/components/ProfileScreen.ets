@@ -16,7 +16,8 @@ import {
   HdsStretchingTabStrip,
   formatProvinceStageBadge,
   formatQuietFeedDate,
-  resolveHarmonyPalette
+  resolveHarmonyPalette,
+  resolveSmoothSpringCurve
 } from '@artvenn/design-system';
 import {
   AuthorProfile,
@@ -80,6 +81,7 @@ export struct ProfileScreen {
   @Local private coverParallaxOffsetY: number = 0;
   @Local private coverDimOpacity: number = 0;
   @Local private shelfSwipeProgress: number = 0;
+  @Local private shelfSwiping: boolean = false;
   @Local private measuredWidthVp: number = 0;
   @Local private coverFullscreenExpanded: boolean = false;
   private lastReportedProfileId: string = '';
@@ -940,7 +942,8 @@ export struct ProfileScreen {
     .borderRadius(16)
     .clip(true)
     .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .border({ width: 0.6, color: this.palette.borderRule })
+    .renderGroup(true)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
@@ -1014,7 +1017,8 @@ export struct ProfileScreen {
     .borderRadius(16)
     .clip(true)
     .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .border({ width: 0.6, color: this.palette.borderRule })
+    .renderGroup(true)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
     .onClick(() => {
       ArtVennHaptics.trigger('selection_tick');
@@ -1064,7 +1068,8 @@ export struct ProfileScreen {
     .borderRadius(16)
     .clip(true)
     .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .border({ width: 0.6, color: this.palette.borderRule })
+    .renderGroup(true)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
     .onClick(() => {
       if (this.onOpenComposer !== undefined) {
@@ -1276,10 +1281,12 @@ export struct ProfileScreen {
           options: this.shelfTabs(),
           selectedId: this.store.activeShelf,
           progress: this.shelfSwipeProgress,
+          isDragging: this.shelfSwiping,
           isDark: this.isDark,
           reduceMotion: this.reduceMotion,
           itemWidthVp: 74,
           onSelect: (id: string, logicalIdx: number) => {
+            this.shelfSwiping = false;
             this.shelfSwipeProgress = logicalIdx;
             this.store.selectShelf(id as ProfileShelfTab);
             this.shelfSwiperController.changeIndex(logicalIdx, !this.reduceMotion);
@@ -1438,17 +1445,22 @@ export struct ProfileScreen {
       .index(this.shelfIndexForTab(this.store.activeShelf))
       .loop(false)
       .indicator(false)
+      .cachedCount(1)
       .effectMode(EdgeEffect.Spring)
-      .duration(this.reduceMotion ? 0 : 250)
+      .curve(resolveSmoothSpringCurve(this.reduceMotion))
+      .duration(this.reduceMotion ? 0 : 260)
       .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
         const w = Math.max(240, this.activeShelfPaneWidthVp);
+        this.shelfSwiping = true;
         this.shelfSwipeProgress = Math.max(0, Math.min(2, index - extraInfo.currentOffset / w));
       })
       .onAnimationStart((_index: number, targetIndex: number) => {
+        this.shelfSwiping = false;
         this.shelfSwipeProgress = targetIndex;
       })
       .onChange((idx: number) => {
         ArtVennHaptics.trigger('selection_tick');
+        this.shelfSwiping = false;
         this.shelfSwipeProgress = idx;
         this.store.selectShelf(this.shelfTabForIndex(idx));
       })
@@ -1781,18 +1793,18 @@ export struct ProfileScreen {
           Swiper(this.stageSwiperController) {
             Stack({ alignContent: Alignment.TopStart }) {
               this.CoverPage(this.store.profile, false)
-              if (this.coverDimOpacity > 0.005) {
-                Column()
-                  .width('100%')
-                  .height('100%')
-                  .backgroundColor('#000000')
-                  .opacity(this.coverDimOpacity)
-                  .hitTestBehavior(HitTestMode.None)
-              }
+              // Keep dim veil permanently mounted (opacity 0 at rest) to eliminate Frame-1 node-mount stutter!
+              Column()
+                .width('100%')
+                .height('100%')
+                .backgroundColor('#000000')
+                .opacity(this.coverDimOpacity)
+                .hitTestBehavior(HitTestMode.None)
             }
             .width('100%')
             .height('100%')
             .zIndex(0)
+            .renderGroup(true)
             .translate({ y: this.coverParallaxOffsetY })
 
             Column() {
@@ -1801,7 +1813,7 @@ export struct ProfileScreen {
             .width('100%')
             .height('100%')
             .zIndex(1)
-            .shadow(!this.isDark ? ShadowStyle.OUTER_DEFAULT_MD : undefined)
+            .border({ width: { top: 0.6 }, color: this.palette.borderRule })
           }
           .vertical(true)
           .index(this.stageIndex)
@@ -1809,8 +1821,8 @@ export struct ProfileScreen {
           .indicator(false)
           .cachedCount(1)
           .effectMode(EdgeEffect.Spring)
-          .duration(this.reduceMotion ? 0 : 320)
-          .curve(this.reduceMotion ? Curve.Linear : curves.interpolatingSpring(0, 1, 228, 30))
+          .duration(this.reduceMotion ? 0 : 280)
+          .curve(this.reduceMotion ? Curve.Linear : curves.interpolatingSpring(0, 1, 280, 30))
           .onContentDidScroll((_selectedIndex: number, index: number, position: number, mainAxisLength: number) => {
             if (index === 0 && mainAxisLength > 0) {
               // Cancel 70% of Swiper's upward translation on Page 0 so CoverPage glides smoothly at 30% parallax behind ShelvesPage!

@@ -59,6 +59,8 @@ struct VerticalColumnChunkCanvas {
   private readonly settings: RenderingContextSettings = new RenderingContextSettings(true);
   private readonly ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private canvasReady: boolean = false;
+  private lastDrawnWidthVp: number = -1;
+  private lastDrawnHeightVp: number = -1;
 
   @Monitor('isDark', 'columns', 'config')
   onRenderInputsChanged(): void {
@@ -140,12 +142,24 @@ struct VerticalColumnChunkCanvas {
     Canvas(this.ctx)
       .width(this.canvasWidthVp())
       .height(this.canvasHeightVp())
+      .renderGroup(true)
       .onReady(() => {
         this.canvasReady = true;
+        this.lastDrawnWidthVp = this.canvasWidthVp();
+        this.lastDrawnHeightVp = this.canvasHeightVp();
         this.drawColumns();
       })
-      .onAreaChange(() => {
-        if (this.canvasReady) {
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const w = Number(newArea.width);
+        const h = Number(newArea.height);
+        if (
+          this.canvasReady &&
+          Number.isFinite(w) &&
+          Number.isFinite(h) &&
+          (Math.abs(w - this.lastDrawnWidthVp) >= 2 || Math.abs(h - this.lastDrawnHeightVp) >= 2)
+        ) {
+          this.lastDrawnWidthVp = w;
+          this.lastDrawnHeightVp = h;
           this.drawColumns();
         }
       })
@@ -285,6 +299,8 @@ export struct VerticalBlockCanvas {
   private readonly settings: RenderingContextSettings = new RenderingContextSettings(true);
   private readonly ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private ready: boolean = false;
+  private lastBlockWidthVp: number = -1;
+  private lastBlockHeightVp: number = -1;
 
   @Monitor(
     'text',
@@ -480,12 +496,24 @@ export struct VerticalBlockCanvas {
     Canvas(this.ctx)
       .width(this.canvasWidthVp())
       .height(this.columnHeightVp)
+      .renderGroup(!this.showCaret)
       .onReady(() => {
         this.ready = true;
+        this.lastBlockWidthVp = this.canvasWidthVp();
+        this.lastBlockHeightVp = this.columnHeightVp;
         this.drawBlock();
       })
-      .onAreaChange(() => {
-        if (this.ready) {
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const w = Number(newArea.width);
+        const h = Number(newArea.height);
+        if (
+          this.ready &&
+          Number.isFinite(w) &&
+          Number.isFinite(h) &&
+          (Math.abs(w - this.lastBlockWidthVp) >= 2 || Math.abs(h - this.lastBlockHeightVp) >= 2)
+        ) {
+          this.lastBlockWidthVp = w;
+          this.lastBlockHeightVp = h;
           this.drawBlock();
         }
       })

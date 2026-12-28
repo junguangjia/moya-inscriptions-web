@@ -236,7 +236,7 @@ export struct NewsArticlesListView {
       .padding(18)
       .borderRadius(HDS_CARD_RADIUS_VP)
       .backgroundColor(this.palette.raised)
-      .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+      .border({ width: 0.6, color: this.palette.borderRule })
       .alignItems(VerticalAlign.Center)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
       .onClick(() => {
@@ -277,7 +277,7 @@ export struct NewsArticlesListView {
       .padding(16)
       .borderRadius(HDS_CARD_RADIUS_VP)
       .backgroundColor(this.palette.raised)
-      .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+      .border({ width: 0.6, color: this.palette.borderRule })
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
       .onClick(() => {
         ArtVennHaptics.trigger('selection_tick');
@@ -354,7 +354,7 @@ export struct NewsArticlesListView {
             .padding(14)
             .borderRadius(18)
             .backgroundColor(this.palette.raised)
-            .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+            .border({ width: 0.6, color: this.palette.borderRule })
             .alignItems(HorizontalAlign.Start)
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
             .onClick(() => {
@@ -443,7 +443,7 @@ export struct NewsArticlesListView {
     .padding(16)
     .borderRadius(HDS_CARD_RADIUS_VP)
     .backgroundColor(this.palette.raised)
-    .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+    .border({ width: 0.6, color: this.palette.borderRule })
     .alignItems(VerticalAlign.Center)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
     .onClick(() => {
@@ -866,7 +866,7 @@ export struct CollectionsListView {
               .padding(16)
               .borderRadius(HDS_CARD_RADIUS_VP)
               .backgroundColor(this.palette.raised)
-              .shadow(this.isDark ? undefined : ShadowStyle.OUTER_DEFAULT_XS)
+              .border({ width: 0.6, color: this.palette.borderRule })
               .margin({ top: idx < this.collectionLaneCount ? ART_VENN_WINDOW_INSETS.topBarContentOffsetVp + 4 : 0 })
               .alignItems(VerticalAlign.Top)
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
