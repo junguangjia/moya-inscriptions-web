@@ -211,7 +211,7 @@ export struct HdsCircularIconButton {
       return this.palette.seal;
     }
     if (this.onDarkMedia) {
-      return '#8C1B1A17';
+      return this.highContrast ? '#1B1A17' : '#8C1B1A17';
     }
     if (this.highContrast) {
       return this.palette.slot;
@@ -247,10 +247,10 @@ export struct HdsCircularIconButton {
       this.prominent
         ? undefined
         : {
-            width: 0.5,
+            width: this.highContrast ? 1 : 0.5,
             color: this.onDarkMedia
-              ? '#2EFFFFFF'
-              : (this.isDark ? '#24FFFFFF' : '#1627241F')
+              ? (this.highContrast ? '#CCFFFFFF' : '#2EFFFFFF')
+              : (this.highContrast ? this.palette.borderStrong : (this.isDark ? '#24FFFFFF' : '#1627241F'))
           }
     )
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })

@@ -63,6 +63,7 @@ struct DiscoverCalligraphyPostRow {
   @Param allowLoopbackHttp: boolean = true;
   @Param isDark: boolean = false;
   @Param highContrast: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Param qaShowcaseEnabled: boolean = false;
   @Param isSignedIn: boolean = false;
   @Param currentAccountId: string = '';
@@ -615,7 +616,7 @@ struct DiscoverCalligraphyPostRow {
           .opacity(0.28 + 0.72 * this.colophonSealProximity())
           .onClick(() => {
             ArtVennHaptics.trigger('selection_tick');
-            this.stripSwiper.changeIndex(0, true);
+            this.stripSwiper.changeIndex(0, !this.reduceMotion);
           })
 
         // Multi-photo posts show circular photo dots in RTL order (Pic 1 at far right);
@@ -633,7 +634,7 @@ struct DiscoverCalligraphyPostRow {
               })
               .opacity(0.20 + 0.65 * this.photoDotProximity(revIdx + 1))
               .onClick(() => {
-                this.stripSwiper.changeIndex(revIdx + 1, true);
+                this.stripSwiper.changeIndex(revIdx + 1, !this.reduceMotion);
               })
           }, (media: CatalogMediaItem, revIdx: number) => `sdot_${media.id}_${revIdx}`)
         }
@@ -667,8 +668,8 @@ struct DiscoverCalligraphyPostRow {
         .indicator(false)
         .cachedCount(1)
         .effectMode(EdgeEffect.Spring)
-        .curve(resolveSmoothSpringCurve(false))
-        .duration(260)
+        .curve(resolveSmoothSpringCurve(this.reduceMotion))
+        .duration(this.reduceMotion ? 0 : 260)
         .width('100%')
         .height(this.stageHeightVp())
         .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
@@ -842,7 +843,7 @@ struct DiscoverCalligraphyPostRow {
         .onClick(() => {
           ArtVennHaptics.trigger('selection_tick');
           if (this.slides.length > 0 && this.effectiveVisualIndex() !== 0) {
-            this.stripSwiper.changeIndex(0, true);
+            this.stripSwiper.changeIndex(0, !this.reduceMotion);
           } else {
             this.onOpenItem(this.item, true, false);
           }
@@ -1641,6 +1642,7 @@ export struct DiscoverScreen {
                       allowLoopbackHttp: this.allowLoopbackHttp,
                       isDark: this.isDark,
                       highContrast: this.highContrast,
+                      reduceMotion: this.reduceMotion,
                       qaShowcaseEnabled: this.qaShowcaseEnabled,
                       isSignedIn: this.isSignedIn,
                       currentAccountId: this.currentAccountId,

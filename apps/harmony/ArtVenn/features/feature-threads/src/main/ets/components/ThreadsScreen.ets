@@ -731,11 +731,11 @@ export struct ThreadsScreen {
                   ? this.palette.selected
                   : this.palette.raised
               )
-              .border({
-                width: inSplitPane && this.store.selectedThread?.id === thread.id ? 1 : 0,
-                color: this.palette.seal
-              })
-              .border({ width: 0.6, color: this.palette.borderRule })
+              .border(
+                inSplitPane && this.store.selectedThread?.id === thread.id
+                  ? { width: 1, color: this.palette.seal }
+                  : { width: 0.6, color: this.palette.borderRule }
+              )
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
               .onAppear(() => {
                 this.store.ensureThreadTopAnswerLoaded(thread);

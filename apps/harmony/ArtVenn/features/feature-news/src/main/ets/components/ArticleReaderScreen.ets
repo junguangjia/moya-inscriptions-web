@@ -122,6 +122,7 @@ export struct ArticleReaderScreen {
 
   private switchToReaderPage(pageIdx: number): void {
     const clamped = pageIdx === 1 ? 1 : 0;
+    this.readerSwiping = false;
     this.activeReaderPage = clamped;
     this.readerSwipeProgress = clamped;
     this.store.articleColophonOpen = clamped === 1;
@@ -585,6 +586,10 @@ export struct ArticleReaderScreen {
           .onAnimationStart((_index: number, targetIndex: number) => {
             this.readerSwiping = false;
             this.readerSwipeProgress = targetIndex;
+          })
+          .onAnimationEnd((idx: number) => {
+            this.readerSwiping = false;
+            this.readerSwipeProgress = idx;
           })
           .onChange((idx: number) => {
             ArtVennHaptics.trigger('selection_tick');

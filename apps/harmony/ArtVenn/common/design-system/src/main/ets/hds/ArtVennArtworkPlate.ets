@@ -794,10 +794,12 @@ function getOrRenderCachedPlatePixelMap(
 ): PixelMap | undefined {
   const kind = resolveArtworkPlateStyle(allowQaShowcase, itemId, mediaId);
   const key = kind === 'no_media'
-    ? `nm|${bucket.id}|${isDark ? 'd' : 'l'}|${title.slice(0, 14)}|${subtitle.slice(0, 14)}`
+    ? `nm|${bucket.id}|${isDark ? 'd' : 'l'}|${title}|${subtitle}`
     : `${kind}|${bucket.id}|${itemId}|${mediaId}`;
   const hit = PLATE_PIXELMAP_CACHE.get(key);
   if (hit !== undefined) {
+    PLATE_PIXELMAP_CACHE.delete(key);
+    PLATE_PIXELMAP_CACHE.set(key, hit);
     return hit;
   }
   try {

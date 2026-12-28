@@ -45,6 +45,7 @@ export struct TimelineCardDeck {
   @Param @Require store: TimelineStore;
   @Param calligraphyMode: boolean = true;
   @Param isDark: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Param qaShowcaseEnabled: boolean = false;
   @Param resolveMediaUrl: (rawSrc: string) => string = (s: string) => s;
   @Param onOpenCatalog: (catalogId: string, titleHint: string) => void = () => {};
@@ -131,16 +132,25 @@ export struct TimelineCardDeck {
   }
 
   private cardTiltAngle(slide: PhysicalDeckSlide): number {
+    if (this.reduceMotion) {
+      return 0;
+    }
     const delta = this.slideDeltaFromCenter(slide);
     return Math.round(delta * TIMELINE_DECK_FAN_DEGREES * 10) / 10;
   }
 
   private cardScale(slide: PhysicalDeckSlide): number {
+    if (this.reduceMotion) {
+      return 1.0;
+    }
     const absDelta = Math.min(1, Math.abs(this.slideDeltaFromCenter(slide)));
     return Math.round((1.0 - absDelta * 0.07) * 1000) / 1000;
   }
 
   private cardOpacity(slide: PhysicalDeckSlide): number {
+    if (this.reduceMotion) {
+      return 1.0;
+    }
     const absDelta = Math.min(1, Math.abs(this.slideDeltaFromCenter(slide)));
     return Math.round((1.0 - absDelta * 0.24) * 100) / 100;
   }
@@ -456,10 +466,10 @@ export struct TimelineCardDeck {
       .prevMargin(this.deckSideMarginVp)
       .nextMargin(this.deckSideMarginVp)
       .effectMode(EdgeEffect.Spring)
-      .curve(resolveSmoothSpringCurve(false))
-      .duration(280)
+      .curve(resolveSmoothSpringCurve(this.reduceMotion))
+      .duration(this.reduceMotion ? 0 : 280)
       .onContentDidScroll((selectedIndex: number, index: number, position: number, _mainAxisLength: number) => {
-        if (index === selectedIndex && Number.isFinite(position)) {
+        if (!this.reduceMotion && index === selectedIndex && Number.isFinite(position)) {
           this.liveScrollPositionVp = Math.max(0, Math.min(this.physicalSlides.length - 1, selectedIndex - position));
         }
       })

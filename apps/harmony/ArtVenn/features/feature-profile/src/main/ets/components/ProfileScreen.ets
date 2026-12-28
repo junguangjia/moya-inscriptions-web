@@ -1458,6 +1458,10 @@ export struct ProfileScreen {
         this.shelfSwiping = false;
         this.shelfSwipeProgress = targetIndex;
       })
+      .onAnimationEnd((idx: number) => {
+        this.shelfSwiping = false;
+        this.shelfSwipeProgress = idx;
+      })
       .onChange((idx: number) => {
         ArtVennHaptics.trigger('selection_tick');
         this.shelfSwiping = false;
@@ -1792,7 +1796,14 @@ export struct ProfileScreen {
           // Compact Folded Phone: Native 120fps Vertical Swiper (`Page 0`: Full-Screen CoverPage <-> `Page 1`: ShelvesPage)
           Swiper(this.stageSwiperController) {
             Stack({ alignContent: Alignment.TopStart }) {
-              this.CoverPage(this.store.profile, false)
+              // Rasterize static CoverPage alone into a cached GPU layer; keep animated dim veil as sibling so swipe stays zero-reraster 120fps
+              Column() {
+                this.CoverPage(this.store.profile, false)
+              }
+              .width('100%')
+              .height('100%')
+              .renderGroup(true)
+
               // Keep dim veil permanently mounted (opacity 0 at rest) to eliminate Frame-1 node-mount stutter!
               Column()
                 .width('100%')
@@ -1804,7 +1815,6 @@ export struct ProfileScreen {
             .width('100%')
             .height('100%')
             .zIndex(0)
-            .renderGroup(true)
             .translate({ y: this.coverParallaxOffsetY })
 
             Column() {

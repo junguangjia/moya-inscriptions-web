@@ -1188,6 +1188,10 @@ export struct CatalogScreen {
             this.catalogSwiping = false;
             this.catalogSwipeProgress = targetIndex;
           })
+          .onAnimationEnd((idx: number) => {
+            this.catalogSwiping = false;
+            this.catalogSwipeProgress = idx;
+          })
           .onChange((idx: number) => {
             ArtVennHaptics.trigger('selection_tick');
             this.catalogSwiping = false;

@@ -736,6 +736,10 @@ struct Index {
         this.discussionSwiping = false;
         this.discussionSwipeProgress = targetIndex;
       })
+      .onAnimationEnd((idx: number) => {
+        this.discussionSwiping = false;
+        this.discussionSwipeProgress = idx;
+      })
       .onChange((idx: number) => {
         ArtVennHaptics.trigger('selection_tick');
         this.discussionSwiping = false;

@@ -1397,6 +1397,7 @@ export struct TimelineScreen {
             store: this.store,
             calligraphyMode: this.calligraphyMode,
             isDark: this.isDark,
+            reduceMotion: this.reduceMotion,
             qaShowcaseEnabled: this.qaShowcaseEnabled,
             resolveMediaUrl: this.resolveMediaUrl,
             onOpenCatalog: this.onOpenCatalog,
