@@ -373,6 +373,8 @@ interface CommunitySource {
   readonly route: CommunityOperationName;
   /** Names `self_only` on every answer, because the Backend withholds on this read. */
   readonly withholds?: true;
+  /** Named the same way: what an author has not submitted is their own. */
+  readonly privateDrafts?: true;
   readonly redacted?: readonly string[];
   readonly row: (item: CommunityItem) => Record<string, unknown>;
   /** Projected by `fields` or view=full. A whitelist: nothing else can leave a row. */
@@ -622,6 +624,7 @@ const ARTICLE_SUBMISSIONS: CommunitySource = {
  */
 const MEMBER_ARTICLES: CommunitySource = {
   route: "read-articles",
+  privateDrafts: true,
   row: (item) =>
     present({
       id: item.id,
@@ -961,6 +964,16 @@ const rowsEnvelope = async (
   return { ...envelope, next };
 };
 
+const PRIVATE_DRAFT_CATEGORY = "private_draft";
+
+const categoriesOf = ({
+  withholds,
+  privateDrafts,
+}: Pick<CommunitySource, "withholds" | "privateDrafts">): readonly string[] => [
+  ...(withholds ? [SELF_ONLY_CATEGORY] : []),
+  ...(privateDrafts ? [PRIVATE_DRAFT_CATEGORY] : []),
+];
+
 /** The body of one queue op: rows, a projection of them, or a count in SQL. */
 const runSource =
   (source: CommunitySource) =>
@@ -974,7 +987,7 @@ const runSource =
       input as Record<string, unknown>,
       source.defaults,
     );
-    const categories = source.withholds ? [SELF_ONLY_CATEGORY] : [];
+    const categories = categoriesOf(source);
     try {
       return naming(
         args.view === "count"
@@ -1007,17 +1020,30 @@ const READ_IT_THROUGH_GET =
 interface OneRecord {
   readonly route: CommunityOperationName;
   readonly withholds?: true;
+  readonly privateDrafts?: true;
   /** Long enough to pass the cap: the admin_get type that reads it in windows. */
   readonly windowedAs?: string;
+  /** The field to read there, where the record holds more than one text. */
+  readonly windowedField?: string;
   /** Left out by the Backend and named: an address is for the Owner's own screen. */
   readonly leftOut?: string;
 }
 
 /** One record or setting, whole when it fits. */
 const runOne =
-  ({ route, withholds, windowedAs, leftOut }: OneRecord) =>
+  ({
+    route,
+    withholds,
+    privateDrafts,
+    windowedAs,
+    windowedField,
+    leftOut,
+  }: OneRecord) =>
   async (input: unknown, { req }: AdminOpContext) => {
-    const categories = withholds ? [SELF_ONLY_CATEGORY] : [];
+    const categories = categoriesOf({
+      ...(withholds ? { withholds } : {}),
+      ...(privateDrafts ? { privateDrafts } : {}),
+    });
     try {
       const asked = (await askCommunity(route, input, req)) as CommunityItem;
       if (isOwnerOnly(asked))
@@ -1045,7 +1071,11 @@ const runOne =
         hint: READ_IT_THROUGH_GET,
         next: {
           tool: "admin_get",
-          args: { type: windowedAs, id: (input as { id: unknown }).id },
+          args: {
+            type: windowedAs,
+            id: (input as { id: unknown }).id,
+            ...(windowedField === undefined ? {} : { field: windowedField }),
+          },
         },
         meta: { ...envelope.meta, truncated: true as const },
       };
@@ -1115,10 +1145,16 @@ export const COMMUNITY_READ_FACTS: Readonly<
   "read-article-submission": one({
     route: "read-article-submission",
     windowedAs: "article",
+    // Never `document`: beside a public revision that is the text already up.
+    windowedField: "candidateDocument",
     leftOut: "resolvedReferences",
   }),
   "read-articles": source(MEMBER_ARTICLES),
-  "read-article": one({ route: "read-article", windowedAs: "article" }),
+  "read-article": one({
+    route: "read-article",
+    privateDrafts: true,
+    windowedAs: "article",
+  }),
   "read-summary": one({ route: "read-summary", withholds: true }),
   "read-policy": one({ route: "read-policy" }),
   "read-work-publishing-settings": one({

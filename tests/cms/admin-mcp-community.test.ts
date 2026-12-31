@@ -3484,6 +3484,7 @@ describe("a member's published Article (admin-mcp-full-control-v1)", () => {
       op: "list.member_articles",
       input: { state: "published", ownerId: ids.author },
     });
+    expect(listed.meta.excluded).toEqual(["private_draft"]);
     expect(listed.data).toMatchObject({
       total: 1,
       rows: [{ id: published, title, state: "published", version: 3 }],
@@ -3526,13 +3527,79 @@ describe("a member's published Article (admin-mcp-full-control-v1)", () => {
     expect(JSON.stringify([envelope, text])).not.toContain(working);
   });
 
+  it("reads a long candidate beside the public text under its own name, and is led there", async () => {
+    const long = `候选正文${run}${"石".repeat(4_000)}`;
+    const candidate = {
+      ...emptyArticleDocument(),
+      blocks: [
+        {
+          id: "start",
+          type: "paragraph",
+          props: {},
+          content: [{ type: "text", text: long, styles: {} }],
+          children: [],
+        },
+      ],
+    };
+    await setup.query(
+      "INSERT INTO community.article_revisions(article_id,version,owner_id,title,document,fingerprint,submitted_policy,submitted_by_source,created_at) VALUES($1,3,$2,$3,$4::jsonb,$5,'PRE_MODERATION','human',CURRENT_TIMESTAMP)",
+      [
+        published,
+        ids.author,
+        `第二稿${run}`,
+        JSON.stringify(candidate),
+        "e".repeat(64),
+      ],
+    );
+    await setup.query(
+      "UPDATE community.article_documents SET status='pending',pending_version=3,version=version+1 WHERE id=$1",
+      [published],
+    );
+    const submission = await ok("admin_read", {
+      op: "community.read-article-submission",
+      input: { id: published },
+    });
+    expect(submission.meta.truncated).toBe(true);
+    // The way on is the candidate's text, and never the one the public already reads.
+    expect(submission.next).toEqual({
+      tool: "admin_get",
+      args: { type: "article", id: published, field: "candidateDocument" },
+    });
+    const window = await ok(submission.next.tool, submission.next.args);
+    expect(JSON.stringify(window.data)).toContain(`候选正文${run}`);
+    const live = await ok("admin_get", {
+      type: "article",
+      id: published,
+      field: "document",
+    });
+    expect(JSON.stringify(live.data)).not.toContain(`候选正文${run}`);
+    const { envelope, fields } = await outlineOf();
+    expect(envelope.data).toMatchObject({ state: "published", title });
+    expect(fields).toMatchObject({
+      documentOf: "public",
+      candidateVersion: 3,
+      candidateTitle: `第二稿${run}`,
+      candidateFingerprint: "e".repeat(64),
+    });
+    // Waiting alone, it is under the same name, so the same way on holds.
+    const alone = await ok("admin_get", {
+      type: "article",
+      id: ids.pendingArticle,
+      field: "candidateDocument",
+    });
+    expect(alone.data.fieldState).toBe("VALUE");
+  });
+
   it("keeps its facts and its submitted title once withdrawn, and its text no more", async () => {
     await setup.query(
-      "UPDATE community.article_documents SET published_version=NULL,status='withdrawn',version=version+1 WHERE id=$1",
+      "UPDATE community.article_documents SET published_version=NULL,pending_version=NULL,status='withdrawn',version=version+1 WHERE id=$1",
       [published],
     );
     const { envelope, fields } = await outlineOf();
-    expect(envelope.data).toMatchObject({ state: "withdrawn", title });
+    expect(envelope.data).toMatchObject({
+      state: "withdrawn",
+      title: `第二稿${run}`,
+    });
     expect(fields.documentOf).toBeUndefined();
     const text = await ok("admin_get", {
       type: "article",

@@ -44,7 +44,7 @@ export const operatorArticleColumns = `a.id,r.title,a.owner_id,u.handle,u.displa
   ${operatorArticleState} AS state,
   a.published_version IS NOT NULL AND NOT a.reporting_hidden AND u.status='active' AS publicly_visible,
   a.version,a.published_version,
-  CASE WHEN a.deleted_at IS NULL THEN a.pending_version END AS candidate_version,
+  CASE WHEN a.deleted_at IS NULL AND u.status='active' THEN a.pending_version END AS candidate_version,
   a.reporting_hidden AND EXISTS(SELECT 1 FROM community.report_decisions held
     JOIN community.report_cases held_case ON held_case.id=held.case_id
     WHERE held.restriction_key='article:'||a.id AND held.reversed_at IS NULL

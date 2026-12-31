@@ -2893,6 +2893,19 @@ describe("a self-only work, and everything under it", () => {
         reason: REASON,
       }),
     ).toMatchObject({ ok: false, code: "SELF_ONLY_OWNER_REVIEW" });
+    // The page already up waits with it, until the Owner has decided the candidate.
+    await setup.query(
+      "UPDATE community.article_documents SET published_version=1,first_published_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=$1",
+      [article],
+    );
+    expect(
+      await execute("community.moderate-article", {
+        id: article,
+        state: "hidden",
+        expectedVersion: 3,
+        reason: REASON,
+      }),
+    ).toMatchObject({ ok: false, code: "SELF_ONLY_OWNER_REVIEW" });
   });
 });
 

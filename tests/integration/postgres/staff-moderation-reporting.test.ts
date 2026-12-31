@@ -843,15 +843,18 @@ describe("current human moderation creates private appealable staff cases", () =
         { id } = await publicArticle(author);
       const hide = command("hidden", 3);
       const hidden = await works.moderateArticle(id, "owner", hide);
-      expect(hidden).toMatchObject({
+      // Whole: no title and no name, since the receipt and the audit row keep it.
+      expect(hidden).toEqual({
         id,
-        title: "Pending Article",
         state: "hidden",
         publiclyVisible: false,
         version: 4,
+        closedCases: [],
+      });
+      expect(await works.readArticle(id)).toMatchObject({
+        title: "Pending Article",
         publicVersion: 1,
         heldByReport: false,
-        closedCases: [],
       });
       expect(await publicCount(id)).toBe(0);
       expect(await stored(id)).toMatchObject({
@@ -944,12 +947,94 @@ describe("current human moderation creates private appealable staff cases", () =
       ).toBe(0);
     });
 
-    it("still comes back through an appeal, as a hidden work does", async () => {
+    it("comes back through an appeal, whatever its author has submitted since", async () => {
+      for (const resubmitted of [false, true]) {
+        const author = await user(),
+          { id } = await publicArticle(author);
+        await works.moderateArticle(id, "owner", command("hidden", 3));
+        // A submission writes the public pointer as it stands, which moves the counter.
+        if (resubmitted)
+          await pool.query(
+            "UPDATE community.article_documents SET status='pending',pending_version=1,published_version=published_version,version=version+1 WHERE id=$1",
+            [id],
+          );
+        await appealAndOverturn(author, (await staffCase(author, id)).id);
+        expect(await publicCount(id), String(resubmitted)).toBe(1);
+        expect((await works.readArticle(id)).restrictions).toEqual([]);
+      }
+    });
+
+    it("reads a waiting candidate beside the public text, each under its own name", async () => {
+      const author = await user(),
+        { id, fingerprint } = await publicArticle(author);
+      const candidate = {
+        ...emptyArticleDocument(),
+        blocks: emptyArticleDocument().blocks.map((block) => ({
+          ...block,
+          id: "candidate",
+        })),
+      };
+      await pool.query(
+        "INSERT INTO community.article_revisions(article_id,version,owner_id,title,document,fingerprint,submitted_policy,submitted_by_source,created_at) VALUES($1,3,$2,'Second submission',$3::jsonb,$4,'PRE_MODERATION','human',CURRENT_TIMESTAMP)",
+        [id, author, JSON.stringify(candidate), "e".repeat(64)],
+      );
+      await pool.query(
+        "UPDATE community.article_documents SET status='pending',pending_version=3,version=version+1 WHERE id=$1",
+        [id],
+      );
+      expect(await works.readArticle(id)).toMatchObject({
+        state: "published",
+        title: "Pending Article",
+        documentOf: "public",
+        fingerprint,
+        document: emptyArticleDocument(),
+        candidateVersion: 3,
+        candidateFingerprint: "e".repeat(64),
+        candidateTitle: "Second submission",
+        candidateDocument: candidate,
+      });
+      // The queue holds a suspended author's candidate back, so it waits for no one here.
+      await pool.query(
+        "UPDATE community.public_users SET status='suspended' WHERE id=$1",
+        [author],
+      );
+      expect(await works.readArticle(id)).toMatchObject({
+        state: "published",
+        publiclyVisible: false,
+        candidateVersion: null,
+        candidateFingerprint: null,
+        candidateDocument: null,
+      });
+    });
+
+    it("can still be erased with its account while it is hidden", async () => {
       const author = await user(),
         { id } = await publicArticle(author);
       await works.moderateArticle(id, "owner", command("hidden", 3));
-      await appealAndOverturn(author, (await staffCase(author, id)).id);
-      expect(await publicCount(id)).toBe(1);
+      await pool.query(
+        "UPDATE community.article_documents SET deleted_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=$1",
+        [id],
+      );
+      await pool.query(
+        "UPDATE community.public_users SET status='deleted' WHERE id=$1",
+        [author],
+      );
+      // What the account purge writes (eraseEndedArticleDraft), and all it may.
+      await pool.query(
+        "UPDATE community.article_documents SET version=version+1,title='',cover_ref_id=NULL,document=$2::jsonb,fingerprint=$3 WHERE id=$1",
+        [
+          id,
+          JSON.stringify(emptyArticleDocument()),
+          "754b50734ee6819405393bb58aeae93bd2dca523d7b9cbd4b5c7ef4ecf5b7648",
+        ],
+      );
+      expect(await stored(id)).toMatchObject({
+        title: "",
+        reporting_hidden: true,
+      });
+      await expect(
+        works.moderateArticle(id, "owner", command("visible", 6)),
+      ).rejects.toBeInstanceOf(CommunityNotFoundError);
     });
 
     it("never lifts what a member's report decided", async () => {
@@ -1124,10 +1209,22 @@ describe("current human moderation creates private appealable staff cases", () =
       await expect(works.readArticle(never)).rejects.toBeInstanceOf(
         CommunityNotFoundError,
       );
-      for (const id of [never, waiting.id, gone.id])
-        await expect(
-          works.moderateArticle(id, "owner", command("hidden", 1)),
-        ).rejects.toThrow();
+      // Each at its own version, so it is its state that refuses.
+      for (const [id, version, refusal] of [
+        [never, 1, CommunityNotFoundError],
+        [waiting.id, 2, CommunityConflictError],
+        [gone.id, 4, CommunityConflictError],
+      ] as const) {
+        expect((await stored(id)).version).toBe(version);
+        for (const state of ["hidden", "visible"] as const)
+          await expect(
+            works.moderateArticle(id, "owner", command(state, version)),
+          ).rejects.toBeInstanceOf(refusal);
+        expect(await stored(id)).toMatchObject({
+          version,
+          reporting_hidden: false,
+        });
+      }
       // Nothing of a deleted account is listed, read or acted on.
       await pool.query(
         "UPDATE community.public_users SET status='deleted' WHERE id=$1",

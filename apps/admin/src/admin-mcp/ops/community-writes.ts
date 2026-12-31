@@ -601,17 +601,15 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
       onField("article", "id"),
       written(
         "moderate-article",
-        (article) => ({
-          id: article.id,
-          title: shortOrFacts(article.title),
-          state: article.state,
-          version: article.version,
-          publiclyVisible: article.publiclyVisible,
-          closedCases: article.closedCases,
+        ({ id, state, version, publiclyVisible, closedCases }) => ({
+          id,
+          state,
+          version,
+          publiclyVisible,
+          closedCases,
         }),
         ({ closedCases }) => (closedCases as readonly string[]).length === 0,
       ),
-      TITLE,
     ),
     ...previewOf("none", { notifies: true }),
     completion: onArticleVisibility,

@@ -690,7 +690,7 @@ const readSweep = (): Readonly<Record<string, readonly string[]>> => {
     ],
     "articles/submissions": ["articles/submissions"],
     articles: ["articles?pageSize=50", `articles?search=${CANARY.selfTitle}`],
-    "articles/:id": [`articles/${opaque("article")}`],
+    "articles/:id": [`articles/${ids.mediaArticle}`],
     "articles/:id/submission": [
       `articles/article-${"0".repeat(32)}/submission`,
     ],
@@ -749,6 +749,17 @@ describe("the canary sweep", () => {
       WITHHELD.filter((canary) => canary !== CANARY.commentReport).sort(),
     );
   }, 30_000);
+
+  it("reads a submitted Article in that sweep, and not a missing one", async () => {
+    const read = await ai(`articles/${ids.mediaArticle}`);
+    expect(read.status).toBe(200);
+    // Its seeded document is of no format this release reads, and its facts still answer.
+    expect(read.json).toMatchObject({
+      id: ids.mediaArticle,
+      documentOf: expect.any(String),
+      document: null,
+    });
+  });
 
   it("reveals nothing by a total: a search for withheld text counts zero", async () => {
     for (const [route, read] of [

@@ -209,7 +209,10 @@ export const operatorArticleSchema = z.strictObject({
   /** What a write compares. An author's save moves it too. */
   version,
   publicVersion: version.nullable(),
-  /** The candidate that waits for a decision, beside a public revision or alone. */
+  /**
+   * The candidate that waits for a decision, beside a public revision or alone. Null
+   * while its author is suspended, because the queue holds it back until then.
+   */
   candidateVersion: version.nullable(),
   /** A decision on a report keeps it hidden, so only that case's review lifts it. */
   heldByReport: z.boolean(),
@@ -232,13 +235,21 @@ export const operatorArticleRestrictionSchema = z.strictObject({
   createdAt: z.iso.datetime(),
 });
 export const operatorArticleDetailSchema = operatorArticleSchema.extend({
-  /** Whose text `document` is. A withdrawn Article answers none. */
+  /**
+   * Whose text `document` is. A withdrawn Article answers none, and so does a document
+   * of a format this release cannot read, which still says whose it is.
+   */
   documentOf: z.enum(["public", "candidate"]).nullable(),
   fingerprint: fingerprint.nullable(),
   coverRefId: nullableRefId,
   document: articleDocumentSchema.nullable(),
-  /** The waiting candidate's own, which a decision on it must name. */
+  /**
+   * The waiting candidate's own, which a decision on it must name. Its text is here only
+   * beside a public revision: alone, it is `document` already.
+   */
   candidateFingerprint: fingerprint.nullable(),
+  candidateTitle: z.string().nullable(),
+  candidateDocument: articleDocumentSchema.nullable(),
   restrictions: z.array(operatorArticleRestrictionSchema),
 });
 /** Hide a public Article, or bring back one that only staff hid. */
@@ -248,10 +259,13 @@ export const moderateArticleCommandSchema = z.strictObject({
   state: z.enum(["visible", "hidden"]),
   expectedVersion: version,
 });
-export const moderateArticleResultSchema = operatorArticleSchema.extend({
-  /** The staff cases a restore closed. A hide opens one of its own. */
-  closedCases: z.array(z.string()),
-});
+/** Content-free: its receipt and audit row outlive the account they are about. */
+export const moderateArticleResultSchema = operatorArticleSchema
+  .pick({ id: true, state: true, version: true, publiclyVisible: true })
+  .extend({
+    /** The staff cases a restore closed. A hide opens one of its own. */
+    closedCases: z.array(z.string()),
+  });
 export const adminReadArticleRequestSchema = z.strictObject({
   id: articleAuthoringArticleIdSchema,
 });

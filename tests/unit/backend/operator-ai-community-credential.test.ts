@@ -732,7 +732,7 @@ describe("ai/find's time", () => {
       article_documents: "timed_out",
     });
     expect(answer.items).toEqual([]);
-    expect(answer.excluded).toEqual(["self_only"]);
+    expect(answer.excluded).toEqual(["self_only", "private_draft"]);
   });
 });
 

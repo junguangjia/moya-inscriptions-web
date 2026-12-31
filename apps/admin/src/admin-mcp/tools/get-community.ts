@@ -394,8 +394,9 @@ export const RECORDS: Readonly<
     state: ({ state }) => String(state),
     updatedAt: ({ updatedAt }) => updatedAt,
   },
-  // An Article's working copy is the author's own: `document` is the public revision's
-  // text, else the candidate's that waits, and `documentOf` says which.
+  // An Article's working copy is the author's own. `document` is the public revision's
+  // text, else the candidate's, and `documentOf` says which; `candidateDocument` is
+  // always the text a decision on the waiting candidate is about.
   article: {
     excluded: "private_draft",
     fields: [
@@ -411,8 +412,9 @@ export const RECORDS: Readonly<
         "heldByReport",
         "documentOf",
         "candidateFingerprint",
+        "candidateTitle",
       ),
-      ...texts("document"),
+      ...texts("document", "candidateDocument"),
       ...arrays("restrictions"),
     ],
     read: async (id, req) => {
@@ -422,6 +424,13 @@ export const RECORDS: Readonly<
           ...article,
           status: article.state,
           document: asJson(article.document),
+          candidateDocument: asJson(
+            article.candidateVersion === null
+              ? null
+              : article.documentOf === "candidate"
+                ? article.document
+                : article.candidateDocument,
+          ),
         }
       );
     },

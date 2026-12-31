@@ -6,37 +6,37 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     "articles all": [
       "884b307eaf68 []",
       "e1a974cbec02 ["墨 50%_\\\\x","hidden","user-04f8996da763b7a969b1028ee3007569","article-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]",
-      "e54871906ae2 ["墨 50%_\\\\x","hidden","user-04f8996da763b7a969b1028ee3007569","article-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",5,5]",
+      "46f0fc8cd537 ["墨 50%_\\\\x","hidden","user-04f8996da763b7a969b1028ee3007569","article-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",5,5]",
       "79663c1d3b43 []",
     ],
     "articles id": [
       "884b307eaf68 []",
       "e1a974cbec02 ["",null,null,"article-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]",
-      "e54871906ae2 ["",null,null,"article-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",5,5]",
+      "46f0fc8cd537 ["",null,null,"article-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",5,5]",
       "79663c1d3b43 []",
     ],
     "articles none": [
       "884b307eaf68 []",
       "e1a974cbec02 ["",null,null,null]",
-      "e54871906ae2 ["",null,null,null,5,5]",
+      "46f0fc8cd537 ["",null,null,null,5,5]",
       "79663c1d3b43 []",
     ],
     "articles ownerId": [
       "884b307eaf68 []",
       "e1a974cbec02 ["",null,"user-04f8996da763b7a969b1028ee3007569",null]",
-      "e54871906ae2 ["",null,"user-04f8996da763b7a969b1028ee3007569",null,5,5]",
+      "46f0fc8cd537 ["",null,"user-04f8996da763b7a969b1028ee3007569",null,5,5]",
       "79663c1d3b43 []",
     ],
     "articles search": [
       "884b307eaf68 []",
       "e1a974cbec02 ["墨 50%_\\\\x",null,null,null]",
-      "e54871906ae2 ["墨 50%_\\\\x",null,null,null,5,5]",
+      "46f0fc8cd537 ["墨 50%_\\\\x",null,null,null,5,5]",
       "79663c1d3b43 []",
     ],
     "articles state": [
       "884b307eaf68 []",
       "e1a974cbec02 ["","hidden",null,null]",
-      "e54871906ae2 ["","hidden",null,null,5,5]",
+      "46f0fc8cd537 ["","hidden",null,null,5,5]",
       "79663c1d3b43 []",
     ],
     "comments ai newest all": [
@@ -1239,6 +1239,35 @@ exports[`the operator sources' statements > are the ones recorded before the fil
     AND ($6::text IS NULL OR c.affected_user_id=$6)
     AND ($7::text IS NULL OR c.reporter_id=$7)
                  GROUP BY 1 ORDER BY count DESC,value ASC NULLS LAST",
+    "46f0fc8cd537": "SELECT a.id,r.title,a.owner_id,u.handle,u.display_name,u.status AS owner_status,
+  CASE
+  WHEN a.published_version IS NOT NULL AND a.reporting_hidden THEN 'hidden'
+  WHEN a.published_version IS NOT NULL THEN 'published'
+  WHEN a.pending_version IS NOT NULL THEN 'pending'
+  ELSE 'withdrawn' END AS state,
+  a.published_version IS NOT NULL AND NOT a.reporting_hidden AND u.status='active' AS publicly_visible,
+  a.version,a.published_version,
+  CASE WHEN a.deleted_at IS NULL AND u.status='active' THEN a.pending_version END AS candidate_version,
+  a.reporting_hidden AND EXISTS(SELECT 1 FROM community.report_decisions held
+    JOIN community.report_cases held_case ON held_case.id=held.case_id
+    WHERE held.restriction_key='article:'||a.id AND held.reversed_at IS NULL
+      AND held_case.kind<>'moderation') AS held_by_report,
+  a.deleted_at IS NOT NULL AS draft_deleted,
+  a.first_published_at,a.published_at,a.updated_at FROM community.article_documents a
+  JOIN community.public_users u ON u.id=a.owner_id AND u.status<>'deleted'
+  JOIN community.article_revisions r ON r.article_id=a.id AND r.version=COALESCE(
+    a.published_version,a.pending_version,
+    (SELECT max(x.version) FROM community.article_revisions x WHERE x.article_id=a.id)) WHERE (a.published_version IS NOT NULL
+  OR (a.deleted_at IS NULL AND (a.pending_version IS NOT NULL OR a.status='withdrawn')))
+  AND ($1='' OR position(lower($1) in lower(a.id||' '||r.title||' '||u.display_name||' '||u.handle))>0)
+  AND ($2::text IS NULL OR CASE
+  WHEN a.published_version IS NOT NULL AND a.reporting_hidden THEN 'hidden'
+  WHEN a.published_version IS NOT NULL THEN 'published'
+  WHEN a.pending_version IS NOT NULL THEN 'pending'
+  ELSE 'withdrawn' END=$2)
+  AND ($3::text IS NULL OR a.owner_id=$3)
+  AND ($4::text IS NULL OR a.id=$4)
+         ORDER BY COALESCE(a.published_at,r.created_at) DESC,a.id DESC LIMIT $5 OFFSET $6",
     "490d6e154cd7": "SELECT count(*)::integer AS count,min(COALESCE(w.first_published_at,w.first_submitted_at,w.updated_at)) AS oldest FROM community.works w JOIN community.public_users u ON u.id=w.author_id LEFT JOIN community.work_revisions ar ON ar.id=w.author_revision_id AND ar.requested_visibility='public'
   WHERE ($1='' OR position(lower($1) in lower(w.id||' '||w.title||' '||w.text||' '||COALESCE(ar.title,'')||' '||COALESCE(ar.body,'')||' '||u.display_name||' '||u.handle))>0)
   AND ($2::text IS NULL OR (w.author_id=$2 AND w.deleted_at IS NULL AND EXISTS(SELECT 1 FROM community.work_revisions r WHERE r.work_id=w.id AND r.disposition<>'not_required')))
@@ -1762,35 +1791,6 @@ exports[`the operator sources' statements > are the ones recorded before the fil
   ELSE 'withdrawn' END=$2)
   AND ($3::text IS NULL OR a.owner_id=$3)
   AND ($4::text IS NULL OR a.id=$4)",
-    "e54871906ae2": "SELECT a.id,r.title,a.owner_id,u.handle,u.display_name,u.status AS owner_status,
-  CASE
-  WHEN a.published_version IS NOT NULL AND a.reporting_hidden THEN 'hidden'
-  WHEN a.published_version IS NOT NULL THEN 'published'
-  WHEN a.pending_version IS NOT NULL THEN 'pending'
-  ELSE 'withdrawn' END AS state,
-  a.published_version IS NOT NULL AND NOT a.reporting_hidden AND u.status='active' AS publicly_visible,
-  a.version,a.published_version,
-  CASE WHEN a.deleted_at IS NULL THEN a.pending_version END AS candidate_version,
-  a.reporting_hidden AND EXISTS(SELECT 1 FROM community.report_decisions held
-    JOIN community.report_cases held_case ON held_case.id=held.case_id
-    WHERE held.restriction_key='article:'||a.id AND held.reversed_at IS NULL
-      AND held_case.kind<>'moderation') AS held_by_report,
-  a.deleted_at IS NOT NULL AS draft_deleted,
-  a.first_published_at,a.published_at,a.updated_at FROM community.article_documents a
-  JOIN community.public_users u ON u.id=a.owner_id AND u.status<>'deleted'
-  JOIN community.article_revisions r ON r.article_id=a.id AND r.version=COALESCE(
-    a.published_version,a.pending_version,
-    (SELECT max(x.version) FROM community.article_revisions x WHERE x.article_id=a.id)) WHERE (a.published_version IS NOT NULL
-  OR (a.deleted_at IS NULL AND (a.pending_version IS NOT NULL OR a.status='withdrawn')))
-  AND ($1='' OR position(lower($1) in lower(a.id||' '||r.title||' '||u.display_name||' '||u.handle))>0)
-  AND ($2::text IS NULL OR CASE
-  WHEN a.published_version IS NOT NULL AND a.reporting_hidden THEN 'hidden'
-  WHEN a.published_version IS NOT NULL THEN 'published'
-  WHEN a.pending_version IS NOT NULL THEN 'pending'
-  ELSE 'withdrawn' END=$2)
-  AND ($3::text IS NULL OR a.owner_id=$3)
-  AND ($4::text IS NULL OR a.id=$4)
-         ORDER BY COALESCE(a.published_at,r.created_at) DESC,a.id DESC LIMIT $5 OFFSET $6",
     "e73015ffaabd": "
   SELECT COUNT(*)::text AS total
   FROM (

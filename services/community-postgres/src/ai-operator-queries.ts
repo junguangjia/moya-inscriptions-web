@@ -574,8 +574,17 @@ const LOOKUPS: Readonly<
     ).rows.map((row) => articleItem(row, identity("id"))),
 };
 
-const withheld = (types: readonly string[]): string[] =>
-  types.includes("article") ? ["private_draft"] : ["self_only"];
+const withheld = (query: AiFindQuery): string[] => {
+  if ("type" in query)
+    return query.type === "article" ? ["private_draft"] : ["self_only"];
+  if ("handle" in query) return ["self_only"];
+  return [
+    ...(query.source === "article_documents" ? [] : ["self_only"]),
+    ...(query.source === undefined || query.source === "article_documents"
+      ? ["private_draft"]
+      : []),
+  ];
+};
 
 /** A count reads as the AI does: what only the Owner may see stays out. */
 const AI_READ = { withholdSelfOnly: true } as const;
@@ -839,7 +848,7 @@ export class PostgresAiOperatorReader implements AiOperatorReader {
     return aiFindResultSchema.parse({
       items,
       sources,
-      excluded: withheld("type" in query ? [query.type] : []),
+      excluded: withheld(query),
     });
   }
 

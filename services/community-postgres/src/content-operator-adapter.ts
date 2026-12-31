@@ -49,6 +49,7 @@ import {
   operatorUserAiPageSchema,
   operatorUserPageSchema,
 } from "@moya/contracts/internal/community-operator";
+import { articleAuthoringDocumentSchema } from "@moya/contracts/schemas";
 import type {
   ModerateArticleCommand,
   ModerateArticleResult,
@@ -113,6 +114,23 @@ const workDto = (w: WorkRow): OperatorWork =>
     publicRevisionId: w.deleted_at === null ? w.public_revision_id : null,
     publiclyVisible: w.publicly_visible,
     recommendation: w.recommendation,
+  });
+/** Text this release cannot read answers as none, so its Article can still be hidden. */
+const articleTextOf = (value: unknown) => {
+  const document = articleAuthoringDocumentSchema.safeParse(value);
+  return document.success ? document.data : null;
+};
+/** No title and no name: the stored receipt and audit row hold this as it stands. */
+const moderatedArticle = (
+  row: OperatorArticleRow,
+  closedCases: readonly string[],
+): ModerateArticleResult =>
+  moderateArticleResultSchema.parse({
+    id: row.id,
+    state: row.state,
+    version: row.version,
+    publiclyVisible: row.publicly_visible,
+    closedCases: [...closedCases],
   });
 /** The canonical fingerprint of one operator command; the receipt is keyed by it. */
 const commandFingerprint = (
@@ -456,12 +474,15 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
             cover_ref_id: string | null;
             document: unknown;
             candidate_fingerprint: string | null;
+            candidate_title: string | null;
+            candidate_document: unknown;
           }
         >(
           `SELECT ${operatorArticleColumns},r.fingerprint,r.cover_ref_id,r.document,
-            (SELECT p.fingerprint FROM community.article_revisions p
-             WHERE p.article_id=a.id AND p.version=a.pending_version AND a.deleted_at IS NULL) AS candidate_fingerprint
-           ${operatorArticleFrom} WHERE ${operatorArticleSubmitted} AND a.id=$1`,
+            p.fingerprint AS candidate_fingerprint,p.title AS candidate_title,p.document AS candidate_document
+           ${operatorArticleFrom}
+           LEFT JOIN community.article_revisions p ON p.article_id=a.id AND p.version=a.pending_version
+           WHERE ${operatorArticleSubmitted} AND a.id=$1`,
           [id],
         )
       ).rows[0];
@@ -476,6 +497,8 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
         )
       ).rows;
       const readable = row.state !== "withdrawn";
+      const waits = row.candidate_version !== null;
+      const beside = waits && row.published_version !== null;
       return operatorArticleDetailSchema.parse({
         ...operatorArticleOf(row),
         documentOf: !readable
@@ -485,8 +508,12 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
             : "public",
         fingerprint: readable ? row.fingerprint : null,
         coverRefId: readable ? row.cover_ref_id : null,
-        document: readable ? row.document : null,
-        candidateFingerprint: row.candidate_fingerprint,
+        document: readable ? articleTextOf(row.document) : null,
+        candidateFingerprint: waits ? row.candidate_fingerprint : null,
+        candidateTitle: beside ? row.candidate_title : null,
+        candidateDocument: beside
+          ? articleTextOf(row.candidate_document)
+          : null,
         restrictions: restrictions.map((decision) => ({
           caseId: decision.case_id,
           kind: decision.kind,
@@ -545,10 +572,7 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
         // Already in the requested state: no version step, case or message.
         if ((before.state === "hidden") === hide) {
           unchanged();
-          return moderateArticleResultSchema.parse({
-            ...operatorArticleOf(before),
-            closedCases: [],
-          });
+          return moderatedArticle(before, []);
         }
         const publicationSync = await beginArticlePublicationSync(
           db,
@@ -569,10 +593,7 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
             hide ? "hide" : "restore",
             at,
           );
-        return moderateArticleResultSchema.parse({
-          ...operatorArticleOf((await read())!),
-          closedCases,
-        });
+        return moderatedArticle((await read())!, closedCases);
       },
     );
   }
