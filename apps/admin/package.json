@@ -112,6 +112,7 @@
     "./community-reports-client": "./src/community/reports-client.tsx",
     "./owner-workflow-client": "./src/owner-workflow/client.tsx",
     "./media-snapshot-picker": "./src/media/MediaSnapshotPicker.tsx",
+    "./media-title-cell": "./src/media/MediaTitleCell.tsx",
     "./workspace-navigation-guard": "./src/workspace/use-navigation-guard.ts",
     "./login-intro": "./src/branding/LoginIntro.tsx",
     "./login.css": "./src/branding/login.css",

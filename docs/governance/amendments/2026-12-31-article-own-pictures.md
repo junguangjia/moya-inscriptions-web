@@ -33,7 +33,8 @@ of the Admin MCP task, and answered yes with these words.
 3. Readers see the credit, the source, and a licence where there is one. An
    unconfirmed rights state stays in the Admin.
 4. The Owner and `ai_operator` upload, attach, replace, remove and publish them.
-   `automation` and a reviewer do not.
+   A reviewer does not. `automation` does not either, except that it publishes
+   the exact revision the Owner approved for it, as it does any Article.
 
 ## 3. Rule classification (Constitution section 20)
 

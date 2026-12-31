@@ -7,6 +7,7 @@ import {
 } from "./hooks";
 import {
   assertArticlePicturesPublishable,
+  assertMayChangePictures,
   assertOnePicturePerPlace,
   requestArticlePictures,
   settleArticlePictures,
@@ -105,7 +106,10 @@ export const Articles: CollectionConfig = {
         await assertPublishedCatalog(req, section.imageCatalog, "sections");
       await assertArticlePicturesPublishable(req, candidate);
     },
-    validateContent: assertOnePicturePerPlace,
+    validateContent: (req, candidate, previous) => {
+      assertOnePicturePerPlace(candidate);
+      assertMayChangePictures(req, candidate, previous);
+    },
     afterWrite: (req, write, document) =>
       write === "save"
         ? requestArticlePictures(req, document)

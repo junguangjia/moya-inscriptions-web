@@ -1055,6 +1055,49 @@ describe("S5 reads once Articles' own pictures join the published media view", (
     await pool.query(publishedPictureImagesViewSql);
   });
 
+  it("lists an Article's own cover beside a Catalog one, with the Article's words for it", async () => {
+    await seed();
+    await pool.query(
+      `INSERT INTO media
+        (id, use, media_id, origin, object_key, sha256, catalog_id, alt, credit, source,
+         rights_state, filename, width, height)
+       VALUES (901, 'article', 'reads-own', 'upload', 'editorial/own.jpg', $1,
+         'article pictures', '合成配图', '合成博物馆', '合成官网',
+         'official_unconfirmed', 'own.jpg', 1600, 1000)`,
+      ["0".repeat(64)],
+    );
+    for (const [id, coverAlt] of [
+      [901, null],
+      [902, " 封面说明 "],
+    ] as const) {
+      await insertArticle(id, {
+        coverAlt,
+        publishedAt: `2026-12-${id - 900}T00:00:00Z`,
+      });
+      await pool.query(
+        "UPDATE articles SET cover_image_id = 901 WHERE id = $1",
+        [id],
+      );
+    }
+    await insertArticle(903, {
+      cover: 1,
+      publishedAt: "2026-12-03T00:00:00Z",
+    });
+    for (const renditions of [false, true]) {
+      const { items } = await compositeOf(renditions).listArticles({
+        page: 1,
+        pageSize: 3,
+      } as never);
+      expect(
+        items.map(({ cover }) => cover && [cover.id, cover.alt, cover.width]),
+      ).toEqual([
+        ["reads-media-a1", "合成图片 reads-media-a1", 4096],
+        ["reads-own", "封面说明", 1600],
+        ["reads-own", "合成配图", 1600],
+      ]);
+    }
+  });
+
   equalityCases();
   planCases("M1");
 });

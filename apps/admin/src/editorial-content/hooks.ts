@@ -55,8 +55,15 @@ export interface EditorialContentWorkflow {
     req: PayloadRequest,
     candidate: Record<string, unknown>,
   ) => Promise<void>;
-  /** What no saved revision may say, asked of every write but a withdrawal. */
-  readonly validateContent?: (candidate: Record<string, unknown>) => void;
+  /**
+   * What no saved revision may say, asked of every write but a withdrawal, with what
+   * the record said before it.
+   */
+  readonly validateContent?: (
+    req: PayloadRequest,
+    candidate: Record<string, unknown>,
+    previous: Readonly<Record<string, unknown>>,
+  ) => void;
   /** After the write, in its transaction, with the document it left. */
   readonly afterWrite?: (
     req: PayloadRequest,
@@ -222,7 +229,8 @@ export const createEditorialContentHooks = (
             workflow.identityField,
           ]);
         const candidate = { ...previous, ...data };
-        if (state.mode !== "withdraw") workflow.validateContent?.(candidate);
+        if (state.mode !== "withdraw")
+          workflow.validateContent?.(req, candidate, previous);
         if (state.mode === "publish")
           await workflow.validatePublication(req, candidate);
         Object.assign(data, {

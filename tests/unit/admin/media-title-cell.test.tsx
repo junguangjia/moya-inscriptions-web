@@ -44,8 +44,7 @@ vi.mock(runtime.ui, () => ({
         ),
 }));
 
-const { MediaTitleCell } =
-  await import("../../../apps/admin/src/media/MediaTitleCell");
+const { MediaTitleCell } = await import("admin/media-title-cell");
 const cell = () =>
   render(
     createElement(

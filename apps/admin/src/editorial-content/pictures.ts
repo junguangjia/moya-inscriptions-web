@@ -33,6 +33,7 @@ import {
   articlePictureFactsOf,
   articlePictureRefusal,
   isArticlePicture,
+  isPictureAlt,
 } from "../media/article-picture";
 import {
   ARTICLE_PICTURE_DOCUMENT_BASE,
@@ -100,6 +101,36 @@ export const assertOnePicturePerPlace = (content: Content): void => {
     ]);
 };
 
+/**
+ * Attaching, replacing and removing a picture is the Owner's and the operator AI's.
+ * Another writer may edit the text around the pictures and put sections in another
+ * order; an approved publication changes no content.
+ */
+export const assertMayChangePictures = (
+  req: PayloadRequest,
+  content: Content,
+  previous: Content,
+): void => {
+  if (actsAsOwner(req)) return;
+  const shown = (from: Content) => {
+    const places = articlePicturePlaces(from);
+    const under = (field: string) =>
+      places
+        .filter(({ path }) => path[0] === field)
+        .map(({ picture }) => picture)
+        .sort((a, b) => a! - b!)
+        .join();
+    return { coverImage: under("coverImage"), sections: under("sections") };
+  };
+  const before = shown(previous);
+  const after = shown(content);
+  const changed = (["coverImage", "sections"] as const).filter(
+    (field) => before[field] !== after[field],
+  );
+  if (changed.length > 0)
+    throw articlePictureRefusal("ARTICLE_PICTURE_OWNER_ONLY", 403, changed);
+};
+
 interface PictureRow {
   readonly id: number;
   readonly mediaId: string;
@@ -107,7 +138,11 @@ interface PictureRow {
   readonly sha256: string;
 }
 
-/** The rows this actor may read, each a picture with its rights facts whole. */
+/**
+ * The rows that are pictures, each with its description and rights facts whole. Read
+ * for the system: who may attach one is asked where the Article is written, and an
+ * approved publication by automation shows what the Owner approved.
+ */
 const readPictures = async (
   req: PayloadRequest,
   ids: readonly number[],
@@ -117,10 +152,9 @@ const readPictures = async (
     collection: "media",
     depth: 0,
     limit: ids.length,
-    overrideAccess: false,
+    overrideAccess: true,
     pagination: false,
     req,
-    user: req.user,
     where: { id: { in: [...ids] } },
   });
   return new Map(
@@ -128,6 +162,7 @@ const readPictures = async (
       .filter(
         (doc) =>
           isArticlePicture(doc) &&
+          isPictureAlt(doc.alt) &&
           articlePictureFactsSchema.safeParse(
             articlePictureFactsOf(doc as unknown as Content),
           ).success,
@@ -288,19 +323,12 @@ export const requestArticlePictures = async (
   );
   if (pictures.size === 0) return;
   const db = await editorialTransaction(req);
-  const missing = async (ids: readonly number[]) => {
-    const { rows } = await db.execute(sql`
-      SELECT p.id FROM media p
-      WHERE p.id IN ${ids}
-        AND NOT ${sql.raw(publishedArticleShowsSql("p.id"))}
-        AND NOT EXISTS (SELECT 1 FROM article_picture_requests r
-          WHERE r.media_document_id = p.id AND r.state = 'release_requested'
-            AND r.expires_at > now() + make_interval(hours => ${RENEW_HOURS}))
-      ORDER BY p.id`);
-    return rows.map(({ id }) => Number(id));
-  };
-  const wanted = await missing([...pictures.keys()]);
-  if (wanted.length === 0) return;
+  const { rows: waiting } = await db.execute(sql`
+    SELECT p.id FROM media p
+    WHERE p.id IN ${[...pictures.keys()]}
+      AND NOT ${sql.raw(publishedArticleShowsSql("p.id"))}
+    ORDER BY p.id`);
+  if (waiting.length === 0) return;
   let recipe: string;
   try {
     const policy = await readCatalogRecipePolicy();
@@ -311,13 +339,25 @@ export const requestArticlePictures = async (
     req.payload.logger.warn({ category: "ARTICLE_PICTURE_REQUEST_SKIPPED" });
     return;
   }
-  for (const id of wanted) {
+  // The worker takes a request of its own recipes alone, so one from before a release
+  // that changed them asks for nothing any more.
+  const asked = async (id: number) => {
+    const { rows } = await db.execute(sql`
+      SELECT 1 FROM article_picture_requests r
+      WHERE r.media_document_id = ${id} AND r.state = 'release_requested'
+        AND r.recipe_manifest_sha256 = ${recipe}
+        AND r.expires_at > now() + make_interval(hours => ${RENEW_HOURS})`);
+    return rows.length > 0;
+  };
+  for (const { id: waitingId } of waiting) {
+    const id = Number(waitingId);
+    if (await asked(id)) continue;
     // The worker holds this key while it copies the picture under a request that
     // stands, and another save holds it while it asks: either way it is being asked for.
     const { rows } = await db.execute(sql`
       SELECT pg_try_advisory_xact_lock(
         hashtextextended(${`moya-editorial:${documentKey(id)}`}, 0)) AS held`);
-    if (rows[0]?.held !== true || (await missing([id])).length === 0) continue;
+    if (rows[0]?.held !== true || (await asked(id))) continue;
     const { mediaId, objectKey, sha256 } = pictures.get(id)!;
     const manifest = createHash("sha256")
       .update(JSON.stringify([mediaId, objectKey, sha256]))

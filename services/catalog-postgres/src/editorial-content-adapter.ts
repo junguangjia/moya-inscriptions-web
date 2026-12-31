@@ -261,7 +261,7 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
         issue: text(row.issue),
         byline: row.byline,
         cover: cover
-          ? { ...cover, alt: text(row.cover_alt) ?? cover.alt }
+          ? { ...cover, alt: text(row.cover_alt)?.trim() ?? cover.alt }
           : null,
         firstPublishedAt: instant(
           row.first_published_at,

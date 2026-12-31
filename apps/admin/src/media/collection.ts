@@ -432,6 +432,9 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
             )
           )
             fail("MEDIA_TRANSFORM_DISABLED");
+          // A space typed at either end is no part of a description, and readers'
+          // schema refuses one that has it. What is left is the field's to judge.
+          if (typeof data.alt === "string") data.alt = data.alt.trim();
           if (operation === "update") {
             if (req.file) fail("MEDIA_REPLACEMENT_DISABLED");
             return;

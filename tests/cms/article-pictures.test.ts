@@ -26,6 +26,7 @@ import {
   createLocalReq,
   docAccessOperation,
   getPayload,
+  restoreVersionOperation,
   type Payload,
   type SanitizedConfig,
   type TypedUser,
@@ -42,6 +43,11 @@ import {
 } from "vitest";
 
 import { saveDraft } from "admin/editorial";
+import {
+  approveArticleBatch,
+  publishApprovedArticle,
+  saveArticleDraft,
+} from "admin/editorial-content";
 
 import {
   connectClient,
@@ -377,6 +383,108 @@ describe("a picture of an Article's own", () => {
     );
   });
 
+  it("keeps a description readers can be given, whoever wrote it with a space", async () => {
+    // One Article's bad description would fail the public list for every other.
+    const own = await picture({ alt: "  展厅一角 " });
+    expect(own.alt).toBe("展厅一角");
+    await expect(picture({ alt: "   " })).rejects.toThrow("图片说明");
+    const made = await article({ coverImage: own.id });
+    complete.add(own.mediaId);
+    expect(await act("publish", made.id)).toMatchObject({ ok: true });
+    const edited = await payload.update({
+      collection: "media",
+      id: own.id,
+      req: await reqFor(owner),
+      user: owner,
+      overrideAccess: false,
+      data: { alt: "展厅另一角 " },
+    });
+    expect(edited.alt).toBe("展厅另一角");
+    // The Article's own words for its cover are trimmed where they are read.
+    await save(made.id, { coverAlt: " 封面说明 " });
+    expect(await act("publish", made.id)).toMatchObject({ ok: true });
+    expect(await publicArticle(made.articleId)).toMatchObject({
+      cover: { id: own.mediaId, alt: "封面说明" },
+    });
+    // A row that breaks the rule some other way is not published.
+    const other = await picture();
+    const waiting = await article({ coverImage: other.id });
+    complete.add(other.mediaId);
+    await rowsOf(sql`UPDATE media SET alt = ' 合成' WHERE id = ${other.id}`);
+    expect(await act("publish", waiting.id)).toMatchObject({
+      ok: false,
+      code: "ARTICLE_PICTURE_INVALID",
+    });
+  });
+
+  it("is attached, replaced and removed by the Owner and the operator AI alone, and shown by an approved publication", async () => {
+    const own = await picture();
+    const inside = await picture();
+    const made = await article({
+      coverImage: own.id,
+      sections: [{ body: "第一段。" }, { body: "第二段。", image: inside.id }],
+    });
+    const asAutomation = async (content: Json, id?: number) =>
+      saveArticleDraft(await reqFor(automation), {
+        ...(id === undefined ? {} : { id, expectedRevision: made.revision }),
+        idempotencyKey: randomUUID(),
+        content: {
+          presentation: "news",
+          title: "合成近闻",
+          byline: "合成编辑部",
+          coverImage: own.id,
+          sections: [
+            { body: "第一段。" },
+            { body: "第二段。", image: inside.id },
+          ],
+          citations: [],
+          ...content,
+        } as never,
+      });
+    expect(await codeOf(asAutomation({}))).toBe(
+      "ARTICLE_PICTURE_OWNER_ONLY coverImage sections",
+    );
+    for (const coverImage of [inside.id, null])
+      expect(await codeOf(asAutomation({ coverImage }, made.id))).toBe(
+        "ARTICLE_PICTURE_OWNER_ONLY coverImage",
+      );
+    expect(
+      await codeOf(asAutomation({ sections: [{ body: "第一段。" }] }, made.id)),
+    ).toBe("ARTICLE_PICTURE_OWNER_ONLY sections");
+    // The text around them, and the order of the sections, stay its to edit.
+    const edited = await asAutomation(
+      {
+        summary: "自动化改过的摘要",
+        sections: [
+          { body: "第二段，改过。", image: inside.id },
+          { body: "第一段。" },
+        ],
+      },
+      made.id,
+    );
+    // What the Owner approves for it, it publishes, pictures included.
+    const approval = await approveArticleBatch(await reqFor(owner), {
+      automationUserId: Number(automation.id),
+      items: [{ id: made.id, revision: edited.revision }],
+    });
+    const publish = async () =>
+      publishApprovedArticle(await reqFor(automation), {
+        approvalId: approval.approvalId,
+        id: made.id,
+        idempotencyKey: `${run}:approved`,
+      });
+    expect(await codeOf(publish())).toBe(
+      "ARTICLE_PICTURE_NOT_READY coverImage sections",
+    );
+    complete.add(own.mediaId);
+    complete.add(inside.mediaId);
+    expect(await publish()).toMatchObject({ status: "published" });
+    expect(await publicArticle(made.articleId)).toMatchObject({
+      cover: { id: own.mediaId },
+      sections: [{ image: { id: inside.mediaId } }, { image: null }],
+    });
+  });
+
   it("belongs to the Owner and the operator AI, and to no Catalog record", async () => {
     expect(
       await codeOf(upload(automation, { use: "article", ...facts })),
@@ -671,6 +779,80 @@ describe("from a draft to readers", () => {
     expect(await requestsOf(shared.id)).toHaveLength(2);
     complete.add(shared.mediaId);
     expect(await act("publish", one.id)).toMatchObject({ ok: true });
+  });
+
+  it("asks again when a release has changed the render recipes", async () => {
+    // The worker takes no request of other recipes, so the old one would never be done.
+    const cover = await picture();
+    const made = await article({ coverImage: cover.id });
+    await rowsOf(
+      sql`UPDATE article_picture_requests SET recipe_manifest_sha256 = ${"e".repeat(64)} WHERE media_document_id = ${cover.id}`,
+    );
+    await save(made.id, { summary: "合成" });
+    const both = ["superseded", "release_requested"];
+    expect(await requestsOf(cover.id)).toEqual(both);
+    await save(made.id, { summary: "合成，再改" });
+    expect(await requestsOf(cover.id)).toEqual(both);
+  });
+
+  it("asks again for the picture a restored version brings back", async () => {
+    const first = await picture();
+    const made = await article({ coverImage: first.id });
+    await save(made.id, { coverImage: null });
+    const [version] = await rowsOf(sql`
+      SELECT id, (SELECT version_revision::integer FROM _articles_v
+        WHERE parent_id = ${made.id} AND latest) AS revision
+      FROM _articles_v
+      WHERE parent_id = ${made.id} AND version_cover_image_id = ${first.id}
+      ORDER BY created_at LIMIT 1`);
+    await rowsOf(
+      sql`UPDATE article_picture_requests SET expires_at = now() - interval '1 hour' WHERE media_document_id = ${first.id}`,
+    );
+    const req = await createLocalReq({ user: owner }, payload);
+    req.query = { expectedRevision: String(version!.revision) };
+    // The operation the Admin's restore button calls; the Local API drops `draft`.
+    await restoreVersionOperation({
+      collection: payload.collections.articles,
+      id: version!.id,
+      draft: true,
+      overrideAccess: false,
+      req,
+    });
+    expect((await requestsOf(first.id)).at(-1)).toBe("release_requested");
+    complete.add(first.mediaId);
+    expect(await act("publish", made.id)).toMatchObject({ ok: true });
+    expect(await publicArticle(made.articleId)).toMatchObject({
+      cover: { id: first.mediaId },
+    });
+  });
+
+  it("lets a person publish ahead of the picture under the Development switch, and never an AI key", async () => {
+    const cover = await picture();
+    const made = await article({ coverImage: cover.id });
+    vi.stubEnv("CMS_CATALOG_DIRECT_PUBLISH", "on");
+    try {
+      expect(await act("publish", made.id)).toMatchObject({
+        code: "ARTICLE_PICTURE_NOT_READY",
+      });
+      const latest = await payload.findByID({
+        collection: "articles",
+        id: made.id,
+        depth: 0,
+        draft: true,
+        overrideAccess: true,
+      });
+      await payload.update({
+        collection: "articles",
+        id: made.id,
+        req: await reqFor(owner),
+        user: owner,
+        overrideAccess: false,
+        data: { revision: latest.revision ?? null, _status: "published" },
+      });
+      expect(await isPublic(cover.mediaId)).toBe(true);
+    } finally {
+      vi.stubEnv("CMS_CATALOG_DIRECT_PUBLISH", "off");
+    }
   });
 
   it("renews a request that is about to lapse, and drops one that has", async () => {

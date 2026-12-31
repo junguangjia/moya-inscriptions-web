@@ -202,7 +202,7 @@ const staffSummary = (row: IndexRow): ArticleSummaryRecord => {
   let cover: EditorialMediaRecord | null =
     own === undefined
       ? null
-      : { ...own, alt: nullText(row.cover_alt) ?? own.alt };
+      : { ...own, alt: nullText(row.cover_alt)?.trim() ?? own.alt };
   if (
     cover === null &&
     row.media_id !== null &&
@@ -213,7 +213,7 @@ const staffSummary = (row: IndexRow): ArticleSummaryRecord => {
     cover = {
       id: row.media_id as MediaId,
       objectKey: row.object_key,
-      alt: row.alt ?? "",
+      alt: (row.alt ?? "").trim(),
       width: row.width,
       height: row.height,
       ...mapCatalogMediaDelivery(row.renditions, row.placeholder_color),
