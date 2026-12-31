@@ -3,6 +3,7 @@ import { useOptionalAuthors } from "../authors/author-context";
 import { ReportMenu } from "../reporting/report-actions";
 import { useContentAnalytics } from "../analytics/product-analytics";
 import { editorialImage, editorialMediaSrc } from "./editorial-media";
+import { ExhibitedWork, ExhibitionFacts } from "./exhibition-article";
 import { PictureCredit } from "./picture-credit";
 import {
   useCallback,
@@ -16,9 +17,11 @@ import { Icon } from "@moya/ui";
 import type {
   ArticleCollectionDetail,
   ArticleDetail,
+  ArticleExhibition,
   ArticlePictureCredit,
   ArticlePresentation,
   ArticleSummary,
+  ArticleWork,
   PublicMedia,
 } from "@moya/contracts";
 import { MEDIA_SIZES } from "../media/responsive-media";
@@ -52,15 +55,17 @@ const Picture = ({
   media,
   alt,
   owner,
+  sizes = MEDIA_SIZES.newsFigure(media),
   ownShape = false,
 }: {
   media: PublicMedia;
   alt: string;
   owner: string;
+  sizes?: string;
   /** The academic figure is a 4:3 box; a cover keeps its own shape, without bars. */
   ownShape?: boolean;
 }) => {
-  const image = editorialImage(media, owner, MEDIA_SIZES.newsFigure(media));
+  const image = editorialImage(media, owner, sizes);
   return (
     <img
       src={image.src}
@@ -94,6 +99,14 @@ const imageCreditOf = (
   "imageCredit" in section
     ? (section.imageCredit as ArticlePictureCredit | null)
     : null;
+
+/** What an exhibition is, and a section's work, where the Backend answers them. */
+const exhibitionOf = (article: ArticleDetail): ArticleExhibition | null =>
+  "exhibition" in article
+    ? (article.exhibition as ArticleExhibition | null)
+    : null;
+const workOf = (section: ArticleDetail["sections"][number]) =>
+  "work" in section ? (section.work as ArticleWork | null) : null;
 
 const DetailState = ({
   state,
@@ -187,6 +200,12 @@ function NewsArticleContent({
   active: boolean;
   onOpenCatalog: (id: string) => void;
 }) {
+  const exhibition = exhibitionOf(article);
+  // Under the facts of an exhibition its works come next: a cover that is the picture
+  // of one of them is not shown twice.
+  const coverShownBelow =
+    exhibition !== null &&
+    article.sections.some(({ image }) => image?.id === article.cover?.id);
   return (
     <>
       {article.section && <p className={styles.eyebrow}>{article.section}</p>}
@@ -194,6 +213,7 @@ function NewsArticleContent({
       <p className={styles.byline}>
         {article.byline} · {formatEditorialTime(article.publishedAt)}
       </p>
+      {exhibition && <ExhibitionFacts exhibition={exhibition} />}
       {article.intro && <p className={styles.articleLead}>{article.intro}</p>}
       {article.managedCover ? (
         <figure>
@@ -204,7 +224,8 @@ function NewsArticleContent({
           />
         </figure>
       ) : (
-        article.cover && (
+        article.cover &&
+        !coverShownBelow && (
           <figure>
             <Picture
               owner={article.id}
@@ -220,29 +241,49 @@ function NewsArticleContent({
         )
       )}
       {article.document === undefined ? (
-        article.sections.map((section, index) => (
-          <div key={index}>
-            {section.heading && <h3>{section.heading}</h3>}
-            {section.paragraphs.map((paragraph, paragraphIndex) => (
-              <p key={paragraphIndex}>{paragraph}</p>
-            ))}
-            {section.image && (
-              <figure>
-                <Picture
-                  owner={article.id}
-                  media={section.image}
-                  alt={section.image.alt}
-                />
-                {(section.imageCaption || imageCreditOf(section)) && (
-                  <figcaption>
-                    {section.imageCaption}
-                    <PictureCredit credit={imageCreditOf(section)} />
-                  </figcaption>
-                )}
-              </figure>
-            )}
-          </div>
-        ))
+        article.sections.map((section, index) => {
+          const work = workOf(section);
+          const figure = section.image && (
+            <figure>
+              <Picture
+                owner={article.id}
+                media={section.image}
+                alt={section.image.alt}
+                {...(work?.role === "highlight"
+                  ? { sizes: MEDIA_SIZES.newsHighlight(section.image) }
+                  : {})}
+              />
+              {(section.imageCaption || imageCreditOf(section)) && (
+                <figcaption>
+                  {section.imageCaption}
+                  <PictureCredit credit={imageCreditOf(section)} />
+                </figcaption>
+              )}
+            </figure>
+          );
+          return work ? (
+            <ExhibitedWork
+              key={index}
+              name={section.heading}
+              work={work}
+              first={
+                article.sections.findIndex(
+                  (other) => workOf(other)?.role === work.role,
+                ) === index
+              }
+              figure={figure}
+              paragraphs={section.paragraphs}
+            />
+          ) : (
+            <div key={index}>
+              {section.heading && <h3>{section.heading}</h3>}
+              {section.paragraphs.map((paragraph, paragraphIndex) => (
+                <p key={paragraphIndex}>{paragraph}</p>
+              ))}
+              {figure}
+            </div>
+          );
+        })
       ) : (
         <ArticlePublishedBody
           article={article}
@@ -251,7 +292,7 @@ function NewsArticleContent({
         />
       )}
       {article.citations.length > 0 && (
-        <aside aria-label="引用与参考">
+        <aside aria-label="引用与参考" className={styles.sources}>
           <h3>引用与参考</h3>
           <ol>
             {article.citations.map((citation, index) => (

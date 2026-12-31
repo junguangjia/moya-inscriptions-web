@@ -21,6 +21,7 @@ import {
 } from "../editorial/collections";
 import { EditorialError } from "../editorial/errors";
 import { isMissingRecord, lockEditorialKey } from "../editorial/transaction";
+import { storedExhibition, storedWork } from "./exhibition";
 
 const contentKeys = [
   "presentation",
@@ -34,6 +35,7 @@ const contentKeys = [
   "coverImage",
   "coverAlt",
   "intro",
+  "exhibition",
   "sections",
   "citations",
 ] as const;
@@ -67,6 +69,7 @@ export const articleContentSubset = (
     ? (record.sections as Record<string, unknown>[]).map((section) => ({
         ...section,
         image: relationshipID(section.image) ?? null,
+        work: storedWork(section.work),
       }))
     : record.sections;
   return Object.fromEntries(
@@ -74,42 +77,53 @@ export const articleContentSubset = (
       key,
       key === "coverCatalog" || key === "coverImage"
         ? (relationshipID(record[key]) ?? null)
-        : canonical(key === "sections" ? sections : record[key]),
+        : canonical(
+            key === "sections"
+              ? sections
+              : key === "exhibition"
+                ? storedExhibition(record.exhibition)
+                : record[key],
+          ),
     ]),
   );
 };
 
+/** Fields a digest names only where they say something. */
+const laterKeys = ["coverImage", "exhibition"] as const;
+const laterSectionKeys = ["image", "work"] as const;
+const present = (value: unknown) => value !== null && value !== undefined;
+
 /**
- * Order-preserving digest of that content. An own picture counts only where there is
- * one (article-own-pictures-v1): without any, the digest is what it was before the
- * field existed, so an approval given then still names the same content.
+ * Order-preserving digest of that content. A field that came later (an own picture,
+ * article-own-pictures-v1; an exhibition and its works, article-exhibition-v1) counts
+ * only where there is one: without any, the digest is what it was before the field
+ * existed, so an approval given then still names the same content.
  */
 export const articleContentFingerprint = (document: object): string => {
-  const { coverImage, sections, ...content } = articleContentSubset(document);
+  const content = articleContentSubset(document);
   const withoutAbsent = (section: unknown) => {
     if (section === null || typeof section !== "object") return section;
-    const { image, ...rest } = section as Record<string, unknown>;
-    return image === null || image === undefined ? rest : section;
+    return Object.fromEntries(
+      Object.entries(section).filter(
+        ([key, value]) =>
+          present(value) ||
+          !(laterSectionKeys as readonly string[]).includes(key),
+      ),
+    );
   };
+  const sections = Array.isArray(content.sections)
+    ? content.sections.map(withoutAbsent)
+    : content.sections;
   return createHash("sha256")
     .update(
       JSON.stringify(
         Object.fromEntries([
-          ...contentKeys.flatMap((key): [string, unknown][] =>
-            key === "coverImage"
-              ? []
-              : [
-                  [
-                    key,
-                    key === "sections"
-                      ? Array.isArray(sections)
-                        ? sections.map(withoutAbsent)
-                        : sections
-                      : content[key],
-                  ],
-                ],
-          ),
-          ...(coverImage === null ? [] : [["coverImage", coverImage]]),
+          ...contentKeys
+            .filter((key) => !(laterKeys as readonly string[]).includes(key))
+            .map((key) => [key, key === "sections" ? sections : content[key]]),
+          ...laterKeys
+            .filter((key) => present(content[key]))
+            .map((key) => [key, content[key]]),
         ]),
       ),
     )

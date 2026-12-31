@@ -1,0 +1,91 @@
+/* The news reader sets `.article p`, `h3` and `figure`; the element in front of each
+   class here is what lets these win over them. */
+.facts {
+  margin-block: var(--yoyi-space-6);
+  padding-block: var(--yoyi-space-5);
+  border-block: 1px solid var(--yoyi-color-border-subtle);
+}
+.facts dl {
+  display: grid;
+  gap: var(--yoyi-space-3);
+  margin: 0;
+}
+.facts dl > div {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  gap: var(--yoyi-space-4);
+  font-size: var(--yoyi-type-body-small-size);
+  line-height: 1.7;
+}
+.facts dt {
+  color: var(--yoyi-color-text-tertiary);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.facts a.entry {
+  width: 100%;
+  margin-top: var(--yoyi-space-5);
+  box-sizing: border-box;
+  text-decoration: none;
+}
+h3.group.group {
+  margin: var(--yoyi-space-8) 0 var(--yoyi-space-5);
+  color: var(--yoyi-color-seal-red);
+  font: 600 var(--yoyi-type-label-size) / 1.6 var(--yoyi-font-interface);
+  letter-spacing: 0.08em;
+}
+.work + .work {
+  margin-top: var(--yoyi-space-9);
+}
+.work h4 {
+  margin: var(--yoyi-space-5) 0 var(--yoyi-space-2);
+  font: 600 var(--yoyi-type-section-title-size) / 1.5 var(--yoyi-font-editorial);
+  overflow-wrap: anywhere;
+}
+.work[data-exhibited-work="more"] h4 {
+  margin-top: 0;
+  font-size: var(--yoyi-type-card-title-size);
+}
+.work p.maker.maker,
+.work p.onView.onView {
+  margin-block: var(--yoyi-space-2);
+  font-size: var(--yoyi-type-body-small-size);
+  line-height: 1.7;
+}
+.work p.maker.maker {
+  color: var(--yoyi-color-text-secondary);
+}
+.work p.onView.onView {
+  color: var(--yoyi-color-seal-red);
+}
+.work > p:not(.maker, .onView) {
+  margin-block: var(--yoyi-space-4);
+  line-height: 1.9;
+}
+.work.work figure {
+  margin-block: var(--yoyi-space-5);
+}
+/* A highlight is shown large: as wide as the reader on a phone, and tall enough for a
+   hanging scroll. MEDIA_SIZES.newsHighlight repeats these numbers. */
+.work.work[data-exhibited-work="highlight"] figure {
+  margin: 0;
+}
+.work[data-exhibited-work="highlight"] figure img {
+  max-height: 640px;
+}
+@media (max-width: 767px) {
+  .work[data-exhibited-work="highlight"] figure img {
+    /* The column and its padding on both sides: never wider than the reader. */
+    width: calc(100% + 2 * var(--yoyi-space-6));
+    max-width: none;
+    margin-inline: calc(-1 * var(--yoyi-space-6));
+    border-radius: 0;
+  }
+}
+@media (min-width: 768px) {
+  .facts a.entry {
+    width: auto;
+  }
+}

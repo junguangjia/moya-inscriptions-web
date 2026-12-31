@@ -201,7 +201,7 @@ beforeAll(async () => {
        summary text, section text, issue text, byline text, intro text,
        cover_alt text, cover_catalog_id text, first_published_at timestamptz,
        published_at timestamptz, updated_at timestamptz,
-       cover_catalog_title text, cover_picture jsonb);
+       cover_catalog_title text, cover_picture jsonb, exhibition jsonb);
      CREATE TABLE ${schema}.catalog_discovery(
        catalog_id text PRIMARY KEY, kind text, title text, aliases varchar[],
        first_published_at timestamptz, filter_metadata jsonb)`,
@@ -234,7 +234,7 @@ beforeAll(async () => {
   await catalogPool.query(
     `INSERT INTO article_entries VALUES ($1, 'academic', '合成文章', NULL, NULL, NULL, NULL,
        '合成编辑室', NULL, NULL, $2, '2026-09-20T10:00:00Z', '2026-09-21T10:00:00Z', '2026-09-21T10:00:00Z',
-       '合成资料', NULL)`,
+       '合成资料', NULL, NULL)`,
     [`article-${hex()}`, catalogId],
   );
   await catalogPool.query(

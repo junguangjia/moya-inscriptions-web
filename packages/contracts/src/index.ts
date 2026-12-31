@@ -187,6 +187,8 @@ export type {
 } from "./types.js";
 // content-community-completion-v1: editorial content read DTOs.
 export type {
+  ArticleBooking,
+  ArticleBookingNeed,
   ArticleCitation,
   ArticleCollectionDetail,
   ArticleCollectionId,
@@ -196,15 +198,22 @@ export type {
   ArticleCollectionSummary,
   ArticleDetail,
   ArticleDetailWithCredits,
+  ArticleDetailWithExhibition,
+  ArticleExhibition,
   ArticleId,
   ArticleListQuery,
   ArticlePage,
+  ArticlePageWithExhibitions,
   ArticlePictureCredit,
   ArticlePictureLicence,
   ArticlePresentation,
   ArticleSection,
   ArticleSectionWithCredit,
+  ArticleSectionWithWork,
   ArticleSummary,
+  ArticleSummaryWithExhibition,
+  ArticleWork,
+  ArticleWorkRole,
 } from "./schemas.js";
 export type {
   DiscussionTarget,

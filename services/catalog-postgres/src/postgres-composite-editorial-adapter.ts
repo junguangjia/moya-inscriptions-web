@@ -23,6 +23,7 @@ import type {
   PublicUserId,
 } from "@moya/contracts";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
+import { listedArticleExhibition } from "./article-exhibition.js";
 import { readArticlePicture } from "./article-picture.js";
 import { asPostgresOperationError } from "./availability.js";
 import { parseCatalogCount } from "./adapter.js";
@@ -66,6 +67,8 @@ interface IndexRow extends QueryResultRow {
   /** The Article's own cover picture, in place of a Catalog record's. */
   cover_picture: unknown;
   cover_alt: string | null;
+  /** The exhibition a staff Article reports on (article-exhibition-v1). */
+  exhibition: unknown;
   /** Staff cover delivery facts; present only with renditions. */
   renditions?: unknown;
   placeholder_color?: unknown;
@@ -128,13 +131,13 @@ SELECT 'staff'::text AS source,a.article_id,a.presentation,a.title,a.subtitle,
   a.summary,a.section,a.issue,a.byline,a.first_published_at,a.published_at,a.updated_at,
   NULL::text AS owner_id,NULL::integer AS version,NULL::text AS cover_ref_id,
   NULL::jsonb AS cover_reference,NULL::text AS fingerprint,
-  a.cover_catalog_id,a.cover_alt,a.cover_picture
+  a.cover_catalog_id,a.cover_alt,a.cover_picture,a.exhibition
 FROM public.article_entries a
 UNION ALL
 SELECT 'authored'::text,a.article_id,'academic'::text,a.title,NULL::text,
   NULL::text,NULL::text,NULL::text,a.byline,a.first_published_at,a.published_at,a.updated_at,
   a.owner_id,a.version,a.cover_ref_id,a.cover_reference,a.fingerprint,
-  NULL::text,NULL::text,NULL::jsonb
+  NULL::text,NULL::text,NULL::jsonb,NULL::jsonb
 FROM community.published_authored_articles a`;
 const countSql = `SELECT COUNT(*)::text AS total FROM (${articleRowsSql}) a WHERE ($1::text IS NULL OR a.presentation=$1)`;
 const pageSqlOf = (renditions: boolean) => `
@@ -150,7 +153,7 @@ WITH page AS MATERIALIZED (
 SELECT a.source,a.article_id,a.presentation,a.title,a.subtitle,
   a.summary,a.section,a.issue,a.byline,a.first_published_at,a.published_at,a.updated_at,
   a.owner_id,a.version,a.cover_ref_id,a.cover_reference,a.fingerprint,
-  cm.media_id,cm.object_key,CASE WHEN BTRIM(a.cover_alt)<>'' THEN a.cover_alt ELSE cm.alt_text END AS alt,cm.width,cm.height,a.cover_picture,a.cover_alt${renditions ? ",delivery.renditions,delivery.placeholder_color" : ""}
+  cm.media_id,cm.object_key,CASE WHEN BTRIM(a.cover_alt)<>'' THEN a.cover_alt ELSE cm.alt_text END AS alt,cm.width,cm.height,a.cover_picture,a.cover_alt,a.exhibition${renditions ? ",delivery.renditions,delivery.placeholder_color" : ""}
 FROM page a
 LEFT JOIN cover cm ON cm.catalog_id=a.cover_catalog_id${renditions ? catalogMediaDeliveryJoinSql("cm") : ""}
 ORDER BY a.published_at DESC,a.article_id DESC`;
@@ -228,6 +231,7 @@ const staffSummary = (row: IndexRow): ArticleSummaryRecord => {
     issue: nullText(row.issue),
     byline: row.byline,
     cover,
+    exhibition: listedArticleExhibition(row.exhibition),
     firstPublishedAt: (
       row.first_published_at ??
       row.published_at ??

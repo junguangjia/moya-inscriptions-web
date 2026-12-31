@@ -109,7 +109,9 @@ const ownFields = (item: unknown): Record<string, unknown> =>
         key !== "id" &&
         key !== "objectKey" &&
         value !== null &&
-        value !== undefined,
+        value !== undefined &&
+        // A group in a row, such as a section's work, that nobody has filled.
+        (typeof value !== "object" || hasContent(value)),
     ),
   );
 
@@ -189,6 +191,7 @@ export const CMS_FAMILIES: Readonly<Record<AdminCmsRecordType, CmsFamily>> = {
         "coverAlt",
         "intro",
       ),
+      ...specs("group", "exhibition"),
       ...specs("array", "sections", "citations"),
     ],
     findSelect: {
@@ -539,6 +542,12 @@ export const lockOf = (
 const isPresent = (value: unknown) =>
   value !== undefined && value !== null && value !== "";
 
+/** A group nobody has filled is an object of nulls, and says nothing. */
+const hasContent = (value: unknown): boolean =>
+  Array.isArray(value) || value === null || typeof value !== "object"
+    ? isPresent(value)
+    : Object.values(value).some(hasContent);
+
 /** One field by state, length and hash, for any field of any family. */
 export const factsOf = (
   spec: FieldSpec,
@@ -584,7 +593,7 @@ export const factsOf = (
           };
     }
     case "group":
-      return isPresent(value)
+      return hasContent(value)
         ? { name: spec.name, state: "VALUE", hash: canonicalHash(value) }
         : absent;
   }

@@ -13,10 +13,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as publishedCatalogViews from "admin/published";
 import { createPublishedArticleViewsSql } from "admin/editorial-content";
-import {
-  articlesWithPicturesViewsSql,
-  publishedPictureImagesViewSql,
-} from "admin/published-article-pictures";
+import { articlesWithExhibitionViewsSql } from "admin/published-article-exhibition";
+import { publishedPictureImagesViewSql } from "admin/published-article-pictures";
 
 import type {
   ArticleSummaryRecord,
@@ -269,12 +267,14 @@ const rows320 = async (
 const canonical = (rows: readonly Row[]) =>
   rows.map((row) => JSON.stringify(row)).sort();
 
-/** The two columns article-own-pictures-v1 appends; no Article here has a picture. */
-const withoutPicture = (row: Row): Row =>
+/** The columns later tasks append; no Article here has a picture or an exhibition. */
+const withoutLater = (row: Row): Row =>
   Object.fromEntries(
     Object.entries(row).filter(([column, value]) => {
-      if (column === "cover_picture") expect(value).toBeNull();
-      return column !== "cover_picture" && column !== "cover_alt";
+      if (column === "cover_alt") return false;
+      if (column !== "cover_picture" && column !== "exhibition") return true;
+      expect(value).toBeNull();
+      return false;
     }),
   );
 
@@ -283,7 +283,7 @@ const expectSameRows = (
   original: readonly Row[],
   orderedBy: readonly string[],
 ) => {
-  const rewritten = answered.map(withoutPicture);
+  const rewritten = answered.map(withoutLater);
   expect(canonical(rewritten)).toEqual(canonical(original));
   // The statement's own ORDER BY key sequence is identical too.
   const key = (row: Row) =>
@@ -332,7 +332,7 @@ beforeAll(async () => {
   }
   await pool.query(publishedCatalogViews.createPublishedCatalogViewsSql);
   await pool.query(createPublishedArticleViewsSql);
-  await pool.query(articlesWithPicturesViewsSql);
+  await pool.query(articlesWithExhibitionViewsSql);
   // Stand-ins for the App relations the composite index and the rendition
   // join name; their shape is what those SQL statements select.
   await pool.query(

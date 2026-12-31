@@ -16,6 +16,7 @@ import {
   lockEditorialKey,
   withEditorialTransaction,
 } from "../../editorial/transaction";
+import { withEmptyGroups } from "../../editorial-content/exhibition";
 import {
   articlePicturePlaces,
   articlePictureStatuses,
@@ -149,12 +150,15 @@ export const articleSaveIssues = async (
   raw: unknown,
   context: AdminOpContext,
 ): Promise<readonly AdminPreviewIssue[]> => {
-  const fields = await articleFieldIssues(raw, context);
-  if (fields.length > 0) return fields;
   const { id, content } = raw as {
     readonly id?: number | string;
     readonly content: RecordDocument;
   };
+  const fields = await articleFieldIssues(
+    { id, content: withEmptyGroups(content) },
+    context,
+  );
+  if (fields.length > 0) return fields;
   const before =
     id === undefined ? undefined : await beforeOf(context, "articles", id);
   return pictureIssuesOf(

@@ -398,6 +398,19 @@
   margin: var(--yoyi-space-9) 0 var(--yoyi-space-5);
   font: 600 var(--yoyi-type-section-title-size)/1.6 var(--yoyi-font-editorial);
 }
+.article .sources ol {
+  display: grid;
+  gap: var(--yoyi-space-3);
+  padding-left: var(--yoyi-space-6);
+  color: var(--yoyi-color-text-secondary);
+  font-size: var(--yoyi-type-body-small-size);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.article .sources a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
 .articleEnd {
   margin-top: var(--yoyi-space-9);
   padding-block: var(--yoyi-space-6);
