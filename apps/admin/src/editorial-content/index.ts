@@ -13,3 +13,4 @@ export {
   createPublishedArticleViewsSql,
   dropPublishedArticleViewsSql,
 } from "./published";
+export { assertExhibitionPublishable, withEmptyGroups } from "./exhibition";

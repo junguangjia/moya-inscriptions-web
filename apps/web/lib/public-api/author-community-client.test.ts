@@ -1009,7 +1009,7 @@ describe("an Article with who made its pictures (article-own-pictures-v1)", () =
     return fetch;
   };
 
-  it("asks for credits on the detail alone, and reads a Backend that has none", async () => {
+  it("asks for credits and exhibitions on the detail alone, and reads a Backend that has none", async () => {
     const credited = {
       ...plain,
       coverCredit: null,
@@ -1019,11 +1019,23 @@ describe("an Article with who made its pictures (article-own-pictures-v1)", () =
     await expect(authorClient.editorial.article(plain.id)).resolves.toEqual(
       credited,
     );
-    const header = (fetch: ReturnType<typeof answer>) =>
-      new Headers(fetch.mock.calls[0]![1].headers).get(
-        "x-yoyi-article-credits",
+    const header = (fetch: ReturnType<typeof answer>) => {
+      const sent = new Headers(fetch.mock.calls[0]![1].headers);
+      expect(sent.get("x-yoyi-article-exhibition")).toBe(
+        sent.get("x-yoyi-article-credits"),
       );
+      return sent.get("x-yoyi-article-credits");
+    };
     expect(header(first)).toBe("1");
+    const exhibited = {
+      ...credited,
+      exhibition: null,
+      sections: [{ ...credited.sections[0], work: null }],
+    };
+    answer(exhibited);
+    await expect(authorClient.editorial.article(plain.id)).resolves.toEqual(
+      exhibited,
+    );
     answer(plain);
     await expect(authorClient.editorial.article(plain.id)).resolves.toEqual(
       plain,

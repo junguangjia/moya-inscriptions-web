@@ -11,6 +11,7 @@ import {
 } from "@moya/contracts/internal/admin-mcp";
 
 import { contributorAttributionViewSql } from "admin/published";
+import { articlesWithExhibitionViewsSql } from "admin/published-article-exhibition";
 import { articlePictureViewsSql } from "admin/published-article-pictures";
 import { derivedCatalogDiscoverySql } from "admin/published-discovery";
 
@@ -34,6 +35,8 @@ const RUN_LEDGER = "20261201_100000_mcp_runs";
 const CATALOG_RELATIONS = "20261130_130022_catalog_relations_storage";
 /** Pictures of an Article's own: installs five views. */
 const ARTICLE_PICTURES = "20261231_100000_article_own_pictures";
+/** Exhibitions and their works: installs the two Article views. */
+const ARTICLE_EXHIBITION = "20261231_220346_article_exhibition";
 
 const source = (name: string) =>
   readFileSync(path.join(repositoryRoot, MIGRATIONS, `${name}.ts`), "utf8");
@@ -172,6 +175,17 @@ describe("the Catalog relations migration", () => {
     const up = templatesOf(bodyOf(source(CATALOG_RELATIONS), "up")!).join("\n");
     expect(up).toContain(contributorAttributionViewSql.trim());
     expect(up).toContain(derivedCatalogDiscoverySql.trim());
+  });
+});
+
+describe("the Article exhibition migration", () => {
+  it("installs the views as written, after the columns they read", () => {
+    const up = templatesOf(bodyOf(source(ARTICLE_EXHIBITION), "up")!).join(
+      "\n",
+    );
+    expect(up).toContain(articlesWithExhibitionViewsSql);
+    expect(articlesWithExhibitionViewsSql).toMatch(/ AS exhibition\n/u);
+    expect(articlesWithExhibitionViewsSql).toMatch(/ AS work\n/u);
   });
 });
 

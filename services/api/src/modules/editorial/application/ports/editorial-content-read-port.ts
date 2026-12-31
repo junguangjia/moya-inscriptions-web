@@ -1,12 +1,14 @@
 import type {
   ArticleCollectionId,
   ArticleCollectionListQuery,
+  ArticleExhibition,
   ArticleId,
   ArticleListQuery,
   ArticlePictureCredit,
   ArticlePresentation,
   ArticleDocument,
   ArticleResolvedReferences,
+  ArticleWork,
   PublicMedia,
   WorkMedia,
   MediaId,
@@ -57,6 +59,8 @@ export interface ArticleSectionRecord {
   readonly imageCaption: string | null;
   /** Who made `image` and where it came from; absent where the source names none. */
   readonly imageCredit?: ArticlePictureCredit | null;
+  /** The exhibited work it is about; absent where the source knows of none. */
+  readonly work?: ArticleWork | null;
 }
 
 export interface ArticleCitationRecord {
@@ -68,6 +72,8 @@ export interface ArticleDetailRecord extends ArticleSummaryRecord {
   /** The same of `cover`. */
   readonly coverCredit?: ArticlePictureCredit | null;
   readonly intro: string | null;
+  /** The exhibition it reports on; absent where the source knows of none. */
+  readonly exhibition?: ArticleExhibition | null;
   readonly sections: readonly ArticleSectionRecord[];
   readonly citations: readonly ArticleCitationRecord[];
   readonly document?: ArticleDocument;

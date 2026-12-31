@@ -356,3 +356,133 @@ describe("Picture credits", () => {
     expect(section!.querySelector("figcaption")).toBeNull();
   });
 });
+
+/*
+ * article-exhibition-v1: the facts of the visit first, then the most important works
+ * large, then the others, everything open.
+ */
+describe("A news Article about an exhibition", () => {
+  const exhibition = {
+    opensOn: "2026-06-27",
+    closesOn: "2999-01-03",
+    venue: "合成博物馆二楼",
+    hours: "10:00至17:00，周三闭馆",
+    admission: null,
+    booking: {
+      need: "none",
+      note: "现场可购票",
+      link: { label: "官网购票", url: "https://museum.example.invalid/visit" },
+    },
+  };
+  const section = (
+    heading: string,
+    role: "highlight" | "more" | null,
+    media: ReturnType<typeof image> | null,
+  ) => ({
+    heading,
+    paragraphs: [`${heading}第一段`, `${heading}第二段`],
+    image: media,
+    imageCaption: null,
+    imageCredit: null,
+    work: role && {
+      role,
+      artist: "合成作者",
+      date: "1641年",
+      onView: role === "more" ? "2月9日至2月28日展出" : null,
+    },
+  });
+  const show = async (change: object = {}) => {
+    fixture.article = {
+      ...article("news"),
+      intro: "导语",
+      coverCredit: null,
+      exhibition,
+      sections: [
+        section("《甲帖》", "highlight", image("cover")),
+        section("《乙帖》", "highlight", image("second")),
+        section("《丙帖》", "more", null),
+        section("《丁帖》", "more", image("fourth")),
+        section("参观提醒", null, null),
+      ],
+      ...change,
+    };
+    const node = document.createElement("div");
+    document.body.append(node);
+    root = createRoot(node);
+    await act(async () => root!.render(<LiveArticleReader id="article" />));
+    return node;
+  };
+  const factsOf = (node: Element) =>
+    [...node.querySelectorAll("[data-exhibition-facts] dl > div")].map(
+      (row) => [
+        row.querySelector("dt")!.textContent,
+        row.querySelector("dd")!.textContent,
+      ],
+    );
+
+  it("says what a visitor needs under the title, and links the museum's own entry", async () => {
+    const node = await show();
+    expect(factsOf(node)).toEqual([
+      ["展期", "2026年6月27日至2999年1月3日"],
+      ["地点", "合成博物馆二楼"],
+      ["开放时间", "10:00至17:00，周三闭馆"],
+      ["预约", "不用预约，现场可购票"],
+    ]);
+    const entry = node.querySelector("[data-exhibition-facts] a")!;
+    expect(entry.textContent).toBe("官网购票");
+    expect(entry.getAttribute("href")).toBe(exhibition.booking.link.url);
+    expect(entry.getAttribute("rel")).toBe("noreferrer noopener");
+    expect(entry.getAttribute("target")).toBe("_blank");
+  });
+
+  it("offers no entry once the exhibition is over", async () => {
+    const node = await show({
+      exhibition: { ...exhibition, closesOn: "2026-07-01" },
+    });
+    expect(factsOf(node)[0]).toEqual([
+      "展期",
+      "2026年6月27日至7月1日（已闭幕）",
+    ]);
+    expect(node.querySelector("[data-exhibition-facts] a")).toBeNull();
+  });
+
+  it("shows the highlights first and large, then the others, all of it open", async () => {
+    const node = await show();
+    expect(
+      [...node.querySelectorAll("h3, h4")].map(({ tagName, textContent }) => [
+        tagName,
+        textContent,
+      ]),
+    ).toEqual([
+      ["H3", "重点藏品"],
+      ["H4", "《甲帖》"],
+      ["H4", "《乙帖》"],
+      ["H3", "其他看点"],
+      ["H4", "《丙帖》"],
+      ["H4", "《丁帖》"],
+      ["H3", "参观提醒"],
+    ]);
+    const works = [...node.querySelectorAll("[data-exhibited-work]")];
+    // The picture of a highlight opens it, and is asked for at its larger size.
+    expect(works[0]!.firstElementChild!.tagName).toBe("FIGURE");
+    expect(works[0]!.querySelector("img")!.getAttribute("sizes")).toBe(
+      MEDIA_SIZES.newsHighlight(image("cover")),
+    );
+    expect(works[3]!.querySelector("img")!.getAttribute("sizes")).toBe(
+      MEDIA_SIZES.newsFigure(image("fourth")),
+    );
+    expect(works[2]!.textContent).toBe(
+      "《丙帖》合成作者 · 1641年2月9日至2月28日展出《丙帖》第一段《丙帖》第二段",
+    );
+    expect(node.querySelector("details, [aria-expanded]")).toBeNull();
+  });
+
+  it("shows a cover above only when no work below is it", async () => {
+    const first = await show();
+    expect(first.querySelectorAll('img[alt="cover图"]')).toHaveLength(1);
+    await act(async () => root!.unmount());
+    root = null;
+    const poster = await show({ cover: image("poster") });
+    expect(poster.querySelectorAll('img[alt="poster图"]')).toHaveLength(1);
+  });
+});

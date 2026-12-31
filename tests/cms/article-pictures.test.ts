@@ -1083,6 +1083,116 @@ describe("what Admin MCP shows and edits", () => {
   });
 });
 
+describe("an exhibition and its works (article-exhibition-v1)", () => {
+  const exhibition = {
+    opensOn: "2026-06-27",
+    closesOn: "2027-01-03",
+    venue: "合成博物馆二楼",
+    hours: null,
+    admission: "免费",
+    booking: {
+      need: "none",
+      note: null,
+      link: { label: "官网", url: "https://museum.example.invalid/visit" },
+    },
+  };
+  const highlight = {
+    role: "highlight",
+    artist: "合成作者",
+    date: "1641年",
+    onView: null,
+  };
+  const more = {
+    role: "more",
+    artist: null,
+    date: null,
+    onView: "2月9日至2月28日展出",
+  };
+
+  it("goes from a draft save to readers, and leaves again when it is cleared", async () => {
+    const own = await picture();
+    complete.add(own.mediaId);
+    const { id, articleId } = await article({
+      exhibition,
+      sections: [
+        {
+          heading: "《甲帖》",
+          body: "第一段。",
+          image: own.id,
+          work: highlight,
+        },
+        { heading: "《乙帖》", body: "第二段。", work: more },
+        { heading: "参观提醒", body: "提醒。" },
+      ],
+    });
+    expect(await act("publish", id)).toMatchObject({ ok: true });
+    const shown = (await publicArticle(articleId))!;
+    expect(shown.exhibition).toEqual(exhibition);
+    expect(shown.sections.map(({ work }) => work)).toEqual([
+      highlight,
+      more,
+      null,
+    ]);
+    // A change of the draft is the draft's alone until it is published.
+    expect(
+      await save(id, {
+        exhibition: null,
+        sections: [{ body: "第一段。", work: null }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await publicArticle(articleId))!.exhibition).toEqual(exhibition);
+    expect(await act("publish", id)).toMatchObject({ ok: true });
+    const cleared = (await publicArticle(articleId))!;
+    expect(cleared.exhibition).toBeNull();
+    expect(cleared.sections.map(({ work }) => work)).toEqual([null]);
+  });
+
+  it("is absent on an Article that has none", async () => {
+    const { id, articleId } = await article();
+    expect(await act("publish", id)).toMatchObject({ ok: true });
+    const plain = (await publicArticle(articleId))!;
+    expect(plain.exhibition).toBeNull();
+    expect(plain.sections[0]!.work).toBeNull();
+    const outline = await call("admin_get", { type: "article", id });
+    expect(JSON.stringify(outline)).not.toMatch(
+      /"name":"exhibition","state":"VALUE"/u,
+    );
+  });
+
+  it("is refused at a save by its field rules, and at a publish where it is not whole", async () => {
+    const { id } = await article();
+    for (const wrong of [
+      { ...exhibition, opensOn: "2026-02-30" },
+      {
+        ...exhibition,
+        booking: {
+          ...exhibition.booking,
+          link: {
+            label: "官网",
+            url: "https://museum.example.invalid/?token=synthetic",
+          },
+        },
+      },
+    ])
+      expect(await save(id, { exhibition: wrong })).toMatchObject({
+        ok: false,
+      });
+    // A part left out would keep what an earlier save said of it.
+    expect(await save(id, { exhibition: { venue: "别处" } })).toMatchObject({
+      ok: false,
+    });
+    expect(
+      await save(id, {
+        exhibition,
+        sections: [{ heading: "《甲帖》", body: "正文", work: highlight }],
+      }),
+    ).toMatchObject({ ok: true });
+    const refused = await act("publish", id);
+    expect(refused).toMatchObject({ ok: false });
+    expect(JSON.stringify(refused)).toContain("sections");
+  });
+});
+
 describe("when the Backend does not answer", () => {
   it("saves the draft, asks for nothing, and publishes nothing", async () => {
     const own = await picture();

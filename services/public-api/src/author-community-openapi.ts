@@ -6,6 +6,8 @@ import {
 import {
   ARTICLE_CREDITS_HEADER,
   ARTICLE_CREDITS_VERSION,
+  ARTICLE_EXHIBITION_HEADER,
+  ARTICLE_EXHIBITION_VERSION,
 } from "@moya/contracts/schemas";
 
 const reference = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -282,11 +284,19 @@ const articleCreditsHeader = {
   description:
     "Requests who made an Article's pictures and where they came from. Representation only; it grants no access.",
 };
-const negotiated = (base: string, extended: string) => ({
+const articleExhibitionHeader = {
+  in: "header",
+  name: ARTICLE_EXHIBITION_HEADER,
+  required: false,
+  schema: { type: "string", enum: [ARTICLE_EXHIBITION_VERSION] },
+  description:
+    "Requests the exhibition an Article reports on and its works in fields of their own, with the picture credits. Representation only; it grants no access.",
+};
+const negotiated = (base: string, ...extended: readonly string[]) => ({
   ...response(base),
   content: {
     "application/json": {
-      schema: { anyOf: [reference(base), reference(extended)] },
+      schema: { anyOf: [base, ...extended].map((name) => reference(name)) },
     },
   },
 });
@@ -993,13 +1003,13 @@ const editorialOperation = (
   path: string,
   output: string,
   parameters: readonly Record<string, unknown>[],
-  extended?: string,
+  extended?: { readonly credits: string; readonly exhibition: string },
 ) => ({
   operationId: name,
   description:
     extended === undefined
       ? editorialDescription
-      : `${editorialDescription} Send ${ARTICLE_CREDITS_HEADER}: ${ARTICLE_CREDITS_VERSION} for ${extended}, which names who made each picture and where it came from; without it the answer is ${output}, unchanged.`,
+      : `${editorialDescription} Send ${ARTICLE_CREDITS_HEADER}: ${ARTICLE_CREDITS_VERSION} for ${extended.credits}, which names who made each picture and where it came from, or ${ARTICLE_EXHIBITION_HEADER}: ${ARTICLE_EXHIBITION_VERSION} for ${extended.exhibition}, which adds the exhibition and its works in fields of their own; without the latter the same facts are read in the sections. Without either the answer is ${output}.`,
   security: [{}, { session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
@@ -1012,7 +1022,9 @@ const editorialOperation = (
   ],
   responses: {
     "200":
-      extended === undefined ? response(output) : negotiated(output, extended),
+      extended === undefined
+        ? response(output)
+        : negotiated(output, extended.credits, extended.exhibition),
     "400": failure("Invalid query"),
     "401": failure(
       "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED.",
@@ -1055,8 +1067,11 @@ authorCommunityPaths["/v1/community/editorial/articles/{articleId}"] = {
     "readPublishedArticle",
     "/v1/community/editorial/articles/{articleId}",
     "ArticleDetail",
-    [articleCreditsHeader],
-    "ArticleDetailWithCredits",
+    [articleCreditsHeader, articleExhibitionHeader],
+    {
+      credits: "ArticleDetailWithCredits",
+      exhibition: "ArticleDetailWithExhibition",
+    },
   ),
 };
 authorCommunityPaths["/v1/community/editorial/collections"] = {

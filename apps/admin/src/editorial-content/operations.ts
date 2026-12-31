@@ -25,6 +25,7 @@ import {
   writesRejectedReceipt,
 } from "../editorial/transaction";
 import { articleContentFingerprint, editableArticle } from "./approvals";
+import { withEmptyGroups } from "./exhibition";
 
 const parse = <T>(
   schema: {
@@ -192,7 +193,7 @@ export const saveArticleDraft = async (req: PayloadRequest, input: unknown) => {
     operation: "save-article-draft",
     ...parsed,
   });
-  const content = { ...parsed.content };
+  const content = withEmptyGroups(parsed.content);
   delete content._status;
   delete content.articleId;
   delete content.revision;

@@ -2382,8 +2382,104 @@ export const articleDetailWithCreditsSchema = articleDetailSchema.safeExtend({
 export type ArticleDetailWithCredits = z.infer<
   typeof articleDetailWithCreditsSchema
 >;
-/** What a client that asks for credits may get: a Backend that has none answers plainly. */
+
+/**
+ * article-exhibition-v1: what a visitor needs to know of the exhibition a news Article
+ * reports on, and which of its works a section is about. A client asks for both by this
+ * request header on the Article detail, and gets the picture credits with them. Without
+ * it the same facts are read in the Article's text, so no released client loses them.
+ */
+export const ARTICLE_EXHIBITION_HEADER = "x-yoyi-article-exhibition";
+export const ARTICLE_EXHIBITION_VERSION = "1";
+/** The most important works, shown first and large. */
+export const ARTICLE_HIGHLIGHTS_MAXIMUM = 3;
+
+/** A day at the museum, without a time or a zone. */
+const exhibitionDay = z.iso.date();
+export const articleBookingNeedSchema = z.enum([
+  "none",
+  "optional",
+  "required",
+]);
+export type ArticleBookingNeed = z.infer<typeof articleBookingNeedSchema>;
+export const articleBookingSchema = z.strictObject({
+  /** `none`: the museum says none is needed; `optional`: nor is it, and tickets can be had ahead. Null: the museum does not say. */
+  need: articleBookingNeedSchema.nullable(),
+  note: optionalEditorialText(100),
+  /** The museum's own page for tickets or booking. */
+  link: z
+    .strictObject({
+      label: z.string().min(1).max(20),
+      url: articlePictureUrlSchema,
+    })
+    .nullable(),
+});
+export type ArticleBooking = z.infer<typeof articleBookingSchema>;
+/** Short on purpose: each is a line or two on a phone, above everything else. */
+export const articleExhibitionSchema = z.strictObject({
+  opensOn: exhibitionDay,
+  /** Null where the museum has published no closing day. */
+  closesOn: exhibitionDay.nullable(),
+  venue: z.string().min(1).max(80),
+  hours: optionalEditorialText(120),
+  admission: optionalEditorialText(100),
+  booking: articleBookingSchema,
+});
+export type ArticleExhibition = z.infer<typeof articleExhibitionSchema>;
+export const articleWorkRoleSchema = z.enum(["highlight", "more"]);
+export type ArticleWorkRole = z.infer<typeof articleWorkRoleSchema>;
+/** The work a section is about; its name is the section's heading. */
+export const articleWorkSchema = z.strictObject({
+  role: articleWorkRoleSchema,
+  artist: optionalEditorialText(80),
+  date: optionalEditorialText(80),
+  /** When it is on view, where that is not the whole run. */
+  onView: optionalEditorialText(120),
+});
+export type ArticleWork = z.infer<typeof articleWorkSchema>;
+export const articleSectionWithWorkSchema =
+  articleSectionWithCreditSchema.extend({
+    /** Null for a section that is not about one work. */
+    work: articleWorkSchema.nullable(),
+  });
+export type ArticleSectionWithWork = z.infer<
+  typeof articleSectionWithWorkSchema
+>;
+export const articleDetailWithExhibitionSchema =
+  articleDetailWithCreditsSchema.safeExtend({
+    /** Null on an Article that reports on no exhibition. */
+    exhibition: articleExhibitionSchema.nullable(),
+    sections: z.array(articleSectionWithWorkSchema).max(40),
+  });
+export type ArticleDetailWithExhibition = z.infer<
+  typeof articleDetailWithExhibitionSchema
+>;
+
+/** What readers are told of the need to book, the same on every client. */
+export const ARTICLE_BOOKING_NEED_LABELS: Readonly<
+  Record<ArticleBookingNeed, string>
+> = {
+  none: "不用预约",
+  optional: "不用预约，可提前购票",
+  required: "需要预约",
+};
+
+/** 「2026年6月27日至2027年1月3日」, 「2026年11月27日起」 without a closing day. */
+export const exhibitionDatesText = ({
+  opensOn,
+  closesOn,
+}: Pick<ArticleExhibition, "opensOn" | "closesOn">): string => {
+  const [openYear, ...open] = opensOn.split("-").map(Number);
+  const day = ([month, date]: readonly number[]) => `${month}月${date}日`;
+  const opening = `${openYear}年${day(open)}`;
+  if (closesOn === null) return `${opening}起`;
+  const [closeYear, ...close] = closesOn.split("-").map(Number);
+  return `${opening}至${closeYear === openYear ? "" : `${closeYear}年`}${day(close)}`;
+};
+
+/** What a client that asks may get: a Backend that has less answers with less. */
 export const articleDetailAnswerSchema = z.union([
+  articleDetailWithExhibitionSchema,
   articleDetailWithCreditsSchema,
   articleDetailSchema,
 ]);

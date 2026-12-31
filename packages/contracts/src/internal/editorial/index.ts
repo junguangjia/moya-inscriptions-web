@@ -196,3 +196,11 @@ export {
 
 export { catalogThumbnailRequestSchema } from "./catalog-delivery.js";
 export type { CatalogThumbnailRequest } from "./catalog-delivery.js";
+export {
+  ARTICLE_BOOKING_NEED_LABELS,
+  ARTICLE_HIGHLIGHTS_MAXIMUM,
+  articleBookingNeedSchema,
+  articleExhibitionSchema,
+  articleWorkRoleSchema,
+  articleWorkSchema,
+} from "./article-exhibition.js";

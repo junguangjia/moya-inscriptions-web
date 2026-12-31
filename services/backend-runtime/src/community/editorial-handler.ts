@@ -5,6 +5,8 @@ import {
 import {
   ARTICLE_CREDITS_HEADER,
   ARTICLE_CREDITS_VERSION,
+  ARTICLE_EXHIBITION_HEADER,
+  ARTICLE_EXHIBITION_VERSION,
   articleCollectionIdSchema,
   articleCollectionListQuerySchema,
   articleIdSchema,
@@ -60,16 +62,19 @@ export const handleEditorialRequest = async (
       }
       // Asked for by name: released clients read the plain answer strictly.
       const detail =
-        request.headers[ARTICLE_CREDITS_HEADER] === ARTICLE_CREDITS_VERSION
-          ? await service.readArticleWithCredits(id.data)
-          : await service.readArticle(id.data);
+        request.headers[ARTICLE_EXHIBITION_HEADER] ===
+        ARTICLE_EXHIBITION_VERSION
+          ? await service.readArticleWithExhibition(id.data)
+          : request.headers[ARTICLE_CREDITS_HEADER] === ARTICLE_CREDITS_VERSION
+            ? await service.readArticleWithCredits(id.data)
+            : await service.readArticle(id.data);
       if (detail === null) {
         sendApiError(response, "ITEM_NOT_FOUND", "Article not found");
         return;
       }
       sendJson(response, 200, detail, {
         ...headers,
-        vary: ARTICLE_CREDITS_HEADER,
+        vary: `${ARTICLE_CREDITS_HEADER}, ${ARTICLE_EXHIBITION_HEADER}`,
       });
       return;
     }

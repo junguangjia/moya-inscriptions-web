@@ -9,7 +9,9 @@ import {
   parseArticleCollectionPage,
   parseArticleDetail,
   parseArticleDetailWithCredits,
+  parseArticleDetailWithExhibition,
   parseArticlePage,
+  withExhibitionInText,
 } from "../mappers/editorial-content-contract-mapper.js";
 
 import type {
@@ -37,6 +39,7 @@ import type {
   ArticleCollectionPage,
   ArticleDetail,
   ArticleDetailWithCredits,
+  ArticleDetailWithExhibition,
   ArticleId,
   ArticleListQuery,
   ArticlePage,
@@ -218,7 +221,7 @@ export class EditorialContentReadService {
     const record = await this.port.findArticle(id);
     return record === null
       ? null
-      : parseArticleDetail(await this.detail(record));
+      : parseArticleDetail(await this.detail(withExhibitionInText(record)));
   }
 
   /**
@@ -229,9 +232,33 @@ export class EditorialContentReadService {
     id: ArticleId,
   ): Promise<ArticleDetailWithCredits | null> {
     const record = await this.port.findArticle(id);
+    return record === null
+      ? null
+      : parseArticleDetailWithCredits(
+          await this.creditedDetail(withExhibitionInText(record)),
+        );
+  }
+
+  /** The same, with its exhibition and works in fields of their own. */
+  async readArticleWithExhibition(
+    id: ArticleId,
+  ): Promise<ArticleDetailWithExhibition | null> {
+    const record = await this.port.findArticle(id);
     if (record === null) return null;
+    const detail = await this.creditedDetail(record);
+    return parseArticleDetailWithExhibition({
+      ...detail,
+      exhibition: record.exhibition ?? null,
+      sections: detail.sections.map((section, index) => ({
+        ...section,
+        work: record.sections[index]?.work ?? null,
+      })),
+    });
+  }
+
+  private async creditedDetail(record: ArticleDetailRecord) {
     const detail = await this.detail(record);
-    return parseArticleDetailWithCredits({
+    return {
       ...detail,
       coverCredit: detail.cover === null ? null : (record.coverCredit ?? null),
       sections: detail.sections.map((section, index) => ({
@@ -241,7 +268,7 @@ export class EditorialContentReadService {
             ? null
             : (record.sections[index]?.imageCredit ?? null),
       })),
-    });
+    };
   }
 
   private async detail(record: ArticleDetailRecord) {

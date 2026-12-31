@@ -296,6 +296,10 @@ import {
   articleDetailWithCreditsSchema,
   articlePictureCreditSchema,
   articleSectionWithCreditSchema,
+  articleDetailWithExhibitionSchema,
+  articleExhibitionSchema,
+  articleSectionWithWorkSchema,
+  articleWorkSchema,
   articlePageSchema,
   articleCollectionSummarySchema,
   articleCollectionMemberSchema,
@@ -419,6 +423,13 @@ export const authorCommunityJsonSchemas = {
   ArticleSectionWithCredit: toJsonSchema(articleSectionWithCreditSchema),
   ArticleDetailWithCredits: articleAuthoringJsonSchema(
     articleDetailWithCreditsSchema,
+  ),
+  // article-exhibition-v1: only for a client that asks for exhibitions.
+  ArticleExhibition: toJsonSchema(articleExhibitionSchema),
+  ArticleWork: toJsonSchema(articleWorkSchema),
+  ArticleSectionWithWork: toJsonSchema(articleSectionWithWorkSchema),
+  ArticleDetailWithExhibition: articleAuthoringJsonSchema(
+    articleDetailWithExhibitionSchema,
   ),
   ArticlePage: toJsonSchema(articlePageSchema),
   ArticleCollectionSummary: toJsonSchema(articleCollectionSummarySchema),

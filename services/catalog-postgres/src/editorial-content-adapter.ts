@@ -1,4 +1,9 @@
 import { catalogPictureCredit, readArticlePicture } from "./article-picture.js";
+import {
+  articleExhibitionSchema,
+  articleWorkSchema,
+} from "@moya/contracts/schemas";
+
 import { asPostgresOperationError } from "./availability.js";
 import { parseCatalogCount } from "./adapter.js";
 import {
@@ -51,6 +56,8 @@ interface ArticleEntryRow extends QueryResultRow {
   readonly cover_catalog_title: string | null;
   /** The Article's own cover picture (article-own-pictures-v1), or null. */
   readonly cover_picture: unknown;
+  /** The exhibition it reports on, as readers get it (article-exhibition-v1), or null. */
+  readonly exhibition?: unknown;
   readonly first_published_at: Date | null;
   readonly published_at: Date | null;
   readonly updated_at: Date;
@@ -65,6 +72,8 @@ interface ArticleSectionRow extends QueryResultRow {
   readonly image_caption: string | null;
   readonly image_catalog_title: string | null;
   readonly image_picture: unknown;
+  /** The exhibited work it is about, as readers get it, or null. */
+  readonly work: unknown;
 }
 
 interface ArticleCitationRow extends QueryResultRow {
@@ -110,12 +119,12 @@ const listArticlesSql = `
 const countArticlesSql = `
   SELECT COUNT(*)::text AS total FROM article_entries
   WHERE ($1::text IS NULL OR presentation = $1::text)`;
-const findArticleSql = `SELECT ${articleColumns} FROM article_entries WHERE article_id = $1`;
+const findArticleSql = `SELECT ${articleColumns}, exhibition FROM article_entries WHERE article_id = $1`;
 const articlesByIdSql = `SELECT ${articleColumns} FROM article_entries WHERE article_id = ANY($1::text[])`;
 const isArticlePublishedSql = `SELECT 1 FROM article_entries WHERE article_id = $1`;
 const listSectionsSql = `
   SELECT article_id, position, heading, body, image_catalog_id, image_caption,
-         image_catalog_title, image_picture
+         image_catalog_title, image_picture, work
   FROM article_sections WHERE article_id = $1 ORDER BY position ASC`;
 const listCitationsSql = `
   SELECT article_id, position, text, url
@@ -320,6 +329,9 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
           readArticlePicture(row.cover_picture)?.credit ??
           catalogPictureCredit(row.cover_catalog_id, row.cover_catalog_title),
         intro: text(row.intro),
+        exhibition: articleExhibitionSchema
+          .nullable()
+          .parse(row.exhibition ?? null),
         sections: sections.rows.map((section) => {
           const picture = readArticlePicture(section.image_picture);
           return {
@@ -337,6 +349,7 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
                 section.image_catalog_id,
                 section.image_catalog_title,
               ),
+            work: articleWorkSchema.nullable().parse(section.work ?? null),
           };
         }),
         citations: citations.rows.map((citation) => ({

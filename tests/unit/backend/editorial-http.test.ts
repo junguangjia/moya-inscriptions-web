@@ -11,6 +11,7 @@ import {
   articleCollectionPageSchema,
   articleDetailSchema,
   articleDetailWithCreditsSchema,
+  articleDetailWithExhibitionSchema,
   articlePageSchema,
 } from "@moya/contracts/schemas";
 import { MappedStorageUrlResolver } from "@moya/image";
@@ -383,7 +384,9 @@ describe("picture credits (article-own-pictures-v1)", () => {
         version === undefined ? {} : { "x-yoyi-article-credits": version },
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("vary")).toBe("x-yoyi-article-credits");
+    expect(response.headers.get("vary")).toBe(
+      "x-yoyi-article-credits, x-yoyi-article-exhibition",
+    );
     return response.json();
   };
 
@@ -412,5 +415,130 @@ describe("picture credits (article-own-pictures-v1)", () => {
     );
     expect(hidden.cover).toBeNull();
     expect(hidden.coverCredit).toBeNull();
+  });
+});
+
+describe("the exhibition an Article reports on (article-exhibition-v1)", () => {
+  const exhibition = {
+    opensOn: "2026-06-27",
+    closesOn: "2027-01-03",
+    venue: "合成博物馆二楼",
+    hours: "10:00至17:00，周三闭馆",
+    admission: "成人30美元",
+    booking: {
+      need: "none",
+      note: "现场可购票",
+      link: { label: "官网购票", url: "https://museum.example.invalid/visit" },
+    },
+  } as const;
+  const work = {
+    role: "highlight",
+    artist: "合成作者",
+    date: "1641年",
+    onView: "2月9日至2月28日展出",
+  } as const;
+  const shown: ArticleDetailRecord = {
+    ...article,
+    presentation: "news",
+    exhibition,
+    sections: [
+      { ...article.sections[0]!, heading: "《合成帖》", work },
+      { heading: "参观提醒", body: "提醒。", image: null, imageCaption: null },
+    ],
+  };
+  const read = async (
+    record: ArticleDetailRecord,
+    headers: Record<string, string> = {},
+  ) => {
+    const base = await start("development", new FixtureEditorialPort(record));
+    const response = await fetch(`${base}/articles/${articleId}`, { headers });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const asked = { "x-yoyi-article-exhibition": "1" };
+
+  it("comes in fields of its own to a client that asks, with the credits", async () => {
+    for (const headers of [
+      asked,
+      { ...asked, "x-yoyi-article-credits": "1" },
+    ]) {
+      const body = articleDetailWithExhibitionSchema.parse(
+        await read(shown, headers),
+      );
+      expect(body.exhibition).toEqual(exhibition);
+      expect(body.sections.map((section) => section.work)).toEqual([
+        work,
+        null,
+      ]);
+      expect(body.sections[0]!.paragraphs).toEqual([
+        "第一段。",
+        "第二段。",
+        "第三段。",
+      ]);
+      expect(body.coverCredit).toBeNull();
+    }
+    const none = articleDetailWithExhibitionSchema.parse(
+      await read(article, asked),
+    );
+    expect(none.exhibition).toBeNull();
+    expect(none.sections[0]!.work).toBeNull();
+  });
+
+  it("is read in the text by every other client, in the shape it knows", async () => {
+    const plain = articleDetailSchema.parse(await read(shown));
+    expect(
+      plain.sections.map(({ heading, paragraphs }) => [heading, paragraphs]),
+    ).toEqual([
+      [
+        "《合成帖》",
+        [
+          "合成作者 · 1641年 · 2月9日至2月28日展出",
+          "第一段。",
+          "第二段。",
+          "第三段。",
+        ],
+      ],
+      ["参观提醒", ["提醒。"]],
+      [
+        "参观信息",
+        [
+          "展期：2026年6月27日至2027年1月3日",
+          "地点：合成博物馆二楼",
+          "开放时间：10:00至17:00，周三闭馆",
+          "票价：成人30美元",
+          "预约：不用预约，现场可购票",
+          "官网购票：https://museum.example.invalid/visit",
+        ],
+      ],
+    ]);
+    const credited = articleDetailWithCreditsSchema.parse(
+      await read(shown, { "x-yoyi-article-credits": "1" }),
+    );
+    expect(credited.sections).toHaveLength(3);
+    expect(credited.sections[2]!.imageCredit).toBeNull();
+  });
+
+  it("says nothing in the text of what the museum has not said", async () => {
+    const body = await read({
+      ...shown,
+      exhibition: {
+        ...exhibition,
+        closesOn: null,
+        hours: null,
+        admission: null,
+        booking: { need: null, note: null, link: null },
+      },
+      sections: [
+        {
+          ...shown.sections[1]!,
+          work: { role: "more", artist: null, date: null, onView: null },
+        },
+      ],
+    });
+    expect(
+      articleDetailSchema
+        .parse(body)
+        .sections.map(({ paragraphs }) => paragraphs),
+    ).toEqual([["提醒。"], ["展期：2026年6月27日起", "地点：合成博物馆二楼"]]);
   });
 });
