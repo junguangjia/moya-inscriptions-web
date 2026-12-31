@@ -1178,8 +1178,9 @@ export const readTargetStates = async (
 /**
  * What a run changed, in index order after `after`, with the state and the stamp each
  * target had before it. A target whose write committed says so whatever became of its
- * media work, or of the answer that was lost; one that may have committed is here too,
- * as `unknown`. One the run found already done, or never reached, is not.
+ * media work, or of the answer that was lost. One that may have committed is here too:
+ * `unknown`, or still `pending` though it was tried, where the run expired under it. One
+ * the run found already done, or never reached, is not.
  */
 export const readChangedTargets = async (
   payload: Payload,
@@ -1191,7 +1192,8 @@ export const readChangedTargets = async (
     SELECT idx, ref, ref_key, NULL AS frozen_input, stamp, state, code, result, attempted_at
     FROM mcp_run_targets
     WHERE run_id = ${runId}::uuid AND idx > ${after}
-      AND (state IN ('applied', 'unknown') OR result->>'committed' = 'true')
+      AND (state IN ('applied', 'unknown') OR result->>'committed' = 'true'
+        OR (state = 'pending' AND attempted_at IS NOT NULL))
     ORDER BY idx LIMIT ${limit}`);
   return rows.map(targetOf);
 };

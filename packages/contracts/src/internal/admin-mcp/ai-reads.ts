@@ -215,7 +215,8 @@ export const AI_SELECT_FREEZE_MAX = 5_000;
  * suspend, `suspended` to reinstate. jobs: `retryable` stopped, `abandonable` queued
  * or failed, neither a Catalog block job. articles: `published` to hide, `hidden` to
  * bring back. What a restore moves leaves out a row that a decision on a member's
- * report holds, because that write answers HELD_BY_REPORT.
+ * report holds, because that write answers HELD_BY_REPORT, and one whose hide a review
+ * has upheld on appeal, because that answer stands until someone names the row.
  */
 export const AI_SELECT_MOVABLE = {
   comments: ["pending", "visible", "hidden", "body_present", "thread_present"],

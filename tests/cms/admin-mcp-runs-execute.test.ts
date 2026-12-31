@@ -1506,6 +1506,141 @@ describe("a save that binds a new identity", () => {
   });
 });
 
+// admin-mcp-full-control-v1, slice F2: an undo covers what the engine itself says it
+// changed, so each mark here is the executor's own.
+describe("what a run says it changed, to the undo that reads it", () => {
+  const undoOf = async (
+    runId: string,
+    op: string,
+    input: Json,
+  ): Promise<Json> =>
+    (
+      await preview({
+        op,
+        input: { ...input, reason: "Synthetic reason" },
+        selector: { listOp: "run", runId },
+      })
+    ).data;
+  const back = ["community.moderate-work", { state: "visible" }] as const;
+  const cancel = (runId: string) =>
+    call("admin_execute", {
+      requestId: randomUUID(),
+      op: "run.cancel",
+      input: { runId },
+    });
+
+  it("holds a work hidden in a run that was cancelled while its media waited", async () => {
+    const { work } = await workWaitingOnMedia();
+    const made = await previewHiding(work);
+    expect(await follow(made.next)).toMatchObject({ code: "QUEUED" });
+    expect(await cancel(made.runId)).toMatchObject({ ok: true });
+    expect((await targetRows(made.runId)).map(({ state }) => state)).toEqual([
+      "queued",
+    ]);
+    expect(await undoOf(made.runId, ...back)).toMatchObject({
+      count: 1,
+      sample: [{ ref: work }],
+      conflicts: { count: 0 },
+    });
+  });
+
+  it("holds a work whose media job stopped, and one settled on a later call", async () => {
+    // Its public asset holds the time a stop is weighed against.
+    const fenced = async (item: string) =>
+      harness.setup.query(
+        "INSERT INTO community.media_public_assets(id,item_id,desired_at,created_at,updated_at) VALUES($1,$2,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+        [randomUUID().replaceAll("-", ""), item],
+      );
+    const stopped = await workWaitingOnMedia("failed");
+    await fenced(stopped.item);
+    const failing = await previewHiding(stopped.work);
+    expect(await follow(failing.next)).toMatchObject({
+      data: { failed: [{ code: "MEDIA_JOB_FAILED" }] },
+    });
+    expect(await undoOf(failing.runId, ...back)).toMatchObject({ count: 1 });
+    // Read again by its job refs until it stops: the mark is carried, not made anew.
+    const waiting = await workWaitingOnMedia();
+    await fenced(waiting.item);
+    const made = await previewHiding(waiting.work);
+    const queued = await follow(made.next);
+    await harness.setup.query(
+      "UPDATE community.publishing_jobs SET state='failed',finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
+      [waiting.job],
+    );
+    expect(await follow(queued.next)).toMatchObject({
+      data: { failed: [{ code: "MEDIA_JOB_FAILED" }] },
+    });
+    expect(await undoOf(made.runId, ...back)).toMatchObject({ count: 1 });
+  });
+
+  it("holds a target whose answer was replayed, and not one found already done", async () => {
+    const [id, done] = (await comments(2)) as [string, string];
+    const made = await preview({
+      op: "community.moderate-comment",
+      input: { action: "hide", reason: "Synthetic reason" },
+      targets: [{ id }],
+    });
+    const args = { requestId: randomUUID(), previewId: made.runId };
+    await withOutcomesRefused(() => crashed("admin_execute", args));
+    expect(await call("admin_execute", args)).toMatchObject({
+      ok: true,
+      data: { already_applied: [id] },
+    });
+    const show = ["community.moderate-comment", { action: "unhide" }] as const;
+    expect(await undoOf(made.runId, ...show)).toMatchObject({
+      count: 1,
+      sample: [{ ref: id }],
+    });
+    // A work in place before its run: nothing of it is that run's to take back.
+    const author = await seeds.newUser();
+    const work = await seeds.newWork(author);
+    await harness.setup.query(
+      "UPDATE community.works SET operator_state='hidden' WHERE id=$1",
+      [work],
+    );
+    const idle = await previewHiding(work);
+    expect(await follow(idle.next)).toMatchObject({
+      data: { already_applied: [work] },
+    });
+    expect(
+      await preview({
+        op: "community.moderate-work",
+        input: { state: "visible", reason: "Synthetic reason" },
+        selector: { listOp: "run", runId: idle.runId },
+      }),
+    ).toMatchObject({
+      issues: [{ path: ["selector"], code: "matches_nothing" }],
+    });
+    expect(done).toBeDefined();
+  });
+
+  it("names a target tried in a run that expired under it, and does not run it", async () => {
+    const [id] = await comments(1);
+    const made = await preview({
+      op: "community.moderate-comment",
+      input: { action: "hide", reason: "Synthetic reason" },
+      targets: [{ id }],
+    });
+    await withOutcomesRefused(() =>
+      crashed("admin_execute", {
+        requestId: randomUUID(),
+        previewId: made.runId,
+      }),
+    );
+    await harness.cms(sql`
+      UPDATE mcp_runs SET state = 'expired', lease_owner = NULL, lease_expires_at = NULL
+      WHERE run_id = ${made.runId}::uuid`);
+    expect(
+      await undoOf(made.runId, "community.moderate-comment", {
+        action: "unhide",
+      }),
+    ).toMatchObject({
+      count: 0,
+      conflicts: { count: 1, rows: [{ ref: id, code: "OUTCOME_UNKNOWN" }] },
+    });
+  });
+});
+
 describe("an effect that committed before its outcome landed", () => {
   // admin-mcp-full-control-v1, slice F2: what no op takes back happens once.
   it("replays a deletion by its receipt: one body gone, one case, one message", async () => {

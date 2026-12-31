@@ -234,7 +234,7 @@ const earlierRunBlock = async (
   for (const { id, refKey, ref, stamp, state } of changed) {
     const item = items.get(id);
     const code =
-      state === "unknown"
+      state === "unknown" || state === "pending"
         ? "OUTCOME_UNKNOWN"
         : (withheldCode(item) ??
           (stamp === null ||

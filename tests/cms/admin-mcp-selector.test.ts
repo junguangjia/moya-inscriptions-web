@@ -578,6 +578,49 @@ describe("an undo", () => {
     );
   });
 
+  it("leaves a hide a review has upheld on appeal, in an undo and in a filter, and one restore by id still lifts it", async () => {
+    const author = await seeds.newUser();
+    const [plain, upheld] = [
+      await seeds.newWork(author),
+      await seeds.newWork(author),
+    ];
+    const made = await planned({
+      ...hideWorks,
+      selector: { listOp: "list.works", filter: { authorId: author } },
+    });
+    await executed(made.answer.runId);
+    const { items } = await harness.reporting.decisions(author, 1, 50);
+    const decided = items.find(({ target }) => target.id === upheld)!;
+    await harness.reporting.appeal(author, decided.decision.id, {
+      text: "Synthetic appeal",
+      requestId: randomUUID(),
+    });
+    await harness.reporting.review("owner", decided.caseId, {
+      expectedVersion: await seeds.versionOfReport(decided.caseId),
+      outcome: "uphold",
+      reason: REASON,
+    });
+    const undo = await planned({
+      ...showWorks,
+      selector: { listOp: "run", runId: made.answer.runId },
+    });
+    expect(undo.answer.data).toMatchObject({
+      count: 1,
+      sample: [{ ref: plain }],
+      conflicts: { count: 1, rows: [{ ref: upheld, code: "STATE_CONFLICT" }] },
+    });
+    const filtered = await planned({
+      ...showWorks,
+      selector: { listOp: "list.works", filter: { authorId: author } },
+    });
+    expect(filtered.answer.data).toMatchObject({
+      count: 1,
+      sample: [{ ref: plain }],
+    });
+    await setWork(upheld, "visible");
+    expect(await stateOf([upheld])).toEqual(new Map([[upheld, "visible"]]));
+  });
+
   it("makes nothing public that was not public before that run", async () => {
     const author = await seeds.newUser();
     const work = await seeds.newWork(author);

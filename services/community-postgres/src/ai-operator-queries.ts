@@ -690,13 +690,14 @@ const STAMPED: Readonly<Record<AiStampSource, (named: string) => string>> = {
 };
 
 /**
- * A restore of it is refused: a decision on a member's report or a rights notice holds
- * it. One set read once in the statement, since a selector goes over the whole source.
+ * Not a run's to bring back: a decision on a member's report or a rights notice holds
+ * it, or a review has upheld staff's own on appeal, which one restore by id may still
+ * lift and a selection may not. One set read once in the statement, since a selector goes over the whole source.
  */
 const heldByReportSql = (key: string): string =>
   `${key} IN (SELECT d.restriction_key FROM community.report_decisions d
     JOIN community.report_cases held ON held.id=d.case_id
-    WHERE d.reversed_at IS NULL AND d.restriction_key IS NOT NULL AND held.kind<>'moderation')`;
+    WHERE d.reversed_at IS NULL AND d.restriction_key IS NOT NULL AND (held.kind<>'moderation' OR d.appeal_status='upheld'))`;
 
 interface SelectorSpec<Source extends AiSelectSource> {
   readonly id: string;
