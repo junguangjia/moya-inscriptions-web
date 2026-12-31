@@ -301,6 +301,9 @@ const pagedQueryOf = (request: IncomingMessage) => {
  *   GET  /internal/community/comments/{id}                (detail with context)
  *   GET  /internal/community/comments/{id}/analysis       (advisory state only)
  *   POST /internal/community/comments/{id}/moderation
+ *   GET  /internal/community/articles?search&state&ownerId&id&page&pageSize
+ *   GET  /internal/community/articles/{id}                (submitted text only)
+ *   POST /internal/community/articles/{id}/visibility
  *   POST /internal/community/users/{id}/status
  *   GET  /internal/community/moderation-events?subjectId&action&page&pageSize
  *   GET  /internal/community/summary?range
@@ -641,6 +644,35 @@ export const handleOperatorRequest = async (
           response,
           200,
           await operatorService.readWorks(queryOf(request)),
+        );
+        return;
+      }
+      if (pathname === "/internal/community/articles" && method === "GET") {
+        sendJson(
+          response,
+          200,
+          await operatorService.readArticles(queryOf(request)),
+        );
+        return;
+      }
+      const article =
+        /^\/internal\/community\/articles\/(article-[0-9a-f]{32})(\/visibility)?$/u.exec(
+          pathname,
+        );
+      if (article && article[2] === undefined && method === "GET") {
+        if (new URL(request.url ?? "/", "http://request.invalid").search)
+          throw new CommunityInputError("Unexpected query");
+        sendJson(response, 200, await operatorService.readArticle(article[1]!));
+        return;
+      }
+      if (article && article[2] !== undefined && method === "POST") {
+        sendJson(
+          response,
+          200,
+          await operatorService.moderateArticle(
+            article[1]!,
+            requireHumanModerationReason(await commandBody()),
+          ),
         );
         return;
       }

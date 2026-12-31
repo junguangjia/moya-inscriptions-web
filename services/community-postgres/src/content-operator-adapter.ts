@@ -1,9 +1,12 @@
 import {
+  captureStaffArticle,
   captureStaffSubject,
+  closeStaffArticleHides,
   recordStaffModeration,
   staffAuditCommand,
 } from "./staff-moderation-reporting.js";
 import {
+  beginArticlePublicationSync,
   beginWorkPublicationSync,
   syncWorkHolds,
   type PublicationSyncOptions,
@@ -14,6 +17,14 @@ import {
 } from "./featured-content.js";
 import { limitAiWrite } from "./ai-write-limit.js";
 import { asCommunityOperationError } from "./availability.js";
+import {
+  operatorArticleColumns,
+  operatorArticleFrom,
+  operatorArticleOf,
+  operatorArticleOrder,
+  operatorArticleSubmitted,
+} from "./operator-articles.js";
+import type { OperatorArticleRow } from "./operator-articles.js";
 import { OPERATOR_SOURCES, slotAfter } from "./operator-filters.js";
 import {
   isSelfOnlyWorkSql,
@@ -29,13 +40,22 @@ import {
 import type { CommunityContentOperatorPort, PublicUserStatus } from "@moya/api";
 import {
   markForAiOperator,
+  moderateArticleResultSchema,
+  operatorArticleDetailSchema,
+  operatorArticlePageSchema,
   operatorWorkSchema,
   operatorWorkPageSchema,
   featuredPageSchema,
   operatorUserAiPageSchema,
   operatorUserPageSchema,
 } from "@moya/contracts/internal/community-operator";
+import { articleAuthoringDocumentSchema } from "@moya/contracts/schemas";
 import type {
+  ModerateArticleCommand,
+  ModerateArticleResult,
+  OperatorArticleDetail,
+  OperatorArticlePage,
+  OperatorArticlesQuery,
   OperatorReadScope,
   OperatorWorksQuery,
   OperatorFeaturedQuery,
@@ -94,6 +114,23 @@ const workDto = (w: WorkRow): OperatorWork =>
     publicRevisionId: w.deleted_at === null ? w.public_revision_id : null,
     publiclyVisible: w.publicly_visible,
     recommendation: w.recommendation,
+  });
+/** Text this release cannot read answers as none, so its Article can still be hidden. */
+const articleTextOf = (value: unknown) => {
+  const document = articleAuthoringDocumentSchema.safeParse(value);
+  return document.success ? document.data : null;
+};
+/** No title and no name: the stored receipt and audit row hold this as it stands. */
+const moderatedArticle = (
+  row: OperatorArticleRow,
+  closedCases: readonly string[],
+): ModerateArticleResult =>
+  moderateArticleResultSchema.parse({
+    id: row.id,
+    state: row.state,
+    version: row.version,
+    publiclyVisible: row.publicly_visible,
+    closedCases: [...closedCases],
   });
 /** The canonical fingerprint of one operator command; the receipt is keyed by it. */
 const commandFingerprint = (
@@ -397,6 +434,166 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
           (await db.query<WorkRow>(`${workProjection} WHERE w.id=$1`, [id]))
             .rows[0]!,
         );
+      },
+    );
+  }
+  /** Members' submitted Articles, newest first, by the filter their count answers to. */
+  async readArticles(
+    query: OperatorArticlesQuery,
+  ): Promise<OperatorArticlePage> {
+    const articles = OPERATOR_SOURCES.articles;
+    const filters = articles.values(query);
+    return this.transaction(async (db) => {
+      const total = await db.query(
+        `SELECT COUNT(*)::integer AS total ${articles.from} ${articles.where()}`,
+        filters,
+      );
+      const rows = await db.query<OperatorArticleRow>(
+        `SELECT ${operatorArticleColumns} ${articles.from} ${articles.where()}
+         ORDER BY ${operatorArticleOrder} LIMIT ${slotAfter(filters, 1)} OFFSET ${slotAfter(filters, 2)}`,
+        [...filters, query.pageSize, (query.page - 1) * query.pageSize],
+      );
+      return operatorArticlePageSchema.parse({
+        items: rows.rows.map(operatorArticleOf),
+        total: total.rows[0].total,
+        page: query.page,
+        pageSize: query.pageSize,
+      });
+    }, true);
+  }
+  /**
+   * One submitted Article with the text it was submitted with, hidden or not. What its
+   * author withdrew answers its facts alone, and what they are still writing is not here.
+   */
+  async readArticle(id: string): Promise<OperatorArticleDetail> {
+    return this.transaction(async (db) => {
+      const row = (
+        await db.query<
+          OperatorArticleRow & {
+            fingerprint: string;
+            cover_ref_id: string | null;
+            document: unknown;
+            candidate_fingerprint: string | null;
+            candidate_title: string | null;
+            candidate_document: unknown;
+          }
+        >(
+          `SELECT ${operatorArticleColumns},r.fingerprint,r.cover_ref_id,r.document,
+            p.fingerprint AS candidate_fingerprint,p.title AS candidate_title,p.document AS candidate_document
+           ${operatorArticleFrom}
+           LEFT JOIN community.article_revisions p ON p.article_id=a.id AND p.version=a.pending_version
+           WHERE ${operatorArticleSubmitted} AND a.id=$1`,
+          [id],
+        )
+      ).rows[0];
+      if (!row) throw new CommunityNotFoundError();
+      const restrictions = (
+        await db.query<{ case_id: string; kind: string; created_at: Date }>(
+          `SELECT d.case_id,c.kind,d.created_at FROM community.report_decisions d
+           JOIN community.report_cases c ON c.id=d.case_id
+           WHERE d.restriction_key='article:'||$1::text AND d.reversed_at IS NULL
+           ORDER BY d.created_at,d.id`,
+          [id],
+        )
+      ).rows;
+      const readable = row.state !== "withdrawn";
+      const waits = row.candidate_version !== null;
+      const beside = waits && row.published_version !== null;
+      return operatorArticleDetailSchema.parse({
+        ...operatorArticleOf(row),
+        documentOf: !readable
+          ? null
+          : row.published_version === null
+            ? "candidate"
+            : "public",
+        fingerprint: readable ? row.fingerprint : null,
+        coverRefId: readable ? row.cover_ref_id : null,
+        document: readable ? articleTextOf(row.document) : null,
+        candidateFingerprint: waits ? row.candidate_fingerprint : null,
+        candidateTitle: beside ? row.candidate_title : null,
+        candidateDocument: beside
+          ? articleTextOf(row.candidate_document)
+          : null,
+        restrictions: restrictions.map((decision) => ({
+          caseId: decision.case_id,
+          kind: decision.kind,
+          createdAt: decision.created_at.toISOString(),
+        })),
+      });
+    }, true);
+  }
+  /**
+   * Hides a public Article or brings it back, by the flag a report's decision on it
+   * sets, so the public view, the discussion entry and the media follow it as they do
+   * then. The author's draft, the revisions and the public pointer are never written.
+   */
+  async moderateArticle(
+    id: string,
+    operator: string,
+    input: ModerateArticleCommand,
+  ): Promise<ModerateArticleResult> {
+    const hide = input.state === "hidden";
+    return this.mutate(
+      operator,
+      input.requestId,
+      "article.moderate",
+      { type: "article", id },
+      input,
+      async (db, unchanged) => {
+        const at = (
+          await db.query<{ at: Date }>("SELECT statement_timestamp() AS at")
+        ).rows[0]!.at;
+        const read = async (lock = "") =>
+          (
+            await db.query<OperatorArticleRow>(
+              `SELECT ${operatorArticleColumns} ${operatorArticleFrom}
+               WHERE ${operatorArticleSubmitted} AND a.id=$1${lock}`,
+              [id],
+            )
+          ).rows[0];
+        // Without a lock: whose account to lock, and whether there are cases to close.
+        const seen = await read();
+        if (!seen) throw new CommunityNotFoundError();
+        // The order an author's own write takes: the account, then its Article.
+        await db.query(
+          "SELECT id FROM community.public_users WHERE id=$1 FOR NO KEY UPDATE",
+          [seen.owner_id],
+        );
+        const closedCases =
+          !hide && seen.state === "hidden"
+            ? await closeStaffArticleHides(db, id, operator, input.reason, at)
+            : [];
+        const staff = await captureStaffArticle(db, id, input.reason);
+        const before = await read(" FOR UPDATE OF a");
+        if (!before || before.version !== input.expectedVersion)
+          throw new CommunityConflictError("Article changed");
+        if (before.published_version === null)
+          throw new CommunityConflictError("Article is not public");
+        // Already in the requested state: no version step, case or message.
+        if ((before.state === "hidden") === hide) {
+          unchanged();
+          return moderatedArticle(before, []);
+        }
+        const publicationSync = await beginArticlePublicationSync(
+          db,
+          id,
+          this.options.publication,
+        );
+        await db.query(
+          "UPDATE community.article_documents SET reporting_hidden=$2,version=version+1,updated_at=$3::timestamptz WHERE id=$1",
+          [id, hide, at.toISOString()],
+        );
+        await publicationSync.finish(at);
+        // A restore that closed the hide's own cases has said so there.
+        if (closedCases.length === 0)
+          await recordStaffModeration(
+            db,
+            staff,
+            operator,
+            hide ? "hide" : "restore",
+            at,
+          );
+        return moderatedArticle((await read())!, closedCases);
       },
     );
   }

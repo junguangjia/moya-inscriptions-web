@@ -1838,8 +1838,19 @@ export class PostgresCommunityReportingAdapter implements CommunityReportingPort
         [s.id],
       )
     ).rows[0];
+    // An Article's counter also moves when its author submits or withdraws, and nothing
+    // but a decision hides one, so once none stands it is shown again whatever moved.
+    if (s.kind === "article") {
+      const hidden = (
+        await db.query<{ reporting_hidden: boolean }>(
+          "SELECT reporting_hidden FROM community.article_documents WHERE id=$1",
+          [s.id],
+        )
+      ).rows[0]?.reporting_hidden;
+      if (hidden === true) await this.writeSubject(db, s, false, operator);
+    }
     // A later independent moderation or author deletion invalidates restoration.
-    if (current?.revision === String(h.applied_revision))
+    else if (current?.revision === String(h.applied_revision))
       await this.writeSubject(db, s, h.prior_state.value, operator);
     await db.query(
       "DELETE FROM community.report_restriction_heads WHERE restriction_key=$1",

@@ -101,6 +101,14 @@ const SAMPLES = {
   },
   "read-summary": { range: "30d" },
   "read-article-submissions": { cursor: "reachcursor", pageSize: 5 },
+  "read-articles": {
+    page: 2,
+    pageSize: 5,
+    search: "墨迹",
+    state: "hidden",
+    ownerId: user,
+    id: `article-${hex("reach-article")}`,
+  },
 } as const satisfies Partial<
   Record<keyof typeof communityOperationDefinitions, Record<string, unknown>>
 >;
@@ -132,6 +140,7 @@ const LANDS: Readonly<
   },
   "read-publishing-jobs": { port: "listJobs", source: "jobs" },
   "read-events": { port: "readModerationEvents" },
+  "read-articles": { port: "readArticles", source: "articles" },
   // A range becomes two instants, and an Article page is the Backend's own cursor,
   // on a port this Backend is not given: for these the URL is the last hop checked.
   "read-summary": {},
@@ -204,6 +213,7 @@ beforeAll(async () => {
       contentOperatorPort: recordingPort<CommunityContentOperatorPort>([
         "readWorks",
         "readUsers",
+        "readArticles",
       ]),
       reportingPort: recordingPort<CommunityReportingPort>([
         "operatorList",

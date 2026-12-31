@@ -394,37 +394,45 @@ export const RECORDS: Readonly<
     state: ({ state }) => String(state),
     updatedAt: ({ updatedAt }) => updatedAt,
   },
-  // An Article's working copy is the author's own: only a pending candidate is read.
+  // An Article's working copy is the author's own. `document` is the public revision's
+  // text, else the candidate's, and `documentOf` says which; `candidateDocument` is
+  // always the text a decision on the waiting candidate is about.
   article: {
     excluded: "private_draft",
     fields: [
       ...facts("status", "ownerId", "title", "version", "updatedAt"),
       ...facts("candidateVersion", "fingerprint", "publicVersion"),
-      ...texts("document"),
+      ...facts(
+        "ownerHandle",
+        "ownerStatus",
+        "publiclyVisible",
+        "publishedAt",
+        "firstPublishedAt",
+        "draftDeleted",
+        "heldByReport",
+        "documentOf",
+        "candidateFingerprint",
+        "candidateTitle",
+      ),
+      ...texts("document", "candidateDocument"),
+      ...arrays("restrictions"),
     ],
     read: async (id, req) => {
-      const found = await foundById("article", id);
-      if (found === undefined) return undefined;
-      const facts = {
-        status: found.state,
-        title: found.title,
-        version: found.version,
-        updatedAt: found.updatedAt,
-        ownerId: found.disambiguators.ownerId,
-      };
-      if (found.state !== "pending") return facts;
-      const candidate = (await askCommunity(
-        "read-article-submission",
-        { id },
-        req,
-      )) as CommunityItem;
-      return {
-        ...facts,
-        candidateVersion: candidate.candidateVersion,
-        fingerprint: candidate.fingerprint,
-        publicVersion: candidate.publicVersion,
-        document: asJson(candidate.document),
-      };
+      const article = await oneRecord("read-article")(id, req);
+      return (
+        article && {
+          ...article,
+          status: article.state,
+          document: asJson(article.document),
+          candidateDocument: asJson(
+            article.candidateVersion === null
+              ? null
+              : article.documentOf === "candidate"
+                ? article.document
+                : article.candidateDocument,
+          ),
+        }
+      );
     },
     state: ({ status }) => String(status),
     title: ({ title }) => title,
@@ -540,13 +548,17 @@ export const communityGetEnvelope = async (
         ...common,
         // Every case allows `retain`: none says this one's actions are the Owner's.
         actions: [
-          ...communityActionsFor(
-            input.type,
-            id.data,
-            scope,
-            (doc as { allowedActions?: readonly unknown[] }).allowedActions
-              ?.length === 0,
-          ),
+          ...communityActionsFor(input.type, id.data, scope, {
+            state: common.state,
+            ownerOnly:
+              (doc as { allowedActions?: readonly unknown[] }).allowedActions
+                ?.length === 0,
+            candidate:
+              typeof (doc as { candidateVersion?: unknown })
+                .candidateVersion === "number",
+            heldByReport:
+              (doc as { heldByReport?: unknown }).heldByReport === true,
+          }),
         ],
         lengthUnit: "codePoint",
         fields: specs.map((spec) =>

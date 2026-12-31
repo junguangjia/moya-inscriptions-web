@@ -44,7 +44,13 @@ export interface StaffCapture {
   reason: string;
   restriction?: {
     key: string;
-    kind: "comment" | "reply" | "user_status" | "work" | "comment_thread";
+    kind:
+      | "comment"
+      | "reply"
+      | "user_status"
+      | "work"
+      | "comment_thread"
+      | "article";
     table: string;
     column: string;
     prior: unknown;
@@ -67,6 +73,7 @@ export function staffAuditCommand(action: string, input: unknown): unknown {
       "work.moderate",
       "publishing.submission.moderate",
       "article.submission.moderate",
+      "article.moderate",
     ].includes(action) ||
     typeof input !== "object" ||
     input === null ||
@@ -244,6 +251,134 @@ export async function captureStaffThread(
       revision: root.revision,
     },
   };
+}
+const articleKey = (id: string) => `article:${id}`;
+/**
+ * A member's public Article (admin-mcp-full-control-v1), under the key a report's
+ * decision on it uses. The snapshot keeps the public revision's title: the document's own
+ * may be a private draft's.
+ */
+export async function captureStaffArticle(
+  db: StaffReportingDb,
+  id: string,
+  reason: string | undefined,
+): Promise<StaffCapture | null> {
+  const text = staffModerationReason(reason);
+  if (text === null) return null;
+  const key = articleKey(id);
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
+    key,
+  ]);
+  const row = (
+    await db.query<{
+      owner_id: string;
+      reporting_hidden: boolean;
+      revision: string;
+      title: string;
+    }>(
+      `SELECT a.owner_id,a.reporting_hidden,a.reporting_revision::text AS revision,r.title
+       FROM community.article_documents a
+       JOIN community.article_revisions r ON r.article_id=a.id AND r.version=a.published_version
+       WHERE a.id=$1 FOR UPDATE OF a`,
+      [id],
+    )
+  ).rows[0];
+  if (!row) return null;
+  return {
+    ...captureStaffCandidate(
+      { type: "article", id },
+      row.owner_id,
+      row.title,
+      text,
+    )!,
+    restriction: {
+      key,
+      kind: "article",
+      table: "community.article_documents",
+      column: "reporting_hidden",
+      prior: row.reporting_hidden,
+      revision: row.revision,
+    },
+  };
+}
+interface StandingDecision {
+  id: string;
+  case_id: string;
+  case_kind: string;
+}
+const standingDecisions = async (
+  db: StaffReportingDb,
+  key: string,
+  lock = "",
+): Promise<StandingDecision[]> =>
+  (
+    await db.query<StandingDecision>(
+      `SELECT d.id,d.case_id,c.kind AS case_kind FROM community.report_decisions d
+       JOIN community.report_cases c ON c.id=d.case_id
+       WHERE d.restriction_key=$1 AND d.reversed_at IS NULL ORDER BY d.case_id${lock}`,
+      [key],
+    )
+  ).rows;
+/**
+ * Closes the staff cases that alone keep an Article hidden, as a review that overturns
+ * each would, and answers their ids; the caller then clears the flag, which the database
+ * refuses while any decision stands. One a member's report or a rights notice led to is
+ * never closed here: that is its own case's review.
+ *
+ * Cases are locked before the subject, the order a review takes, and read again under
+ * the subject's lock, so a decision taken between the two is met and not lifted.
+ */
+export async function closeStaffArticleHides(
+  db: StaffReportingDb,
+  id: string,
+  operator: string,
+  reason: string | undefined,
+  at: Date,
+): Promise<string[]> {
+  const text = staffModerationReason(reason) ?? "";
+  const key = articleKey(id);
+  const before = await standingDecisions(db, key, " FOR UPDATE OF c");
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
+    key,
+  ]);
+  const standing = await standingDecisions(db, key);
+  if (
+    standing.some(({ case_kind }) => case_kind !== "moderation") ||
+    standing.map(({ id: d }) => d).join() !==
+      before.map(({ id: d }) => d).join()
+  )
+    throw new CommunityConflictError(
+      "A decision on a report still restricts this Article",
+    );
+  const time = at.toISOString();
+  for (const { id: decision, case_id: caseId } of standing) {
+    await db.query(
+      "UPDATE community.report_decisions SET reversed_at=$2::timestamptz,review_reason=$3,appeal_status=CASE WHEN appeal_text IS NULL THEN NULL ELSE 'overturned' END WHERE id=$1",
+      [decision, time, text],
+    );
+    await db.query(
+      "UPDATE community.report_cases SET status='resolved',closed_at=$2::timestamptz,version=version+1,updated_at=$2::timestamptz WHERE id=$1",
+      [caseId, time],
+    );
+    await db.query(
+      "INSERT INTO community.report_audit(id,case_id,operator_label,action,reason,occurred_at) VALUES($1,$2,$3,'overturn',$4,$5::timestamptz)",
+      [opaque("report-audit"), caseId, operator, text, time],
+    );
+    await db.query(
+      "INSERT INTO community.report_messages(id,case_id,recipient_id,kind,text,created_at) SELECT $1,c.id,c.affected_user_id,'result',$3,$4::timestamptz FROM community.report_cases c WHERE c.id=$2 AND c.affected_user_id IS NOT NULL",
+      [
+        opaque("report-message"),
+        caseId,
+        `处理已撤销，内容恢复公开。理由：${text}`,
+        time,
+      ],
+    );
+  }
+  await db.query(
+    "DELETE FROM community.report_restriction_heads WHERE restriction_key=$1",
+    [key],
+  );
+  return standing.map(({ case_id }) => case_id);
 }
 export function captureStaffCandidate(
   target: CommunityReportTarget,

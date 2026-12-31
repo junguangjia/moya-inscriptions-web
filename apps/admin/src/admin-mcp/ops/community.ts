@@ -303,6 +303,26 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       },
     },
   ),
+  "read-articles": readOp(
+    "Members' submitted Articles by state, author or title.",
+    { example: { state: "published", ownerId: example.user } },
+  ),
+  "read-article": readOp("One member Article, with its submitted text.", {
+    example: { id: example.article },
+  }),
+  "moderate-article": reversibleOp(
+    "Hide a member's public Article, or bring back one that staff hid.",
+    "receipt",
+    {
+      completion: asynchronous,
+      example: {
+        id: example.article,
+        state: "hidden",
+        expectedVersion: 3,
+        reason: example.reason,
+      },
+    },
+  ),
   "read-work-submissions": readOp("Work submissions by state.", {
     example: { state: "pending" },
   }),

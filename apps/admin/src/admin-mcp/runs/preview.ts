@@ -207,6 +207,16 @@ const prepareChunk = async (
   if (refused.length > 0) return inputInvalidEnvelope(refused);
 
   const hooks = entry.previewHooks;
+  if (hooks?.contentIssues !== undefined) {
+    const content = [];
+    for (const [index, command] of merged.entries())
+      for (const { path, code } of await hooks.contentIssues(
+        command,
+        contexts[index]!,
+      ))
+        content.push({ path: [field, index, "content", ...path], code });
+    if (content.length > 0) return inputInvalidEnvelope(content);
+  }
   const source = hooks?.stampSource ?? "none";
   const targets = merged.map((command) => targetOf(entry, command));
   const items =

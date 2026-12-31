@@ -385,6 +385,7 @@ export type {
   AdminOpSettlement,
   AdminOpTool,
   AdminPreviewIdentity,
+  AdminPreviewIssue,
   AdminSelectedRow,
   AdminSelectorTarget,
 } from "./op-meta.js";

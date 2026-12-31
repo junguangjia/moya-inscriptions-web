@@ -7,6 +7,9 @@
   and section 22 rest on
   [`2026-11-05 Admin MCP login door`](../governance/amendments/2026-11-05-admin-mcp-oauth-door.md),
   signed under the Owner's delegation of 2026-11-05, quoted in its section 1.
+- Continued on 2026-12-30 by
+  [`admin-mcp-full-control-v1`](admin-mcp-full-control-v1.md), which adds its
+  own Behavior Matrix rows and changes none here.
 - Delivery: each slice is independently reviewed and merged. Production
   deployment is a separate Owner approval. Live acceptance is read-only.
 - Withdrawn on 2026-11-29 by

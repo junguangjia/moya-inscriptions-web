@@ -670,7 +670,13 @@ const communitySearch = async (
   sources: Sources,
   excluded: Set<string>,
 ): Promise<readonly CommunityHit[]> => {
-  if (input.type !== undefined && isCmsType(input.type)) return [];
+  // An Article is of two stores: the editorial one here, and members' on the Backend.
+  if (
+    input.type !== undefined &&
+    input.type !== "article" &&
+    isCmsType(input.type)
+  )
+    return [];
   const source =
     input.type === undefined ? undefined : COMMUNITY_SOURCE[input.type];
   if (source !== undefined && !isSearchSource(source)) {
@@ -772,12 +778,12 @@ const communityItemOf = (
   match,
   actions: [
     ...(exact
-      ? communityActionsFor(
-          type,
-          id,
-          scope,
-          (disambiguators as { ownerOnly?: unknown }).ownerOnly === true,
-        )
+      ? communityActionsFor(type, id, scope, {
+          state,
+          ownerOnly: disambiguators.ownerOnly === true,
+          candidate: disambiguators.candidateVersion !== undefined,
+          heldByReport: disambiguators.heldByReport === true,
+        })
       : candidateActions(type, id)),
   ],
 });

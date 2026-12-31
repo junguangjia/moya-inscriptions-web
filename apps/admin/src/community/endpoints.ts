@@ -7,6 +7,12 @@ import {
   articlePendingPageSchema,
   articlePendingPreviewSchema,
   articleModerationResultSchema,
+  adminModerateArticleRequestSchema,
+  adminReadArticleRequestSchema,
+  moderateArticleResultSchema,
+  operatorArticleDetailSchema,
+  operatorArticlePageSchema,
+  operatorArticlesQuerySchema,
   adminBulkModerateCommentsRequestSchema,
   operatorContentQuerySchema,
   operatorWorksQuerySchema,
@@ -175,6 +181,8 @@ export const REVIEWER_COMMUNITY_READS: ReadonlySet<string> = new Set([
   "read-work-publishing-settings",
   "read-article-submissions",
   "read-article-submission",
+  "read-articles",
+  "read-article",
   "read-work-submissions",
   "read-work-submission",
   "read-account-capacity",
@@ -587,6 +595,24 @@ export const communityOperationDefinitions = {
     output: { owner: articleModerationResultSchema },
     run: ({ id, ...command }, call) =>
       call("POST", `articles/${segment(id)}/moderation`, command),
+  }),
+  // admin-mcp-full-control-v1: members' submitted Articles, live or not, as they were
+  // submitted, and the hide of a public one that its author can appeal.
+  "read-articles": define({
+    input: operatorArticlesQuerySchema,
+    output: { owner: operatorArticlePageSchema },
+    run: (query, call) => call("GET", `articles${toQuery(query)}`),
+  }),
+  "read-article": define({
+    input: adminReadArticleRequestSchema,
+    output: { owner: operatorArticleDetailSchema },
+    run: ({ id }, call) => call("GET", `articles/${segment(id)}`),
+  }),
+  "moderate-article": define({
+    input: adminModerateArticleRequestSchema,
+    output: { owner: moderateArticleResultSchema },
+    run: ({ id, ...command }, call) =>
+      call("POST", `articles/${segment(id)}/visibility`, command),
   }),
   "read-work-submissions": define({
     input: operatorWorkSubmissionQuerySchema,

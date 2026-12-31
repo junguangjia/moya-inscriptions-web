@@ -220,7 +220,21 @@ const queue = (op: AdminOpName, input: Record<string, unknown>) => ({
   args: { op, input },
 });
 
-type Around = (id: string) => readonly AdminActionSkeleton[];
+/** What a community record's own answer says of the writes it still takes. */
+export interface CommunityFacts {
+  readonly state?: string;
+  /** Only the Owner handles it, so no write is offered: each would answer that. */
+  readonly ownerOnly?: boolean;
+  /** An Article's submitted candidate waits for a decision. */
+  readonly candidate?: boolean;
+  /** A decision on a report keeps it hidden: that case's review is the way back. */
+  readonly heldByReport?: boolean;
+}
+
+type Around = (
+  id: string,
+  facts: CommunityFacts,
+) => readonly AdminActionSkeleton[];
 
 const CMS_SKELETONS = none("A CMS record: actionsFor files its skeletons.");
 
@@ -231,7 +245,9 @@ export const COMMUNITY_READS: Readonly<
   catalog: CMS_SKELETONS,
   collection: CMS_SKELETONS,
   media: CMS_SKELETONS,
-  article: none("Its outline names its owner."),
+  article: (id) => [
+    queue("list.reports", { targetType: "article", targetId: id }),
+  ],
   thread: none("Its outline names no other record."),
   report: none("Its outline names its target and users."),
   feedback: none("Its outline names its user."),
@@ -241,6 +257,7 @@ export const COMMUNITY_READS: Readonly<
   user: (id) => [
     queue("list.users", { userId: id }),
     queue("list.works", { authorId: id }),
+    queue("list.member_articles", { ownerId: id }),
     queue("list.comments", { authorId: id }),
     queue("list.reports", { affectedUserId: id }),
     queue("list.feedback", { userId: id }),
@@ -288,7 +305,19 @@ export const COMMUNITY_WRITES: Readonly<
   thread: (id) => [write("community.update-thread", { id })],
   publishing_job: (id) => [write("community.retry-publishing-job", { id })],
   work_revision: (id) => [write("community.moderate-work-submission", { id })],
-  article: (id) => [write("community.moderate-article-submission", { id })],
+  // By what it is now, so an op that could only refuse is never offered: a submission is
+  // decided while it waits, a public Article is hidden, and a hidden one comes back.
+  article: (id, { state, candidate, heldByReport }) => [
+    ...(candidate
+      ? [write("community.moderate-article-submission", { id })]
+      : []),
+    ...(state === "published"
+      ? [write("community.moderate-article", { id, state: "hidden" })]
+      : []),
+    ...(state === "hidden" && !heldByReport
+      ? [write("community.moderate-article", { id, state: "visible" })]
+      : []),
+  ],
 };
 
 /**
@@ -299,10 +328,12 @@ export const communityActionsFor = (
   type: AdminRecordType,
   id: string,
   { tools }: Pick<ActionScope, "tools">,
-  ownerOnly = false,
+  facts: CommunityFacts = {},
 ): readonly AdminActionSkeleton[] =>
   [
     ...candidateActions(type, id),
-    ...(built(COMMUNITY_READS[type])?.(id) ?? []),
-    ...(ownerOnly ? [] : (built(COMMUNITY_WRITES[type])?.(id) ?? [])),
+    ...(built(COMMUNITY_READS[type])?.(id, facts) ?? []),
+    ...(facts.ownerOnly
+      ? []
+      : (built(COMMUNITY_WRITES[type])?.(id, facts) ?? [])),
   ].filter(({ tool }) => tools.includes(tool));

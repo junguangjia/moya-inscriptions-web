@@ -272,6 +272,12 @@ export const AI_OPERATOR_ROUTES: readonly AiOperatorRoute[] = [
   communityWrite("PUT", "publishing/accounts/:id/capacity"),
   communityWrite("POST", "publishing/jobs/:id/retry", "publishing_job"),
   communityWrite("POST", "articles/:id/moderation", "article"),
+  // admin-mcp-full-control-v1: submitted Articles, read as they were submitted, and the
+  // hide of a public one. A read opens no item and no address, so it withholds nothing;
+  // the write waits, as a decision does, while a candidate uses a self-only work's item.
+  communityRead("articles"),
+  communityRead("articles/:id"),
+  communityWrite("POST", "articles/:id/visibility", "article"),
   // home-timeline-v1 (Issue #384 r3): reference rows, no self-only record. The
   // three top-level paths differ, so an entry id never matches another row.
   communityRead("timeline-entries"),

@@ -689,6 +689,8 @@ const readSweep = (): Readonly<Record<string, readonly string[]>> => {
       `ai/settlement?${query({ type: "article", id: `article-${"0".repeat(32)}`, intent: "publish" })}`,
     ],
     "articles/submissions": ["articles/submissions"],
+    articles: ["articles?pageSize=50", `articles?search=${CANARY.selfTitle}`],
+    "articles/:id": [`articles/${ids.mediaArticle}`],
     "articles/:id/submission": [
       `articles/article-${"0".repeat(32)}/submission`,
     ],
@@ -747,6 +749,17 @@ describe("the canary sweep", () => {
       WITHHELD.filter((canary) => canary !== CANARY.commentReport).sort(),
     );
   }, 30_000);
+
+  it("reads a submitted Article in that sweep, and not a missing one", async () => {
+    const read = await ai(`articles/${ids.mediaArticle}`);
+    expect(read.status).toBe(200);
+    // Its seeded document is of no format this release reads, and its facts still answer.
+    expect(read.json).toMatchObject({
+      id: ids.mediaArticle,
+      documentOf: expect.any(String),
+      document: null,
+    });
+  });
 
   it("reveals nothing by a total: a search for withheld text counts zero", async () => {
     for (const [route, read] of [
@@ -1150,6 +1163,7 @@ describe("ai/find", () => {
     const article = opaque("article");
     const withdrawn = opaque("article");
     const draftTitle = `draftarticlecanary${run}`;
+    const submittedTitle = `submittedarticle${run}`;
     for (const [id, status] of [
       [article, "draft"],
       [withdrawn, "withdrawn"],
@@ -1168,17 +1182,42 @@ describe("ai/find", () => {
       excluded: ["private_draft"],
     });
     expect(draft.text).not.toContain(draftTitle);
-    // Its working title may be a draft's, so a document past pending shows none.
+    // Withdrawn before it was ever submitted, it is the author's own like any draft.
+    expect(
+      (await ai(`ai/find?${query({ type: "article", id: withdrawn })}`)).json,
+    ).toMatchObject({ items: [] });
+    // Its working title may be a draft's, so it shows the one it was submitted with.
+    await setup.query(
+      `INSERT INTO community.article_revisions(article_id,version,owner_id,title,document,fingerprint,submitted_policy,submitted_by_source,created_at)
+       VALUES($1,1,$2,$3,'{"format":"blocknote","version":"1"}'::jsonb,$4,'DIRECT_PUBLICATION','human',CURRENT_TIMESTAMP)`,
+      [withdrawn, ids.author, submittedTitle, "c".repeat(64)],
+    );
     const found = await ai(
       `ai/find?${query({ type: "article", id: withdrawn })}`,
     );
     expect(found.json).toMatchObject({
-      items: [{ id: withdrawn, state: "withdrawn" }],
+      items: [{ id: withdrawn, title: submittedTitle, state: "withdrawn" }],
     });
     expect(found.text).not.toContain(draftTitle);
+    for (const [text, expected] of [
+      [submittedTitle, [withdrawn]],
+      [draftTitle, []],
+    ] as const)
+      expect(
+        aiFindResultSchema
+          .parse(
+            (
+              await ai(
+                `ai/find?${query({ text, source: "article_documents" })}`,
+              )
+            ).json,
+          )
+          .items.map(({ id }) => id),
+      ).toEqual(expected);
     await setup.query(
-      "DELETE FROM community.article_documents WHERE id=ANY($1::text[])",
-      [[article, withdrawn]],
+      // A submitted revision is immutable, so the withdrawn one stays.
+      "DELETE FROM community.article_documents WHERE id=$1",
+      [article],
     );
   });
 
@@ -1234,6 +1273,7 @@ describe("ai/find", () => {
       comments: "ok",
       threads: "ok",
       reports: "ok",
+      article_documents: "ok",
     });
     expect(hit.items.map(({ type, id }) => [type, id])).toEqual([
       ["report", ids.rightsReport],
@@ -1284,6 +1324,7 @@ describe("ai/find", () => {
         comments: "ok",
         threads: "timed_out",
         reports: "ok",
+        article_documents: "ok",
       });
       expect(found.items.map(({ id }) => id)).toEqual([ids.rightsReport]);
       expect(Date.now() - started).toBeLessThan(10_000);

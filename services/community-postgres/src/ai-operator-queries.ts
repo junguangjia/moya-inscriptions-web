@@ -30,6 +30,13 @@ import type {
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
 import { asCommunityOperationError } from "./availability.js";
+import {
+  operatorArticleColumns,
+  operatorArticleFrom,
+  operatorArticleOrder,
+  operatorArticleSubmitted,
+} from "./operator-articles.js";
+import type { OperatorArticleRow } from "./operator-articles.js";
 import { OPERATOR_SOURCES } from "./operator-filters.js";
 import type { SourceQuery, SourceSpec } from "./operator-filters.js";
 import type { PublicationSyncOptions } from "./publishing/publication-sync.js";
@@ -254,6 +261,29 @@ const reportItem = (
   match,
 });
 
+/** A submitted revision's title: a live document's working title may be a draft's. */
+const articleItem = (
+  row: OperatorArticleRow,
+  match: AiFindItem["match"],
+): AiFindItem => ({
+  type: "article",
+  id: row.id,
+  title: row.title,
+  state: row.state,
+  updatedAt: row.updated_at.toISOString(),
+  version: row.version,
+  disambiguators: {
+    ownerId: row.owner_id,
+    ownerHandle: row.handle,
+    publiclyVisible: row.publicly_visible,
+    ...(row.candidate_version === null
+      ? {}
+      : { candidateVersion: row.candidate_version }),
+    ...(row.held_by_report ? { heldByReport: true } : {}),
+  },
+  match,
+});
+
 const words = (text: string): string[] => [
   ...new Set(text.split(/\s+/u).filter(Boolean)),
 ];
@@ -351,6 +381,18 @@ const SEARCH_BRANCHES: Readonly<Record<AiFindSource, SearchBranch>> = {
         [...args],
       )
     ).rows.map((row) => reportItem(row, rawMatch("text", row.snippet))),
+  article_documents: async (db, args) =>
+    (
+      await db.query<OperatorArticleRow & { field: string; snippet: string }>(
+        `SELECT ${operatorArticleColumns},${snippetOf("m.doc")} AS snippet,
+          CASE WHEN position(lower($2) in lower(r.title))>0 THEN 'title' ELSE 'other' END AS field
+         ${operatorArticleFrom}
+         CROSS JOIN LATERAL (SELECT concat_ws(' ',a.id,r.title,u.display_name,u.handle) AS doc) m
+         WHERE ${operatorArticleSubmitted} AND ${holdsEveryWord("m.doc")}
+         ORDER BY ${operatorArticleOrder} LIMIT $3`,
+        [...args],
+      )
+    ).rows.map((row) => articleItem(row, rawMatch(row.field, row.snippet))),
 };
 
 /** The source a lookup reports on; the same names the text search uses. */
@@ -522,35 +564,27 @@ const LOOKUPS: Readonly<
       disambiguators: { kind: row.kind, ownerId: row.owner_id },
       match: identity("id"),
     })),
-  // A draft is private, and a live document's working title may be a draft's.
+  // What was never submitted is the author's own: no row, and `private_draft` says so.
   article: async (db, id) =>
     (
-      await db.query<{
-        id: string;
-        status: string;
-        title: string | null;
-        owner_id: string;
-        version: number;
-        updated_at: Date;
-      }>(
-        `SELECT id,status,CASE WHEN status='pending' THEN title END AS title,owner_id,version,updated_at
-         FROM community.article_documents WHERE id=$1 AND status<>'draft'`,
+      await db.query<OperatorArticleRow>(
+        `SELECT ${operatorArticleColumns} ${operatorArticleFrom} WHERE ${operatorArticleSubmitted} AND a.id=$1`,
         [id],
       )
-    ).rows.map((row) => ({
-      type: "article" as const,
-      id: row.id,
-      ...(row.title === null ? {} : { title: row.title }),
-      state: row.status,
-      updatedAt: row.updated_at.toISOString(),
-      version: row.version,
-      disambiguators: { ownerId: row.owner_id },
-      match: identity("id"),
-    })),
+    ).rows.map((row) => articleItem(row, identity("id"))),
 };
 
-const withheld = (types: readonly string[]): string[] =>
-  types.includes("article") ? ["private_draft"] : ["self_only"];
+const withheld = (query: AiFindQuery): string[] => {
+  if ("type" in query)
+    return query.type === "article" ? ["private_draft"] : ["self_only"];
+  if ("handle" in query) return ["self_only"];
+  return [
+    ...(query.source === "article_documents" ? [] : ["self_only"]),
+    ...(query.source === undefined || query.source === "article_documents"
+      ? ["private_draft"]
+      : []),
+  ];
+};
 
 /** A count reads as the AI does: what only the Owner may see stays out. */
 const AI_READ = { withholdSelfOnly: true } as const;
@@ -814,7 +848,7 @@ export class PostgresAiOperatorReader implements AiOperatorReader {
     return aiFindResultSchema.parse({
       items,
       sources,
-      excluded: withheld("type" in query ? [query.type] : []),
+      excluded: withheld(query),
     });
   }
 

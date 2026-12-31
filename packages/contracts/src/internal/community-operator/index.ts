@@ -302,6 +302,29 @@ export type {
   ArticlePendingMediaQuery,
 } from "./article-operator-schemas.ts";
 
+// admin-mcp-full-control-v1: members' submitted Articles, read, hidden and restored.
+export {
+  adminModerateArticleRequestSchema,
+  adminReadArticleRequestSchema,
+  moderateArticleCommandSchema,
+  moderateArticleResultSchema,
+  operatorArticleDetailSchema,
+  operatorArticlePageSchema,
+  operatorArticleRestrictionSchema,
+  operatorArticleSchema,
+  operatorArticleStateSchema,
+  operatorArticlesQuerySchema,
+} from "./article-operator-schemas.ts";
+export type {
+  ModerateArticleCommand,
+  ModerateArticleResult,
+  OperatorArticle,
+  OperatorArticleDetail,
+  OperatorArticlePage,
+  OperatorArticleState,
+  OperatorArticlesQuery,
+} from "./article-operator-schemas.ts";
+
 export * from "./reporting.ts";
 export * from "./ai-schemas.js";
 export * from "./query-filters.js";

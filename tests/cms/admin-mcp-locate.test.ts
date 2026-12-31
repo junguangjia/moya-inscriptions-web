@@ -1733,6 +1733,7 @@ describe("admin_find: free text", () => {
       comments: "not_available",
       threads: "not_available",
       reports: "not_available",
+      article_documents: "not_available",
     });
   });
 

@@ -88,6 +88,13 @@ export interface AdminPreviewIdentity {
   readonly value: string;
 }
 
+/** One field a target's own record would refuse, by name: never its value. */
+export interface AdminPreviewIssue {
+  /** Inside the target's `content`. */
+  readonly path: readonly string[];
+  readonly code: "required" | "content_invalid";
+}
+
 /** A row a selector froze: a community row from `ai/select`, or a CMS row. */
 export type AdminSelectedRow =
   AiSelectItem | { readonly id: number; readonly revision: number };
@@ -124,6 +131,14 @@ export interface AdminOpPreviewHooks<Input, Context> {
     input: Input,
     context: Context,
   ) => Promise<readonly AdminPreviewIdentity[]>;
+  /**
+   * What the record's own field rules would refuse of the content, read before anything
+   * is sealed, so a preview never holds a target that could only fail. It writes nothing.
+   */
+  readonly contentIssues?: (
+    input: Input,
+    context: Context,
+  ) => Promise<readonly AdminPreviewIssue[]>;
   /** Counts by name, summed over the targets: the replies a thread removal takes. */
   readonly impact?: (
     input: Input,

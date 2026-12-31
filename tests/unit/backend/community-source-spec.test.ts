@@ -12,6 +12,7 @@ import type { SourceQuery, SourceSpec } from "@moya/community-postgres";
 import { aiCountQuerySchema } from "@moya/contracts/internal/admin-mcp";
 import type { AiCountSource } from "@moya/contracts/internal/admin-mcp";
 import {
+  operatorArticlesQuerySchema,
   operatorPublishingJobQuerySchema,
   operatorReportQuerySchema,
   operatorUsersQuerySchema,
@@ -118,6 +119,13 @@ const JOB_FILTERS = {
   id: job,
 };
 
+const ARTICLE_FILTERS = {
+  search,
+  state: "hidden",
+  ownerId: user,
+  id: `article-${"a".repeat(32)}`,
+};
+
 const SOURCE_FILTERS = {
   reports: REPORT_FILTERS,
   comments: COMMENT_FILTERS,
@@ -125,6 +133,7 @@ const SOURCE_FILTERS = {
   users: USER_FILTERS,
   work_submissions: SUBMISSION_FILTERS,
   jobs: JOB_FILTERS,
+  articles: ARTICLE_FILTERS,
 } as const;
 
 const GROUPS = {
@@ -134,6 +143,7 @@ const GROUPS = {
   users: ["status"],
   work_submissions: ["state"],
   jobs: ["state", "kind"],
+  articles: ["state"],
 } as const;
 
 const commentQuery = (
@@ -237,6 +247,13 @@ const scenarios = (): [string, Read][] => [
           page: 2,
           pageSize: 5,
         }),
+      ),
+  ]),
+  ...eachThenAll(ARTICLE_FILTERS).map(([name, filter]): [string, Read] => [
+    `articles ${name}`,
+    (pool) =>
+      new PostgresCommunityContentOperatorAdapter(pool).readArticles(
+        operatorArticlesQuerySchema.parse({ ...filter, page: 2, pageSize: 5 }),
       ),
   ]),
   ...Object.entries(SOURCE_FILTERS).flatMap(([source, filters]) =>

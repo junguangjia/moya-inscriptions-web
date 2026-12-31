@@ -595,6 +595,108 @@ describe("an irreversible write", () => {
 // A timeline write's receipt key is admin_execute's own, requestKeyFor(requestId, index,
 // connection id), which its signed amendment row traces; inside a run it would be the
 // run's. So it is never previewed, and admin_execute sends none of it here either.
+describe("a save whose content its own record refuses (admin-mcp-full-control-v1)", () => {
+  // Of this run alone, so a database another run has used says nothing here.
+  const title = () => `Synthetic news ${harness.run}`;
+  const article = () => ({
+    presentation: "news",
+    title: title(),
+    byline: "由艺编辑室",
+    sections: [{ body: "Synthetic body" }],
+  });
+  const create = (content: Json) => ({ content });
+
+  it("is named by field before anything is sealed, and leaves no run and no record", async () => {
+    const requestId = randomUUID();
+    const answer = await preview({
+      requestId,
+      op: "editorial.save-article-draft",
+      targets: [
+        create(article()),
+        create({ ...article(), byline: undefined }),
+        create({ ...article(), title: "长".repeat(121) }),
+        create({
+          ...article(),
+          sections: [{ body: "One" }, { heading: "No body" }],
+        }),
+      ],
+    });
+    expect(answer).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(answer.issues).toEqual([
+      { path: ["targets", 1, "content", "byline"], code: "required" },
+      { path: ["targets", 2, "content", "title"], code: "content_invalid" },
+      {
+        path: ["targets", 3, "content", "sections", "1", "body"],
+        code: "required",
+      },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain("长长");
+    expect(await runsOf(requestId, "full")).toEqual([]);
+    expect(
+      await harness.cms(sql`
+        SELECT count(*)::integer AS n FROM articles WHERE title = ${title()}`),
+    ).toEqual([{ n: 0 }]);
+  });
+
+  it("seals what the save then takes, a new record's and an edit's alike", async () => {
+    const requestId = randomUUID();
+    const sealed = await preview({
+      requestId,
+      op: "editorial.save-article-draft",
+      targets: [create(article())],
+    });
+    expect(sealed).toMatchObject({
+      ok: true,
+      data: { sealed: true, count: 1 },
+    });
+    const { envelope: ran } = await callTool(
+      harness.clients.full,
+      "admin_execute_irreversible",
+      { requestId, previewId: sealed.data.previewId },
+    );
+    expect(ran).toMatchObject({ ok: true });
+    const saved = ran.data.results[0];
+    // An edit sends one field: what it leaves out is the record's own, and is no gap.
+    const edit = await preview({
+      requestId: randomUUID(),
+      op: "editorial.save-article-draft",
+      targets: [
+        {
+          id: saved.id,
+          expectedRevision: saved.revision,
+          content: { summary: "Synthetic summary" },
+        },
+      ],
+    });
+    expect(edit).toMatchObject({ ok: true, data: { class: "reversible" } });
+    const emptied = await preview({
+      requestId: randomUUID(),
+      op: "editorial.save-article-draft",
+      targets: [
+        {
+          id: saved.id,
+          expectedRevision: saved.revision,
+          content: { byline: "" },
+        },
+      ],
+    });
+    expect(emptied.issues).toEqual([
+      { path: ["targets", 0, "content", "byline"], code: "required" },
+    ]);
+  });
+
+  it("checks a collection the same way", async () => {
+    const answer = await preview({
+      requestId: randomUUID(),
+      op: "collection.save",
+      targets: [create({ subtitle: "Synthetic subtitle" })],
+    });
+    expect(answer.issues).toEqual([
+      { path: ["targets", 0, "content", "title"], code: "required" },
+    ]);
+  });
+});
+
 describe("a timeline write", () => {
   const TIMELINE_WRITES = [
     "community.create-timeline-entry",

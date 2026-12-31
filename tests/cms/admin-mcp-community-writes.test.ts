@@ -368,6 +368,15 @@ const newPendingArticle = async (
   );
   return id;
 };
+/** Public at revision 1 and document version 3, as an approval leaves it. */
+const newPublicArticle = async (ownerId: string) => {
+  const id = await newPendingArticle(ownerId);
+  await setup.query(
+    "UPDATE community.article_documents SET version=3,status='published',published_version=1,pending_version=NULL,first_published_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
+    [id],
+  );
+  return id;
+};
 const newStandardReport = async (workId: string, reporter: string) =>
   (
     await reporting.create(reporter, {
@@ -745,6 +754,19 @@ const LABEL_CASES: Readonly<
         candidateVersion: 1,
         fingerprint: ARTICLE_FINGERPRINT,
         action: "reject",
+        reason: REASON,
+      }),
+      statements: [contentEvents(article), staffDecisions(article)],
+      minimum: 3,
+    };
+  },
+  "community.moderate-article": async () => {
+    const article = await newPublicArticle(await newUser());
+    return {
+      answer: await execute("community.moderate-article", {
+        id: article,
+        state: "hidden",
+        expectedVersion: 3,
         reason: REASON,
       }),
       statements: [contentEvents(article), staffDecisions(article)],
@@ -1906,6 +1928,12 @@ describe("a lost answer, retried with the same requestId", () => {
       action: "reject",
       reason: REASON,
     }),
+    "community.moderate-article": async () => ({
+      id: await newPublicArticle(await newUser()),
+      state: "hidden",
+      expectedVersion: 3,
+      reason: REASON,
+    }),
     "community.create-timeline-entry": async () =>
       timelineCommand(newTimelineId()),
     "community.update-timeline-entry": async () => ({
@@ -2724,6 +2752,116 @@ describe("a self-only work, and everything under it", () => {
     });
   });
 
+  it("hides a member's public Article and brings it back, each in one call", async () => {
+    const article = await newPublicArticle(await newUser());
+    const publicRows = () =>
+      rows(
+        "SELECT article_id FROM community.published_authored_articles WHERE article_id=$1",
+        [article],
+      );
+    const hidden = await execute("community.moderate-article", {
+      id: article,
+      state: "hidden",
+      expectedVersion: 3,
+      reason: REASON,
+    });
+    expect(hidden).toMatchObject({ ok: true, code: "OK" });
+    expect(hidden.data.results[0]).toMatchObject({
+      id: article,
+      state: "hidden",
+      version: 4,
+      publiclyVisible: false,
+      caseOpened: true,
+      closedCases: [],
+    });
+    expect(await publicRows()).toHaveLength(0);
+    const moved = await execute("community.moderate-article", {
+      id: article,
+      state: "visible",
+      expectedVersion: 3,
+      reason: REASON,
+    });
+    expect(moved).toMatchObject({ ok: false, code: "STATE_CONFLICT" });
+    const restored = await execute("community.moderate-article", {
+      id: article,
+      state: "visible",
+      expectedVersion: 4,
+      reason: REASON,
+    });
+    expect(restored).toMatchObject({ ok: true, code: "OK" });
+    expect(restored.data.results[0]).toMatchObject({
+      state: "published",
+      version: 5,
+      publiclyVisible: true,
+      closedCases: [expect.stringMatching(/^report-/u)],
+    });
+    expect(restored.data.results[0]).not.toHaveProperty("caseOpened");
+    expect(await publicRows()).toHaveLength(1);
+  });
+
+  it("is offered on an Article only the write its state can take", async () => {
+    const offered = async (id: string) => {
+      const read = (await send(client, "admin_get", { type: "article", id }))
+        .envelope as Json;
+      const found = (await send(client, "admin_find", { query: id }))
+        .envelope as Json;
+      const writes = ({ actions }: Json) =>
+        actions
+          .filter(({ tool }: Json) => tool === "admin_execute")
+          .map(({ args }: Json) => [args.op, args.input]);
+      // The two ways to a record offer the same, so neither can mislead.
+      expect(writes(found.data.items[0])).toEqual(writes(read.data));
+      return writes(read.data);
+    };
+    const author = await newUser();
+    const pending = await newPendingArticle(author);
+    expect(await offered(pending)).toEqual([
+      ["community.moderate-article-submission", { id: pending }],
+    ]);
+    const article = await newPublicArticle(author);
+    expect(await offered(article)).toEqual([
+      ["community.moderate-article", { id: article, state: "hidden" }],
+    ]);
+    await execute("community.moderate-article", {
+      id: article,
+      state: "hidden",
+      expectedVersion: 3,
+      reason: REASON,
+    });
+    expect(await offered(article)).toEqual([
+      ["community.moderate-article", { id: article, state: "visible" }],
+    ]);
+    // Held by a decision on a report: that case's review is the way back, not this op.
+    const reported = await newPublicArticle(author);
+    const report = await reporting.create(await newUser(), {
+      kind: "standard",
+      target: { type: "article", id: reported },
+      reason: "other",
+      requestId: randomUUID(),
+    });
+    await execute("community.decide-report", {
+      id: report.id,
+      expectedVersion: report.version,
+      action: "hide",
+      reason: REASON,
+    });
+    expect(await offered(reported)).toEqual([]);
+    expect(
+      await execute("community.moderate-article", {
+        id: reported,
+        state: "visible",
+        expectedVersion: 4,
+        reason: REASON,
+      }),
+    ).toMatchObject({ ok: false, code: "STATE_CONFLICT" });
+    const withdrawn = await newPublicArticle(author);
+    await setup.query(
+      "UPDATE community.article_documents SET published_version=NULL,status='withdrawn',version=version+1 WHERE id=$1",
+      [withdrawn],
+    );
+    expect(await offered(withdrawn)).toEqual([]);
+  });
+
   it("keeps an Article using a self-only work's item with the Owner", async () => {
     const author = await newUser();
     const work = await newWork(author);
@@ -2752,6 +2890,19 @@ describe("a self-only work, and everything under it", () => {
         candidateVersion: 1,
         fingerprint: ARTICLE_FINGERPRINT,
         action: "reject",
+        reason: REASON,
+      }),
+    ).toMatchObject({ ok: false, code: "SELF_ONLY_OWNER_REVIEW" });
+    // The page already up waits with it, until the Owner has decided the candidate.
+    await setup.query(
+      "UPDATE community.article_documents SET published_version=1,first_published_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=$1",
+      [article],
+    );
+    expect(
+      await execute("community.moderate-article", {
+        id: article,
+        state: "hidden",
+        expectedVersion: 3,
         reason: REASON,
       }),
     ).toMatchObject({ ok: false, code: "SELF_ONLY_OWNER_REVIEW" });

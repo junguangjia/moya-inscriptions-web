@@ -995,6 +995,13 @@ const inputsOf = (op: string): readonly Json[] => {
       { id: ids.pendingArticle },
       { id: ids.selfMediaArticle },
     ],
+    "read-articles": [
+      {},
+      { ownerId: ids.author },
+      { state: "pending" },
+      { search: HOSTILE },
+    ],
+    "read-article": [{ id: ids.pendingArticle }, { id: ids.selfMediaArticle }],
     "read-work-submissions": [
       {},
       { workId: ids.selfWork },
@@ -1034,6 +1041,7 @@ const inputsOf = (op: string): readonly Json[] => {
     "list.appeals": "read-reports",
     "list.work_submissions": "read-work-submissions",
     "list.article_submissions": "read-article-submissions",
+    "list.member_articles": "read-articles",
     "list.jobs": "read-publishing-jobs",
     "list.feedback": "read-feedback",
     "list.events": "read-events",
@@ -2207,6 +2215,7 @@ describe("admin_find", () => {
       comments: "ok",
       threads: "ok",
       reports: "ok",
+      article_documents: "ok",
       catalogs_published: "ok",
       catalogs_draft: "ok",
       articles: "ok",
@@ -3210,11 +3219,8 @@ describe("the AI's share of the App pool", () => {
 });
 
 describe("admin_get on a community record", () => {
-  it("never reads a source that did not answer as a miss, on an Article or a media item", async () => {
-    const lookups = [
-      ["article", ids.pendingArticle, "article_documents"],
-      ["media_item", ids.item, "media_items"],
-    ] as const;
+  it("never reads a source that did not answer as a miss, on a media item", async () => {
+    const lookups = [["media_item", ids.item, "media_items"]] as const;
     for (const [type, id, table] of lookups) {
       await ok("admin_get", { type, id });
       const holder = await setup.connect();
@@ -3420,6 +3426,187 @@ describe("admin_get on a community record", () => {
     expect(envelope).toMatchObject({ ok: false, code: "NOT_FOUND" });
     expect(envelope.meta.excluded).toEqual(["private_draft"]);
     expect(text).not.toContain(`draftcanary${run}`);
+  });
+});
+
+describe("a member's published Article (admin-mcp-full-control-v1)", () => {
+  const title = `已发布专题${run}`;
+  const working = `未提交的改名${run}`;
+  const published = opaque("article");
+  const actionsOf = (data: Json) =>
+    data.actions.map(({ tool, args }: Json) =>
+      tool === "admin_get" ? tool : [args.op, args.input],
+    );
+  const around = [
+    "admin_get",
+    ["list.reports", { targetType: "article", targetId: published }],
+  ];
+  const outlineOf = async () => {
+    const envelope = await ok("admin_get", { type: "article", id: published });
+    return {
+      envelope,
+      fields: Object.fromEntries(
+        envelope.data.fields.map((field: Json) => [field.name, field.value]),
+      ) as Json,
+    };
+  };
+
+  beforeAll(async () => {
+    await seedPendingArticle(
+      published,
+      title,
+      JSON.stringify(emptyArticleDocument()),
+    );
+    // Public, and its author has since typed another title they have not submitted.
+    await setup.query(
+      "UPDATE community.article_documents SET version=3,status='draft',title=$2,published_version=1,pending_version=NULL,first_published_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP WHERE id=$1",
+      [published, working],
+    );
+  });
+
+  it("is found by its title, by its id, and in its own list, and never by the working one", async () => {
+    for (const type of [undefined, "article"]) {
+      const found = await ok("admin_find", {
+        query: title,
+        ...(type === undefined ? {} : { type }),
+      });
+      expect(found.meta.sources).toMatchObject({ article_documents: "ok" });
+      expect(found.data.items).toHaveLength(1);
+      expect(found.data.items[0]).toMatchObject({
+        type: "article",
+        id: published,
+        title,
+        state: "published",
+        match: { field: "title", kind: "raw" },
+      });
+    }
+    const listed = await ok("admin_read", {
+      op: "list.member_articles",
+      input: { state: "published", ownerId: ids.author },
+    });
+    expect(listed.meta.excluded).toEqual(["private_draft"]);
+    expect(listed.data).toMatchObject({
+      total: 1,
+      rows: [{ id: published, title, state: "published", version: 3 }],
+    });
+    const counted = await ok("admin_read", {
+      op: "list.member_articles",
+      input: { ownerId: ids.author },
+      view: "count",
+      groupBy: "state",
+    });
+    expect(
+      Object.fromEntries(
+        counted.data.groups.map(({ value, count }: Json) => [value, count]),
+      ),
+    ).toMatchObject({ published: 1 });
+    const blind = await send("admin_find", { query: working });
+    expect(blind.envelope.data.items).toEqual([]);
+  });
+
+  // A read key is offered reads alone; what a write key is offered is with the writes.
+  it("is read with the text the public reads", async () => {
+    const found = await ok("admin_find", { query: published });
+    expect(found.data.resolution).toMatchObject({ status: "exact" });
+    expect(actionsOf(found.data.items[0])).toEqual(around);
+    const { envelope, fields } = await outlineOf();
+    expect(envelope.data).toMatchObject({ state: "published", title });
+    expect(fields).toMatchObject({
+      status: "published",
+      publiclyVisible: true,
+      documentOf: "public",
+      draftDeleted: false,
+    });
+    expect(actionsOf(envelope.data)).toEqual(around);
+    const text = await ok("admin_get", {
+      type: "article",
+      id: published,
+      field: "document",
+    });
+    expect(text.data.fieldState).toBe("VALUE");
+    expect(JSON.stringify([envelope, text])).not.toContain(working);
+  });
+
+  it("reads a long candidate beside the public text under its own name, and is led there", async () => {
+    const long = `候选正文${run}${"石".repeat(4_000)}`;
+    const candidate = {
+      ...emptyArticleDocument(),
+      blocks: [
+        {
+          id: "start",
+          type: "paragraph",
+          props: {},
+          content: [{ type: "text", text: long, styles: {} }],
+          children: [],
+        },
+      ],
+    };
+    await setup.query(
+      "INSERT INTO community.article_revisions(article_id,version,owner_id,title,document,fingerprint,submitted_policy,submitted_by_source,created_at) VALUES($1,3,$2,$3,$4::jsonb,$5,'PRE_MODERATION','human',CURRENT_TIMESTAMP)",
+      [
+        published,
+        ids.author,
+        `第二稿${run}`,
+        JSON.stringify(candidate),
+        "e".repeat(64),
+      ],
+    );
+    await setup.query(
+      "UPDATE community.article_documents SET status='pending',pending_version=3,version=version+1 WHERE id=$1",
+      [published],
+    );
+    const submission = await ok("admin_read", {
+      op: "community.read-article-submission",
+      input: { id: published },
+    });
+    expect(submission.meta.truncated).toBe(true);
+    // The way on is the candidate's text, and never the one the public already reads.
+    expect(submission.next).toEqual({
+      tool: "admin_get",
+      args: { type: "article", id: published, field: "candidateDocument" },
+    });
+    const window = await ok(submission.next.tool, submission.next.args);
+    expect(JSON.stringify(window.data)).toContain(`候选正文${run}`);
+    const live = await ok("admin_get", {
+      type: "article",
+      id: published,
+      field: "document",
+    });
+    expect(JSON.stringify(live.data)).not.toContain(`候选正文${run}`);
+    const { envelope, fields } = await outlineOf();
+    expect(envelope.data).toMatchObject({ state: "published", title });
+    expect(fields).toMatchObject({
+      documentOf: "public",
+      candidateVersion: 3,
+      candidateTitle: `第二稿${run}`,
+      candidateFingerprint: "e".repeat(64),
+    });
+    // Waiting alone, it is under the same name, so the same way on holds.
+    const alone = await ok("admin_get", {
+      type: "article",
+      id: ids.pendingArticle,
+      field: "candidateDocument",
+    });
+    expect(alone.data.fieldState).toBe("VALUE");
+  });
+
+  it("keeps its facts and its submitted title once withdrawn, and its text no more", async () => {
+    await setup.query(
+      "UPDATE community.article_documents SET published_version=NULL,pending_version=NULL,status='withdrawn',version=version+1 WHERE id=$1",
+      [published],
+    );
+    const { envelope, fields } = await outlineOf();
+    expect(envelope.data).toMatchObject({
+      state: "withdrawn",
+      title: `第二稿${run}`,
+    });
+    expect(fields.documentOf).toBeUndefined();
+    const text = await ok("admin_get", {
+      type: "article",
+      id: published,
+      field: "document",
+    });
+    expect(text.data.fieldState).toBe("ABSENT");
   });
 });
 
