@@ -1,4 +1,9 @@
 import type {
+  ModerateArticleCommand,
+  ModerateArticleResult,
+  OperatorArticleDetail,
+  OperatorArticlePage,
+  OperatorArticlesQuery,
   OperatorReadScope,
   OperatorWorksQuery,
   OperatorFeaturedQuery,
@@ -31,6 +36,14 @@ export interface CommunityContentOperatorPort {
     operator: string,
     input: ModerateWorkCommand,
   ): Promise<OperatorWork>;
+  /** admin-mcp-full-control-v1: members' submitted Articles. */
+  readArticles(query: OperatorArticlesQuery): Promise<OperatorArticlePage>;
+  readArticle(id: string): Promise<OperatorArticleDetail>;
+  moderateArticle(
+    id: string,
+    operator: string,
+    input: ModerateArticleCommand,
+  ): Promise<ModerateArticleResult>;
   readFeatured(
     query: OperatorFeaturedQuery,
     scope?: OperatorReadScope,

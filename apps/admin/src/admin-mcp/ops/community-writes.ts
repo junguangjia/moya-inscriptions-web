@@ -123,7 +123,11 @@ type Echo = (answer: CommunityItem) => Record<string, unknown>;
 
 /** Runs the op, and answers the row `results` shows. A replay opens no case. */
 const written =
-  (route: CommunityOperationName, echo: Echo, opensCase = false) =>
+  (
+    route: CommunityOperationName,
+    echo: Echo,
+    opensCase: boolean | ((answer: CommunityItem) => boolean) = false,
+  ) =>
   async (raw: unknown, context: AdminOpContext) => {
     try {
       const { answer, replayed } = await sendWrite(route, raw, context);
@@ -131,7 +135,7 @@ const written =
         ...echo(answer),
         ...(replayed
           ? { replayed: true }
-          : opensCase
+          : (typeof opensCase === "function" ? opensCase(answer) : opensCase)
             ? { caseOpened: true }
             : {}),
       });
@@ -425,6 +429,14 @@ const onArticle = settledBy(
   }),
 );
 
+const onArticleVisibility = settledBy(
+  ({ id, state }: { id: string; state: string }): AdminJobRef => ({
+    type: "article",
+    id,
+    intent: state === "visible" ? "publish" : "withdraw",
+  }),
+);
+
 const onDecision = settledBy(
   ({ action }: Moderation, result?: CommunityItem): AdminJobRef | null => {
     if (result === undefined) throw subjectUnknown();
@@ -581,6 +593,28 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
     ),
     ...previewOf("none", { notifies: true }),
     completion: onArticle,
+  },
+  // A restore that closed the hide's own cases opened none.
+  "moderate-article": {
+    ...write(
+      "moderate-article",
+      onField("article", "id"),
+      written(
+        "moderate-article",
+        (article) => ({
+          id: article.id,
+          title: shortOrFacts(article.title),
+          state: article.state,
+          version: article.version,
+          publiclyVisible: article.publiclyVisible,
+          closedCases: article.closedCases,
+        }),
+        ({ closedCases }) => (closedCases as readonly string[]).length === 0,
+      ),
+      TITLE,
+    ),
+    ...previewOf("none", { notifies: true }),
+    completion: onArticleVisibility,
   },
   "recommend-user": {
     ...write(

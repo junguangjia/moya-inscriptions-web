@@ -29,7 +29,7 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | tools/list, profile `operate`                                         | 9819  | 12000   | 82%  | 2181 |
 | tools/list, profile `full`                                            | 10626 | 12000   | 89%  | 1374 |
 | tools/list, profile `full` on the wire, with room for 1 tools to come | 11670 | 12000   | 97%  | 330  |
-| `admin_actions` index                                                 | 6033  | 9000    | 67%  | 2967 |
+| `admin_actions` index                                                 | 6173  | 9000    | 69%  | 2827 |
 
 | Tool                         | Bytes listed |
 | ---------------------------- | ------------ |
@@ -45,9 +45,9 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | `admin_execute`              | 1200         |
 | `admin_execute_irreversible` | 806          |
 
-## Ops (144)
+## Ops (148)
 
-### community (51)
+### community (54)
 
 | Op                                        | Class                                                   | Tool                         | Completion | Recovery         | Credential | Switch | Built |
 | ----------------------------------------- | ------------------------------------------------------- | ---------------------------- | ---------- | ---------------- | ---------- | ------ | ----- |
@@ -87,6 +87,9 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | `community.read-article-submissions`      | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
 | `community.read-article-submission`       | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
 | `community.moderate-article-submission`   | reversible                                              | `admin_execute`              | async      | receipt          | community  |        | yes   |
+| `community.read-articles`                 | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
+| `community.read-article`                  | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
+| `community.moderate-article`              | reversible                                              | `admin_execute`              | async      | receipt          | community  |        | yes   |
 | `community.read-work-submissions`         | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
 | `community.read-work-submission`          | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
 | `community.moderate-work-submission`      | reversible                                              | `admin_execute`              | async      | receipt          | community  |        | yes   |
@@ -125,7 +128,7 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | `editorial.approve-article-batch`         | reversible                                                             | `admin_execute` | sync       | receipt          | none       |        | yes   |
 | `editorial.publish-approved-article`      | reversible                                                             | `admin_execute` | sync       | receipt          | none       |        | yes   |
 
-### list (29)
+### list (30)
 
 | Op                         | Class | Tool         | Completion | Recovery         | Credential | Switch | Built |
 | -------------------------- | ----- | ------------ | ---------- | ---------------- | ---------- | ------ | ----- |
@@ -139,6 +142,7 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | `list.appeals`             | read  | `admin_read` | sync       | state_idempotent | community  |        | yes   |
 | `list.work_submissions`    | read  | `admin_read` | sync       | state_idempotent | community  |        | yes   |
 | `list.article_submissions` | read  | `admin_read` | sync       | state_idempotent | community  |        | yes   |
+| `list.member_articles`     | read  | `admin_read` | sync       | state_idempotent | community  |        | yes   |
 | `list.jobs`                | read  | `admin_read` | sync       | state_idempotent | community  |        | yes   |
 | `list.feedback`            | read  | `admin_read` | sync       | state_idempotent | community  |        | yes   |
 | `list.events`              | read  | `admin_read` | sync       | state_idempotent | community  |        | yes   |

@@ -616,6 +616,36 @@ const ARTICLE_SUBMISSIONS: CommunitySource = {
   fields: {},
 };
 
+/**
+ * admin-mcp-full-control-v1: what members submitted, whatever became of it. The Backend
+ * answers a submitted revision's title and never a working copy's.
+ */
+const MEMBER_ARTICLES: CommunitySource = {
+  route: "read-articles",
+  row: (item) =>
+    present({
+      id: item.id,
+      title: item.title,
+      state: item.state,
+      version: item.version,
+      ownerId: item.ownerId,
+      ownerHandle: item.ownerHandle,
+      publiclyVisible: item.publiclyVisible,
+      candidateVersion: item.candidateVersion,
+      publishedAt: item.publishedAt,
+      ...(item.heldByReport === true ? { heldByReport: true } : {}),
+      ...(item.draftDeleted === true ? { draftDeleted: true } : {}),
+    }),
+  fields: {
+    ownerName: plain("ownerName"),
+    ownerStatus: plain("ownerStatus"),
+    publicVersion: plain("publicVersion"),
+    firstPublishedAt: plain("firstPublishedAt"),
+    updatedAt: plain("updatedAt"),
+  },
+  count: "articles",
+};
+
 const JOBS: CommunitySource = {
   route: "read-publishing-jobs",
   row: (item) => ({
@@ -1087,6 +1117,8 @@ export const COMMUNITY_READ_FACTS: Readonly<
     windowedAs: "article",
     leftOut: "resolvedReferences",
   }),
+  "read-articles": source(MEMBER_ARTICLES),
+  "read-article": one({ route: "read-article", windowedAs: "article" }),
   "read-summary": one({ route: "read-summary", withholds: true }),
   "read-policy": one({ route: "read-policy" }),
   "read-work-publishing-settings": one({

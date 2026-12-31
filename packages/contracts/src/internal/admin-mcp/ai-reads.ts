@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { operatorArticlesQuerySchema } from "../community-operator/article-operator-schemas.ts";
 import {
   operatorUsersQuerySchema,
   operatorWorksFilterSchema,
@@ -28,6 +29,8 @@ export const AI_FIND_SOURCES = [
   "comments",
   "threads",
   "reports",
+  // Members' submitted Articles. `articles` is the Admin's own editorial source.
+  "article_documents",
 ] as const;
 export type AiFindSource = (typeof AI_FIND_SOURCES)[number];
 
@@ -114,6 +117,7 @@ export const AI_COUNT_GROUPS = {
   users: ["status"],
   work_submissions: ["state"],
   jobs: ["state", "kind"],
+  articles: ["state"],
 } as const;
 export type AiCountSource = keyof typeof AI_COUNT_GROUPS;
 
@@ -143,6 +147,10 @@ export const aiCountQuerySchema = z
     operatorPublishingJobQuerySchema.omit(noPage).extend({
       source: z.literal("jobs"),
       groupBy: z.enum(AI_COUNT_GROUPS.jobs).optional(),
+    }),
+    operatorArticlesQuerySchema.omit(noPage).extend({
+      source: z.literal("articles"),
+      groupBy: z.enum(AI_COUNT_GROUPS.articles).optional(),
     }),
   ])
   .refine((query) =>

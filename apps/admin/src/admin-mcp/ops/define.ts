@@ -109,6 +109,7 @@ export const GENERATED_IDENTITY = "server-generated";
  */
 export const bindingIdentities = (
   newIdentities: IdentitiesOf,
+  checks: Pick<NonNullable<AdminOpEntry["previewHooks"]>, "contentIssues"> = {},
 ): Required<Pick<AdminOpEntry, "classify" | "previewHooks">> => {
   const read = new WeakMap<
     AdminOpContext,
@@ -135,6 +136,7 @@ export const bindingIdentities = (
       // A preview names identity_bound_permanently itself wherever identities are listed.
       consequences: () => [],
       newIdentities: identitiesOf,
+      ...checks,
     },
   };
 };

@@ -36,6 +36,7 @@ import {
   updateMediaMetadata,
   withdrawRecord,
 } from "./cms-writes";
+import { contentIssuesOf } from "./content-check";
 import {
   bindingIdentities,
   example,
@@ -197,7 +198,9 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
   "collection.save": reversibleOp("Create or edit one collection.", "receipt", {
     ...onRecord("collection"),
     risesWhen: "the save binds an identity not yet bound",
-    ...bindingIdentities(newIdentitiesOfCollectionSave),
+    ...bindingIdentities(newIdentitiesOfCollectionSave, {
+      contentIssues: contentIssuesOf("article-collections"),
+    }),
     input: adminCollectionSaveInputSchema,
     run: saveCollection,
     example: { id: 7, expected, content: { title: "Synthetic title" } },

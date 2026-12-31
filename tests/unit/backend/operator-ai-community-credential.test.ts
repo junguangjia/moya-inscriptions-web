@@ -174,6 +174,7 @@ describe("the route table's community rows", () => {
       ["PUT", "publishing/accounts/:id/capacity", "write", undefined],
       ["POST", "publishing/jobs/:id/retry", "write", "publishing_job"],
       ["POST", "articles/:id/moderation", "write", "article"],
+      ["POST", "articles/:id/visibility", "write", "article"],
       ["POST", "timeline-entries", "write", undefined],
       ["POST", "timeline-entries/:id", "write", undefined],
       ["POST", "timeline-order", "write", undefined],
@@ -728,6 +729,7 @@ describe("ai/find's time", () => {
       comments: "timed_out",
       threads: "timed_out",
       reports: "timed_out",
+      article_documents: "timed_out",
     });
     expect(answer.items).toEqual([]);
     expect(answer.excluded).toEqual(["self_only"]);

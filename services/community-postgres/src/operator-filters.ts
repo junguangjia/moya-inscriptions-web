@@ -6,6 +6,11 @@ import type { OperatorReadScope } from "@moya/contracts/internal/community-opera
 
 import { commentImagesSql } from "./comment-images.js";
 import {
+  operatorArticleFrom,
+  operatorArticleState,
+  operatorArticleSubmitted,
+} from "./operator-articles.js";
+import {
   isSelfOnlyWorkInScanSql,
   isSelfOnlyWorkSql,
   reportIsSelfOnlySql,
@@ -155,6 +160,16 @@ const submissionWhere = `AND r.origin='submission'
 const jobsWhere =
   "WHERE ($1::text IS NULL OR state=$1::text) AND ($2::text IS NULL OR kind=$2::text) AND ($3::text IS NULL OR subject_id=$3::text) AND ($4::text IS NULL OR id=$4::text)";
 
+/**
+ * `$1` search, `$2` state, `$3` author, `$4` id. The search reads the submitted title
+ * and the author's names, never the working copy.
+ */
+const articlesWhere = `WHERE ${operatorArticleSubmitted}
+  AND ($1='' OR position(lower($1) in lower(a.id||' '||r.title||' '||u.display_name||' '||u.handle))>0)
+  AND ($2::text IS NULL OR ${operatorArticleState}=$2)
+  AND ($3::text IS NULL OR a.owner_id=$3)
+  AND ($4::text IS NULL OR a.id=$4)`;
+
 const withholdsSelfOnly = (scope: OperatorReadScope | undefined): boolean =>
   scope?.withholdSelfOnly === true;
 
@@ -249,6 +264,18 @@ export const OPERATOR_SOURCES = {
     ],
     oldest: "created_at",
     groups: { state: "state", kind: "kind" },
+  },
+  articles: {
+    from: operatorArticleFrom,
+    where: () => articlesWhere,
+    values: (query) => [
+      query.search,
+      query.state ?? null,
+      query.ownerId ?? null,
+      query.id ?? null,
+    ],
+    oldest: "r.created_at",
+    groups: { state: operatorArticleState },
   },
 } satisfies {
   readonly [Source in AiCountSource]: SourceSpec<SourceQuery<Source>>;

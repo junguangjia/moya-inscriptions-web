@@ -361,6 +361,7 @@ describe("media_renditions migration on a dedicated synthetic database", () => {
         "20261206010000",
         "20261211010000",
         "20261227001000",
+        "20261230010000",
       ]);
       // The retained table is byte-identical.
       expect(await checksum()).toBe(before);

@@ -73,6 +73,10 @@ export const listOps: Readonly<Record<ListOpName, AdminOpEntry>> = {
     communityOps["community.read-article-submissions"],
     "Article submission queue.",
   ),
+  "list.member_articles": on(
+    communityOps["community.read-articles"],
+    "Members' Articles: published, hidden, pending or withdrawn.",
+  ),
   "list.jobs": on(
     communityOps["community.read-publishing-jobs"],
     "Publishing jobs.",

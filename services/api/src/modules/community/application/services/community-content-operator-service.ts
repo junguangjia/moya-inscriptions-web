@@ -1,4 +1,6 @@
 import {
+  moderateArticleCommandSchema,
+  operatorArticlesQuerySchema,
   operatorWorksQuerySchema,
   operatorFeaturedQuerySchema,
   operatorUsersQuerySchema,
@@ -57,6 +59,21 @@ export class CommunityContentOperatorService {
       id,
       this.operator,
       parse(moderateWorkCommandSchema, input),
+    );
+  }
+  readArticles(input: unknown) {
+    return this.contentPort().readArticles(
+      parse(operatorArticlesQuerySchema, input),
+    );
+  }
+  readArticle(id: string) {
+    return this.contentPort().readArticle(id);
+  }
+  moderateArticle(id: string, input: unknown) {
+    return this.contentPort().moderateArticle(
+      id,
+      this.operator,
+      parse(moderateArticleCommandSchema, input),
     );
   }
   readUsers(input: unknown) {
