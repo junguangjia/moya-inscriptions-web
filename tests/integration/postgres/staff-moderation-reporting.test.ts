@@ -964,6 +964,41 @@ describe("current human moderation creates private appealable staff cases", () =
       }
     });
 
+    it("stays hidden until the last decision on it is overturned, a report's and a staff one alike", async () => {
+      const author = await user(),
+        reporter = await user(),
+        { id } = await publicArticle(author);
+      // Reported while it is up, hidden by staff, and then hidden by that report too.
+      const report = await reports.create(reporter, {
+        kind: "standard",
+        target: { type: "article", id },
+        reason: "other",
+        requestId: randomUUID(),
+      });
+      await works.moderateArticle(id, "owner", command("hidden", 3));
+      const staff = await staffCase(author, id);
+      await reports.decide("owner", report.id, {
+        expectedVersion: report.version,
+        action: "hide",
+        reason: "Synthetic decision",
+      });
+      await pool.query(
+        "UPDATE community.article_documents SET status='pending',pending_version=1,published_version=published_version,version=version+1 WHERE id=$1",
+        [id],
+      );
+      expect((await works.readArticle(id)).restrictions).toHaveLength(2);
+      await appealAndOverturn(author, staff.id);
+      expect(await publicCount(id)).toBe(0);
+      expect(await works.readArticle(id)).toMatchObject({
+        state: "hidden",
+        heldByReport: true,
+        restrictions: [{ caseId: report.id, kind: "standard" }],
+      });
+      await appealAndOverturn(author, report.id);
+      expect(await publicCount(id)).toBe(1);
+      expect((await works.readArticle(id)).restrictions).toEqual([]);
+    });
+
     it("reads a waiting candidate beside the public text, each under its own name", async () => {
       const author = await user(),
         { id, fingerprint } = await publicArticle(author);

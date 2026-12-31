@@ -596,12 +596,14 @@ describe("an irreversible write", () => {
 // connection id), which its signed amendment row traces; inside a run it would be the
 // run's. So it is never previewed, and admin_execute sends none of it here either.
 describe("a save whose content its own record refuses (admin-mcp-full-control-v1)", () => {
-  const article = {
+  // Of this run alone, so a database another run has used says nothing here.
+  const title = () => `Synthetic news ${harness.run}`;
+  const article = () => ({
     presentation: "news",
-    title: "Synthetic news",
+    title: title(),
     byline: "由艺编辑室",
     sections: [{ body: "Synthetic body" }],
-  };
+  });
   const create = (content: Json) => ({ content });
 
   it("is named by field before anything is sealed, and leaves no run and no record", async () => {
@@ -610,11 +612,11 @@ describe("a save whose content its own record refuses (admin-mcp-full-control-v1
       requestId,
       op: "editorial.save-article-draft",
       targets: [
-        create(article),
-        create({ ...article, byline: undefined }),
-        create({ ...article, title: "长".repeat(121) }),
+        create(article()),
+        create({ ...article(), byline: undefined }),
+        create({ ...article(), title: "长".repeat(121) }),
         create({
-          ...article,
+          ...article(),
           sections: [{ body: "One" }, { heading: "No body" }],
         }),
       ],
@@ -632,7 +634,7 @@ describe("a save whose content its own record refuses (admin-mcp-full-control-v1
     expect(await runsOf(requestId, "full")).toEqual([]);
     expect(
       await harness.cms(sql`
-        SELECT count(*)::integer AS n FROM articles WHERE title = 'Synthetic news'`),
+        SELECT count(*)::integer AS n FROM articles WHERE title = ${title()}`),
     ).toEqual([{ n: 0 }]);
   });
 
@@ -641,7 +643,7 @@ describe("a save whose content its own record refuses (admin-mcp-full-control-v1
     const sealed = await preview({
       requestId,
       op: "editorial.save-article-draft",
-      targets: [create(article)],
+      targets: [create(article())],
     });
     expect(sealed).toMatchObject({
       ok: true,
