@@ -109,7 +109,9 @@ const ownFields = (item: unknown): Record<string, unknown> =>
         key !== "id" &&
         key !== "objectKey" &&
         value !== null &&
-        value !== undefined,
+        value !== undefined &&
+        // A group in a row, such as a section's work, that nobody has filled.
+        (typeof value !== "object" || hasContent(value)),
     ),
   );
 

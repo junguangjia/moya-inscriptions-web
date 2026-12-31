@@ -1133,6 +1133,20 @@ describe("an exhibition and its works (article-exhibition-v1)", () => {
       more,
       null,
     ]);
+    // What is read can be sent back as it is.
+    const full = await call("admin_get", { type: "article", id, view: "full" });
+    const valueOf = (name: string) =>
+      full.data.fields.find((field: Json) => field.name === name).value;
+    expect(valueOf("sections")[2]).toEqual({
+      heading: "参观提醒",
+      body: "提醒。",
+    });
+    expect(
+      await save(id, {
+        exhibition: valueOf("exhibition"),
+        sections: valueOf("sections"),
+      }),
+    ).toMatchObject({ ok: true });
     // A change of the draft is the draft's alone until it is published.
     expect(
       await save(id, {
