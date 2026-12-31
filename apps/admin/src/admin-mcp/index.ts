@@ -204,7 +204,8 @@ export type {
   UmamiGuard,
   UmamiReadInput,
 } from "./analytics/umami-guard";
-export { CMS_FAMILIES, linkCarriesCredential } from "./records";
+export { linkCarriesCredential } from "../editorial/link-credential";
+export { CMS_FAMILIES } from "./records";
 export {
   findInText,
   normalizeSearchQuery,

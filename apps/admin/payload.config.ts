@@ -296,6 +296,7 @@ export default buildConfig({
       update: ({ req }) => catalogScopeAccess(req),
       canWrite: canEditCatalog,
       canRegister: actsAsOwner,
+      canWriteArticlePicture: actsAsOwner,
       localDirectory: mediaDirectory,
     }),
     EditorialIdentities,

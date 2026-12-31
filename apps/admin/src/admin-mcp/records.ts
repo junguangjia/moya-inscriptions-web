@@ -1,4 +1,7 @@
-import { EDITORIAL_STATEFUL_FIELDS } from "@moya/contracts/internal/editorial";
+import {
+  ARTICLE_PICTURE_FIELDS,
+  EDITORIAL_STATEFUL_FIELDS,
+} from "@moya/contracts/internal/editorial";
 import type {
   AdminCmsRecordType,
   AdminFieldFacts,
@@ -8,7 +11,12 @@ import type {
 import type { PayloadRequest, Where } from "payload";
 
 import { contentFingerprint } from "../editorial/content";
+import { linkCarriesCredential } from "../editorial/link-credential";
 import { articleContentFingerprint } from "../editorial-content/approvals";
+import {
+  ARTICLE_PICTURE_HOME,
+  isArticlePicture,
+} from "../media/article-picture";
 import { codePointLength, textHash } from "./text-window";
 
 /**
@@ -166,6 +174,7 @@ export const CMS_FAMILIES: Readonly<Record<AdminCmsRecordType, CmsFamily>> = {
         "articleId",
         "presentation",
         "coverCatalog",
+        "coverImage",
         "firstPublishedAt",
         "publishedAt",
       ),
@@ -245,6 +254,7 @@ export const CMS_FAMILIES: Readonly<Record<AdminCmsRecordType, CmsFamily>> = {
       ...specs(
         "fact",
         "mediaId",
+        "use",
         "catalogId",
         "origin",
         "mimeType",
@@ -253,27 +263,42 @@ export const CMS_FAMILIES: Readonly<Record<AdminCmsRecordType, CmsFamily>> = {
         "height",
         "sha256",
         "orderConfidence",
+        "rightsState",
+        "sourceUrl",
+        "licenceUrl",
       ),
-      ...specs("text", "alt", "rights"),
+      ...specs("text", "alt", "rights", "credit", "source"),
     ],
     findSelect: {
       mediaId: true,
+      use: true,
       catalogId: true,
       origin: true,
       alt: true,
       width: true,
       height: true,
       updatedAt: true,
+      // What the fingerprint of an Article's own picture covers.
+      ...Object.fromEntries(ARTICLE_PICTURE_FIELDS.map((name) => [name, true])),
     },
     disambiguators: (doc) =>
       withoutUndefined({
         mediaId: doc.mediaId,
-        catalogId: doc.catalogId,
+        ...(isArticlePicture(doc)
+          ? { use: doc.use, credit: doc.credit }
+          : { catalogId: doc.catalogId }),
         origin: doc.origin,
         width: doc.width,
         height: doc.height,
       }),
-    fingerprint: (doc) => canonicalHash([doc.alt ?? null]),
+    // What can be edited: the alt, and what a picture says of its maker and source.
+    fingerprint: (doc) =>
+      canonicalHash([
+        doc.alt ?? null,
+        ...(isArticlePicture(doc)
+          ? ARTICLE_PICTURE_FIELDS.map((name) => doc[name] ?? null)
+          : []),
+      ]),
   },
 };
 
@@ -543,7 +568,8 @@ export const factsOf = (
           }
         : absent;
     case "fact":
-      return isPresent(value)
+      // A picture of an Article's own has no record, whatever its row holds there.
+      return isPresent(value) && value !== ARTICLE_PICTURE_HOME
         ? { name: spec.name, state: "VALUE", value }
         : absent;
     case "array": {
@@ -572,89 +598,6 @@ const LINK_KEY_OF: Readonly<Record<string, string>> = {
   provenance: "sourceUrl",
   sourceCitations: "url",
   citations: "url",
-};
-
-// Whole words of a parameter's name, and below the same words run together. A
-// harmless `?key=` link is withheld with the rest: it says so, and the Owner reads it
-// in the Admin.
-const CREDENTIAL_WORDS: ReadonlySet<string> = new Set([
-  "accesskey",
-  "accesskeyid",
-  "apikey",
-  "auth",
-  "authkey",
-  "authorization",
-  "bearer",
-  "credential",
-  "credentials",
-  "hmac",
-  "jsessionid",
-  "jwt",
-  "key",
-  "pass",
-  "passwd",
-  "password",
-  "phpsessid",
-  "pwd",
-  "secret",
-  "session",
-  "sessionid",
-  "sig",
-  "sign",
-  "signature",
-  "ticket",
-  "token",
-]);
-
-// `accesstoken`, `clientsecret`, `secretkey`, whose words no split can part. Anchored,
-// so `tokenize`, `keyword` and `monkey` stay out.
-const RUN_TOGETHER_CREDENTIAL =
-  /(?:token|secret|passwd|password|passphrase|passcode|signature|sessid|sessionid)$|^(?:access|api|app|auth|client|private|secret|session|shared|signing|user)key(?:id)?$/u;
-
-const namesCredential = (name: string) =>
-  name
-    .replace(/([a-z0-9])([A-Z])/gu, "$1-$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/gu, "$1-$2")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/u)
-    .some(
-      (word) =>
-        CREDENTIAL_WORDS.has(word) || RUN_TOGETHER_CREDENTIAL.test(word),
-    );
-
-/** Names with a value only: `#token` is an anchor, and `/a;b` no parameter. */
-const namesWithValues = (pairs: string) =>
-  [...new URLSearchParams(pairs.replaceAll(";", "&"))].flatMap(
-    ([name, value]) => (value === "" ? [] : [name]),
-  );
-
-/**
- * Userinfo, or a query parameter, a `;name=value` in the path or a `name=value` in the
- * fragment naming a credential or a signature. Stored links were imported as they
- * stood, so one with no scheme is read too, and one that cannot be read at all is not
- * assumed clean.
- */
-export const linkCarriesCredential = (link: string): boolean => {
-  if (/^[^/?#]*:[^/?#]*@/u.test(link)) return true;
-  let url: URL;
-  try {
-    url = new URL(link, "https://relative.invalid/");
-  } catch {
-    return true;
-  }
-  return (
-    url.username !== "" ||
-    url.password !== "" ||
-    [
-      ...new URLSearchParams(url.search.replaceAll(";", "&")).keys(),
-      ...namesWithValues(
-        [...url.pathname.matchAll(/;([^;/]+)/gu)]
-          .map(([, pair]) => pair)
-          .join("&"),
-      ),
-      ...namesWithValues(url.hash.slice(1)),
-    ].some(namesCredential)
-  );
 };
 
 const WITHHELD = "WITHHELD";

@@ -210,14 +210,17 @@ describe("Catalog original ingest limits", () => {
 });
 
 describe("registered media read schema", () => {
-  it("is the uploaded projection with only the filesize bound raised", () => {
+  it("is the uploaded projection with the filesize bound raised and its owner named", () => {
     const uploaded = editorialUploadedMediaSchema.shape;
     const registered = editorialRegisteredMediaSchema.shape;
+    // article-own-pictures-v1: a picture of an Article's own names `use` and `picture`
+    // in place of a Catalog record.
     expect(Object.keys(registered).sort()).toEqual(
-      Object.keys(uploaded).sort(),
+      [...Object.keys(uploaded), "picture", "use"].sort(),
     );
     for (const key of Object.keys(uploaded) as (keyof typeof uploaded)[])
-      if (key !== "filesize") expect(registered[key], key).toBe(uploaded[key]);
+      if (key !== "filesize" && key !== "catalogId")
+        expect(registered[key], key).toBe(uploaded[key]);
 
     const parse = (
       schema: { safeParse: (value: unknown) => { success: boolean } },

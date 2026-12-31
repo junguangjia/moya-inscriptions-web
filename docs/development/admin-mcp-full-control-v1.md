@@ -72,7 +72,7 @@ by members or many rows; **high** cannot be undone, or carries private data.
 | 3   | The same for an Article whose author has deleted the draft                                       | Needs a migration: `reject_deleted_article_update` refuses every change to such a row, so today not even a report's `hide` takes it down, although the public page stays up                             | medium | F1    |
 | 4   | `admin_find` and `admin_get` offer `community.moderate-article-submission` on any member Article | Admin only. It can succeed on a pending candidate alone                                                                                                                                                 | low    | F1    |
 | 5   | `admin_preview` seals a run whose content is then refused                                        | Admin only. Its schema marks no field as required, and a preview never asked the collection's own validation                                                                                            | low    | F1    |
-| 6   | An editorial Article cannot carry a picture of its own                                           | New: section 4                                                                                                                                                                                          | medium | F3    |
+| 6   | An editorial Article cannot carry a picture of its own                                           | F3: section 4                                                                                                                                                                                           | medium | F3    |
 | 7   | Lift one's own hide in one call: work, comment, account                                          | Backend new, small. Meanwhile the refusal can name the case to review                                                                                                                                   | medium | F2    |
 | 8   | Delete a comment's body, remove a comment thread                                                 | Backend there; irreversible, so through the run engine                                                                                                                                                  | high   | F2    |
 | 9   | Abandon a stopped publishing job; forward a report's text                                        | Backend there; irreversible                                                                                                                                                                             | high   | F2    |
@@ -128,30 +128,12 @@ Behavior Matrix:
 | `admin_preview` of an Article or collection save     | Runs the collection's own field rules on each target; a refused field answers `INPUT_INVALID` by its path, `required` or `content_invalid`, and no run is written                                              | A preview writes no record; no value leaves; the save keeps its own checks; a Catalog's content is checked by its contract as before          |
 | Owner's credential and AI credential                 | The same routes; the audit row names `owner` or `ai-admin`                                                                                                                                                     | `automation` reaches none of them; a reviewer only reads                                                                                      |
 
-## 4. Proposal: pictures of an Article's own
+## 4. Slice F3: pictures of an Article's own
 
-Today `coverCatalog` and `sections[].imageCatalog` name a published Catalog
-record, and `media.ingest_*` always asks for a `catalogId`, so a news item shows
-a stand-in picture or none. The proposal keeps both and adds a third source.
-
-1. A picture is a row of the existing `media` collection with a use of its own,
-   `article`, so storage, hashing, the size limits, the renditions worker and
-   the signed upload address stay one system. It holds no `catalogId` and never
-   shows in the archive, search or deep zoom.
-2. It is refused without its rights: `credit` (who made it, shown on the page),
-   `licence` from a fixed list (own work, permission given, CC BY, CC BY-SA, CC0
-   or public domain, press picture), and `sourceUrl` where it came from
-   elsewhere. CC BY and CC BY-SA also need the licence's address.
-3. An Article's cover and each section take either a Catalog record, as today,
-   or one such picture, never both. Publishing checks that it is ready, as
-   Catalog media is checked, and withdrawing the Article withdraws it when no
-   other Article uses it.
-4. `media.ingest_start` takes `use: "article"` in place of `catalogId`. The
-   public Article answer gains the credit and licence beside the image, as an
-   optional field, so clients that do not know it keep working.
-5. Order: contracts and CMS migration, worker and publication, public answer and
-   Web credit line, then the ops. Android, iOS and HarmonyOS show the credit in
-   their own tasks.
-
-It needs a CMS migration and changes a public contract, so it is its own slice
-and its own Owner approval.
+Built in Issue #553 on the Owner's words of 2026-12-31; the design, the Behavior
+Matrix and the release order are in
+[`article-own-pictures-v1`](article-own-pictures-v1.md). It keeps the proposal
+this section held, one image system with a use of its own for the picture, and
+changes two things in it: official pictures and pictures from other material are
+accepted with their rights state as it is known, and the credit goes only to a
+client that asks for it, because the released Web reads an Article strictly.

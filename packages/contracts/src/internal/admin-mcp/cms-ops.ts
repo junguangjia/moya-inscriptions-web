@@ -5,6 +5,10 @@ import {
   catalogRelationTypeSchema,
 } from "../editorial/catalog-model.js";
 import {
+  ARTICLE_PICTURE_STATES,
+  articlePictureEditSchema,
+} from "../editorial/article-picture.js";
+import {
   editorialMediaIngestAbandonResultSchema,
   editorialMediaIngestCompleteResultSchema,
   editorialMediaIngestStartResultSchema,
@@ -26,6 +30,9 @@ import { ADMIN_CMS_RECORD_TYPES } from "./locate.js";
 
 const wellFormed = (maximum: number) =>
   z.string().max(maximum).refine(isWellFormedEditorialText);
+
+/** A picture's description, as it is stored: without a space at either end. */
+const description = wellFormed(2_000).trim().min(1);
 
 /** A number is the record's row id; a string is its public identity. */
 const recordId = z.union([
@@ -163,6 +170,8 @@ export const adminArticleContentSchema = z
     issue: articleText,
     byline: articleText,
     coverCatalog: rowId.nullable(),
+    /** The media row of a picture of its own, in place of coverCatalog. */
+    coverImage: rowId.nullable(),
     coverAlt: articleText,
     intro: articleText,
     sections: z.array(
@@ -171,6 +180,7 @@ export const adminArticleContentSchema = z
           heading: articleText,
           body: articleText,
           imageCatalog: rowId.nullable(),
+          image: rowId.nullable(),
           imageCaption: articleText,
         })
         .partial(),
@@ -181,12 +191,44 @@ export const adminArticleContentSchema = z
   })
   .partial();
 
-/** A media row's other fields are permanent, so alt is all there is to edit. */
-export const adminMediaUpdateInputSchema = z.strictObject({
-  id: recordId,
-  alt: wellFormed(2_000).min(1),
-  expected: z.strictObject({ fingerprint: digest }),
+/**
+ * A media row's other fields are permanent. `picture` is for a picture of an Article's
+ * own alone: its credit, source and rights state, which published pages show at once.
+ */
+export const adminMediaUpdateInputSchema = z
+  .strictObject({
+    id: recordId,
+    alt: description.optional(),
+    picture: articlePictureEditSchema.optional(),
+    expected: z.strictObject({ fingerprint: digest }),
+  })
+  .refine(({ alt, picture }) => alt !== undefined || picture !== undefined, {
+    path: ["alt"],
+    message: "An edit names a field",
+  });
+
+/** An Article whose pictures are asked about, by row id or articleId. */
+export const adminArticlePicturesInputSchema = z.strictObject({ id: recordId });
+
+/** Every picture place of the latest draft, and how far its picture is. */
+export const adminArticlePicturesDataSchema = z.strictObject({
+  id: z.number().int().positive(),
+  revision,
+  /** True once the Article's pictures no longer hold up its publication. */
+  ready: z.boolean(),
+  pictures: z.array(
+    z.strictObject({
+      /** `coverImage`, or `sections.<n>.image`. */
+      field: z.string(),
+      media: z.number().int().positive(),
+      mediaId: z.string().optional(),
+      state: z.enum([...ARTICLE_PICTURE_STATES, "invalid"]),
+    }),
+  ),
 });
+export type AdminArticlePicturesData = z.infer<
+  typeof adminArticlePicturesDataSchema
+>;
 
 /** Registering a new id is irreversible: only a row that exists answers directly. */
 export const adminMediaRegisterInputSchema = z.strictObject({
@@ -198,7 +240,7 @@ export const adminMediaRegisterInputSchema = z.strictObject({
   filesize: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   width: z.number().int().positive().max(2_147_483_647),
   height: z.number().int().positive().max(2_147_483_647),
-  alt: wellFormed(2_000).min(1),
+  alt: description,
   rights: wellFormed(2_000).optional(),
   orderConfidence: z.enum(["HIGH", "LOW"]).optional(),
 });

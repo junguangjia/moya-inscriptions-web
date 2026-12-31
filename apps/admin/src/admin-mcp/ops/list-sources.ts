@@ -20,6 +20,7 @@ import type { PayloadRequest, Where } from "payload";
 import type { z } from "zod";
 
 import { actsAsOwner } from "../../editorial/access";
+import { isArticlePicture } from "../../media/article-picture";
 import { withinBudget } from "../budget";
 import {
   offsetCursor,
@@ -396,11 +397,13 @@ const media: ListSource = {
   input: adminMediaListInputSchema,
   resolve: (filter) => filter,
   filters: {
+    use: equalsKey("use", "use::text"),
     catalogId: equalsKey("catalogId", "catalog_id"),
     origin: equalsKey("origin", "origin::text"),
   } satisfies FilterTable<AdminListFilterOf<typeof adminMediaListInputSchema>>,
   compactSelect: {
     mediaId: true,
+    use: true,
     catalogId: true,
     alt: true,
     updatedAt: true,
@@ -408,7 +411,9 @@ const media: ListSource = {
   compact: (doc) => ({
     id: doc.id,
     mediaId: doc.mediaId,
-    catalogId: doc.catalogId,
+    ...(isArticlePicture(doc)
+      ? { use: doc.use }
+      : { catalogId: doc.catalogId }),
     title: doc.alt,
     state: "registered",
     updatedAt: doc.updatedAt,
@@ -422,11 +427,17 @@ const media: ListSource = {
     sha256: plain("sha256"),
     orderConfidence: plain("orderConfidence"),
     rights: longText("rights"),
+    credit: plain("credit"),
+    source: plain("source"),
+    sourceUrl: plain("sourceUrl"),
+    rightsState: plain("rightsState"),
+    licenceUrl: plain("licenceUrl"),
   },
   count: {
     table: "media",
     latestOnly: false,
     groups: {
+      use: { value: "use::text" },
       origin: { value: "origin::text" },
       mimeType: { value: "mime_type" },
       catalogId: { value: "catalog_id" },

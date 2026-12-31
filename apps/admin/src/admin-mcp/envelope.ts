@@ -244,6 +244,30 @@ export const CODE_GUIDE: AdminMcpCodeGuide = {
     hint: "A media entry cannot be published as it stands. Read the row with admin_read list.media and save a corrected draft.",
     retryable: false,
   },
+  ARTICLE_PICTURE_INVALID: {
+    hint: 'A picture this Article names is not one of its own kind, or its row is not there. Read it with admin_read list.media {filter:{use:"article"}} and save a corrected draft.',
+    retryable: false,
+  },
+  ARTICLE_PICTURE_LINK_REFUSED: {
+    hint: "A source or licence address carries a credential or signature, and readers would see it. Send the plain address, under a new requestId.",
+    retryable: false,
+  },
+  ARTICLE_PICTURE_NOT_READY: {
+    hint: "Nothing was published: a picture is not ready. Read article.picture_status; not_requested needs article.prepare_pictures. Then the same requestId works.",
+    retryable: false,
+  },
+  ARTICLE_PICTURE_READINESS_UNAVAILABLE: {
+    hint: "Whether the pictures are ready could not be read, so nothing was published. Retry shortly with the same requestId.",
+    retryable: true,
+  },
+  ARTICLE_PICTURE_RIGHTS_REQUIRED: {
+    hint: "An Article picture needs credit, source and rightsState; licenceUrl goes with a licence. Permission not confirmed? Use official_unconfirmed or other_unconfirmed.",
+    retryable: false,
+  },
+  ARTICLE_PICTURE_TWO_SOURCES: {
+    hint: "One place takes its own picture or a Catalog record's, not both. Send the other field as null in the same save, under a new requestId.",
+    retryable: false,
+  },
   APPROVAL_INVALID: {
     hint: "This approval batch is not valid: an automation account and up to 100 distinct records.",
     retryable: false,

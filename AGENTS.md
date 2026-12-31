@@ -60,6 +60,7 @@ The authority order is:
 - [`2026-12-24 Home timeline without ceilings`](docs/governance/amendments/2026-12-24-timeline-without-ceilings.md)
 - [`2026-12-25 HarmonyOS native client`](docs/governance/amendments/2026-12-25-harmony-native-client.md)
 - [`2026-12-30 Admin MCP full control`](docs/governance/amendments/2026-12-30-admin-mcp-full-control.md)
+- [`2026-12-31 pictures of an Article's own`](docs/governance/amendments/2026-12-31-article-own-pictures.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.

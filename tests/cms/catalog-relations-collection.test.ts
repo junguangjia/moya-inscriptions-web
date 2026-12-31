@@ -62,6 +62,7 @@ const syntheticMedia = async (name: string, owningCatalog: string) => {
     data: {
       mediaId: `relations-media-${name}-${run}`,
       catalogId: owningCatalog,
+      use: "catalog",
       origin: "upload",
       objectKey: "",
       sha256: "",
@@ -118,6 +119,7 @@ describe("new Catalog fields through Payload", () => {
       data: {
         mediaId: `relations-media-${run}`,
         catalogId: catalogId("fields"),
+        use: "catalog",
         origin: "upload",
         objectKey: "",
         sha256: "",

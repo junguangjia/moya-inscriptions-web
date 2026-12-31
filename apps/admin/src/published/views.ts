@@ -126,12 +126,7 @@ DROP VIEW catalog_entries;
  * migration fail (to be re-run) instead of queueing public reads behind a
  * long transaction. Payload runs each migration in one transaction.
  */
-export const upgradePublishedCatalogMediaViewSql = `
-SET LOCAL lock_timeout = '5s';
-CREATE INDEX catalogs_media_media_id_lookup_idx
-  ON catalogs_media USING btree (media_id);
-CREATE OR REPLACE VIEW catalog_media WITH (security_barrier = true) AS
-SELECT
+export const keyedPublishedCatalogMediaSelectSql = `SELECT
   m.media_id,
   c.catalog_id,
   CASE WHEN c._status = 'published' THEN m.position::integer END AS position,
@@ -141,7 +136,14 @@ SELECT
   CASE WHEN c._status = 'published' THEN m.width::integer END AS width,
   CASE WHEN c._status = 'published' THEN m.height::integer END AS height,
   m.object_key
-${publishedCatalogMediaSourceSql};
+${publishedCatalogMediaSourceSql}`;
+
+export const upgradePublishedCatalogMediaViewSql = `
+SET LOCAL lock_timeout = '5s';
+CREATE INDEX catalogs_media_media_id_lookup_idx
+  ON catalogs_media USING btree (media_id);
+CREATE OR REPLACE VIEW catalog_media WITH (security_barrier = true) AS
+${keyedPublishedCatalogMediaSelectSql};
 `;
 
 /** Restores the original view text, its empty options and the bare table. */
@@ -181,7 +183,7 @@ export const CATALOG_PREPARE_RETENTION_HOURS = 96;
  * comparison on width or height never casts a value outside the view,
  * wherever the planner places it.
  */
-const catalogDeliveryPrepareMediaSelectSql = (guarded: boolean) => {
+export const catalogDeliveryPrepareMediaSelectSql = (guarded: boolean) => {
   const cast = (field: string) =>
     guarded
       ? `CASE WHEN i.recipe_manifest_sha256 IS NOT NULL THEN (m.value->>'${field}')::integer END`
@@ -202,6 +204,14 @@ LEFT JOIN LATERAL jsonb_array_elements(CASE
   THEN i.media_manifest ELSE '[]'::jsonb END) WITH ORDINALITY AS m(value, ordinal) ON true
 WHERE i.recipe_manifest_sha256 IS NOT NULL`;
 };
+
+/** The live projection's rows: what the worker's complete snapshot needs. */
+export const catalogDeliveryLivePrepareMediaSelectSql = `${catalogDeliveryPrepareMediaSelectSql(true)}
+  AND (i.state = 'released'
+    OR (i.state IN ('prepared', 'release_requested')
+      AND i.expires_at > now() - interval '${CATALOG_PREPARE_RETENTION_HOURS} hours')
+    OR (i.state IN ('cancelled', 'superseded', 'expired', 'withdrawn')
+      AND i.ended_at > now() - interval '${CATALOG_PREPARE_RETENTION_HOURS} hours'))`;
 
 /*
  * catalog_delivery_prepare_media keeps every row and column and becomes a
@@ -232,12 +242,7 @@ CREATE INDEX catalog_delivery_intents_state_ended
 CREATE OR REPLACE VIEW catalog_delivery_prepare_media WITH (security_barrier = true) AS
 ${catalogDeliveryPrepareMediaSelectSql(true)};
 CREATE VIEW catalog_delivery_live_prepare_media WITH (security_barrier = true) AS
-${catalogDeliveryPrepareMediaSelectSql(true)}
-  AND (i.state = 'released'
-    OR (i.state IN ('prepared', 'release_requested')
-      AND i.expires_at > now() - interval '${CATALOG_PREPARE_RETENTION_HOURS} hours')
-    OR (i.state IN ('cancelled', 'superseded', 'expired', 'withdrawn')
-      AND i.ended_at > now() - interval '${CATALOG_PREPARE_RETENTION_HOURS} hours'));
+${catalogDeliveryLivePrepareMediaSelectSql};
 `;
 
 /** Drops the live view, restores the original view text and options, and

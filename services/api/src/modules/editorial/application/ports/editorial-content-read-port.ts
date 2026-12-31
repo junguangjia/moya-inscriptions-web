@@ -3,6 +3,7 @@ import type {
   ArticleCollectionListQuery,
   ArticleId,
   ArticleListQuery,
+  ArticlePictureCredit,
   ArticlePresentation,
   ArticleDocument,
   ArticleResolvedReferences,
@@ -16,7 +17,10 @@ import type {
   CatalogMediaRenditionProjection,
 } from "../../../catalog/application/catalog-read-projections.js";
 
-/** Approved Catalog media referenced by an Article; resolved to a URL by the service. */
+/**
+ * Approved media an Article shows, a Catalog record's or a picture of its own; resolved
+ * to a URL by the service.
+ */
 export interface EditorialMediaRecord {
   readonly id: MediaId;
   readonly objectKey: string;
@@ -51,6 +55,8 @@ export interface ArticleSectionRecord {
   readonly body: string;
   readonly image: EditorialMediaRecord | null;
   readonly imageCaption: string | null;
+  /** Who made `image` and where it came from; absent where the source names none. */
+  readonly imageCredit?: ArticlePictureCredit | null;
 }
 
 export interface ArticleCitationRecord {
@@ -59,6 +65,8 @@ export interface ArticleCitationRecord {
 }
 
 export interface ArticleDetailRecord extends ArticleSummaryRecord {
+  /** The same of `cover`. */
+  readonly coverCredit?: ArticlePictureCredit | null;
   readonly intro: string | null;
   readonly sections: readonly ArticleSectionRecord[];
   readonly citations: readonly ArticleCitationRecord[];

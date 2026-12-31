@@ -114,7 +114,13 @@ export function EditorialNewsFeed() {
     <div className={styles.feed} data-editorial-feed="news">
       <div className={styles.newsList}>
         {state.items.map((item: ArticleSummary, index) => {
-          const layout = index % 3 === 0 ? "large" : "compact";
+          // Without a cover the card is its text: no box stands in for a picture.
+          const layout =
+            !item.managedCover && !item.cover
+              ? "text"
+              : index % 3 === 0
+                ? "large"
+                : "compact";
           const sizes =
             layout === "large"
               ? MEDIA_SIZES.editorialLarge
@@ -148,9 +154,7 @@ export function EditorialNewsFeed() {
                   owner={item.id}
                   sizes={sizes}
                 />
-              ) : (
-                <span className={styles.imageFallback} aria-hidden="true" />
-              )}
+              ) : null}
               <span className={styles.newsCopy}>
                 {item.section && (
                   <span className={styles.eyebrow}>{item.section}</span>
@@ -214,9 +218,7 @@ export function EditorialTopicsFeed() {
                 owner={item.id}
                 sizes={MEDIA_SIZES.editorialSpecial}
               />
-            ) : (
-              <span className={styles.imageFallback} aria-hidden="true" />
-            )}
+            ) : null}
             <span className={styles.specialShade} />
             <span className={styles.specialCopy}>
               <span className={styles.specialCategory}>

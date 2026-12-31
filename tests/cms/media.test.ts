@@ -81,6 +81,7 @@ afterAll(async () => {
 const mediaData = (mediaId: string) => ({
   mediaId,
   catalogId,
+  use: "catalog" as const,
   origin: "upload" as const,
   objectKey: "",
   sha256: "",
@@ -204,6 +205,7 @@ describe("native Payload original media", () => {
     const filesBefore = await readdir(mediaDirectory);
     const existing = {
       ...mediaData(`existing-${suffix}`),
+      use: "catalog" as const,
       origin: "existing" as const,
       objectKey: `approved existing/${suffix}/原圖 100% ${suffix}.webp`,
       sha256: "a".repeat(64),

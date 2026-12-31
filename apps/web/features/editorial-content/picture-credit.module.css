@@ -1,0 +1,10 @@
+/* A line of its own under the caption, in the caption's own size and colour. */
+.credit {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

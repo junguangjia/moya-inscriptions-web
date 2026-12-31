@@ -80,6 +80,7 @@ describe.sequential("protected current draft preview", () => {
         catalogId,
         objectKey,
         sha256: "b".repeat(64),
+        use: "catalog",
         origin: "existing",
         mimeType: "image/webp",
         filesize: 123,

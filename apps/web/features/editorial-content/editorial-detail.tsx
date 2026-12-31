@@ -3,6 +3,7 @@ import { useOptionalAuthors } from "../authors/author-context";
 import { ReportMenu } from "../reporting/report-actions";
 import { useContentAnalytics } from "../analytics/product-analytics";
 import { editorialImage, editorialMediaSrc } from "./editorial-media";
+import { PictureCredit } from "./picture-credit";
 import {
   useCallback,
   useEffect,
@@ -15,6 +16,7 @@ import { Icon } from "@moya/ui";
 import type {
   ArticleCollectionDetail,
   ArticleDetail,
+  ArticlePictureCredit,
   ArticlePresentation,
   ArticleSummary,
   PublicMedia,
@@ -50,10 +52,13 @@ const Picture = ({
   media,
   alt,
   owner,
+  ownShape = false,
 }: {
   media: PublicMedia;
   alt: string;
   owner: string;
+  /** The academic figure is a 4:3 box; a cover keeps its own shape, without bars. */
+  ownShape?: boolean;
 }) => {
   const image = editorialImage(media, owner, MEDIA_SIZES.newsFigure(media));
   return (
@@ -66,9 +71,29 @@ const Picture = ({
       decoding="async"
       width={media.width}
       height={media.height}
+      style={
+        ownShape
+          ? {
+              height: "auto",
+              aspectRatio: `${media.width} / ${media.height}`,
+            }
+          : undefined
+      }
     />
   );
 };
+
+/** Who made each picture, where the Backend says so (article-own-pictures-v1). */
+const coverCreditOf = (article: ArticleDetail): ArticlePictureCredit | null =>
+  "coverCredit" in article
+    ? (article.coverCredit as ArticlePictureCredit | null)
+    : null;
+const imageCreditOf = (
+  section: ArticleDetail["sections"][number],
+): ArticlePictureCredit | null =>
+  "imageCredit" in section
+    ? (section.imageCredit as ArticlePictureCredit | null)
+    : null;
 
 const DetailState = ({
   state,
@@ -134,6 +159,9 @@ export const academicViewFromArticle = (
             ),
             alt: section.image.alt,
             caption: section.imageCaption ?? section.image.alt,
+            ...(imageCreditOf(section) === null
+              ? {}
+              : { credit: <PictureCredit credit={imageCreditOf(section)} /> }),
           },
         ]
       : [],
@@ -183,6 +211,11 @@ function NewsArticleContent({
               media={article.cover}
               alt={article.cover.alt}
             />
+            {coverCreditOf(article) && (
+              <figcaption>
+                <PictureCredit credit={coverCreditOf(article)} />
+              </figcaption>
+            )}
           </figure>
         )
       )}
@@ -200,8 +233,11 @@ function NewsArticleContent({
                   media={section.image}
                   alt={section.image.alt}
                 />
-                {section.imageCaption && (
-                  <figcaption>{section.imageCaption}</figcaption>
+                {(section.imageCaption || imageCreditOf(section)) && (
+                  <figcaption>
+                    {section.imageCaption}
+                    <PictureCredit credit={imageCreditOf(section)} />
+                  </figcaption>
                 )}
               </figure>
             )}
@@ -316,6 +352,25 @@ export function LiveArticleReader({
         <AcademicReader
           article={{
             ...academicViewFromArticle(article),
+            // A picture of the Article's own is shown where its credit can be read;
+            // a Catalog record's cover stays on the card, as before.
+            ...(article.cover && coverCreditOf(article)?.type === "picture"
+              ? {
+                  cover: (
+                    <>
+                      <Picture
+                        owner={article.id}
+                        media={article.cover}
+                        alt={article.cover.alt}
+                        ownShape
+                      />
+                      <figcaption>
+                        <PictureCredit credit={coverCreditOf(article)} />
+                      </figcaption>
+                    </>
+                  ),
+                }
+              : {}),
             ...(article.managedCover
               ? {
                   cover: (

@@ -5,7 +5,7 @@ import { z } from "zod";
  * date: raised on the day a release changes what a client sees, and only then; a second
  * such release on one day adds `.2` (then `.3`).
  */
-export const ADMIN_MCP_CONTRACT_VERSION = "2026-12-30";
+export const ADMIN_MCP_CONTRACT_VERSION = "2026-12-31";
 
 /**
  * Server-only result shape of the `admin_*` MCP tools (admin-mcp-completion-v1,
@@ -73,6 +73,13 @@ export const ADMIN_MCP_CODES = [
   "REFERENCE_NOT_PUBLISHED",
   "MEDIA_REFERENCE_INVALID",
   "MEDIA_PUBLICATION_REFERENCE_INVALID",
+  // Pictures of an Article's own (#553).
+  "ARTICLE_PICTURE_INVALID",
+  "ARTICLE_PICTURE_LINK_REFUSED",
+  "ARTICLE_PICTURE_NOT_READY",
+  "ARTICLE_PICTURE_READINESS_UNAVAILABLE",
+  "ARTICLE_PICTURE_RIGHTS_REQUIRED",
+  "ARTICLE_PICTURE_TWO_SOURCES",
   "APPROVAL_INVALID",
   "APPROVAL_ACCOUNT_INVALID",
   "APPROVAL_SCOPE_INVALID",

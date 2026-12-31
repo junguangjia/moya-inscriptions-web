@@ -109,6 +109,11 @@
   padding: var(--yoyi-space-6);
   gap: var(--yoyi-space-3);
 }
+.newsCard[data-news-layout="text"] {
+  grid-template-columns: minmax(0, 1fr);
+  /* Beside a tall card it stays as tall as its text. */
+  align-self: start;
+}
 .newsCard[data-news-layout="large"] .newsCopy > strong {
   font-size: var(--yoyi-type-section-title-size);
   line-height: 1.5;

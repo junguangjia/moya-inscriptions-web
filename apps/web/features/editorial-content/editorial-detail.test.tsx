@@ -285,3 +285,74 @@ describe("Browse-only Articles", () => {
     hidden(node);
   });
 });
+
+/*
+ * article-own-pictures-v1 (#553): a reader is told who made a picture and where it came
+ * from, and a picture lent by a Catalog record says so.
+ */
+describe("Picture credits", () => {
+  const own = {
+    type: "picture",
+    credit: "合成博物馆",
+    source: "合成博物馆官网",
+    sourceUrl: "https://museum.example.invalid/show",
+    licence: null,
+  };
+  const licensed = {
+    ...own,
+    credit: "合成摄影",
+    source: "合成图录，第 12 页",
+    sourceUrl: null,
+    licence: { code: "cc-by-sa", url: "https://licence.example.invalid/4.0" },
+  };
+  const lent = {
+    type: "catalog",
+    catalogId: "synthetic-catalog",
+    title: "合成碑刻",
+  };
+  const show = async (
+    presentation: "news" | "academic",
+    coverCredit: object | null,
+    imageCredit: object | null,
+    imageCaption: string | null = null,
+  ) => {
+    const base = article(presentation);
+    fixture.article = {
+      ...base,
+      coverCredit,
+      sections: [{ ...base.sections[0]!, imageCaption, imageCredit }],
+    };
+    const node = document.createElement("div");
+    document.body.append(node);
+    root = createRoot(node);
+    await act(async () => root!.render(<LiveArticleReader id="article" />));
+    return [...node.querySelectorAll("figure")];
+  };
+
+  it("stand under the cover and under a section picture, beside its caption", async () => {
+    const [cover, section] = await show("news", own, licensed, "展厅一角");
+    expect(cover!.querySelector("figcaption")!.textContent).toBe(
+      "图：合成博物馆 · 来源：合成博物馆官网",
+    );
+    const link = cover!.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe(own.sourceUrl);
+    expect(link.getAttribute("rel")).toBe("noreferrer noopener");
+    expect(section!.querySelector("figcaption")!.textContent).toBe(
+      "展厅一角图：合成摄影 · 来源：合成图录，第 12 页 · CC BY-SA",
+    );
+    expect(section!.querySelectorAll("a")).toHaveLength(1);
+  });
+
+  it("tell a Catalog record's picture from what the Article reports on", async () => {
+    const [cover] = await show("news", lent, null);
+    expect(cover!.querySelector("figcaption")!.textContent).toBe(
+      "图片来自本站资料：合成碑刻",
+    );
+  });
+
+  it("leave a figure as it was where a Backend names no credit", async () => {
+    const [cover, section] = await show("news", null, null);
+    expect(cover!.querySelector("figcaption")).toBeNull();
+    expect(section!.querySelector("figcaption")).toBeNull();
+  });
+});

@@ -35,6 +35,10 @@ import {
   withEditorialTransaction,
 } from "../../editorial/transaction";
 import { articleContentSubset } from "../../editorial-content/approvals";
+import {
+  articlePictureRefusal,
+  isArticlePicture,
+} from "../../media/article-picture";
 import type { EditorialReceipt } from "../../payload-types";
 import { okEnvelope } from "../envelope";
 import {
@@ -493,8 +497,8 @@ export const saveCollection = async (raw: unknown, context: AdminOpContext) => {
 };
 
 /**
- * No receipt: the row holds one thing to change, so the row itself says whether this
- * already happened, and a save of what it already says writes nothing.
+ * No receipt: the row holds the few things to change, so the row itself says whether
+ * this already happened, and a save of what it already says writes nothing.
  */
 export const updateMediaMetadata = async (
   raw: unknown,
@@ -503,17 +507,27 @@ export const updateMediaMetadata = async (
   const parsed = adminMediaUpdateInputSchema.parse(raw);
   const family = CMS_FAMILIES.media;
   const id = await requireRow(req, family, parsed.id);
+  const data: Record<string, unknown> = {
+    ...(parsed.alt === undefined ? {} : { alt: parsed.alt }),
+    ...parsed.picture,
+  };
   const updated = await withEditorialTransaction(req, async () => {
     await lockEditorialKey(req, `media:${id}`);
     const current = await readLatest(req, family, id);
-    if (current.alt === parsed.alt)
+    if (parsed.picture !== undefined && !isArticlePicture(current))
+      throw articlePictureRefusal("ARTICLE_PICTURE_INVALID", 422, ["picture"]);
+    if (
+      Object.entries(data).every(
+        ([name, value]) => (current[name] ?? null) === value,
+      )
+    )
       throw new EditorialError("ALREADY_SET", 409);
     if (family.fingerprint(current) !== parsed.expected.fingerprint)
       throw new EditorialError("REVISION_CONFLICT", 409);
     return req.payload.update({
       collection: "media",
       id,
-      data: { alt: parsed.alt },
+      data,
       depth: 0,
       overrideAccess: false,
       overrideLock: false,
@@ -522,14 +536,16 @@ export const updateMediaMetadata = async (
     });
   });
   const doc = updated as unknown as RecordDocument;
+  const picture = isArticlePicture(doc);
   return okEnvelope({
     id,
     mediaId: doc.mediaId,
-    catalogId: doc.catalogId,
+    ...(picture ? {} : { catalogId: doc.catalogId }),
     title: doc.alt,
     fingerprint: family.fingerprint(doc),
-    // A Catalog holds its own copy of an image's alt from when it was selected.
-    warnings: ["catalog_alt_kept"],
+    // A Catalog holds its own copy of an image's alt from when it was selected. An
+    // Article reads its picture's facts from here, so a published page changes at once.
+    warnings: [picture ? "published_articles_changed" : "catalog_alt_kept"],
   });
 };
 
@@ -612,6 +628,7 @@ export const answerMediaRegistration = async (
       collection: "media",
       data: {
         ...fixed,
+        use: "catalog",
         origin: "existing",
         ...(rights === undefined ? {} : { rights }),
         ...(orderConfidence === undefined ? {} : { orderConfidence }),

@@ -831,6 +831,7 @@ describe("class decides the tool", () => {
         "editorial.prepare-catalog-delivery",
         "editorial.request-catalog-release",
         "catalog.withdraw",
+        "article.prepare_pictures",
         "ops.master.attach_existing",
         "ops.master.set_limit",
         "ops.master.requeue",
@@ -864,6 +865,7 @@ describe("class decides the tool", () => {
         "editorial.prepare-catalog-delivery",
         "editorial.request-catalog-release",
         "catalog.withdraw",
+        "article.prepare_pictures",
       ]),
     );
     // Nothing built answers from `accepted`: a new async op has to say how it settles.

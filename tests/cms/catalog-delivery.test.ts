@@ -355,6 +355,7 @@ describe
           data: {
             mediaId: `synthetic-media-${catalogId}-${ordinal}`,
             catalogId,
+            use: "catalog",
             origin: "upload",
             objectKey: "",
             sha256: "",

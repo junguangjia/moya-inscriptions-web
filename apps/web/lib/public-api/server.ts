@@ -10,6 +10,8 @@ import {
 } from "@moya/contracts/comment-images-protocol";
 import { trustedAuthSourceHeaders } from "./auth-request-source";
 import {
+  ARTICLE_CREDITS_HEADER,
+  ARTICLE_CREDITS_VERSION,
   ARTICLE_DOCUMENT_LIMITS,
   authAccountDeletionResultSchema,
   authCapabilitiesSchema,
@@ -598,6 +600,8 @@ export const relayServerAuthorCommunity = async (
     )
       outgoing[COMMENT_IMAGE_CAPABILITY_HEADER] =
         COMMENT_IMAGE_CAPABILITY_VERSION;
+    if (request.headers.get(ARTICLE_CREDITS_HEADER) === ARTICLE_CREDITS_VERSION)
+      outgoing[ARTICLE_CREDITS_HEADER] = ARTICLE_CREDITS_VERSION;
     if (token !== undefined) outgoing.Authorization = `Bearer ${token}`;
     // Bind private inbox reads to the UI's confirmed account when another tab
     // changed the cookie (account-switching-v1: direct messages too).

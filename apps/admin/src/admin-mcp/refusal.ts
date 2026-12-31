@@ -76,6 +76,9 @@ const fieldsOf = (error: object): readonly string[] => {
 const namedCodeOf = (error: unknown): string | undefined => {
   if (!(error instanceof Error)) return undefined;
   if (FIXED_CODE.test(error.message)) return error.message;
+  // A refusal worded for the person at a form carries its code beside the words.
+  const coded = (error as { data?: { code?: unknown } | null }).data?.code;
+  if (typeof coded === "string" && FIXED_CODE.test(coded)) return coded;
   if (isMissingReference(error)) return "REFERENCE_NOT_FOUND";
   const { status, data } = error as { status?: unknown; data?: object };
   if (status === 423) return "DOCUMENT_LOCKED";

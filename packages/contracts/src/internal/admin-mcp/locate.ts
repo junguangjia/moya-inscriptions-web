@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { operatorWorksQuerySchema } from "../community-operator/content-schemas.js";
 import { operatorCommentQuerySchema } from "../community-operator/schemas.js";
+import { EDITORIAL_MEDIA_USES } from "../editorial/article-picture.js";
 import {
   EDITORIAL_STATEFUL_FIELDS,
   isWellFormedEditorialText,
@@ -305,6 +306,8 @@ export const adminCollectionListInputSchema = filterOf({
 });
 
 export const adminMediaListInputSchema = filterOf({
+  /** `article`: the pictures of Articles' own, which name no Catalog record. */
+  use: z.enum(EDITORIAL_MEDIA_USES).optional(),
   catalogId: exactValue.optional(),
   origin: z.enum(["upload", "existing"]).optional(),
 });

@@ -2,6 +2,7 @@ import type { EditorialDraft } from "@moya/contracts/internal/editorial";
 import { APIError, type PayloadRequest } from "payload";
 
 import { canEditCatalog } from "../editorial/access";
+import { isArticlePicture } from "./article-picture";
 
 /**
  * Catalog revisions embed metadata; only registered media may enter them, with the
@@ -39,6 +40,7 @@ export async function validateCatalogMedia(
       where: { mediaId: { in: slice.map(({ mediaId }) => mediaId) } },
       select: {
         mediaId: true,
+        use: true,
         catalogId: true,
         objectKey: true,
         width: true,
@@ -53,6 +55,8 @@ export async function validateCatalogMedia(
       const stored = registered.get(media.mediaId);
       if (
         !stored ||
+        // A picture of an Article's own enters no Catalog record.
+        isArticlePicture(stored) ||
         !homeAllowed(stored.catalogId) ||
         stored.objectKey !== media.objectKey ||
         stored.width !== media.width ||

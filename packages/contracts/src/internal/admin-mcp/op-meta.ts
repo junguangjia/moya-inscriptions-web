@@ -92,7 +92,11 @@ export interface AdminPreviewIdentity {
 export interface AdminPreviewIssue {
   /** Inside the target's `content`. */
   readonly path: readonly string[];
-  readonly code: "required" | "content_invalid";
+  readonly code:
+    | "required"
+    | "content_invalid"
+    /** A picture readers would not see yet: published, the page would lack it. */
+    | "picture_not_ready";
 }
 
 /** A row a selector froze: a community row from `ai/select`, or a CMS row. */

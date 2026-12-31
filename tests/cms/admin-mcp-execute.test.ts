@@ -120,6 +120,7 @@ const seedDraftWithMedia = async () => {
     data: {
       mediaId: `execute-media-${seeded}-${run}`,
       catalogId,
+      use: "catalog",
       origin: "upload",
       objectKey: "",
       sha256: "",

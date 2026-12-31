@@ -198,6 +198,7 @@ beforeAll(async () => {
     data: {
       mediaId,
       catalogId: home,
+      use: "catalog",
       origin: "existing",
       objectKey,
       sha256: "c".repeat(64),

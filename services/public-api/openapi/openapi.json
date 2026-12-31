@@ -7428,6 +7428,1666 @@
         ],
         "type": "object"
       },
+      "ArticleDetailWithCredits": {
+        "$defs": {
+          "__schema0": {
+            "additionalProperties": false,
+            "properties": {
+              "alt": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema4"
+              },
+              "height": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema6"
+              },
+              "id": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema1"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema2"
+              },
+              "placeholderColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema11"
+              },
+              "renditions": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema7"
+              },
+              "src": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema3"
+              },
+              "width": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema5"
+              }
+            },
+            "required": ["id", "kind", "src", "alt", "width", "height"],
+            "type": "object"
+          },
+          "__schema1": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "__schema10": {
+            "enum": ["image/webp", "image/jpeg"],
+            "type": "string"
+          },
+          "__schema11": {
+            "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema12"
+          },
+          "__schema12": {
+            "pattern": "^#[0-9a-f]{6}$",
+            "type": "string"
+          },
+          "__schema13": {
+            "additionalProperties": false,
+            "properties": {
+              "hasAudio": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema21"
+              },
+              "height": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema18"
+              },
+              "id": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema14"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema19"
+              },
+              "motionSrc": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema20"
+              },
+              "placeholderColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema24"
+              },
+              "renditions": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema22"
+              },
+              "src": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema15"
+              },
+              "width": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema18"
+              }
+            },
+            "required": ["id", "src", "width", "height"],
+            "type": "object"
+          },
+          "__schema14": {
+            "anyOf": [
+              {
+                "pattern": "^user-media-[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "pattern": "^media-item-[0-9a-f]{32}$",
+                "type": "string"
+              }
+            ]
+          },
+          "__schema15": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema16"
+              },
+              {
+                "pattern": "^\\/api\\/community\\/media\\/user-media-[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema17"
+              }
+            ]
+          },
+          "__schema16": {
+            "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+            "type": "string"
+          },
+          "__schema17": {
+            "allOf": [
+              {
+                "format": "uri",
+                "type": "string"
+              },
+              {
+                "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                "type": "string"
+              }
+            ]
+          },
+          "__schema18": {
+            "exclusiveMinimum": 0,
+            "maximum": 65535,
+            "type": "integer"
+          },
+          "__schema19": {
+            "enum": ["static", "live"],
+            "type": "string"
+          },
+          "__schema2": {
+            "const": "image",
+            "type": "string"
+          },
+          "__schema20": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema16"
+              },
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema17"
+              }
+            ]
+          },
+          "__schema21": {
+            "type": "boolean"
+          },
+          "__schema22": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema23"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "__schema23": {
+            "additionalProperties": false,
+            "properties": {
+              "contentType": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema10"
+              },
+              "height": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema9"
+              },
+              "src": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema17"
+                  },
+                  {
+                    "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|cover|display|viewer|full)\\/(base|[0-9a-f]{32})$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "width": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema9"
+              }
+            },
+            "required": ["src", "width", "height", "contentType"],
+            "type": "object"
+          },
+          "__schema24": {
+            "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema12"
+          },
+          "__schema25": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "__schema26": {
+            "additionalProperties": false,
+            "properties": {
+              "heading": {
+                "anyOf": [
+                  {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "image": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema0"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "imageCaption": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "imageCredit": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema28"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "paragraphs": {
+                "items": {
+                  "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema27"
+                },
+                "maxItems": 400,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "heading",
+              "paragraphs",
+              "image",
+              "imageCaption",
+              "imageCredit"
+            ],
+            "type": "object"
+          },
+          "__schema27": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "__schema28": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "credit": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "licence": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "cc-by",
+                              "cc-by-sa",
+                              "cc0",
+                              "public-domain"
+                            ],
+                            "type": "string"
+                          },
+                          "url": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema29"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["code", "url"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sourceUrl": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema29"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "const": "picture",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "credit",
+                  "source",
+                  "sourceUrl",
+                  "licence"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "catalogId": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "catalog",
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "catalogId", "title"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema29": {
+            "format": "uri",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "__schema3": {
+            "allOf": [
+              {
+                "format": "uri",
+                "type": "string"
+              },
+              {
+                "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                "type": "string"
+              }
+            ]
+          },
+          "__schema30": {
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["text", "url"],
+            "type": "object"
+          },
+          "__schema31": {
+            "additionalProperties": false,
+            "properties": {
+              "blocks": {
+                "items": {
+                  "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema32"
+                },
+                "maxItems": 400,
+                "minItems": 1,
+                "type": "array"
+              },
+              "format": {
+                "const": "blocknote",
+                "type": "string"
+              },
+              "galleries": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "referenceIds": {
+                      "items": {
+                        "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                      },
+                      "maxItems": 20,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": ["referenceIds"],
+                  "type": "object"
+                },
+                "propertyNames": {
+                  "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                },
+                "type": "object"
+              },
+              "references": {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "itemId": {
+                          "pattern": "^media-item-[0-9a-f]{32}$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "managed",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["type", "itemId"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "catalogId": {
+                          "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema70"
+                        },
+                        "mediaId": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "pattern": "^\\S+$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "catalog",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["type", "catalogId", "mediaId"],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "propertyNames": {
+                  "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                },
+                "type": "object"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "format",
+              "version",
+              "blocks",
+              "references",
+              "galleries"
+            ],
+            "type": "object"
+          },
+          "__schema32": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema34"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema50"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema49"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema51"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema53"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema52"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema54"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema56"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema55"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema58"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema57"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema67"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema66"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema43"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema69"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema68"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema33": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "__schema34": {
+            "const": "paragraph",
+            "type": "string"
+          },
+          "__schema35": {
+            "additionalProperties": false,
+            "properties": {
+              "backgroundColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema36"
+              },
+              "lineSpacing": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema39"
+              },
+              "textAlignment": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema38"
+              },
+              "textColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema37"
+              }
+            },
+            "type": "object"
+          },
+          "__schema36": {
+            "const": "default",
+            "type": "string"
+          },
+          "__schema37": {
+            "const": "default",
+            "type": "string"
+          },
+          "__schema38": {
+            "enum": ["left", "center", "right", "justify"],
+            "type": "string"
+          },
+          "__schema39": {
+            "enum": ["normal", "compact", "relaxed"],
+            "type": "string"
+          },
+          "__schema4": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "__schema40": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema41"
+            },
+            "maxItems": 4000,
+            "type": "array"
+          },
+          "__schema41": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema42"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "items": {
+                      "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema42"
+                    },
+                    "maxItems": 1000,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "href": {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "link",
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "href", "content"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema42": {
+            "additionalProperties": false,
+            "properties": {
+              "styles": {
+                "additionalProperties": false,
+                "properties": {
+                  "backgroundColor": {
+                    "enum": ["default", "gray", "red", "brown"],
+                    "type": "string"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "textColor": {
+                    "enum": ["default", "gray", "red", "brown"],
+                    "type": "string"
+                  },
+                  "underline": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
+              "text": {
+                "maxLength": 40000,
+                "type": "string"
+              },
+              "type": {
+                "const": "text",
+                "type": "string"
+              }
+            },
+            "required": ["type", "text", "styles"],
+            "type": "object"
+          },
+          "__schema43": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema44"
+            },
+            "maxItems": 400,
+            "type": "array"
+          },
+          "__schema44": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema34"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema50"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema49"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema51"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema53"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema52"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema54"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema56"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema55"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema58"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema57"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema67"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema66"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema45"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema69"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema68"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema45": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema46"
+            },
+            "maxItems": 400,
+            "type": "array"
+          },
+          "__schema46": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema34"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema50"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema49"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema51"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema53"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema52"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "content": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema40"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema35"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema54"
+                  }
+                },
+                "required": ["id", "type", "props", "content", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema56"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema55"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema58"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema57"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema67"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema66"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "children": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema47"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+                  },
+                  "props": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema69"
+                  },
+                  "type": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema68"
+                  }
+                },
+                "required": ["id", "type", "props", "children"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema47": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema48"
+            },
+            "maxItems": 0,
+            "type": "array"
+          },
+          "__schema48": {
+            "not": {}
+          },
+          "__schema49": {
+            "const": "heading",
+            "type": "string"
+          },
+          "__schema5": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "__schema50": {
+            "additionalProperties": false,
+            "properties": {
+              "backgroundColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema36"
+              },
+              "level": {
+                "anyOf": [
+                  {
+                    "const": 2,
+                    "type": "number"
+                  },
+                  {
+                    "const": 3,
+                    "type": "number"
+                  }
+                ]
+              },
+              "lineSpacing": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema39"
+              },
+              "textAlignment": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema38"
+              },
+              "textColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema37"
+              }
+            },
+            "required": ["level"],
+            "type": "object"
+          },
+          "__schema51": {
+            "const": "bulletListItem",
+            "type": "string"
+          },
+          "__schema52": {
+            "const": "numberedListItem",
+            "type": "string"
+          },
+          "__schema53": {
+            "additionalProperties": false,
+            "properties": {
+              "backgroundColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema36"
+              },
+              "lineSpacing": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema39"
+              },
+              "start": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "textAlignment": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema38"
+              },
+              "textColor": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema37"
+              }
+            },
+            "type": "object"
+          },
+          "__schema54": {
+            "const": "quote",
+            "type": "string"
+          },
+          "__schema55": {
+            "const": "divider",
+            "type": "string"
+          },
+          "__schema56": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "__schema57": {
+            "const": "managedImage",
+            "type": "string"
+          },
+          "__schema58": {
+            "additionalProperties": false,
+            "properties": {
+              "alt": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema60"
+              },
+              "caption": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema59"
+              },
+              "cropHeight": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema65"
+              },
+              "cropWidth": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema64"
+              },
+              "cropX": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema62"
+              },
+              "cropY": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema63"
+              },
+              "displayWidth": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema61"
+              },
+              "refId": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+              }
+            },
+            "required": ["refId", "caption", "alt"],
+            "type": "object"
+          },
+          "__schema59": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "__schema6": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "__schema60": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "__schema61": {
+            "maximum": 1,
+            "minimum": 0.15,
+            "type": "number"
+          },
+          "__schema62": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "__schema63": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "__schema64": {
+            "maximum": 1,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "__schema65": {
+            "maximum": 1,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "__schema66": {
+            "const": "imageGallery",
+            "type": "string"
+          },
+          "__schema67": {
+            "additionalProperties": false,
+            "properties": {
+              "groupId": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema33"
+              }
+            },
+            "required": ["groupId"],
+            "type": "object"
+          },
+          "__schema68": {
+            "const": "catalogReference",
+            "type": "string"
+          },
+          "__schema69": {
+            "additionalProperties": false,
+            "properties": {
+              "catalogId": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema70"
+              }
+            },
+            "required": ["catalogId"],
+            "type": "object"
+          },
+          "__schema7": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema8"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "__schema70": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "__schema71": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "__schema72": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "media": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema13"
+                  },
+                  "type": {
+                    "const": "managed",
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "media"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "media": {
+                    "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema0"
+                  },
+                  "type": {
+                    "const": "catalog",
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "media"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "enum": ["media_unavailable", "catalog_unavailable"],
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "unavailable",
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "reason"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema8": {
+            "additionalProperties": false,
+            "properties": {
+              "contentType": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema10"
+              },
+              "height": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema9"
+              },
+              "src": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema3"
+              },
+              "width": {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema9"
+              }
+            },
+            "required": ["src", "width", "height", "contentType"],
+            "type": "object"
+          },
+          "__schema9": {
+            "exclusiveMinimum": 0,
+            "maximum": 65535,
+            "type": "integer"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "byline": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema30"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema0"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverCredit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema28"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema31"
+          },
+          "firstPublishedAt": {
+            "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema25"
+          },
+          "id": {
+            "pattern": "^article-[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "managedCover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema13"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "presentation": {
+            "enum": ["news", "academic"],
+            "type": "string"
+          },
+          "publishedAt": {
+            "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema25"
+          },
+          "resolvedReferences": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema72"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema71"
+            },
+            "type": "object"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema26"
+            },
+            "maxItems": 40,
+            "type": "array"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 240,
+            "minLength": 1,
+            "type": "string"
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/ArticleDetailWithCredits/$defs/__schema25"
+          }
+        },
+        "required": [
+          "id",
+          "presentation",
+          "title",
+          "subtitle",
+          "summary",
+          "section",
+          "issue",
+          "byline",
+          "cover",
+          "firstPublishedAt",
+          "publishedAt",
+          "updatedAt",
+          "intro",
+          "sections",
+          "citations",
+          "coverCredit"
+        ],
+        "type": "object"
+      },
       "ArticleDraft": {
         "$defs": {
           "__schema0": {
@@ -9405,6 +11065,96 @@
         },
         "required": ["items", "total", "page", "pageSize", "totalPages"],
         "type": "object"
+      },
+      "ArticlePictureCredit": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "credit": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "licence": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": ["cc-by", "cc-by-sa", "cc0", "public-domain"],
+                        "type": "string"
+                      },
+                      "url": {
+                        "anyOf": [
+                          {
+                            "format": "uri",
+                            "maxLength": 500,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["code", "url"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              "sourceUrl": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "const": "picture",
+                "type": "string"
+              }
+            },
+            "required": ["type", "credit", "source", "sourceUrl", "licence"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "catalogId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "const": "catalog",
+                "type": "string"
+              }
+            },
+            "required": ["type", "catalogId", "title"],
+            "type": "object"
+          }
+        ]
       },
       "ArticlePreview": {
         "$defs": {
@@ -11817,6 +13567,254 @@
           }
         },
         "required": ["heading", "paragraphs", "image", "imageCaption"],
+        "type": "object"
+      },
+      "ArticleSectionWithCredit": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "alt": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "height": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "image",
+                    "type": "string"
+                  },
+                  "placeholderColor": {
+                    "pattern": "^#[0-9a-f]{6}$",
+                    "type": "string"
+                  },
+                  "renditions": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "contentType": {
+                          "enum": ["image/webp", "image/jpeg"],
+                          "type": "string"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        },
+                        "src": {
+                          "allOf": [
+                            {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            {
+                              "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["src", "width", "height", "contentType"],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "src": {
+                    "allOf": [
+                      {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      {
+                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "width": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": ["id", "kind", "src", "alt", "width", "height"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "imageCaption": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "imageCredit": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credit": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "licence": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "cc-by",
+                                  "cc-by-sa",
+                                  "cc0",
+                                  "public-domain"
+                                ],
+                                "type": "string"
+                              },
+                              "url": {
+                                "anyOf": [
+                                  {
+                                    "format": "uri",
+                                    "maxLength": 500,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": ["code", "url"],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "source": {
+                        "maxLength": 300,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sourceUrl": {
+                        "anyOf": [
+                          {
+                            "format": "uri",
+                            "maxLength": 500,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "type": {
+                        "const": "picture",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "credit",
+                      "source",
+                      "sourceUrl",
+                      "licence"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "catalogId": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^\\S+$",
+                        "type": "string"
+                      },
+                      "title": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "catalog",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["type", "catalogId", "title"],
+                    "type": "object"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paragraphs": {
+            "items": {
+              "maxLength": 20000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 400,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "heading",
+          "paragraphs",
+          "image",
+          "imageCaption",
+          "imageCredit"
+        ],
         "type": "object"
       },
       "ArticleSummary": {
@@ -47949,7 +49947,7 @@
     },
     "/v1/community/editorial/articles/{articleId}": {
       "get": {
-        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store. Send x-yoyi-article-credits: 1 for ArticleDetailWithCredits, which names who made each picture and where it came from; without it the answer is ArticleDetail, unchanged.",
         "operationId": "readPublishedArticle",
         "parameters": [
           {
@@ -47960,6 +49958,16 @@
               "pattern": "^article-[0-9a-f]{32}$",
               "type": "string"
             }
+          },
+          {
+            "description": "Requests who made an Article's pictures and where they came from. Representation only; it grants no access.",
+            "in": "header",
+            "name": "x-yoyi-article-credits",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -47967,7 +49975,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ArticleDetail"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ArticleDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ArticleDetailWithCredits"
+                    }
+                  ]
                 }
               }
             },

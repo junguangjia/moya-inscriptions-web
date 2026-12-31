@@ -130,6 +130,7 @@ const seedMediaRow = async (catalogId: string, mediaId: string) => {
     data: {
       mediaId,
       catalogId,
+      use: "catalog",
       origin: "upload",
       objectKey: "",
       sha256: "",

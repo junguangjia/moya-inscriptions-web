@@ -31,6 +31,7 @@ const contentKeys = [
   "issue",
   "byline",
   "coverCatalog",
+  "coverImage",
   "coverAlt",
   "intro",
   "sections",
@@ -62,21 +63,58 @@ export const articleContentSubset = (
   document: object,
 ): Record<string, unknown> => {
   const record = document as Record<string, unknown>;
+  const sections = Array.isArray(record.sections)
+    ? (record.sections as Record<string, unknown>[]).map((section) => ({
+        ...section,
+        image: relationshipID(section.image) ?? null,
+      }))
+    : record.sections;
   return Object.fromEntries(
     contentKeys.map((key) => [
       key,
-      key === "coverCatalog"
+      key === "coverCatalog" || key === "coverImage"
         ? (relationshipID(record[key]) ?? null)
-        : canonical(record[key]),
+        : canonical(key === "sections" ? sections : record[key]),
     ]),
   );
 };
 
-/** Order-preserving digest of that content. */
-export const articleContentFingerprint = (document: object): string =>
-  createHash("sha256")
-    .update(JSON.stringify(articleContentSubset(document)))
+/**
+ * Order-preserving digest of that content. An own picture counts only where there is
+ * one (article-own-pictures-v1): without any, the digest is what it was before the
+ * field existed, so an approval given then still names the same content.
+ */
+export const articleContentFingerprint = (document: object): string => {
+  const { coverImage, sections, ...content } = articleContentSubset(document);
+  const withoutAbsent = (section: unknown) => {
+    if (section === null || typeof section !== "object") return section;
+    const { image, ...rest } = section as Record<string, unknown>;
+    return image === null || image === undefined ? rest : section;
+  };
+  return createHash("sha256")
+    .update(
+      JSON.stringify(
+        Object.fromEntries([
+          ...contentKeys.flatMap((key): [string, unknown][] =>
+            key === "coverImage"
+              ? []
+              : [
+                  [
+                    key,
+                    key === "sections"
+                      ? Array.isArray(sections)
+                        ? sections.map(withoutAbsent)
+                        : sections
+                      : content[key],
+                  ],
+                ],
+          ),
+          ...(coverImage === null ? [] : [["coverImage", coverImage]]),
+        ]),
+      ),
+    )
     .digest("hex");
+};
 
 export const editableArticle = async (
   req: PayloadRequest,

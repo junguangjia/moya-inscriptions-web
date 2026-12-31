@@ -459,11 +459,44 @@ export interface Catalog {
 export interface Media {
   id: number;
   mediaId: string;
-  catalogId: string;
   origin: "upload" | "existing";
   objectKey: string;
   sha256: string;
+  /**
+   * 文章配图用于近闻和专题：可以是官方图片，也可以来自书籍、图录或网页，须写明署名和来源。
+   */
+  use: "catalog" | "article";
+  catalogId: string;
   alt: string;
+  /**
+   * 摄影者、收藏机构或主办方。读者能看到。
+   */
+  credit?: string | null;
+  /**
+   * 从哪里来：官网、书名和页码、图录、媒体包。读者能看到。
+   */
+  source?: string | null;
+  sourceUrl?: string | null;
+  /**
+   * 按实际情况选择。没有确认过授权就选「授权未确认」，不要写成某种许可。
+   */
+  rightsState?:
+    | (
+        | "own_work"
+        | "permission_given"
+        | "cc_by"
+        | "cc_by_sa"
+        | "cc0"
+        | "public_domain"
+        | "press_picture"
+        | "official_unconfirmed"
+        | "other_unconfirmed"
+      )
+    | null;
+  /**
+   * CC BY 和 CC BY-SA 必填。
+   */
+  licenceUrl?: string | null;
   /**
    * 创建时填写并保留原始声明；之后不可修改。
    */
@@ -565,14 +598,6 @@ export interface EditorialReceipt {
  */
 export interface Article {
   id: number;
-  lastEditedBy?: (number | null) | User;
-  revision?: number | null;
-  /**
-   * 系统生成，不可修改；不是数据库行号。
-   */
-  articleId?: string | null;
-  firstPublishedAt?: string | null;
-  publishedAt?: string | null;
   presentation: "news" | "academic";
   title: string;
   subtitle?: string | null;
@@ -587,10 +612,22 @@ export interface Article {
    */
   byline: string;
   /**
-   * 引用已发布的资料记录；图片来自该记录已批准的代表媒体。不支持上传或外链图片。
+   * 上传时「用途」选「文章配图」，并写明署名、来源和权利状态。官方图片、书籍图录和网页上的图片都可以用。保存草稿后图片开始准备，约十分钟后可以发布。
+   */
+  coverImage?: (number | null) | Media;
+  /**
+   * 也可以引用已发布的资料记录，用它已批准的代表图片。读者会看到这是哪件资料。与正文无关的资料不要用作配图。
    */
   coverCatalog?: (number | null) | Catalog;
   coverAlt?: string | null;
+  lastEditedBy?: (number | null) | User;
+  revision?: number | null;
+  /**
+   * 由系统生成。
+   */
+  articleId?: string | null;
+  firstPublishedAt?: string | null;
+  publishedAt?: string | null;
   intro?: string | null;
   /**
    * 近闻：可不填章节标题；学术：每章须有标题。正文以空行分段，纯文本，不解析 HTML。
@@ -600,7 +637,11 @@ export interface Article {
         heading?: string | null;
         body: string;
         /**
-         * 引用已发布的资料记录；图片来自该记录已批准的代表媒体。不支持上传或外链图片。
+         * 上传时「用途」选「文章配图」，并写明署名、来源和权利状态。官方图片、书籍图录和网页上的图片都可以用。保存草稿后图片开始准备，约十分钟后可以发布。
+         */
+        image?: (number | null) | Media;
+        /**
+         * 也可以引用已发布的资料记录，用它已批准的代表图片。读者会看到这是哪件资料。与正文无关的资料不要用作配图。
          */
         imageCatalog?: (number | null) | Catalog;
         imageCaption?: string | null;
@@ -1123,11 +1164,17 @@ export interface CatalogsSelect<T extends boolean = true> {
  */
 export interface MediaSelect<T extends boolean = true> {
   mediaId?: T;
-  catalogId?: T;
   origin?: T;
   objectKey?: T;
   sha256?: T;
+  use?: T;
+  catalogId?: T;
   alt?: T;
+  credit?: T;
+  source?: T;
+  sourceUrl?: T;
+  rightsState?: T;
+  licenceUrl?: T;
   rights?: T;
   orderConfidence?: T;
   prefix?: T;
@@ -1209,11 +1256,6 @@ export interface CatalogRelationsSelect<T extends boolean = true> {
  * via the `definition` "articles_select".
  */
 export interface ArticlesSelect<T extends boolean = true> {
-  lastEditedBy?: T;
-  revision?: T;
-  articleId?: T;
-  firstPublishedAt?: T;
-  publishedAt?: T;
   presentation?: T;
   title?: T;
   subtitle?: T;
@@ -1221,14 +1263,21 @@ export interface ArticlesSelect<T extends boolean = true> {
   section?: T;
   issue?: T;
   byline?: T;
+  coverImage?: T;
   coverCatalog?: T;
   coverAlt?: T;
+  lastEditedBy?: T;
+  revision?: T;
+  articleId?: T;
+  firstPublishedAt?: T;
+  publishedAt?: T;
   intro?: T;
   sections?:
     | T
     | {
         heading?: T;
         body?: T;
+        image?: T;
         imageCatalog?: T;
         imageCaption?: T;
         id?: T;

@@ -2,6 +2,7 @@ import {
   articleCollectionDetailSchema,
   articleCollectionPageSchema,
   articleDetailSchema,
+  articleDetailWithCreditsSchema,
   articlePageSchema,
 } from "@moya/contracts/schemas";
 
@@ -9,6 +10,7 @@ import type {
   ArticleCollectionDetail,
   ArticleCollectionPage,
   ArticleDetail,
+  ArticleDetailWithCredits,
   ArticlePage,
 } from "@moya/contracts";
 
@@ -20,6 +22,9 @@ export const parseArticlePage = (value: unknown): ArticlePage =>
   articlePageSchema.parse(value);
 export const parseArticleDetail = (value: unknown): ArticleDetail =>
   articleDetailSchema.parse(value);
+export const parseArticleDetailWithCredits = (
+  value: unknown,
+): ArticleDetailWithCredits => articleDetailWithCreditsSchema.parse(value);
 export const parseArticleCollectionPage = (
   value: unknown,
 ): ArticleCollectionPage => articleCollectionPageSchema.parse(value);

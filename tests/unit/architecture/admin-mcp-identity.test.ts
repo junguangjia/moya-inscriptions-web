@@ -90,16 +90,19 @@ const ownerGates: Record<string, { count: number; why: string }> = {
  * second in owner.ts keeps the automation account list off a reviewer's page (#441).
  */
 const convertedGates: Record<string, number> = {
-  "payload.config.ts": 1,
+  "payload.config.ts": 2,
   "src/editorial-content/approvals.ts": 5,
   "src/editorial-content/hooks.ts": 9,
   "src/editorial-content/operations.ts": 1,
+  // article-own-pictures-v1 (#553): who changes an Article's own pictures, and who asks
+  // for a picture's public copy.
+  "src/editorial-content/pictures.ts": 2,
   "src/editorial/catalog-delivery.ts": 4,
   "src/editorial/collections.ts": 6,
   "src/editorial/hooks.ts": 5,
   "src/editorial/operations.ts": 2,
   "src/editorial/owner.ts": 2,
-  "src/media/catalog-ingest.ts": 1,
+  "src/media/catalog-ingest.ts": 2,
 };
 
 describe("Admin MCP identity (admin-mcp-completion-v1, section 2)", () => {
@@ -139,7 +142,7 @@ describe("Admin MCP identity (admin-mcp-completion-v1, section 2)", () => {
     expect(access).not.toContain('["owner", "automation"]');
     expect(
       Object.values(convertedGates).reduce((sum, count) => sum + count, 4),
-    ).toBe(40);
+    ).toBe(44);
   });
 
   it("never lets a reserved surface import actsAsOwner", async () => {

@@ -158,3 +158,44 @@ describe("Editorial feed responsive covers", () => {
     expect(image.style.backgroundColor).toBe("rgb(77, 66, 55)");
   });
 });
+
+describe("a card without a cover (article-own-pictures-v1)", () => {
+  const plain = { ...loopbackItem, cover: null };
+
+  it("is its text, with no box where a picture would be, wherever it stands in the list", async () => {
+    fixture.items = [plain, { ...plain, id: `article-${"6".repeat(32)}` }];
+    const node = await render(<EditorialNewsFeed />);
+    const cards = [...node.querySelectorAll("button[data-news-layout]")];
+    expect(cards.map((card) => card.getAttribute("data-news-layout"))).toEqual([
+      "text",
+      "text",
+    ]);
+    for (const card of cards) {
+      expect(card.children).toHaveLength(1);
+      expect(card.textContent).toContain("近闻示例（示例）");
+    }
+  });
+
+  it("keeps the layout of the cards around it", async () => {
+    fixture.items = [
+      loopbackItem,
+      { ...plain, id: `article-${"6".repeat(32)}` },
+      { ...loopbackItem, id: `article-${"7".repeat(32)}` },
+    ];
+    const node = await render(<EditorialNewsFeed />);
+    expect(
+      [...node.querySelectorAll("button[data-news-layout]")].map((card) =>
+        card.getAttribute("data-news-layout"),
+      ),
+    ).toEqual(["large", "text", "compact"]);
+  });
+
+  it("leaves the dark card of a topic to its text", async () => {
+    fixture.items = [plain];
+    const node = await render(<EditorialTopicsFeed />);
+    expect(node.querySelectorAll("img")).toHaveLength(0);
+    expect(node.querySelector("button[data-topic-id]")!.children).toHaveLength(
+      2,
+    );
+  });
+});

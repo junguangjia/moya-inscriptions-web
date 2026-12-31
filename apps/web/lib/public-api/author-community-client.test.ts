@@ -980,3 +980,62 @@ describe("catalog filters", () => {
     expect(url.searchParams.has("sequence")).toBe(false);
   });
 });
+
+describe("an Article with who made its pictures (article-own-pictures-v1)", () => {
+  const plain = {
+    id: `article-${"a".repeat(32)}`,
+    presentation: "news",
+    title: "合成近闻",
+    subtitle: null,
+    summary: null,
+    section: null,
+    issue: null,
+    byline: "合成编辑部",
+    cover: null,
+    firstPublishedAt: "2026-12-31T00:00:00.000Z",
+    publishedAt: "2026-12-31T00:00:00.000Z",
+    updatedAt: "2026-12-31T00:00:00.000Z",
+    intro: null,
+    sections: [
+      { heading: null, paragraphs: ["正文"], image: null, imageCaption: null },
+    ],
+    citations: [],
+  };
+  const answer = (body: unknown) => {
+    const fetch = vi.fn<
+      (url: string, options: RequestInit) => Promise<Response>
+    >(async () => Response.json(body));
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  };
+
+  it("asks for credits on the detail alone, and reads a Backend that has none", async () => {
+    const credited = {
+      ...plain,
+      coverCredit: null,
+      sections: [{ ...plain.sections[0], imageCredit: null }],
+    };
+    const first = answer(credited);
+    await expect(authorClient.editorial.article(plain.id)).resolves.toEqual(
+      credited,
+    );
+    const header = (fetch: ReturnType<typeof answer>) =>
+      new Headers(fetch.mock.calls[0]![1].headers).get(
+        "x-yoyi-article-credits",
+      );
+    expect(header(first)).toBe("1");
+    answer(plain);
+    await expect(authorClient.editorial.article(plain.id)).resolves.toEqual(
+      plain,
+    );
+    const list = answer({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 12,
+      totalPages: 0,
+    });
+    await authorClient.editorial.articles();
+    expect(header(list)).toBeNull();
+  });
+});

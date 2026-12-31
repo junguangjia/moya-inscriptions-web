@@ -13,6 +13,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as publishedCatalogViews from "admin/published";
 import { createPublishedArticleViewsSql } from "admin/editorial-content";
+import {
+  articlesWithPicturesViewsSql,
+  publishedPictureImagesViewSql,
+} from "admin/published-article-pictures";
 
 import type {
   ArticleSummaryRecord,
@@ -77,6 +81,8 @@ const sourceTables = [
   "articles_citations",
   "article_collections",
   "article_collections_members",
+  // article-own-pictures-v1: where an Article's own picture is.
+  "media",
 ] as const;
 
 const redirect = (sql: string): string =>
@@ -263,11 +269,21 @@ const rows320 = async (
 const canonical = (rows: readonly Row[]) =>
   rows.map((row) => JSON.stringify(row)).sort();
 
+/** The two columns article-own-pictures-v1 appends; no Article here has a picture. */
+const withoutPicture = (row: Row): Row =>
+  Object.fromEntries(
+    Object.entries(row).filter(([column, value]) => {
+      if (column === "cover_picture") expect(value).toBeNull();
+      return column !== "cover_picture" && column !== "cover_alt";
+    }),
+  );
+
 const expectSameRows = (
-  rewritten: readonly Row[],
+  answered: readonly Row[],
   original: readonly Row[],
   orderedBy: readonly string[],
 ) => {
+  const rewritten = answered.map(withoutPicture);
   expect(canonical(rewritten)).toEqual(canonical(original));
   // The statement's own ORDER BY key sequence is identical too.
   const key = (row: Row) =>
@@ -316,6 +332,7 @@ beforeAll(async () => {
   }
   await pool.query(publishedCatalogViews.createPublishedCatalogViewsSql);
   await pool.query(createPublishedArticleViewsSql);
+  await pool.query(articlesWithPicturesViewsSql);
   // Stand-ins for the App relations the composite index and the rendition
   // join name; their shape is what those SQL statements select.
   await pool.query(
@@ -1027,6 +1044,58 @@ describe(`S5 reads after the M1 view shape, from ${m1.source}`, () => {
       [`"${schema}".catalog_media`],
     );
     expect(view.rows[0]?.options).toContain("security_barrier=true");
+  });
+
+  equalityCases();
+  planCases("M1");
+});
+
+describe("S5 reads once Articles' own pictures join the published media view", () => {
+  beforeAll(async () => {
+    await pool.query(publishedPictureImagesViewSql);
+  });
+
+  it("lists an Article's own cover beside a Catalog one, with the Article's words for it", async () => {
+    await seed();
+    await pool.query(
+      `INSERT INTO media
+        (id, use, media_id, origin, object_key, sha256, catalog_id, alt, credit, source,
+         rights_state, filename, width, height)
+       VALUES (901, 'article', 'reads-own', 'upload', 'editorial/own.jpg', $1,
+         'article pictures', '合成配图', '合成博物馆', '合成官网',
+         'official_unconfirmed', 'own.jpg', 1600, 1000)`,
+      ["0".repeat(64)],
+    );
+    for (const [id, coverAlt] of [
+      [901, null],
+      [902, " 封面说明 "],
+    ] as const) {
+      await insertArticle(id, {
+        coverAlt,
+        publishedAt: `2026-12-${id - 900}T00:00:00Z`,
+      });
+      await pool.query(
+        "UPDATE articles SET cover_image_id = 901 WHERE id = $1",
+        [id],
+      );
+    }
+    await insertArticle(903, {
+      cover: 1,
+      publishedAt: "2026-12-03T00:00:00Z",
+    });
+    for (const renditions of [false, true]) {
+      const { items } = await compositeOf(renditions).listArticles({
+        page: 1,
+        pageSize: 3,
+      } as never);
+      expect(
+        items.map(({ cover }) => cover && [cover.id, cover.alt, cover.width]),
+      ).toEqual([
+        ["reads-media-a1", "合成图片 reads-media-a1", 4096],
+        ["reads-own", "封面说明", 1600],
+        ["reads-own", "合成配图", 1600],
+      ]);
+    }
   });
 
   equalityCases();

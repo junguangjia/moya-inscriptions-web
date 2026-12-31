@@ -29,7 +29,7 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | tools/list, profile `operate`                                         | 9819  | 12000   | 82%  | 2181 |
 | tools/list, profile `full`                                            | 10626 | 12000   | 89%  | 1374 |
 | tools/list, profile `full` on the wire, with room for 1 tools to come | 11670 | 12000   | 97%  | 330  |
-| `admin_actions` index                                                 | 6173  | 9000    | 69%  | 2827 |
+| `admin_actions` index                                                 | 6199  | 9000    | 69%  | 2801 |
 
 | Tool                         | Bytes listed |
 | ---------------------------- | ------------ |
@@ -45,7 +45,7 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | `admin_execute`              | 1200         |
 | `admin_execute_irreversible` | 806          |
 
-## Ops (148)
+## Ops (150)
 
 ### community (54)
 
@@ -179,14 +179,16 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | ----------------- | ---------- | --------------- | ---------- | ---------------- | ---------- | ------ | ----- |
 | `approval.revoke` | reversible | `admin_execute` | sync       | state_idempotent | none       |        | yes   |
 
-### article (4)
+### article (6)
 
-| Op                  | Class        | Tool                         | Completion | Recovery | Credential | Switch | Built |
-| ------------------- | ------------ | ---------------------------- | ---------- | -------- | ---------- | ------ | ----- |
-| `article.publish`   | reversible   | `admin_execute`              | sync       | receipt  | none       |        | yes   |
-| `article.withdraw`  | reversible   | `admin_execute`              | sync       | receipt  | none       |        | yes   |
-| `article.restore`   | reversible   | `admin_execute`              | sync       | receipt  | none       |        | yes   |
-| `article.duplicate` | irreversible | `admin_execute_irreversible` | sync       | receipt  | none       |        | no    |
+| Op                         | Class        | Tool                         | Completion | Recovery         | Credential | Switch | Built |
+| -------------------------- | ------------ | ---------------------------- | ---------- | ---------------- | ---------- | ------ | ----- |
+| `article.publish`          | reversible   | `admin_execute`              | sync       | receipt          | none       |        | yes   |
+| `article.withdraw`         | reversible   | `admin_execute`              | sync       | receipt          | none       |        | yes   |
+| `article.restore`          | reversible   | `admin_execute`              | sync       | receipt          | none       |        | yes   |
+| `article.duplicate`        | irreversible | `admin_execute_irreversible` | sync       | receipt          | none       |        | no    |
+| `article.picture_status`   | read         | `admin_read`                 | sync       | state_idempotent | none       |        | yes   |
+| `article.prepare_pictures` | reversible   | `admin_execute`              | async      | state_idempotent | none       |        | yes   |
 
 ### collection (5)
 
