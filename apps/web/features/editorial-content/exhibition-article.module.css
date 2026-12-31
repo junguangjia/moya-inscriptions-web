@@ -64,12 +64,12 @@ h3.group.group {
   margin-block: var(--yoyi-space-4);
   line-height: 1.9;
 }
-.work figure {
+.work.work figure {
   margin-block: var(--yoyi-space-5);
 }
-/* A highlight is shown large: as wide as the screen on a phone, and tall enough for a
+/* A highlight is shown large: as wide as the reader on a phone, and tall enough for a
    hanging scroll. MEDIA_SIZES.newsHighlight repeats these numbers. */
-.work[data-exhibited-work="highlight"] figure {
+.work.work[data-exhibited-work="highlight"] figure {
   margin: 0;
 }
 .work[data-exhibited-work="highlight"] figure img {
@@ -77,7 +77,8 @@ h3.group.group {
 }
 @media (max-width: 767px) {
   .work[data-exhibited-work="highlight"] figure img {
-    width: 100vw;
+    /* The column and its padding on both sides: never wider than the reader. */
+    width: calc(100% + 2 * var(--yoyi-space-6));
     max-width: none;
     margin-inline: calc(-1 * var(--yoyi-space-6));
     border-radius: 0;

@@ -171,6 +171,16 @@ const instant = (value: Date | null, fallback: Date): string =>
 const text = (value: string | null): string | null =>
   typeof value === "string" && value.trim().length > 0 ? value : null;
 
+/** The same of each text in a jsonb group: a blank one says nothing. */
+const said = (value: unknown): unknown =>
+  typeof value === "string"
+    ? value.trim() || null
+    : value !== null && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value).map(([key, entry]) => [key, said(entry)]),
+        )
+      : (value ?? null);
+
 const withReadTransaction = async <Result>(
   pool: Pool,
   operation: (client: PoolClient) => Promise<Result>,
@@ -331,7 +341,7 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
         intro: text(row.intro),
         exhibition: articleExhibitionSchema
           .nullable()
-          .parse(row.exhibition ?? null),
+          .parse(said(row.exhibition)),
         sections: sections.rows.map((section) => {
           const picture = readArticlePicture(section.image_picture);
           return {
@@ -349,7 +359,7 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
                 section.image_catalog_id,
                 section.image_catalog_title,
               ),
-            work: articleWorkSchema.nullable().parse(section.work ?? null),
+            work: articleWorkSchema.nullable().parse(said(section.work)),
           };
         }),
         citations: citations.rows.map((citation) => ({

@@ -133,6 +133,9 @@ still names the same content.
    text.
 5. The content of the news items, through the Admin MCP.
 
-Going back: an earlier Backend, Admin and Web run on the new schema. An earlier
-Admin does not know the new fields, so do not edit an Article that has them with
-it.
+Going back: an earlier Backend, Admin and Web run on the new schema. While an
+earlier Backend answers, an Article that has an exhibition shows neither the
+facts of the visit nor the artist and date of its works, because no text it
+knows holds them. An earlier Admin does not know the new fields, so do not edit
+an Article that has them with it. The migration's `down` refuses while any
+Article, draft or kept version has them.

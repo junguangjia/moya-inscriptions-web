@@ -93,6 +93,12 @@ describe("publishing an exhibition", () => {
       { sections: [section("highlight", { image: null })] },
     ],
     ["a highlight after another work", { sections: [more, highlight] }],
+    [
+      "a work whose text leaves no room for its maker",
+      {
+        sections: [{ ...highlight, body: Array(400).fill("段").join("\n\n") }],
+      },
+    ],
     ["a highlight after plain text", { sections: [plain, highlight] }],
     [
       "an academic Article's exhibition",
@@ -129,9 +135,15 @@ describe("a save that clears a group", () => {
         admission: null,
         booking: { need: null, note: null, link: { label: null, url: null } },
       },
+      sections: [{ body: "正文" }],
+    });
+    expect(
+      withEmptyGroups({ sections: [null, { id: "row", work: null }] }),
+    ).toEqual({
       sections: [
+        null,
         {
-          body: "正文",
+          id: "row",
           work: { role: null, artist: null, date: null, onView: null },
         },
       ],

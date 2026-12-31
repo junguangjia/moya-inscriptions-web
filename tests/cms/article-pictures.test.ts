@@ -1113,7 +1113,8 @@ describe("an exhibition and its works (article-exhibition-v1)", () => {
     const own = await picture();
     complete.add(own.mediaId);
     const { id, articleId } = await article({
-      exhibition,
+      // A blank line, as a form may leave one, says nothing to readers.
+      exhibition: { ...exhibition, hours: "\u3000" },
       sections: [
         {
           heading: "《甲帖》",

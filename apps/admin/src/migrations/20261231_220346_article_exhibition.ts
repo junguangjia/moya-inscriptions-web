@@ -121,7 +121,9 @@ export async function down({ db }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`
   DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM "articles" WHERE "exhibition_opens_on" IS NOT NULL)
-      OR EXISTS (SELECT 1 FROM "articles_sections" WHERE "work_role" IS NOT NULL) THEN
+      OR EXISTS (SELECT 1 FROM "articles_sections" WHERE "work_role" IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM "_articles_v" WHERE "version_exhibition_opens_on" IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM "_articles_v_version_sections" WHERE "work_role" IS NOT NULL) THEN
       RAISE EXCEPTION 'ARTICLE_EXHIBITIONS_IN_USE';
     END IF;
   END $$;

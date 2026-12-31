@@ -292,7 +292,7 @@ function NewsArticleContent({
         />
       )}
       {article.citations.length > 0 && (
-        <aside aria-label="引用与参考">
+        <aside aria-label="引用与参考" className={styles.sources}>
           <h3>引用与参考</h3>
           <ol>
             {article.citations.map((citation, index) => (

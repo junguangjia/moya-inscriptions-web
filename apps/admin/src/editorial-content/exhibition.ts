@@ -205,7 +205,10 @@ export const storedWork = (value: unknown) => {
   return anyFilled(work) ? work : null;
 };
 
-/** A client clears a group with null, which Payload does not take for one. */
+/**
+ * A client clears a group with null, which Payload does not take for one. A row that
+ * does not name its work is left as it came.
+ */
 export const withEmptyGroups = (content: Content): Record<string, unknown> => {
   const noWork = { role: null, artist: null, date: null, onView: null };
   const { exhibition, sections } = content;
@@ -232,10 +235,11 @@ export const withEmptyGroups = (content: Content): Record<string, unknown> => {
         }),
     ...(Array.isArray(sections)
       ? {
-          sections: (sections as Content[]).map((section) => ({
-            ...section,
-            work: { ...noWork, ...groupOf(section.work) },
-          })),
+          sections: sections.map((section: unknown) =>
+            section !== null && typeof section === "object" && "work" in section
+              ? { ...section, work: { ...noWork, ...groupOf(section.work) } }
+              : section,
+          ),
         }
       : {}),
   };
@@ -251,6 +255,7 @@ export const assertExhibitionPublishable = (content: Content): void => {
   const sections = Array.isArray(content.sections)
     ? (content.sections as Content[]).map((section) => ({
         name: filled(section.heading),
+        paragraphs: String(section.body ?? "").split(/\n[ \t]*\n+/u).length,
         pictured: Boolean(section.image ?? section.imageCatalog),
         work: storedWork(section.work),
       }))
@@ -282,6 +287,9 @@ export const assertExhibitionPublishable = (content: Content): void => {
     )
   )
     refuse("sections", "展品要选位置，并在章节标题写名称");
+  // Its artist and dates are one paragraph more to a client that reads them in the text.
+  if (works.some(({ paragraphs }) => paragraphs > 399))
+    refuse("sections", "一件展品的正文最多 399 段");
   const highlights = works.filter(({ work }) => work!.role === "highlight");
   if (highlights.length > ARTICLE_HIGHLIGHTS_MAXIMUM)
     refuse("sections", `重点藏品最多 ${ARTICLE_HIGHLIGHTS_MAXIMUM} 件`);
