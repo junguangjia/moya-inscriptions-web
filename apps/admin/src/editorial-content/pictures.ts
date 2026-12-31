@@ -103,8 +103,8 @@ export const assertOnePicturePerPlace = (content: Content): void => {
 
 /**
  * Attaching, replacing and removing a picture is the Owner's and the operator AI's.
- * Another writer may edit the text around the pictures and put sections in another
- * order; an approved publication changes no content.
+ * Another writer may edit the text around the pictures and move sections and their
+ * pictures about; an approved publication changes no content.
  */
 export const assertMayChangePictures = (
   req: PayloadRequest,

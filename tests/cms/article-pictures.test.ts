@@ -25,6 +25,7 @@ import { sql, type PostgresAdapter } from "@payloadcms/db-postgres";
 import {
   createLocalReq,
   docAccessOperation,
+  duplicateOperation,
   getPayload,
   restoreVersionOperation,
   type Payload,
@@ -451,6 +452,19 @@ describe("a picture of an Article's own", () => {
     expect(
       await codeOf(asAutomation({ sections: [{ body: "第一段。" }] }, made.id)),
     ).toBe("ARTICLE_PICTURE_OWNER_ONLY sections");
+    // Nor does a copy of the Owner's Article carry them off.
+    expect(
+      await codeOf(
+        duplicateOperation({
+          collection: payload.collections.articles,
+          id: made.id,
+          depth: 0,
+          draft: true,
+          overrideAccess: false,
+          req: await reqFor(automation),
+        }),
+      ),
+    ).toBe("ARTICLE_PICTURE_OWNER_ONLY coverImage sections");
     // The text around them, and the order of the sections, stay its to edit.
     const edited = await asAutomation(
       {
@@ -980,6 +994,18 @@ describe("a Catalog record's picture beside it", () => {
 });
 
 describe("what Admin MCP shows and edits", () => {
+  it("answers a repeated description as already set, a space at its end included", async () => {
+    const own = await picture({ alt: "展厅一角" });
+    const got = await call("admin_get", { type: "media", id: own.id });
+    expect(
+      await execute("media.update_metadata", {
+        id: own.id,
+        alt: "展厅一角 ",
+        expected: { fingerprint: got.data.fingerprint },
+      }),
+    ).toMatchObject({ data: { already_applied: [own.id] } });
+  });
+
   it("lists the pictures apart, names no record for them, and corrects their facts", async () => {
     const own = await picture();
     const made = await article({ coverImage: own.id });

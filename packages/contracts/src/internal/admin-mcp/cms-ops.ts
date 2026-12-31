@@ -31,6 +31,9 @@ import { ADMIN_CMS_RECORD_TYPES } from "./locate.js";
 const wellFormed = (maximum: number) =>
   z.string().max(maximum).refine(isWellFormedEditorialText);
 
+/** A picture's description, as it is stored: without a space at either end. */
+const description = wellFormed(2_000).trim().min(1);
+
 /** A number is the record's row id; a string is its public identity. */
 const recordId = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -195,7 +198,7 @@ export const adminArticleContentSchema = z
 export const adminMediaUpdateInputSchema = z
   .strictObject({
     id: recordId,
-    alt: wellFormed(2_000).min(1).optional(),
+    alt: description.optional(),
     picture: articlePictureEditSchema.optional(),
     expected: z.strictObject({ fingerprint: digest }),
   })
@@ -237,7 +240,7 @@ export const adminMediaRegisterInputSchema = z.strictObject({
   filesize: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   width: z.number().int().positive().max(2_147_483_647),
   height: z.number().int().positive().max(2_147_483_647),
-  alt: wellFormed(2_000).min(1),
+  alt: description,
   rights: wellFormed(2_000).optional(),
   orderConfidence: z.enum(["HIGH", "LOW"]).optional(),
 });

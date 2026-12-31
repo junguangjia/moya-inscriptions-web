@@ -230,7 +230,12 @@ export const createEditorialContentHooks = (
           ]);
         const candidate = { ...previous, ...data };
         if (state.mode !== "withdraw")
-          workflow.validateContent?.(req, candidate, previous);
+          // Payload hands a copy its source as the original; a new record had nothing.
+          workflow.validateContent?.(
+            req,
+            candidate,
+            operation === "create" ? {} : previous,
+          );
         if (state.mode === "publish")
           await workflow.validatePublication(req, candidate);
         Object.assign(data, {

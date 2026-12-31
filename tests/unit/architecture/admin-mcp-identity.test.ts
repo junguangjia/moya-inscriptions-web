@@ -94,8 +94,9 @@ const convertedGates: Record<string, number> = {
   "src/editorial-content/approvals.ts": 5,
   "src/editorial-content/hooks.ts": 9,
   "src/editorial-content/operations.ts": 1,
-  // article-own-pictures-v1 (#553): who asks for a picture's public copy.
-  "src/editorial-content/pictures.ts": 1,
+  // article-own-pictures-v1 (#553): who changes an Article's own pictures, and who asks
+  // for a picture's public copy.
+  "src/editorial-content/pictures.ts": 2,
   "src/editorial/catalog-delivery.ts": 4,
   "src/editorial/collections.ts": 6,
   "src/editorial/hooks.ts": 5,
@@ -141,7 +142,7 @@ describe("Admin MCP identity (admin-mcp-completion-v1, section 2)", () => {
     expect(access).not.toContain('["owner", "automation"]');
     expect(
       Object.values(convertedGates).reduce((sum, count) => sum + count, 4),
-    ).toBe(43);
+    ).toBe(44);
   });
 
   it("never lets a reserved surface import actsAsOwner", async () => {
