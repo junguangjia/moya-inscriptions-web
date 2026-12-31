@@ -365,7 +365,8 @@ describe("A news Article about an exhibition", () => {
   const exhibition = {
     opensOn: "2026-06-27",
     closesOn: "2999-01-03",
-    venue: "合成博物馆二楼",
+    venue: "合成博物馆",
+    hall: "二楼",
     hours: "10:00至17:00，周三闭馆",
     admission: null,
     booking: {
@@ -424,7 +425,7 @@ describe("A news Article about an exhibition", () => {
     const node = await show();
     expect(factsOf(node)).toEqual([
       ["展期", "2026年6月27日至2999年1月3日"],
-      ["地点", "合成博物馆二楼"],
+      ["地点", "合成博物馆，二楼"],
       ["开放时间", "10:00至17:00，周三闭馆"],
       ["预约", "不用预约，现场可购票"],
     ]);

@@ -6,6 +6,7 @@ import {
   articleDetailWithCreditsSchema,
   articleDetailWithExhibitionSchema,
   articlePageSchema,
+  articlePageWithExhibitionsSchema,
   exhibitionDatesText,
 } from "@moya/contracts/schemas";
 
@@ -18,6 +19,7 @@ import type {
   ArticleDetailWithExhibition,
   ArticleExhibition,
   ArticlePage,
+  ArticlePageWithExhibitions,
   ArticleWork,
 } from "@moya/contracts";
 
@@ -27,6 +29,9 @@ import type {
  */
 export const parseArticlePage = (value: unknown): ArticlePage =>
   articlePageSchema.parse(value);
+export const parseArticlePageWithExhibitions = (
+  value: unknown,
+): ArticlePageWithExhibitions => articlePageWithExhibitionsSchema.parse(value);
 export const parseArticleDetail = (value: unknown): ArticleDetail =>
   articleDetailSchema.parse(value);
 export const parseArticleDetailWithCredits = (
@@ -46,6 +51,7 @@ export const parseArticleCollectionDetail = (
 /** One paragraph for each thing a visitor needs to know. */
 const visitText = ({
   venue,
+  hall,
   hours,
   admission,
   booking,
@@ -53,7 +59,7 @@ const visitText = ({
 }: ArticleExhibition): string =>
   [
     `展期：${exhibitionDatesText(days)}`,
-    `地点：${venue}`,
+    `地点：${[venue, hall].filter(Boolean).join("，")}`,
     hours && `开放时间：${hours}`,
     admission && `票价：${admission}`,
     (booking.need || booking.note) &&

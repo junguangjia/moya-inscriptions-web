@@ -10758,6 +10758,18 @@
                       }
                     ]
                   },
+                  "hall": {
+                    "anyOf": [
+                      {
+                        "maxLength": 60,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "hours": {
                     "anyOf": [
                       {
@@ -10783,6 +10795,7 @@
                   "opensOn",
                   "closesOn",
                   "venue",
+                  "hall",
                   "hours",
                   "admission",
                   "booking"
@@ -12331,6 +12344,18 @@
               }
             ]
           },
+          "hall": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hours": {
             "anyOf": [
               {
@@ -12358,6 +12383,7 @@
           "opensOn",
           "closesOn",
           "venue",
+          "hall",
           "hours",
           "admission",
           "booking"
@@ -12987,6 +13013,521 @@
                 "firstPublishedAt",
                 "publishedAt",
                 "updatedAt"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "page": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pageSize": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totalPages": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["items", "total", "page", "pageSize", "totalPages"],
+        "type": "object"
+      },
+      "ArticlePageWithExhibitions": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "byline": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "cover": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alt": {
+                          "maxLength": 2000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "pattern": "^\\S+$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "image",
+                          "type": "string"
+                        },
+                        "placeholderColor": {
+                          "pattern": "^#[0-9a-f]{6}$",
+                          "type": "string"
+                        },
+                        "renditions": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "contentType": {
+                                "enum": ["image/webp", "image/jpeg"],
+                                "type": "string"
+                              },
+                              "height": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              },
+                              "src": {
+                                "allOf": [
+                                  {
+                                    "format": "uri",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "width": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "src",
+                              "width",
+                              "height",
+                              "contentType"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 8,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "src": {
+                          "allOf": [
+                            {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            {
+                              "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "src",
+                        "alt",
+                        "width",
+                        "height"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "exhibition": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "admission": {
+                          "anyOf": [
+                            {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "booking": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "link": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "maxLength": 20,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "format": "uri",
+                                      "maxLength": 500,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["label", "url"],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "need": {
+                              "anyOf": [
+                                {
+                                  "enum": ["none", "optional", "required"],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "note": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["need", "note", "link"],
+                          "type": "object"
+                        },
+                        "closesOn": {
+                          "anyOf": [
+                            {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "hall": {
+                          "anyOf": [
+                            {
+                              "maxLength": 60,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "hours": {
+                          "anyOf": [
+                            {
+                              "maxLength": 120,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "opensOn": {
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                          "type": "string"
+                        },
+                        "venue": {
+                          "maxLength": 80,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "opensOn",
+                        "closesOn",
+                        "venue",
+                        "hall",
+                        "hours",
+                        "admission",
+                        "booking"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "firstPublishedAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^article-[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                "issue": {
+                  "anyOf": [
+                    {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "managedCover": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "hasAudio": {
+                          "type": "boolean"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        },
+                        "id": {
+                          "anyOf": [
+                            {
+                              "pattern": "^user-media-[0-9a-f]{32}$",
+                              "type": "string"
+                            },
+                            {
+                              "pattern": "^media-item-[0-9a-f]{32}$",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "kind": {
+                          "enum": ["static", "live"],
+                          "type": "string"
+                        },
+                        "motionSrc": {
+                          "anyOf": [
+                            {
+                              "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                              "type": "string"
+                            },
+                            {
+                              "allOf": [
+                                {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                {
+                                  "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        "placeholderColor": {
+                          "pattern": "^#[0-9a-f]{6}$",
+                          "type": "string"
+                        },
+                        "renditions": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "contentType": {
+                                "enum": ["image/webp", "image/jpeg"],
+                                "type": "string"
+                              },
+                              "height": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              },
+                              "src": {
+                                "anyOf": [
+                                  {
+                                    "allOf": [
+                                      {
+                                        "format": "uri",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|cover|display|viewer|full)\\/(base|[0-9a-f]{32})$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "width": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 65535,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "src",
+                              "width",
+                              "height",
+                              "contentType"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 8,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "src": {
+                          "anyOf": [
+                            {
+                              "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                              "type": "string"
+                            },
+                            {
+                              "pattern": "^\\/api\\/community\\/media\\/user-media-[0-9a-f]{32}$",
+                              "type": "string"
+                            },
+                            {
+                              "allOf": [
+                                {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                {
+                                  "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["id", "src", "width", "height"],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "presentation": {
+                  "enum": ["news", "academic"],
+                  "type": "string"
+                },
+                "publishedAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                  "type": "string"
+                },
+                "section": {
+                  "anyOf": [
+                    {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "subtitle": {
+                  "anyOf": [
+                    {
+                      "maxLength": 120,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "summary": {
+                  "anyOf": [
+                    {
+                      "maxLength": 400,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "maxLength": 240,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "presentation",
+                "title",
+                "subtitle",
+                "summary",
+                "section",
+                "issue",
+                "byline",
+                "cover",
+                "firstPublishedAt",
+                "publishedAt",
+                "updatedAt",
+                "exhibition"
               ],
               "type": "object"
             },
@@ -16400,6 +16941,473 @@
           "firstPublishedAt",
           "publishedAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ArticleSummaryWithExhibition": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "byline": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "alt": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "height": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^\\S+$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "image",
+                    "type": "string"
+                  },
+                  "placeholderColor": {
+                    "pattern": "^#[0-9a-f]{6}$",
+                    "type": "string"
+                  },
+                  "renditions": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "contentType": {
+                          "enum": ["image/webp", "image/jpeg"],
+                          "type": "string"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        },
+                        "src": {
+                          "allOf": [
+                            {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            {
+                              "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["src", "width", "height", "contentType"],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "src": {
+                    "allOf": [
+                      {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      {
+                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "width": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": ["id", "kind", "src", "alt", "width", "height"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exhibition": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "admission": {
+                    "anyOf": [
+                      {
+                        "maxLength": 100,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "booking": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "link": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "maxLength": 20,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "url": {
+                                "format": "uri",
+                                "maxLength": 500,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["label", "url"],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "need": {
+                        "anyOf": [
+                          {
+                            "enum": ["none", "optional", "required"],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "note": {
+                        "anyOf": [
+                          {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["need", "note", "link"],
+                    "type": "object"
+                  },
+                  "closesOn": {
+                    "anyOf": [
+                      {
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "hall": {
+                    "anyOf": [
+                      {
+                        "maxLength": 60,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "hours": {
+                    "anyOf": [
+                      {
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "opensOn": {
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                    "type": "string"
+                  },
+                  "venue": {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "opensOn",
+                  "closesOn",
+                  "venue",
+                  "hall",
+                  "hours",
+                  "admission",
+                  "booking"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "firstPublishedAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^article-[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "managedCover": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "hasAudio": {
+                    "type": "boolean"
+                  },
+                  "height": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 65535,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "anyOf": [
+                      {
+                        "pattern": "^user-media-[0-9a-f]{32}$",
+                        "type": "string"
+                      },
+                      {
+                        "pattern": "^media-item-[0-9a-f]{32}$",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "kind": {
+                    "enum": ["static", "live"],
+                    "type": "string"
+                  },
+                  "motionSrc": {
+                    "anyOf": [
+                      {
+                        "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                        "type": "string"
+                      },
+                      {
+                        "allOf": [
+                          {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          {
+                            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "placeholderColor": {
+                    "pattern": "^#[0-9a-f]{6}$",
+                    "type": "string"
+                  },
+                  "renditions": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "contentType": {
+                          "enum": ["image/webp", "image/jpeg"],
+                          "type": "string"
+                        },
+                        "height": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        },
+                        "src": {
+                          "anyOf": [
+                            {
+                              "allOf": [
+                                {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                {
+                                  "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|cover|display|viewer|full)\\/(base|[0-9a-f]{32})$",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 65535,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["src", "width", "height", "contentType"],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "src": {
+                    "anyOf": [
+                      {
+                        "pattern": "^\\/api\\/community\\/publishing\\/media\\/(media-item-[0-9a-f]{32})\\/(thumb|display|full|motion|cover)\\/(?:base|[0-9a-f]{32})$",
+                        "type": "string"
+                      },
+                      {
+                        "pattern": "^\\/api\\/community\\/media\\/user-media-[0-9a-f]{32}$",
+                        "type": "string"
+                      },
+                      {
+                        "allOf": [
+                          {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          {
+                            "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/\\\\?#@]+\\/[^\\s\\\\?#]*$",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "width": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 65535,
+                    "type": "integer"
+                  }
+                },
+                "required": ["id", "src", "width", "height"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "presentation": {
+            "enum": ["news", "academic"],
+            "type": "string"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 240,
+            "minLength": 1,
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "presentation",
+          "title",
+          "subtitle",
+          "summary",
+          "section",
+          "issue",
+          "byline",
+          "cover",
+          "firstPublishedAt",
+          "publishedAt",
+          "updatedAt",
+          "exhibition"
         ],
         "type": "object"
       },
@@ -52136,7 +53144,7 @@
     },
     "/v1/community/editorial/articles": {
       "get": {
-        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store.",
+        "description": "Reads the exact currently published editorial revision on a configured Backend. Direct native use is available in Development before S1. Drafts, pending replacements and withdrawn documents are absent (404). Collection members that are no longer published are omitted without reordering the rest. Catalog media with no complete approved rendition family can be absent. Fetch the returned media URLs using their approved delivery form. Responses are private, no-store. Send x-yoyi-article-exhibition: 1 for ArticlePageWithExhibitions, which adds to each Article the exhibition it reports on; without it the answer is ArticlePage, unchanged.",
         "operationId": "listPublishedArticles",
         "parameters": [
           {
@@ -52165,6 +53173,16 @@
               "enum": ["news", "academic"],
               "type": "string"
             }
+          },
+          {
+            "description": "Requests the exhibition an Article reports on and its works in fields of their own, with the picture credits. Representation only; it grants no access.",
+            "in": "header",
+            "name": "x-yoyi-article-exhibition",
+            "required": false,
+            "schema": {
+              "enum": ["1"],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -52172,7 +53190,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ArticlePage"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ArticlePage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ArticlePageWithExhibitions"
+                    }
+                  ]
                 }
               }
             },

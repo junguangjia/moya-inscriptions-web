@@ -1003,13 +1003,15 @@ const editorialOperation = (
   path: string,
   output: string,
   parameters: readonly Record<string, unknown>[],
-  extended?: { readonly credits: string; readonly exhibition: string },
+  extended?: { readonly credits?: string; readonly exhibition: string },
 ) => ({
   operationId: name,
   description:
     extended === undefined
       ? editorialDescription
-      : `${editorialDescription} Send ${ARTICLE_CREDITS_HEADER}: ${ARTICLE_CREDITS_VERSION} for ${extended.credits}, which names who made each picture and where it came from, or ${ARTICLE_EXHIBITION_HEADER}: ${ARTICLE_EXHIBITION_VERSION} for ${extended.exhibition}, which adds the exhibition and its works in fields of their own; without the latter the same facts are read in the sections. Without either the answer is ${output}.`,
+      : extended.credits === undefined
+        ? `${editorialDescription} Send ${ARTICLE_EXHIBITION_HEADER}: ${ARTICLE_EXHIBITION_VERSION} for ${extended.exhibition}, which adds to each Article the exhibition it reports on; without it the answer is ${output}, unchanged.`
+        : `${editorialDescription} Send ${ARTICLE_CREDITS_HEADER}: ${ARTICLE_CREDITS_VERSION} for ${extended.credits}, which names who made each picture and where it came from, or ${ARTICLE_EXHIBITION_HEADER}: ${ARTICLE_EXHIBITION_VERSION} for ${extended.exhibition}, which adds the exhibition and its works in fields of their own; without the latter the same facts are read in the sections. Without either the answer is ${output}.`,
   security: [{}, { session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
@@ -1024,7 +1026,11 @@ const editorialOperation = (
     "200":
       extended === undefined
         ? response(output)
-        : negotiated(output, extended.credits, extended.exhibition),
+        : negotiated(
+            output,
+            ...(extended.credits === undefined ? [] : [extended.credits]),
+            extended.exhibition,
+          ),
     "400": failure("Invalid query"),
     "401": failure(
       "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED.",
@@ -1059,7 +1065,9 @@ authorCommunityPaths["/v1/community/editorial/articles"] = {
         in: "query",
         schema: { type: "string", enum: ["news", "academic"] },
       },
+      articleExhibitionHeader,
     ],
+    { exhibition: "ArticlePageWithExhibitions" },
   ),
 };
 authorCommunityPaths["/v1/community/editorial/articles/{articleId}"] = {

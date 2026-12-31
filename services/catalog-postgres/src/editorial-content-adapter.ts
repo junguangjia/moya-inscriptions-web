@@ -1,9 +1,9 @@
 import { catalogPictureCredit, readArticlePicture } from "./article-picture.js";
 import {
-  articleExhibitionSchema,
-  articleWorkSchema,
-} from "@moya/contracts/schemas";
-
+  listedArticleExhibition,
+  readArticleExhibition,
+  readArticleWork,
+} from "./article-exhibition.js";
 import { asPostgresOperationError } from "./availability.js";
 import { parseCatalogCount } from "./adapter.js";
 import {
@@ -57,7 +57,7 @@ interface ArticleEntryRow extends QueryResultRow {
   /** The Article's own cover picture (article-own-pictures-v1), or null. */
   readonly cover_picture: unknown;
   /** The exhibition it reports on, as readers get it (article-exhibition-v1), or null. */
-  readonly exhibition?: unknown;
+  readonly exhibition: unknown;
   readonly first_published_at: Date | null;
   readonly published_at: Date | null;
   readonly updated_at: Date;
@@ -108,7 +108,7 @@ interface CollectionMemberRow extends QueryResultRow {
 const articleColumns = `
   article_id, presentation, title, subtitle, summary, section, issue, byline,
   intro, cover_alt, cover_catalog_id, cover_catalog_title, cover_picture,
-  first_published_at, published_at, updated_at`;
+  first_published_at, published_at, updated_at, exhibition`;
 
 const listArticlesSql = `
   SELECT ${articleColumns}
@@ -119,7 +119,7 @@ const listArticlesSql = `
 const countArticlesSql = `
   SELECT COUNT(*)::text AS total FROM article_entries
   WHERE ($1::text IS NULL OR presentation = $1::text)`;
-const findArticleSql = `SELECT ${articleColumns}, exhibition FROM article_entries WHERE article_id = $1`;
+const findArticleSql = `SELECT ${articleColumns} FROM article_entries WHERE article_id = $1`;
 const articlesByIdSql = `SELECT ${articleColumns} FROM article_entries WHERE article_id = ANY($1::text[])`;
 const isArticlePublishedSql = `SELECT 1 FROM article_entries WHERE article_id = $1`;
 const listSectionsSql = `
@@ -170,16 +170,6 @@ const instant = (value: Date | null, fallback: Date): string =>
 
 const text = (value: string | null): string | null =>
   typeof value === "string" && value.trim().length > 0 ? value : null;
-
-/** The same of each text in a jsonb group: a blank one says nothing. */
-const said = (value: unknown): unknown =>
-  typeof value === "string"
-    ? value.trim() || null
-    : value !== null && typeof value === "object"
-      ? Object.fromEntries(
-          Object.entries(value).map(([key, entry]) => [key, said(entry)]),
-        )
-      : (value ?? null);
 
 const withReadTransaction = async <Result>(
   pool: Pool,
@@ -282,6 +272,7 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
         cover: cover
           ? { ...cover, alt: text(row.cover_alt)?.trim() ?? cover.alt }
           : null,
+        exhibition: listedArticleExhibition(row.exhibition),
         firstPublishedAt: instant(
           row.first_published_at,
           row.published_at ?? row.updated_at,
@@ -339,9 +330,7 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
           readArticlePicture(row.cover_picture)?.credit ??
           catalogPictureCredit(row.cover_catalog_id, row.cover_catalog_title),
         intro: text(row.intro),
-        exhibition: articleExhibitionSchema
-          .nullable()
-          .parse(said(row.exhibition)),
+        exhibition: readArticleExhibition(row.exhibition),
         sections: sections.rows.map((section) => {
           const picture = readArticlePicture(section.image_picture);
           return {
@@ -359,7 +348,7 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
                 section.image_catalog_id,
                 section.image_catalog_title,
               ),
-            work: articleWorkSchema.nullable().parse(said(section.work)),
+            work: readArticleWork(section.work),
           };
         }),
         citations: citations.rows.map((citation) => ({

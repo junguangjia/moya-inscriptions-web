@@ -22,6 +22,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 const headers = { "cache-control": "private, no-store" };
 
+const asksForExhibitions = (request: IncomingMessage): boolean =>
+  request.headers[ARTICLE_EXHIBITION_HEADER] === ARTICLE_EXHIBITION_VERSION;
+
 /**
  * `/v1/community/editorial/**`: anonymous reads of the exact published
  * editorial revisions. Composed only in the Development runtime (task
@@ -51,7 +54,14 @@ export const handleEditorialRequest = async (
         sendApiError(response, "INVALID_QUERY", "Invalid article query");
         return;
       }
-      sendJson(response, 200, await service.listArticles(parsed.data), headers);
+      sendJson(
+        response,
+        200,
+        asksForExhibitions(request)
+          ? await service.listArticlesWithExhibitions(parsed.data)
+          : await service.listArticles(parsed.data),
+        { ...headers, vary: ARTICLE_EXHIBITION_HEADER },
+      );
       return;
     }
     if (path.length === 2 && path[0] === "articles" && path[1]) {
@@ -61,13 +71,11 @@ export const handleEditorialRequest = async (
         return;
       }
       // Asked for by name: released clients read the plain answer strictly.
-      const detail =
-        request.headers[ARTICLE_EXHIBITION_HEADER] ===
-        ARTICLE_EXHIBITION_VERSION
-          ? await service.readArticleWithExhibition(id.data)
-          : request.headers[ARTICLE_CREDITS_HEADER] === ARTICLE_CREDITS_VERSION
-            ? await service.readArticleWithCredits(id.data)
-            : await service.readArticle(id.data);
+      const detail = asksForExhibitions(request)
+        ? await service.readArticleWithExhibition(id.data)
+        : request.headers[ARTICLE_CREDITS_HEADER] === ARTICLE_CREDITS_VERSION
+          ? await service.readArticleWithCredits(id.data)
+          : await service.readArticle(id.data);
       if (detail === null) {
         sendApiError(response, "ITEM_NOT_FOUND", "Article not found");
         return;

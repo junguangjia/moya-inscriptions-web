@@ -24,12 +24,12 @@ export function ExhibitionFacts({
 }: {
   exhibition: ArticleExhibition;
 }) {
-  const { venue, hours, admission, booking, closesOn } = exhibition;
+  const { venue, hall, hours, admission, booking, closesOn } = exhibition;
   const closed = closesOn !== null && closesOn < today();
   const need = booking.need && ARTICLE_BOOKING_NEED_LABELS[booking.need];
   const facts: readonly (readonly [string, string | null])[] = [
     ["展期", `${exhibitionDatesText(exhibition)}${closed ? "（已闭幕）" : ""}`],
-    ["地点", venue],
+    ["地点", [venue, hall].filter(Boolean).join("，")],
     ["开放时间", hours],
     ["票价", admission],
     ["预约", [need, booking.note].filter(Boolean).join("，") || null],

@@ -4176,6 +4176,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "exhibition_hall": {
+          "name": "exhibition_hall",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
         "exhibition_hours": {
           "name": "exhibition_hours",
           "type": "varchar",
@@ -4802,6 +4808,12 @@
         },
         "version_exhibition_venue": {
           "name": "version_exhibition_venue",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version_exhibition_hall": {
+          "name": "version_exhibition_hall",
           "type": "varchar",
           "primaryKey": false,
           "notNull": false

@@ -639,9 +639,13 @@ export interface Article {
      */
     closesOn?: string | null;
     /**
-     * 馆名、楼层和展厅。
+     * 只写馆名，例如：上海博物馆东馆。
      */
     venue?: string | null;
+    /**
+     * 楼层和展厅，例如：二楼中国历代书画馆。
+     */
+    hall?: string | null;
     /**
      * 一两行写清时间和闭馆日，其余写进正文的参观提醒。
      */
@@ -1326,6 +1330,7 @@ export interface ArticlesSelect<T extends boolean = true> {
         opensOn?: T;
         closesOn?: T;
         venue?: T;
+        hall?: T;
         hours?: T;
         admission?: T;
         booking?:

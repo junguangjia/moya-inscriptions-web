@@ -11,7 +11,7 @@ const said = (column: string) => `NULLIF(btrim(${column}), '')`;
 const exhibitionJsonSql = `CASE WHEN ${said("a.exhibition_opens_on")} IS NOT NULL
     THEN jsonb_build_object(
       'opensOn', ${said("a.exhibition_opens_on")}, 'closesOn', ${said("a.exhibition_closes_on")},
-      'venue', ${said("a.exhibition_venue")}, 'hours', ${said("a.exhibition_hours")},
+      'venue', ${said("a.exhibition_venue")}, 'hall', ${said("a.exhibition_hall")}, 'hours', ${said("a.exhibition_hours")},
       'admission', ${said("a.exhibition_admission")},
       'booking', jsonb_build_object(
         'need', a.exhibition_booking_need::text, 'note', ${said("a.exhibition_booking_note")},

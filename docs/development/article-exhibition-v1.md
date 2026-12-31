@@ -39,7 +39,8 @@ present and possibly null:
   "exhibition": {
     "opensOn": "2026-06-27", // YYYY-MM-DD, a day at the museum, no zone
     "closesOn": "2027-01-03", // or null: the museum has published no last day
-    "venue": "大都会艺术博物馆第五大道主馆，210至216展厅",
+    "venue": "大都会艺术博物馆第五大道主馆", // the museum alone
+    "hall": "210至216展厅", // floor or room, or null
     "hours": "…", // or null
     "admission": "…", // or null
     "booking": {
@@ -78,8 +79,10 @@ Rules a client can rely on:
 - `exhibition` is null on every other Article, and `work` on every section that
   is not about one work. Show those as today.
 - Leave out a line whose value is null. Do not write 「未知」.
-- The lines are short: `venue` has at most 80 characters, `hours` 120,
-  `admission` 100, `note` 100 and the button 20.
+- 地点 is `venue`, then `hall` after a 「，」. A card, a map or a calendar takes
+  `venue` alone.
+- The lines are short: `venue` has at most 80 characters, `hall` 60, `hours`
+  120, `admission` 100, `note` 100 and the button 20.
 - 展期 is written `2026年6月27日至2027年1月3日`; within one year the second year
   is left out; without `closesOn` it is `2026年11月27日起`. In TypeScript this
   is `exhibitionDatesText`.
@@ -92,6 +95,12 @@ Rules a client can rely on:
 - When the cover is the same picture as one in `sections` (same media `id`), do
   not show it a second time above the text.
 - Accept unknown keys, so that a later field does not break a released app.
+
+**In a list**, `GET /v1/community/editorial/articles` with the same header
+answers `ArticlePageWithExhibitions`: each item is an `ArticleSummary` with the
+whole `exhibition` object above, or null. An exhibition that cannot be read is
+null there and does not cost the other items. Without the header the list is
+`ArticlePage`, unchanged. An Article Collection's members carry no exhibition.
 
 **Clients that do not send the header** get the shape they get today, and the
 same facts as text: a line such as 「王铎 · 1641年 · 2月9日至2月28日展出」 opens

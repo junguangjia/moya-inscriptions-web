@@ -1087,7 +1087,8 @@ describe("an exhibition and its works (article-exhibition-v1)", () => {
   const exhibition = {
     opensOn: "2026-06-27",
     closesOn: "2027-01-03",
-    venue: "合成博物馆二楼",
+    venue: "合成博物馆",
+    hall: "二楼",
     hours: null,
     admission: "免费",
     booking: {
@@ -1134,6 +1135,12 @@ describe("an exhibition and its works (article-exhibition-v1)", () => {
       more,
       null,
     ]);
+    const listed = await new PostgresEditorialContentAdapter(pool).listArticles(
+      { page: 1, pageSize: 50 },
+    );
+    expect(listed.items.find((item) => item.id === articleId)).toMatchObject({
+      exhibition,
+    });
     // What is read can be sent back as it is.
     const full = await call("admin_get", { type: "article", id, view: "full" });
     const valueOf = (name: string) =>

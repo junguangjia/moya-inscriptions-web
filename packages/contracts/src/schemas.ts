@@ -2420,7 +2420,10 @@ export const articleExhibitionSchema = z.strictObject({
   opensOn: exhibitionDay,
   /** Null where the museum has published no closing day. */
   closesOn: exhibitionDay.nullable(),
+  /** The museum alone: a place on a map, and one line of a card. */
   venue: z.string().min(1).max(80),
+  /** The floor or room, written after the venue. */
+  hall: optionalEditorialText(60),
   hours: optionalEditorialText(120),
   admission: optionalEditorialText(100),
   booking: articleBookingSchema,
@@ -2453,6 +2456,15 @@ export const articleDetailWithExhibitionSchema =
   });
 export type ArticleDetailWithExhibition = z.infer<
   typeof articleDetailWithExhibitionSchema
+>;
+
+/** An Article in a list, for a client that asks for exhibitions by the same header. */
+export const articleSummaryWithExhibitionSchema = articleSummarySchema.extend({
+  /** Null on an Article that reports on no exhibition. */
+  exhibition: articleExhibitionSchema.nullable(),
+});
+export type ArticleSummaryWithExhibition = z.infer<
+  typeof articleSummaryWithExhibitionSchema
 >;
 
 /** What readers are told of the need to book, the same on every client. */
@@ -2505,6 +2517,12 @@ const editorialPageOf = <T extends z.ZodType>(item: T) =>
   });
 export const articlePageSchema = editorialPageOf(articleSummarySchema);
 export type ArticlePage = z.infer<typeof articlePageSchema>;
+export const articlePageWithExhibitionsSchema = editorialPageOf(
+  articleSummaryWithExhibitionSchema,
+);
+export type ArticlePageWithExhibitions = z.infer<
+  typeof articlePageWithExhibitionsSchema
+>;
 export const articleCollectionSummarySchema = z.strictObject({
   id: articleCollectionIdSchema,
   title: z.string().min(1).max(120),

@@ -165,6 +165,7 @@ const articleExhibitionInput = z.strictObject({
   opensOn: articleText,
   closesOn: articleText,
   venue: articleText,
+  hall: articleText,
   hours: articleText,
   admission: articleText,
   booking: z.strictObject({

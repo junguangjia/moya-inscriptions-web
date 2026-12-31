@@ -5,7 +5,7 @@
 - Authority: the Owner's instruction of 2026-12-31 that settles the design of
   the news Article page, quoted in section 1.
 - Applies to: Admin (Payload CMS), the CMS database, Admin MCP and its
-  contracts, the Backend's editorial reads, one public read and the Web reader.
+  contracts, the Backend's editorial reads, two public reads and the Web reader.
   It authorizes code and one CMS migration. The merge, the Production migration,
   each release and any change to Production content stay separate Owner
   approvals.
@@ -28,8 +28,8 @@
 
 ## 3. Rule classification (Constitution section 20)
 
-| Rule                                                                          | Citation                               | Class     | Effect                                                                    | What stays                                                    |
-| ----------------------------------------------------------------------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Unapproved DB migration, and unapproved Public Contract expansion, are a STOP | Constitution section 17, items 2 and 3 | MODERNIZE | One CMS migration that only adds; one public read answers two more fields | Migrations only; the answer to every other client keeps shape |
-| Drafts, versions, exact-revision approval, published-only reads               | 2026-09-07 P2-04                       | PRESERVE  | —                                                                         | An approval given before the release names the same content   |
-| Picture credits and rights                                                    | 2026-12-31 pictures of an Article      | PRESERVE  | —                                                                         | Credit and source under every picture                         |
+| Rule                                                                          | Citation                               | Class     | Effect                                                                                      | What stays                                                    |
+| ----------------------------------------------------------------------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Unapproved DB migration, and unapproved Public Contract expansion, are a STOP | Constitution section 17, items 2 and 3 | MODERNIZE | One CMS migration that only adds; two public reads answer more fields to a client that asks | Migrations only; the answer to every other client keeps shape |
+| Drafts, versions, exact-revision approval, published-only reads               | 2026-09-07 P2-04                       | PRESERVE  | —                                                                                           | An approval given before the release names the same content   |
+| Picture credits and rights                                                    | 2026-12-31 pictures of an Article      | PRESERVE  | —                                                                                           | Credit and source under every picture                         |

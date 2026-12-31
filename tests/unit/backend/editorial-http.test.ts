@@ -13,6 +13,7 @@ import {
   articleDetailWithCreditsSchema,
   articleDetailWithExhibitionSchema,
   articlePageSchema,
+  articlePageWithExhibitionsSchema,
 } from "@moya/contracts/schemas";
 import { MappedStorageUrlResolver } from "@moya/image";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -422,7 +423,8 @@ describe("the exhibition an Article reports on (article-exhibition-v1)", () => {
   const exhibition = {
     opensOn: "2026-06-27",
     closesOn: "2027-01-03",
-    venue: "合成博物馆二楼",
+    venue: "合成博物馆",
+    hall: "二楼",
     hours: "10:00至17:00，周三闭馆",
     admission: "成人30美元",
     booking: {
@@ -503,7 +505,7 @@ describe("the exhibition an Article reports on (article-exhibition-v1)", () => {
         "参观信息",
         [
           "展期：2026年6月27日至2027年1月3日",
-          "地点：合成博物馆二楼",
+          "地点：合成博物馆，二楼",
           "开放时间：10:00至17:00，周三闭馆",
           "票价：成人30美元",
           "预约：不用预约，现场可购票",
@@ -518,12 +520,37 @@ describe("the exhibition an Article reports on (article-exhibition-v1)", () => {
     expect(credited.sections[2]!.imageCredit).toBeNull();
   });
 
+  it("comes with each Article of a list to a client that asks", async () => {
+    const list = async (
+      record: ArticleDetailRecord,
+      headers: Record<string, string> = {},
+    ) => {
+      const base = await start("development", new FixtureEditorialPort(record));
+      const response = await fetch(`${base}/articles`, { headers });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("vary")).toBe("x-yoyi-article-exhibition");
+      return response.json();
+    };
+    const page = articlePageWithExhibitionsSchema.parse(
+      await list(shown, asked),
+    );
+    expect(page.items.map((item) => item.exhibition)).toEqual([exhibition]);
+    expect(
+      articlePageWithExhibitionsSchema.parse(await list(article, asked))
+        .items[0]!.exhibition,
+    ).toBeNull();
+    // Released clients read the list strictly: not one key more than before.
+    const plain = await list(shown);
+    expect(articlePageSchema.parse(plain)).toEqual(plain);
+  });
+
   it("says nothing in the text of what the museum has not said", async () => {
     const body = await read({
       ...shown,
       exhibition: {
         ...exhibition,
         closesOn: null,
+        hall: null,
         hours: null,
         admission: null,
         booking: { need: null, note: null, link: null },
@@ -539,6 +566,6 @@ describe("the exhibition an Article reports on (article-exhibition-v1)", () => {
       articleDetailSchema
         .parse(body)
         .sections.map(({ paragraphs }) => paragraphs),
-    ).toEqual([["提醒。"], ["展期：2026年6月27日起", "地点：合成博物馆二楼"]]);
+    ).toEqual([["提醒。"], ["展期：2026年6月27日起", "地点：合成博物馆"]]);
   });
 });

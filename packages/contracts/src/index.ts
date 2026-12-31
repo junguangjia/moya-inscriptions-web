@@ -203,6 +203,7 @@ export type {
   ArticleId,
   ArticleListQuery,
   ArticlePage,
+  ArticlePageWithExhibitions,
   ArticlePictureCredit,
   ArticlePictureLicence,
   ArticlePresentation,
@@ -210,6 +211,7 @@ export type {
   ArticleSectionWithCredit,
   ArticleSectionWithWork,
   ArticleSummary,
+  ArticleSummaryWithExhibition,
   ArticleWork,
   ArticleWorkRole,
 } from "./schemas.js";

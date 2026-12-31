@@ -46,6 +46,8 @@ export interface ArticleSummaryRecord {
   readonly cover: EditorialMediaRecord | null;
   readonly resolvedCover?: PublicMedia | null;
   readonly managedCover?: WorkMedia | null;
+  /** The exhibition it reports on; absent where the source knows of none. */
+  readonly exhibition?: ArticleExhibition | null;
   readonly firstPublishedAt: string;
   readonly publishedAt: string;
   readonly updatedAt: string;
@@ -72,8 +74,6 @@ export interface ArticleDetailRecord extends ArticleSummaryRecord {
   /** The same of `cover`. */
   readonly coverCredit?: ArticlePictureCredit | null;
   readonly intro: string | null;
-  /** The exhibition it reports on; absent where the source knows of none. */
-  readonly exhibition?: ArticleExhibition | null;
   readonly sections: readonly ArticleSectionRecord[];
   readonly citations: readonly ArticleCitationRecord[];
   readonly document?: ArticleDocument;

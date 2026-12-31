@@ -10,7 +10,8 @@ import {
 const exhibition = {
   opensOn: "2026-06-27",
   closesOn: "2027-01-03",
-  venue: "合成博物馆二楼",
+  venue: "合成博物馆",
+  hall: "二楼",
   hours: null,
   admission: null,
   booking: {
@@ -131,6 +132,7 @@ describe("a save that clears a group", () => {
         opensOn: null,
         closesOn: null,
         venue: null,
+        hall: null,
         hours: null,
         admission: null,
         booking: { need: null, note: null, link: { label: null, url: null } },

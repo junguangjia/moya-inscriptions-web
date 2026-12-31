@@ -79,7 +79,8 @@ export const exhibitionField: Field = {
         },
       ],
     },
-    text("venue", "地点", 80, "馆名、楼层和展厅。"),
+    text("venue", "地点", 80, "只写馆名，例如：上海博物馆东馆。"),
+    text("hall", "展厅", 60, "楼层和展厅，例如：二楼中国历代书画馆。"),
     text(
       "hours",
       "开放时间",
@@ -183,6 +184,7 @@ export const storedExhibition = (value: unknown) => {
     opensOn: filled(group.opensOn),
     closesOn: filled(group.closesOn),
     venue: filled(group.venue),
+    hall: filled(group.hall),
     hours: filled(group.hours),
     admission: filled(group.admission),
     booking: {
@@ -222,6 +224,7 @@ export const withEmptyGroups = (content: Content): Record<string, unknown> => {
             opensOn: null,
             closesOn: null,
             venue: null,
+            hall: null,
             hours: null,
             admission: null,
             ...groupOf(exhibition),

@@ -12,7 +12,8 @@ import {
 const exhibition = {
   opensOn: "2026-06-27",
   closesOn: "2027-01-03",
-  venue: "合成博物馆二楼",
+  venue: "合成博物馆",
+  hall: "二楼",
   hours: null,
   admission: "免费",
   booking: {

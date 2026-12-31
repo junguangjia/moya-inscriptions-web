@@ -27,6 +27,7 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
   ALTER TABLE "articles" ADD COLUMN "exhibition_opens_on" varchar;
   ALTER TABLE "articles" ADD COLUMN "exhibition_closes_on" varchar;
   ALTER TABLE "articles" ADD COLUMN "exhibition_venue" varchar;
+  ALTER TABLE "articles" ADD COLUMN "exhibition_hall" varchar;
   ALTER TABLE "articles" ADD COLUMN "exhibition_hours" varchar;
   ALTER TABLE "articles" ADD COLUMN "exhibition_admission" varchar;
   ALTER TABLE "articles" ADD COLUMN "exhibition_booking_need" "enum_articles_exhibition_booking_need";
@@ -40,6 +41,7 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
   ALTER TABLE "_articles_v" ADD COLUMN "version_exhibition_opens_on" varchar;
   ALTER TABLE "_articles_v" ADD COLUMN "version_exhibition_closes_on" varchar;
   ALTER TABLE "_articles_v" ADD COLUMN "version_exhibition_venue" varchar;
+  ALTER TABLE "_articles_v" ADD COLUMN "version_exhibition_hall" varchar;
   ALTER TABLE "_articles_v" ADD COLUMN "version_exhibition_hours" varchar;
   ALTER TABLE "_articles_v" ADD COLUMN "version_exhibition_admission" varchar;
   ALTER TABLE "_articles_v" ADD COLUMN "version_exhibition_booking_need" "enum__articles_v_version_exhibition_booking_need";
@@ -74,7 +76,7 @@ SELECT
   CASE WHEN NULLIF(btrim(a.exhibition_opens_on), '') IS NOT NULL
     THEN jsonb_build_object(
       'opensOn', NULLIF(btrim(a.exhibition_opens_on), ''), 'closesOn', NULLIF(btrim(a.exhibition_closes_on), ''),
-      'venue', NULLIF(btrim(a.exhibition_venue), ''), 'hours', NULLIF(btrim(a.exhibition_hours), ''),
+      'venue', NULLIF(btrim(a.exhibition_venue), ''), 'hall', NULLIF(btrim(a.exhibition_hall), ''), 'hours', NULLIF(btrim(a.exhibition_hours), ''),
       'admission', NULLIF(btrim(a.exhibition_admission), ''),
       'booking', jsonb_build_object(
         'need', a.exhibition_booking_need::text, 'note', NULLIF(btrim(a.exhibition_booking_note), ''),
@@ -189,6 +191,7 @@ OFFSET 0;
   ALTER TABLE "articles" DROP COLUMN "exhibition_opens_on";
   ALTER TABLE "articles" DROP COLUMN "exhibition_closes_on";
   ALTER TABLE "articles" DROP COLUMN "exhibition_venue";
+  ALTER TABLE "articles" DROP COLUMN "exhibition_hall";
   ALTER TABLE "articles" DROP COLUMN "exhibition_hours";
   ALTER TABLE "articles" DROP COLUMN "exhibition_admission";
   ALTER TABLE "articles" DROP COLUMN "exhibition_booking_need";
@@ -202,6 +205,7 @@ OFFSET 0;
   ALTER TABLE "_articles_v" DROP COLUMN "version_exhibition_opens_on";
   ALTER TABLE "_articles_v" DROP COLUMN "version_exhibition_closes_on";
   ALTER TABLE "_articles_v" DROP COLUMN "version_exhibition_venue";
+  ALTER TABLE "_articles_v" DROP COLUMN "version_exhibition_hall";
   ALTER TABLE "_articles_v" DROP COLUMN "version_exhibition_hours";
   ALTER TABLE "_articles_v" DROP COLUMN "version_exhibition_admission";
   ALTER TABLE "_articles_v" DROP COLUMN "version_exhibition_booking_need";

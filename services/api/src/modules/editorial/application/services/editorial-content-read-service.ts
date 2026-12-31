@@ -11,6 +11,7 @@ import {
   parseArticleDetailWithCredits,
   parseArticleDetailWithExhibition,
   parseArticlePage,
+  parseArticlePageWithExhibitions,
   withExhibitionInText,
 } from "../mappers/editorial-content-contract-mapper.js";
 
@@ -31,6 +32,7 @@ import type {
   ArticleSummaryRecord,
   EditorialContentReadPort,
   EditorialMediaRecord,
+  EditorialPageRecord,
 } from "../ports/editorial-content-read-port.js";
 import type {
   ArticleCollectionDetail,
@@ -43,6 +45,7 @@ import type {
   ArticleId,
   ArticleListQuery,
   ArticlePage,
+  ArticlePageWithExhibitions,
   MediaId,
   PublicMedia,
 } from "@moya/contracts";
@@ -204,17 +207,36 @@ export class EditorialContentReadService {
 
   async listArticles(query: ArticleListQuery): Promise<ArticlePage> {
     const page = await this.port.listArticles(query);
+    return parseArticlePage(await this.articlePage(page));
+  }
+
+  /** The same page for a client that asked for exhibitions. */
+  async listArticlesWithExhibitions(
+    query: ArticleListQuery,
+  ): Promise<ArticlePageWithExhibitions> {
+    const page = await this.port.listArticles(query);
+    const answer = await this.articlePage(page);
+    return parseArticlePageWithExhibitions({
+      ...answer,
+      items: answer.items.map((item, index) => ({
+        ...item,
+        exhibition: page.items[index]?.exhibition ?? null,
+      })),
+    });
+  }
+
+  private async articlePage(page: EditorialPageRecord<ArticleSummaryRecord>) {
     const resolved = await this.resolve(
       page.items.map((item) => item.cover),
       "card",
     );
-    return parseArticlePage({
+    return {
       items: page.items.map((item) => this.summary(item, resolved, "card")),
       total: page.total,
       page: page.page,
       pageSize: page.pageSize,
       totalPages: totalPages(page.total, page.pageSize),
-    });
+    };
   }
 
   async readArticle(id: ArticleId): Promise<ArticleDetail | null> {

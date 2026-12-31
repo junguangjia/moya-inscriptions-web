@@ -301,6 +301,8 @@ import {
   articleSectionWithWorkSchema,
   articleWorkSchema,
   articlePageSchema,
+  articlePageWithExhibitionsSchema,
+  articleSummaryWithExhibitionSchema,
   articleCollectionSummarySchema,
   articleCollectionMemberSchema,
   articleCollectionDetailSchema,
@@ -427,6 +429,10 @@ export const authorCommunityJsonSchemas = {
   // article-exhibition-v1: only for a client that asks for exhibitions.
   ArticleExhibition: toJsonSchema(articleExhibitionSchema),
   ArticleWork: toJsonSchema(articleWorkSchema),
+  ArticleSummaryWithExhibition: toJsonSchema(
+    articleSummaryWithExhibitionSchema,
+  ),
+  ArticlePageWithExhibitions: toJsonSchema(articlePageWithExhibitionsSchema),
   ArticleSectionWithWork: toJsonSchema(articleSectionWithWorkSchema),
   ArticleDetailWithExhibition: articleAuthoringJsonSchema(
     articleDetailWithExhibitionSchema,
