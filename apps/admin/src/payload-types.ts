@@ -630,11 +630,63 @@ export interface Article {
   publishedAt?: string | null;
   intro?: string | null;
   /**
+   * 展讯填写，显示在文章顶部。以馆方公布的为准，查不到的留空。不是展讯就全部留空。
+   */
+  exhibition?: {
+    opensOn?: string | null;
+    /**
+     * 馆方没有公布就留空。
+     */
+    closesOn?: string | null;
+    /**
+     * 只写馆名，例如：上海博物馆东馆。
+     */
+    venue?: string | null;
+    /**
+     * 楼层和展厅，例如：二楼中国历代书画馆。
+     */
+    hall?: string | null;
+    /**
+     * 一两行写清时间和闭馆日，其余写进正文的参观提醒。
+     */
+    hours?: string | null;
+    admission?: string | null;
+    booking?: {
+      /**
+       * 馆方没有说明就留空。
+       */
+      need?: ("none" | "optional" | "required") | null;
+      /**
+       * 例如：带身份证件原件，从 B1 层东门进入；或馆方小程序的名称。
+       */
+      note?: string | null;
+      /**
+       * 只用馆方自己发布的地址，没有就留空。
+       */
+      link?: {
+        label?: string | null;
+        url?: string | null;
+      };
+    };
+  };
+  /**
    * 近闻：可不填章节标题；学术：每章须有标题。正文以空行分段，纯文本，不解析 HTML。
    */
   sections?:
     | {
         heading?: string | null;
+        /**
+         * 这一段讲一件展品时填写，章节标题写作品名称。
+         */
+        work?: {
+          role?: ("highlight" | "more") | null;
+          artist?: string | null;
+          date?: string | null;
+          /**
+           * 只展一段时间的才写，例如：2月9日至2月28日展出。
+           */
+          onView?: string | null;
+        };
         body: string;
         /**
          * 上传时「用途」选「文章配图」，并写明署名、来源和权利状态。官方图片、书籍图录和网页上的图片都可以用。保存草稿后图片开始准备，约十分钟后可以发布。
@@ -1272,10 +1324,40 @@ export interface ArticlesSelect<T extends boolean = true> {
   firstPublishedAt?: T;
   publishedAt?: T;
   intro?: T;
+  exhibition?:
+    | T
+    | {
+        opensOn?: T;
+        closesOn?: T;
+        venue?: T;
+        hall?: T;
+        hours?: T;
+        admission?: T;
+        booking?:
+          | T
+          | {
+              need?: T;
+              note?: T;
+              link?:
+                | T
+                | {
+                    label?: T;
+                    url?: T;
+                  };
+            };
+      };
   sections?:
     | T
     | {
         heading?: T;
+        work?:
+          | T
+          | {
+              role?: T;
+              artist?: T;
+              date?: T;
+              onView?: T;
+            };
         body?: T;
         image?: T;
         imageCatalog?: T;

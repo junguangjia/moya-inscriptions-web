@@ -12,20 +12,13 @@ import {
   requestArticlePictures,
   settleArticlePictures,
 } from "./pictures";
+import {
+  assertExhibitionPublishable,
+  exhibitionField,
+  workField,
+} from "./exhibition";
+import { httpsUrl } from "./https-url";
 import { EditorialError } from "../editorial/errors";
-
-const httpsUrl = (value: unknown): true | string => {
-  if (value === undefined || value === null || value === "") return true;
-  if (typeof value !== "string") return "仅接受 https 链接";
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password
-      ? true
-      : "仅接受 https 链接";
-  } catch {
-    return "仅接受 https 链接";
-  }
-};
 
 const isSet = (value: unknown) =>
   value !== undefined && value !== null && value !== "";
@@ -101,6 +94,7 @@ export const Articles: CollectionConfig = {
         )
       )
         throw new EditorialError("CONTENT_INVALID", 422, ["sections"]);
+      assertExhibitionPublishable(candidate);
       await assertPublishedCatalog(req, candidate.coverCatalog, "coverCatalog");
       for (const section of sections)
         await assertPublishedCatalog(req, section.imageCatalog, "sections");
@@ -233,6 +227,7 @@ export const Articles: CollectionConfig = {
             },
           ],
         },
+        { label: "展览信息", fields: [exhibitionField] },
         {
           label: "正文",
           fields: [
@@ -255,6 +250,7 @@ export const Articles: CollectionConfig = {
                   label: "章节标题",
                   maxLength: 80,
                 },
+                workField,
                 {
                   name: "body",
                   type: "textarea",

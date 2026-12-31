@@ -527,6 +527,12 @@ export const MEDIA_SIZES = {
   newsFigure: (media: MediaSize): string =>
     cappedColumn(320, 768, 656, { vw: 100, px: -40 }, 350 * aspectOf(media)),
   /**
+   * A highlight of an exhibition (exhibition-article.module.css): the whole width of a
+   * phone, the reading column from 768px, at most 640px tall, contain fit.
+   */
+  newsHighlight: (media: MediaSize): string =>
+    cappedColumn(320, 768, 656, { vw: 100, px: 0 }, 640 * aspectOf(media)),
+  /**
    * Academic figure (.figure > img): a 4:3 box at most 360px tall in the
    * reading column (692px from 760px, `100vw - 68px` below), contain fit.
    */

@@ -4,6 +4,7 @@ import type {
   ArticleCollectionDetail,
   ArticleDetail,
   ArticleDetailWithCredits,
+  ArticleDetailWithExhibition,
   ArticlePresentation,
   ArticleSummary,
 } from "@moya/contracts";
@@ -170,7 +171,9 @@ const useDetail = <T>(
 };
 
 export const useArticle = (id: string) =>
-  useDetail<ArticleDetail | ArticleDetailWithCredits>(
+  useDetail<
+    ArticleDetail | ArticleDetailWithCredits | ArticleDetailWithExhibition
+  >(
     useCallback((signal) => authorClient.editorial.article(id, signal), [id]),
     id,
   );

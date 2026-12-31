@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  articleBookingNeedSchema,
+  articleWorkRoleSchema,
+} from "../../schemas.js";
+import {
   CATALOG_RELATION_NOTE_MAX_LENGTH,
   catalogRelationTypeSchema,
 } from "../editorial/catalog-model.js";
@@ -155,6 +159,28 @@ export const adminCollectionSaveInputSchema = z
 
 const articleText = z.string().refine(isWellFormedEditorialText).nullable();
 
+/** Whole or not at all: a part left out would keep what an earlier save said of it. */
+const articleExhibitionInput = z.strictObject({
+  /** YYYY-MM-DD, as `closesOn` is. */
+  opensOn: articleText,
+  closesOn: articleText,
+  venue: articleText,
+  hall: articleText,
+  hours: articleText,
+  admission: articleText,
+  booking: z.strictObject({
+    need: articleBookingNeedSchema.nullable(),
+    note: articleText,
+    link: z.strictObject({ label: articleText, url: articleText }).nullable(),
+  }),
+});
+const articleWorkInput = z.strictObject({
+  role: articleWorkRoleSchema,
+  artist: articleText,
+  date: articleText,
+  onView: articleText,
+});
+
 /**
  * What a key may send of an Article: the fields its fingerprint covers, each of its
  * own kind, so a wrong one never reads as an emptied list. Nothing the server sets is
@@ -174,10 +200,14 @@ export const adminArticleContentSchema = z
     coverImage: rowId.nullable(),
     coverAlt: articleText,
     intro: articleText,
+    /** As readers get it; null takes the whole of it away. */
+    exhibition: articleExhibitionInput.nullable(),
     sections: z.array(
       z
         .strictObject({
           heading: articleText,
+          /** The exhibited work the section is about; its name is the heading. */
+          work: articleWorkInput.nullable(),
           body: articleText,
           imageCatalog: rowId.nullable(),
           image: rowId.nullable(),

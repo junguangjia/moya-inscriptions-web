@@ -1707,7 +1707,10 @@ describe("Issue #326 reporting relay", () => {
   });
 });
 
-describe("Article credits negotiation (article-own-pictures-v1)", () => {
+describe.each([
+  ["credits (article-own-pictures-v1)", "x-yoyi-article-credits"],
+  ["exhibition (article-exhibition-v1)", "x-yoyi-article-exhibition"],
+])("Article %s negotiation", (_name, header) => {
   it("passes the exact marker on and nothing in its place", async () => {
     vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
     for (const [sent, forwarded] of [
@@ -1722,15 +1725,11 @@ describe("Article credits negotiation (article-own-pictures-v1)", () => {
       await relayServerAuthorCommunity(
         new Request(
           `http://localhost/api/community/editorial/articles/article-${"a".repeat(32)}`,
-          sent === undefined
-            ? {}
-            : { headers: { "x-yoyi-article-credits": sent } },
+          sent === undefined ? {} : { headers: { [header]: sent } },
         ),
       );
       expect(
-        new Headers(upstream.mock.calls[0]?.[1]?.headers).get(
-          "x-yoyi-article-credits",
-        ),
+        new Headers(upstream.mock.calls[0]?.[1]?.headers).get(header),
       ).toBe(forwarded);
     }
   });

@@ -25,6 +25,7 @@ import * as migration_20261201_100000_mcp_runs from "./20261201_100000_mcp_runs"
 import * as migration_20261202_100000_catalog_relation_part_of from "./20261202_100000_catalog_relation_part_of";
 import * as migration_20261202_100100_catalog_relation_one_whole from "./20261202_100100_catalog_relation_one_whole";
 import * as migration_20261231_100000_article_own_pictures from "./20261231_100000_article_own_pictures";
+import * as migration_20261231_220346_article_exhibition from "./20261231_220346_article_exhibition";
 
 export const migrations = [
   {
@@ -161,5 +162,10 @@ export const migrations = [
     up: migration_20261231_100000_article_own_pictures.up,
     down: migration_20261231_100000_article_own_pictures.down,
     name: "20261231_100000_article_own_pictures",
+  },
+  {
+    up: migration_20261231_220346_article_exhibition.up,
+    down: migration_20261231_220346_article_exhibition.down,
+    name: "20261231_220346_article_exhibition",
   },
 ];
