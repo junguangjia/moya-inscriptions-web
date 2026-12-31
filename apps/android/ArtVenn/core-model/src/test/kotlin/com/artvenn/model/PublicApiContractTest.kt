@@ -2051,7 +2051,10 @@ private class PublicApiCompatibility(private val document: JsonObject) {
                 }
             }.toSet()
 
-        val article = schemaOf(PublicApiOperation.READ_PUBLISHED_ARTICLE).objectAt("properties")
+        // Without its credits header the Article reads as the first view; this client sends none.
+        val answer = schemaOf(PublicApiOperation.READ_PUBLISHED_ARTICLE)
+        val article = (answer["anyOf"]?.jsonArray?.first()?.let { resolveObject(it.jsonObject) } ?: answer)
+            .objectAt("properties")
         val document = shape(article.objectAt("document")).objectAt("properties")
         compatible(
             branches(document.objectAt("format")).all { allowedValues(it)?.singleOrNull()?.jsonPrimitive?.content == "blocknote" } &&
