@@ -51,6 +51,7 @@ export {
   runKeysetOfCursor,
 } from "./cursor";
 export { LIST_SOURCES } from "./ops/list-sources";
+export { SELECTOR_LISTS } from "./runs/selector";
 export {
   bindingIdentities,
   isIssuedTicket,

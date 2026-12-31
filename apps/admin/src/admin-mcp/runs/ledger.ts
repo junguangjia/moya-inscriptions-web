@@ -453,6 +453,8 @@ export interface NewRun {
   readonly selection: Readonly<Record<string, unknown>>;
   /** Given targets seal at this count; a selector seals when its planning ends. */
   readonly expectedCount?: number;
+  /** Where a selection's next block starts; absent, there is none. */
+  readonly planningCursor?: string;
 }
 
 export interface PlanningOptions extends LedgerOptions {
@@ -486,12 +488,12 @@ export const createRun = async (
       const { rows } = await tx.execute(sql`
         INSERT INTO mcp_runs (run_id, format_version, contract_version, op_schema_hash,
           credential, key_id, connection_id, user_id, op, class, request_id, fingerprint, reason,
-          common_input, selection, expected_count, state, expires_at)
+          common_input, selection, planning_cursor, expected_count, state, expires_at)
         VALUES (${randomUUID()}::uuid, ${ADMIN_RUN_FORMAT_VERSION}, ${ADMIN_MCP_CONTRACT_VERSION},
           ${schemaHash}, ${credential}, ${keyId ?? null}, ${connectionId ?? null}, ${run.userId},
           ${run.op}, ${run.klass}, ${run.requestId ?? null}, ${fingerprint},
           ${reasonOf(run.reason)}, ${json(run.commonInput)}::jsonb, ${json(run.selection)}::jsonb,
-          ${run.expectedCount ?? null}, 'planning',
+          ${run.planningCursor ?? null}, ${run.expectedCount ?? null}, 'planning',
           ${iso(deadlineOnEntering("planning", now)!)}::timestamptz)
         ON CONFLICT (credential, request_id) DO NOTHING
         RETURNING *`);
@@ -676,6 +678,8 @@ export interface Chunk {
   readonly targets: readonly NewTarget[];
   /** A target classed irreversible raises the run's class; nothing lowers it. */
   readonly klass?: AdminOpClass;
+  /** Where a selection's next block starts; absent, there is none. */
+  readonly planningCursor?: string;
 }
 
 /**
@@ -748,7 +752,7 @@ export const appendChunk = async (
           : run.klass;
       await tx.execute(sql`
         UPDATE mcp_runs SET last_chunk_seq = ${chunk.chunkSeq}, last_chunk_hash = ${hash},
-          class = ${klass},
+          class = ${klass}, planning_cursor = ${chunk.planningCursor ?? null},
           expires_at = ${iso(deadlineOnEntering("planning", now)!)}::timestamptz
         WHERE run_id = ${run.runId}::uuid`);
       return {
@@ -1167,6 +1171,27 @@ export const readTargetStates = async (
   const { rows } = await onPool(payload).execute(sql`
     SELECT idx, ref, ref_key, NULL AS frozen_input, NULL AS stamp, state, code, result, attempted_at
     FROM mcp_run_targets WHERE run_id = ${runId}::uuid AND idx > ${after}
+    ORDER BY idx LIMIT ${limit}`);
+  return rows.map(targetOf);
+};
+
+/**
+ * What a run changed, in index order after `after`, with the state and the stamp each
+ * target had before it. A target whose write committed says so whatever became of its
+ * media work, or of the answer that was lost; one that may have committed is here too,
+ * as `unknown`. One the run found already done, or never reached, is not.
+ */
+export const readChangedTargets = async (
+  payload: Payload,
+  runId: string,
+  after: number,
+  limit: number,
+): Promise<LedgerTarget[]> => {
+  const { rows } = await onPool(payload).execute(sql`
+    SELECT idx, ref, ref_key, NULL AS frozen_input, stamp, state, code, result, attempted_at
+    FROM mcp_run_targets
+    WHERE run_id = ${runId}::uuid AND idx > ${after}
+      AND (state IN ('applied', 'unknown') OR result->>'committed' = 'true')
     ORDER BY idx LIMIT ${limit}`);
   return rows.map(targetOf);
 };

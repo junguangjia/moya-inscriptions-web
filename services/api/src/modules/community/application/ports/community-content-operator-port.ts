@@ -10,7 +10,7 @@ import type {
   OperatorUsersQuery,
   OperatorUserPage,
   RecommendUserCommand,
-  OperatorWork,
+  ModeratedWork,
   OperatorWorkPage,
   ModerateWorkCommand,
   FeaturedMutation,
@@ -31,11 +31,15 @@ export interface CommunityContentOperatorPort {
     operator: string,
     input: RecommendUserCommand,
   ): Promise<{ version: number }>;
+  /**
+   * A restore also closes the staff cases that alone hid the work. A decision on a
+   * member's report is never lifted here: HELD_BY_REPORT, and nothing is written.
+   */
   moderateWork(
     id: string,
     operator: string,
     input: ModerateWorkCommand,
-  ): Promise<OperatorWork>;
+  ): Promise<ModeratedWork>;
   /** admin-mcp-full-control-v1: members' submitted Articles. */
   readArticles(query: OperatorArticlesQuery): Promise<OperatorArticlePage>;
   readArticle(id: string): Promise<OperatorArticleDetail>;

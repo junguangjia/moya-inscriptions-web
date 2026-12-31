@@ -18,6 +18,7 @@ import { askStamps } from "../ops/community-reads";
 export const stampsOf = async (
   source: AiStampSource,
   ids: readonly string[],
+  movable?: string,
 ): Promise<ReadonlyMap<string, AiSelectItem>> => {
   const found = new Map<string, AiSelectItem>();
   const unique = [...new Set(ids)];
@@ -25,6 +26,7 @@ export const stampsOf = async (
     const { items } = await askStamps(
       source,
       unique.slice(from, from + ADMIN_RUN_STAMP_BATCH),
+      movable,
     );
     for (const item of items) found.set(item.id, item);
   }
@@ -36,7 +38,10 @@ export const NO_STAMP = "none";
 /** A stamp a read could not give, so the target is a conflict from its preview on. */
 export const ABSENT_STAMP = "absent";
 
-/** Why a row read by id cannot run, as the code its conflict carries. */
+/**
+ * Why a row read by id cannot run, as the code its conflict carries. One past what its op
+ * moves says so only where the read asked, so an executor's read never does.
+ */
 export const withheldCode = (item: AiSelectItem | undefined) =>
   item === undefined
     ? "NOT_FOUND"
@@ -44,4 +49,6 @@ export const withheldCode = (item: AiSelectItem | undefined) =>
       ? "SELF_ONLY_OWNER_REVIEW"
       : item.withheld === "personal_info"
         ? "PERSONAL_INFO_OWNER_REVIEW"
-        : undefined;
+        : item.immovable === true
+          ? "STATE_CONFLICT"
+          : undefined;

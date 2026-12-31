@@ -153,6 +153,13 @@ export const operatorRemoveThreadSchema = z.strictObject({
   requestId: z.uuid(),
   expectedAffectedCount: z.number().int().positive(),
 });
+/** What each deletion answers: no text of what it took. */
+export const operatorDeleteBodyResultSchema = z.strictObject({
+  deleted: z.literal(true),
+});
+export const operatorRemoveThreadResultSchema = z.strictObject({
+  removed: z.number().int().positive(),
+});
 export const adminDeleteBodySchema = operatorDeleteBodySchema.extend({
   reason: operatorModerationReasonSchema,
   id: catalogCommentIdSchema.refine((id) => /^comment-[0-9a-f]{32}$/u.test(id)),
@@ -171,6 +178,10 @@ export type RecommendUserCommand = z.infer<typeof recommendUserCommandSchema>;
 export type OperatorWork = z.infer<typeof operatorWorkSchema>;
 export type OperatorWorkPage = z.infer<typeof operatorWorkPageSchema>;
 export type ModerateWorkCommand = z.infer<typeof moderateWorkCommandSchema>;
+/** The work as it stands, and the staff cases a restore closed, where it closed any. */
+export type ModeratedWork = OperatorWork & {
+  readonly closedCases?: readonly string[];
+};
 export type FeaturedMutation = z.infer<typeof featuredMutationSchema>;
 export type FeaturedSettingsMutation = z.infer<
   typeof featuredSettingsMutationSchema

@@ -208,6 +208,15 @@ export const applyCommentModerationSql = `
   SELECT id, moderation, 'reply' AS kind FROM answer_reply
 `;
 
+/** A comment an unhide can still leave, so its staff cases are closed for a reason. */
+export const hiddenCommentSql = `
+  SELECT 'comment' AS kind FROM community.discussion_roots
+  WHERE id = $1::text AND moderation = 'hidden' AND body_deleted_at IS NULL AND thread_removed_at IS NULL
+  UNION ALL
+  SELECT 'reply' FROM community.discussion_replies
+  WHERE id = $1::text AND moderation = 'hidden' AND body_deleted_at IS NULL
+`;
+
 /**
  * The thread size (root plus every reply) is added to the rows of one page
  * only, after ORDER BY/LIMIT, so a queue page costs the ordered scan plus at

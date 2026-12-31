@@ -25,6 +25,8 @@ import type {
   CommentImageInput,
   CommentImage,
 } from "@moya/contracts";
+import { markForAiOperator } from "@moya/contracts/internal/community-operator";
+import { limitAiWrite } from "./ai-write-limit.js";
 import { asCommunityOperationError } from "./availability.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -353,6 +355,8 @@ export class PostgresDiscussionStore implements DiscussionPort {
     request: string,
     command: unknown,
     fn: () => Promise<T>,
+    /** Told when the receipt answers, so nothing ran this time. */
+    onReplay?: () => void,
   ): Promise<T> {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,1))", [
       `${actor}:${request}`,
@@ -369,6 +373,7 @@ export class PostgresDiscussionStore implements DiscussionPort {
     if (old) {
       if (old.fingerprint !== fingerprint)
         throw new CommunityConflictError("Request identity was reused");
+      onReplay?.();
       return old.result;
     }
     const result = await fn();
@@ -1168,9 +1173,11 @@ export class PostgresDiscussionStore implements DiscussionPort {
     id: string,
     request: string,
     reason?: string,
-  ) {
-    await this.run(true, (db) =>
-      this.receipt(
+  ): Promise<"deleted" | "already_deleted" | "replayed"> {
+    let replayed = false;
+    const result = await this.run(true, async (db) => {
+      await limitAiWrite(operator, (sql) => db.query(sql));
+      return this.receipt<{ alreadyDeleted: true } | undefined>(
         db,
         `operator:${operator}`,
         request,
@@ -1189,7 +1196,7 @@ export class PostgresDiscussionStore implements DiscussionPort {
                 [id],
               )
             ).rows[0];
-            if (old?.body_deleted_at) return;
+            if (old?.body_deleted_at) return { alreadyDeleted: true };
             staff.snapshot = {
               rootId: s.root_id,
               authorId: s.author_id,
@@ -1219,9 +1226,18 @@ export class PostgresDiscussionStore implements DiscussionPort {
             new Date(),
             { kind: "irreversible" },
           );
+          return undefined;
         },
-      ),
-    );
+        () => {
+          replayed = true;
+        },
+      );
+    });
+    return result?.alreadyDeleted === true
+      ? "already_deleted"
+      : replayed
+        ? "replayed"
+        : "deleted";
   }
   async removeDiscussionThread(
     operator: string,
@@ -1229,9 +1245,11 @@ export class PostgresDiscussionStore implements DiscussionPort {
     request: string,
     expectedCount: number,
     reason?: string,
-  ) {
-    return this.run(true, (db) =>
-      this.receipt(
+  ): Promise<{ removed: number }> {
+    let replayed = false;
+    const result = await this.run(true, async (db) => {
+      await limitAiWrite(operator, (sql) => db.query(sql));
+      return this.receipt(
         db,
         `operator:${operator}`,
         request,
@@ -1293,8 +1311,12 @@ export class PostgresDiscussionStore implements DiscussionPort {
           }
           return { removed: total };
         },
-      ),
-    );
+        () => {
+          replayed = true;
+        },
+      );
+    });
+    return replayed ? markForAiOperator(operator, result, "replayed") : result;
   }
   async ownComments(actor: string, q: DiscussionQuery) {
     return this.run(false, async (db) => {

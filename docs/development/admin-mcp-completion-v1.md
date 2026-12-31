@@ -1169,9 +1169,11 @@ tests/unit/architecture/admin-mcp-extending.test.ts:
   class, on its credential, naming the self-only subject of a write's target
   where it has one, and for a read the subject a table in the test gives it, a
   comment or a work revision, or none. The four irreversible community routes
-  wait in `AI_ROUTE_PENDING` for S8. The AI's JSON call now asks the route table
-  before any fetch and refuses an unlisted route with the Backend's own
-  `AI_ROUTE_FORBIDDEN`, 403.
+  wait in `AI_ROUTE_PENDING` for S8. (Two of them were built on 2026-12-31,
+  slice F2 of [`admin-mcp-full-control-v1`](admin-mcp-full-control-v1.md), with
+  the selector of section 8; forwarding a report and abandoning a job still
+  wait.) The AI's JSON call now asks the route table before any fetch and
+  refuses an unlisted route with the Backend's own `AI_ROUTE_FORBIDDEN`, 403.
 - The capability document carries a budget table, tools/list per profile and per
   tool and the `admin_actions` index, and the registry test fails once the index
   passes 80% of the text cap; tools/list has no such alarm. The index is

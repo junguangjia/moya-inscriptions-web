@@ -1,10 +1,12 @@
 import {
   captureStaffSubject,
+  closeStaffRestrictions,
   recordStaffModeration,
   type StaffReportingDb,
 } from "./staff-moderation-reporting.js";
 import { PostgresDiscussionStore } from "./discussion-store.js";
 import {
+  CommunityConflictError,
   CommunityIdempotencyConflictError,
   CommunityReadTimedOutError,
 } from "@moya/api";
@@ -24,6 +26,7 @@ import {
   findCommentSql,
   findOperatorCommentSql,
   findReplySql,
+  hiddenCommentSql,
   insertCommentSql,
   insertCommandReceiptSql,
   insertModerationEventSql,
@@ -289,6 +292,7 @@ export class PostgresCommunityCommentAdapter
       id: unknown;
       moderation: unknown;
       kind: unknown;
+      closedCases?: readonly string[];
       replayed?: unknown;
     } & QueryResultRow;
     type Receipt = { fingerprint: unknown; result: unknown } & QueryResultRow;
@@ -324,12 +328,40 @@ export class PostgresCommunityCommentAdapter
           params: unknown[] = [],
         ) => ({ rows: [...(await run<Row>(sql, params))] }),
       };
+      // Without a lock: whether there is a hide whose staff cases to close first.
+      const hidden =
+        audit?.action === "unhide"
+          ? (
+              await run<{ kind: "comment" | "reply" }>(hiddenCommentSql, [id])
+            )[0]
+          : undefined;
+      const closedCases =
+        hidden === undefined
+          ? []
+          : await closeStaffRestrictions(
+              staffDb,
+              hidden.kind,
+              id,
+              operatorLabel,
+              audit?.reason,
+              at,
+            );
+      // This very command can have committed while its cases were waited for.
+      if (closedCases === null) {
+        const committed = await stored();
+        if (committed !== null) return committed;
+        throw new CommunityConflictError("Comment changed");
+      }
       const staff = await captureStaffSubject(
         staffDb,
         { type: "comment", id },
         audit?.reason,
       );
-      const changed = await run<Changed>(applyCommentModerationSql, values);
+      const changed = (
+        await run<Changed>(applyCommentModerationSql, values)
+      ).map((row) =>
+        closedCases.length === 0 ? row : { ...row, closedCases },
+      );
       const subject = changed[0];
       // The audit row exists exactly when the transition happened.
       if (subject !== undefined) {
@@ -349,19 +381,21 @@ export class PostgresCommunityCommentAdapter
             subject.id,
             audit.detail ?? null,
           ]);
-        await recordStaffModeration(
-          staffDb,
-          staff,
-          operatorLabel,
-          audit?.action === "reject"
-            ? "reject"
-            : audit?.action === "unhide"
-              ? "restore"
-              : moderation === "visible"
-                ? "approve"
-                : "hide",
-          at,
-        );
+        // A restore that closed the hide's own cases has said so there.
+        if (closedCases.length === 0)
+          await recordStaffModeration(
+            staffDb,
+            staff,
+            operatorLabel,
+            audit?.action === "reject"
+              ? "reject"
+              : audit?.action === "unhide"
+                ? "restore"
+                : moderation === "visible"
+                  ? "approve"
+                  : "hide",
+            at,
+          );
         if (receipt !== undefined)
           await run(insertCommandReceiptSql, [
             operatorLabel,
@@ -375,7 +409,11 @@ export class PostgresCommunityCommentAdapter
       // Nothing changed. Either the subject really moved on, or a
       // concurrent holder of this exact identity committed it while this
       // transaction was starting: the receipt decides, not a guess.
-      return (await stored()) ?? changed;
+      // Cases closed for a transition that did not happen are not committed.
+      const committed = await stored();
+      if (committed === null && closedCases.length > 0)
+        throw new CommunityConflictError("Comment changed");
+      return committed ?? changed;
     });
     const row = rows[0];
     if (row === undefined) return null;
@@ -389,6 +427,9 @@ export class PostgresCommunityCommentAdapter
       id: row.id as CatalogCommentId,
       kind: row.kind,
       moderation: row.moderation as CommentModerationState,
+      ...(row.closedCases === undefined
+        ? {}
+        : { closedCases: row.closedCases }),
       ...(row.replayed === true ? { replayed: true as const } : {}),
     };
   }

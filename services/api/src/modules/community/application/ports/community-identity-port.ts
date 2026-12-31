@@ -43,6 +43,8 @@ export interface CommunityIdentityPort {
    * `deleted`) is returned. `receipt` is the AI path's: it commits in the same
    * transaction, an unchanged status included, so a repeat of the command answers
    * what it stored and changes nothing, even after someone else undid its effect.
+   * A reinstatement also closes the staff cases that alone suspended the account; a
+   * decision on a member's report is never lifted here (HELD_BY_REPORT).
    */
   setUserStatus(
     id: PublicUserId,
@@ -53,6 +55,8 @@ export interface CommunityIdentityPort {
   ): Promise<{
     readonly user: Pick<PublicUserRecord, "id" | "status">;
     readonly revokedSessions: number;
+    /** The staff cases a reinstatement closed, absent where it closed none. */
+    readonly closedCases?: readonly string[];
     /** The account was already in this status, so nothing was recorded. */
     readonly unchanged?: true;
     /** This command's receipt answered, so nothing ran. */

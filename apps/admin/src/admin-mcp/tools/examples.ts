@@ -237,6 +237,36 @@ export const ADMIN_TOOL_EXAMPLES: Readonly<
     },
     {
       args: {
+        requestId: "hide-spam-2",
+        op: "community.moderate-comment",
+        input: { action: "hide", reason: example.reason },
+        selector: {
+          listOp: "list.comments",
+          filter: { authorId: example.user, search: "synthetic" },
+        },
+      },
+      says: "Every row the list's own filter matches, read here and not by you: the op's selectorSources name its lists. What the op could not move, and what only the Owner may touch, is left out and not counted. Past 5,000 it answers IN_PROGRESS: follow next.",
+    },
+    {
+      args: {
+        requestId: "undo-spam-2",
+        op: "community.moderate-comment",
+        input: { action: "unhide", reason: example.reason },
+        selector: { listOp: "run", runId: example.requestId },
+      },
+      says: "Undo: the inverse op on what an ended run of this credential applied. A target that moved since is a conflict and does not run. A deleted body or a removed thread has no inverse.",
+    },
+    {
+      args: {
+        requestId: "remove-spam-1",
+        op: "community.delete-body",
+        input: { reason: example.reason },
+        targets: [{ id: example.comment }],
+      },
+      says: "Irreversible: the preview says what is lost and who is told, and nothing has run. Then admin_execute_irreversible with {requestId,previewId}.",
+    },
+    {
+      args: {
         requestId: "new-record-1",
         op: "editorial.save-draft",
         targets: [

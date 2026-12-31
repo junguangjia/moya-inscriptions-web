@@ -40,6 +40,10 @@ export const CODE_GUIDE: AdminMcpCodeGuide = {
     hint: "The target changed since it was read. Read it again before deciding.",
     retryable: false,
   },
+  HELD_BY_REPORT: {
+    hint: "A decision on a report holds this target, and only that case's review lifts it. Find it with list.reports by targetId, or affectedUserId for an account, then community.review-report.",
+    retryable: false,
+  },
   DOCUMENT_LOCKED: {
     hint: "Someone holds this document open; the target's lock says who and until when. Wait for it to expire, or take it over with document.lock_takeover.",
     retryable: false,

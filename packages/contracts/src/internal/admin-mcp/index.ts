@@ -133,6 +133,7 @@ export type {
   AiSelectMovable,
   AiSelectQuery,
   AiSelectResult,
+  AiSelectFilterQuery,
   AiSelectSource,
   AiSettlementQuery,
   AiSettlementResult,
@@ -390,6 +391,7 @@ export type {
   AdminPreviewIdentity,
   AdminPreviewIssue,
   AdminSelectedRow,
+  AdminCmsSelectMovable,
   AdminSelectorTarget,
 } from "./op-meta.js";
 export {

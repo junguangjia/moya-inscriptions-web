@@ -326,6 +326,9 @@ export class CommunityModerationService {
     return {
       id: moderated.id,
       moderation: moderated.moderation,
+      ...(moderated.closedCases === undefined
+        ? {}
+        : { closedCases: [...moderated.closedCases] }),
       ...(moderated.replayed === true ? { replayed: true as const } : {}),
     };
   }
@@ -411,6 +414,9 @@ export class CommunityModerationService {
       id: result.user.id,
       status: result.user.status,
       revokedSessions: result.revokedSessions,
+      ...(result.closedCases === undefined
+        ? {}
+        : { closedCases: [...result.closedCases] }),
     };
     if (result.replayed === true)
       return markForAiOperator(this.operatorLabel, answer, "replayed");

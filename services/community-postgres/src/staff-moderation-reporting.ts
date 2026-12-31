@@ -1,6 +1,11 @@
 import { discussionTables, moderationTable } from "./discussion-tables.js";
 import { randomUUID } from "node:crypto";
-import { CommunityConflictError, CommunityInputError } from "@moya/api";
+import {
+  CommunityConflictError,
+  CommunityInputError,
+  CommunityNamedConflictError,
+} from "@moya/api";
+import { HELD_BY_REPORT } from "@moya/contracts/internal/community-operator";
 import type {
   CommunityReportAction,
   CommunityReportTarget,
@@ -252,7 +257,6 @@ export async function captureStaffThread(
     },
   };
 }
-const articleKey = (id: string) => `article:${id}`;
 /**
  * A member's public Article (admin-mcp-full-control-v1), under the key a report's
  * decision on it uses. The snapshot keeps the public revision's title: the document's own
@@ -265,7 +269,7 @@ export async function captureStaffArticle(
 ): Promise<StaffCapture | null> {
   const text = staffModerationReason(reason);
   if (text === null) return null;
-  const key = articleKey(id);
+  const key = staffRestrictionKey("article", id);
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
     key,
   ]);
@@ -319,38 +323,57 @@ const standingDecisions = async (
       [key],
     )
   ).rows;
+/** What a restore lifts, by the key its restriction and its decisions carry. */
+export type StaffRestrictionSubject =
+  "article" | "work" | "comment" | "reply" | "user_status";
+export const staffRestrictionKey = (
+  subject: StaffRestrictionSubject,
+  id: string,
+): string => `${subject}:${id}`;
 /**
- * Closes the staff cases that alone keep an Article hidden, as a review that overturns
- * each would, and answers their ids; the caller then clears the flag, which the database
- * refuses while any decision stands. One a member's report or a rights notice led to is
- * never closed here: that is its own case's review.
+ * Closes the staff cases that alone keep a subject hidden or suspended, as a review that
+ * overturns each would, and answers their ids; the caller then makes the transition,
+ * which the database refuses while any decision stands. One a member's report or a
+ * rights notice led to is never closed here: that is its own case's review, and nothing
+ * is written. The caller's transaction must not commit if its transition fails.
  *
  * Cases are locked before the subject, the order a review takes, and read again under
- * the subject's lock, so a decision taken between the two is met and not lifted.
+ * the subject's lock, so a decision taken between the two is met and not lifted. Null
+ * says they changed in between: someone else was faster, or this very command was, on an
+ * earlier call whose receipt the caller then answers from. Nothing has been written.
  */
-export async function closeStaffArticleHides(
+export async function closeStaffRestrictions(
   db: StaffReportingDb,
+  subject: StaffRestrictionSubject,
   id: string,
   operator: string,
   reason: string | undefined,
   at: Date,
-): Promise<string[]> {
+): Promise<string[] | null> {
   const text = staffModerationReason(reason) ?? "";
-  const key = articleKey(id);
+  const key = staffRestrictionKey(subject, id);
   const before = await standingDecisions(db, key, " FOR UPDATE OF c");
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,328))", [
     key,
   ]);
   const standing = await standingDecisions(db, key);
+  if (standing.some(({ case_kind }) => case_kind !== "moderation"))
+    // An Article's own read names the case, so its refusal stays the plain one (F1).
+    throw subject === "article"
+      ? new CommunityConflictError(
+          "A decision on a report still restricts this Article",
+        )
+      : new CommunityNamedConflictError(
+          HELD_BY_REPORT,
+          "A decision on a report still restricts this subject",
+        );
   if (
-    standing.some(({ case_kind }) => case_kind !== "moderation") ||
     standing.map(({ id: d }) => d).join() !==
-      before.map(({ id: d }) => d).join()
+    before.map(({ id: d }) => d).join()
   )
-    throw new CommunityConflictError(
-      "A decision on a report still restricts this Article",
-    );
+    return null;
   const time = at.toISOString();
+  const restored = subject === "user_status" ? "账号恢复使用" : "内容恢复公开";
   for (const { id: decision, case_id: caseId } of standing) {
     await db.query(
       "UPDATE community.report_decisions SET reversed_at=$2::timestamptz,review_reason=$3,appeal_status=CASE WHEN appeal_text IS NULL THEN NULL ELSE 'overturned' END WHERE id=$1",
@@ -369,7 +392,7 @@ export async function closeStaffArticleHides(
       [
         opaque("report-message"),
         caseId,
-        `处理已撤销，内容恢复公开。理由：${text}`,
+        `处理已撤销，${restored}。理由：${text}`,
         time,
       ],
     );

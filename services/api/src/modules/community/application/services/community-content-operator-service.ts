@@ -1,4 +1,5 @@
 import {
+  markForAiOperator,
   moderateArticleCommandSchema,
   operatorArticlesQuerySchema,
   operatorWorksQuerySchema,
@@ -103,13 +104,20 @@ export class CommunityContentOperatorService {
   async deleteBody(id: string, input: unknown) {
     if (!this.discussion) throw new CommunityNotFoundError();
     const command = parse(operatorDeleteBodySchema, input);
-    await this.discussion.operatorDeleteBody(
+    const outcome = await this.discussion.operatorDeleteBody(
       this.operator,
       id,
       command.requestId,
       command.reason,
     );
-    return { deleted: true };
+    const answer = { deleted: true };
+    return outcome === "deleted"
+      ? answer
+      : markForAiOperator(
+          this.operator,
+          answer,
+          outcome === "replayed" ? "replayed" : "alreadyInPlace",
+        );
   }
   removeThread(id: string, input: unknown) {
     if (!this.discussion) throw new CommunityNotFoundError();

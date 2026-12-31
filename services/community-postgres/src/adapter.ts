@@ -1,5 +1,6 @@
 import {
   captureStaffSubject,
+  closeStaffRestrictions,
   recordStaffModeration,
 } from "./staff-moderation-reporting.js";
 import {
@@ -22,7 +23,10 @@ import {
   revokeSessionSql,
 } from "./queries.js";
 import { mapPublicUserRow } from "./row-mapper.js";
-import { CommunityIdempotencyConflictError } from "@moya/api";
+import {
+  CommunityConflictError,
+  CommunityIdempotencyConflictError,
+} from "@moya/api";
 
 import type { PublicUserRow } from "./row-mapper.js";
 import type {
@@ -108,6 +112,7 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
   ): Promise<{
     readonly user: Pick<PublicUserRecord, "id" | "status">;
     readonly revokedSessions: number;
+    readonly closedCases?: readonly string[];
     readonly unchanged?: true;
     readonly replayed?: true;
   } | null> {
@@ -120,6 +125,7 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
           fingerprint: string;
           result: Pick<PublicUserRecord, "id" | "status"> & {
             readonly revokedSessions: number;
+            readonly closedCases?: readonly string[];
           };
         }>(findCommandReceiptSql, [operator, receipt.requestId])
       ).rows[0];
@@ -128,8 +134,13 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
         throw new CommunityIdempotencyConflictError(
           "Reused command identity with other content",
         );
-      const { revokedSessions, ...user } = prior.result;
-      return { user, revokedSessions, replayed: true as const };
+      const { revokedSessions, closedCases, ...user } = prior.result;
+      return {
+        user,
+        revokedSessions,
+        ...(closedCases === undefined ? {} : { closedCases }),
+        replayed: true as const,
+      };
     };
     try {
       await client.query("BEGIN");
@@ -138,6 +149,33 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
       if (replay !== null) {
         await client.query("COMMIT");
         return replay;
+      }
+      // Without a lock: whether there is a suspension whose staff cases to close first.
+      const suspended =
+        status === "active" &&
+        (
+          await client.query(
+            "SELECT 1 FROM community.public_users WHERE id=$1 AND status='suspended'",
+            [id],
+          )
+        ).rowCount === 1;
+      const closedCases = suspended
+        ? await closeStaffRestrictions(
+            client,
+            "user_status",
+            id,
+            operator,
+            audit?.reason,
+            at,
+          )
+        : [];
+      // This very command can have committed while its cases were waited for.
+      if (closedCases === null) {
+        const committed = await stored();
+        if (committed === null)
+          throw new CommunityConflictError("User status changed");
+        await client.query("COMMIT");
+        return committed;
       }
       const staff = await captureStaffSubject(
         client,
@@ -165,6 +203,9 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
           await client.query("COMMIT");
           return concurrent;
         }
+        // Closed for a suspension someone else has lifted: none of it commits.
+        if (closedCases.length > 0)
+          throw new CommunityConflictError("User status changed");
       }
       if (row.changed === true && audit !== undefined)
         await client.query(insertModerationEventSql, [
@@ -188,7 +229,8 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
           at,
           this.options.publication,
         );
-      if (row.changed === true)
+      // A reinstatement that closed the suspension's own cases has said so there.
+      if (row.changed === true && closedCases.length === 0)
         await recordStaffModeration(
           client,
           staff,
@@ -205,6 +247,7 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
             id: user.id,
             status: user.status,
             revokedSessions: revoked?.rowCount ?? 0,
+            ...(closedCases.length === 0 ? {} : { closedCases }),
           }),
           at,
         ]);
@@ -212,6 +255,7 @@ export class PostgresCommunityIdentityAdapter implements CommunityIdentityPort {
       return {
         user,
         revokedSessions: revoked?.rowCount ?? 0,
+        ...(closedCases.length === 0 ? {} : { closedCases }),
         ...(row.changed === true ? {} : { unchanged: true as const }),
       };
     } catch (error) {

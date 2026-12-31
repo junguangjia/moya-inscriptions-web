@@ -6,6 +6,10 @@ import {
 } from "@moya/contracts/internal/admin-mcp";
 import type {
   AdminJobRef,
+  AdminPreviewConsequence,
+  AdminSelectorTarget,
+  AiSelectItem,
+  AiSelectMovable,
   AiSettlementQuery,
   AiStampSource,
 } from "@moya/contracts/internal/admin-mcp";
@@ -35,8 +39,8 @@ import { isIssuedTicket, onField, requestKeyOf } from "./define";
 import type { AdminOpContext, AdminOpEntry } from "./define";
 
 /**
- * The community's reversible writes on admin_execute (admin-mcp-completion-v1 section
- * 7), through the route each human page already uses, on the AI credential, so the
+ * The community's writes (admin-mcp-completion-v1 section 7): reversible ones on
+ * admin_execute, irreversible ones inside a run, through the route each human page already uses, on the AI credential, so the
  * Backend's services do the work and label it `ai-admin`. A write with a receipt
  * replays by its key. One guarded by a version has none, so a repeat that conflicts
  * reads the record and asks whether this command is what moved it.
@@ -120,6 +124,13 @@ const sendWrite = async (
 };
 
 type Echo = (answer: CommunityItem) => Record<string, unknown>;
+type Moderation = Readonly<Record<string, unknown>>;
+
+/** The staff cases a restore closed, which its write echoes and which opened none. */
+const closedBy = ({ closedCases }: CommunityItem): Record<string, unknown> =>
+  Array.isArray(closedCases) && closedCases.length > 0 ? { closedCases } : {};
+const opensUnlessClosed = (answer: CommunityItem): boolean =>
+  closedBy(answer).closedCases === undefined;
 
 /** Runs the op, and answers the row `results` shows. A replay opens no case. */
 const written =
@@ -264,10 +275,17 @@ const reportWrite =
     }
   };
 
-const withoutKey = (route: CommunityOperationName) => {
+/** `filled` names a field the preview reads for a caller who leaves it out. */
+const withoutKey = (route: CommunityOperationName, filled?: string) => {
   const { input } = communityOperationDefinitions[route];
   const object = input as z.ZodObject;
-  return "requestId" in object.shape ? object.omit({ requestId: true }) : input;
+  if (!("requestId" in object.shape)) return input;
+  const keyless = object.omit({ requestId: true });
+  return filled === undefined
+    ? keyless
+    : keyless.extend({
+        [filled]: (keyless.shape[filled] as z.ZodType).optional(),
+      });
 };
 
 const write = (
@@ -283,6 +301,58 @@ const write = (
   untrusted,
 });
 
+type Hooks = NonNullable<AdminOpEntry["previewHooks"]>;
+
+/**
+ * How a list's rows become this op's targets (admin-mcp-full-control-v1, slice F2): the
+ * row's id, and the version its write compares where it takes one. `movable` reads the
+ * command the whole run shares, so a row that command would find nothing to do on, or
+ * could not touch, is left out before it is counted.
+ */
+const drawnFrom = (
+  listOp: string,
+  movable: (common: Moderation) => AiSelectMovable | undefined,
+  {
+    versioned = false,
+    ...undo
+  }: { readonly versioned?: boolean } & Pick<
+    AdminSelectorTarget,
+    "leaves" | "returnsTo"
+  > = {},
+): Hooks["selectorTarget"] => ({
+  [listOp]: {
+    ...undo,
+    movable,
+    target: (row) => ({
+      id: row.id,
+      ...(versioned ? { expectedVersion: (row as AiSelectItem).version } : {}),
+    }),
+  },
+});
+
+/** By a word of the common input, and nothing where it holds no such word. */
+const byWord =
+  <Value extends string>(
+    field: string,
+    values: Readonly<Record<string, Value>>,
+  ) =>
+  (common: Moderation): Value | undefined => {
+    const word = common[field];
+    return typeof word === "string" && Object.hasOwn(values, word)
+      ? values[word]
+      : undefined;
+  };
+
+/**
+ * One of these writes moves the row's own counter, or its version, by one: the first
+ * number of its stamp. A row that shows any other has been touched by something else.
+ */
+const oneStepOn = (stamp: string): string =>
+  stamp.replace(
+    /^([a-z])(\d+)/u,
+    (_all, kind: string, count: string) => `${kind}${BigInt(count) + 1n}`,
+  );
+
 /**
  * What admin_preview freezes of a write and shows of it (S8 plan 2.5): the state a
  * stamp reads of its record, where one does, and whether its subject gets a message.
@@ -290,11 +360,27 @@ const write = (
  */
 const previewOf = (
   stampSource: AiStampSource | "none",
-  { notifies = false, released = false } = {},
-): Pick<AdminOpEntry, "previewHooks"> => ({
+  {
+    notifies = false,
+    released = false,
+    lost = [],
+    selectorTarget,
+    impact,
+  }: {
+    readonly notifies?: boolean;
+    readonly released?: boolean;
+    /** What the write takes for good, whatever its input. */
+    readonly lost?: readonly AdminPreviewConsequence[];
+    readonly selectorTarget?: Hooks["selectorTarget"];
+    readonly impact?: Hooks["impact"];
+  } = {},
+): { readonly previewHooks: Hooks } => ({
   previewHooks: {
     stampSource,
+    ...(selectorTarget === undefined ? {} : { selectorTarget }),
+    ...(impact === undefined ? {} : { impact }),
     consequences: (input) => [
+      ...lost,
       ...(notifies ? (["subject_notified"] as const) : []),
       ...(released && (input as { legalHold?: unknown }).legalHold === false
         ? (["legal_hold_released"] as const)
@@ -389,8 +475,6 @@ const decisionRef = (
 };
 
 const RESTORES: ReadonlySet<unknown> = new Set(["approve", "restore"]);
-
-type Moderation = Readonly<Record<string, unknown>>;
 
 /** What an AI command asked of the media, from the words its route takes. */
 const onWork = settledBy(
@@ -514,11 +598,33 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
       onField("comment", "id"),
       written(
         "moderate-comment",
-        (answer) => ({ id: answer.id, state: answer.moderation }),
-        true,
+        (answer) => ({
+          id: answer.id,
+          state: answer.moderation,
+          ...closedBy(answer),
+        }),
+        opensUnlessClosed,
       ),
     ),
-    ...previewOf("comments", { notifies: true }),
+    ...previewOf("comments", {
+      notifies: true,
+      selectorTarget: drawnFrom(
+        "list.comments",
+        byWord("action", {
+          approve: "pending",
+          reject: "pending",
+          hide: "visible",
+          unhide: "hidden",
+        }),
+        {
+          leaves: oneStepOn,
+          returnsTo: byWord("action", {
+            approve: "visible",
+            unhide: "visible",
+          }),
+        },
+      ),
+    }),
   },
   "moderate-user": {
     ...write(
@@ -530,11 +636,22 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
           id: answer.id,
           state: answer.status,
           revokedSessions: answer.revokedSessions,
+          ...closedBy(answer),
         }),
-        true,
+        opensUnlessClosed,
       ),
     ),
-    ...previewOf("users", { notifies: true }),
+    ...previewOf("users", {
+      notifies: true,
+      selectorTarget: drawnFrom(
+        "list.users",
+        byWord("action", { suspend: "active", reinstate: "suspended" }),
+        {
+          leaves: oneStepOn,
+          returnsTo: byWord("action", { reinstate: "active" }),
+        },
+      ),
+    }),
     completion: onUser,
   },
   "moderate-work": {
@@ -549,12 +666,31 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
           state: work.state,
           version: work.version,
           publiclyVisible: work.publiclyVisible,
+          ...closedBy(work),
         }),
-        true,
+        opensUnlessClosed,
       ),
       TITLE,
     ),
-    ...previewOf("works", { notifies: true }),
+    ...previewOf("works", {
+      notifies: true,
+      selectorTarget: drawnFrom(
+        "list.works",
+        byWord("state", {
+          visible: "not_visible",
+          hidden: "visible",
+          removed: "not_removed",
+        }),
+        {
+          versioned: true,
+          leaves: oneStepOn,
+          returnsTo: byWord("state", { visible: "visible" }),
+        },
+      ),
+      // The list has no filter by state, so the preview says how many stood in each.
+      impact: (_input, stamp) =>
+        stamp?.state === undefined ? {} : { [`were_${stamp.state}`]: 1 },
+    }),
     completion: onWork,
   },
   "moderate-work-submission": {
@@ -608,10 +744,21 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
           publiclyVisible,
           closedCases,
         }),
-        ({ closedCases }) => (closedCases as readonly string[]).length === 0,
+        opensUnlessClosed,
       ),
     ),
-    ...previewOf("none", { notifies: true }),
+    ...previewOf("articles", {
+      notifies: true,
+      selectorTarget: drawnFrom(
+        "list.member_articles",
+        byWord("state", { hidden: "published", visible: "hidden" }),
+        {
+          versioned: true,
+          leaves: oneStepOn,
+          returnsTo: byWord("state", { visible: "published" }),
+        },
+      ),
+    }),
     completion: onArticleVisibility,
   },
   "recommend-user": {
@@ -684,7 +831,9 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
         subjectId,
       })),
     ),
-    ...previewOf("jobs"),
+    ...previewOf("jobs", {
+      selectorTarget: drawnFrom("list.jobs", () => "retryable"),
+    }),
     completion: onJob,
   },
   "create-timeline-entry": {
@@ -729,11 +878,56 @@ export const COMMUNITY_WRITE_FACTS: Readonly<
     // (home-timeline-v1.md).
     ...EXECUTE_ONLY,
   },
-  // Irreversible: preview, then admin_execute_irreversible, with the run engine. Their
-  // routes have no AI row until then.
+  // Irreversible: admin_preview, then admin_execute_irreversible, whose run id their
+  // routes ask for (admin-mcp-full-control-v1, slice F2).
+  "delete-body": {
+    ...write(
+      "delete-body",
+      onField("comment", "id"),
+      written("delete-body", () => ({ state: "body_deleted" }), true),
+    ),
+    ...previewOf("comments", {
+      notifies: true,
+      lost: ["body_deleted_permanently"],
+      selectorTarget: drawnFrom("list.comments", () => "body_present", {
+        leaves: oneStepOn,
+      }),
+    }),
+  },
+  // One target, whatever its replies: the preview shows how many go with it.
+  "remove-thread": {
+    ...write(
+      "remove-thread",
+      onField("comment", "id"),
+      written(
+        "remove-thread",
+        ({ removed }) => ({ state: "thread_removed", removed }),
+        true,
+      ),
+    ),
+    input: withoutKey("remove-thread", "expectedAffectedCount"),
+    previewHooks: {
+      ...previewOf("comments", {
+        notifies: true,
+        lost: ["thread_removed"],
+        selectorTarget: drawnFrom("list.comments", () => "thread_present"),
+      }).previewHooks,
+      impact: (_input, stamp) =>
+        stamp?.affected === undefined
+          ? {}
+          : { affectedReplies: stamp.affected - 1 },
+      // The size the preview read is what the write compares, sent or not.
+      fillFromStamp: (input, { affected }) => {
+        const sent = (input as { expectedAffectedCount?: number })
+          .expectedAffectedCount;
+        return affected === undefined ||
+          (sent !== undefined && sent !== affected)
+          ? "conflict"
+          : { ...(input as object), expectedAffectedCount: affected };
+      },
+    },
+  },
   "forward-report": notBuilt("S8"),
-  "delete-body": notBuilt("S8"),
-  "remove-thread": notBuilt("S8"),
   "abandon-publishing-job": notBuilt("S8"),
   // Behind the dm switch.
   "remove-dm-message": notBuilt("S13"),

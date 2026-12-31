@@ -434,13 +434,18 @@ export const moderationSummaryQuerySchema = z.strictObject({
   range: moderationSummaryRangeSchema.optional(),
 });
 
+/** The staff cases a restore closed, absent where it closed none. */
+const closedCases = z.array(z.string()).min(1).optional();
+
 export const moderationResultSchema = z.strictObject({
   id: catalogCommentIdSchema,
   moderation: commentModerationStateSchema,
+  closedCases,
 });
 
 export const userModerationResultSchema = z.strictObject({
   id: publicUserIdSchema,
   status: z.enum(["active", "suspended", "deleted"]),
   revokedSessions: z.number().int().min(0),
+  closedCases,
 });

@@ -10,6 +10,7 @@ import {
   CommunityContentOperatorService,
   isCommunityConflictError,
   isCommunityIdempotencyConflictError,
+  isCommunityNamedConflictError,
   isCommunityInputError,
   isCommunityNotFoundError,
   isCommunityReadTimedOutError,
@@ -227,6 +228,11 @@ const sendFailure = (response: ServerResponse, error: unknown): void => {
   }
   if (isCommunityIdempotencyConflictError(error)) {
     sendOperatorError(response, 409, "IDEMPOTENCY_CONFLICT");
+    return;
+  }
+  // A refusal by name: the subject did not move, so refreshing would not help.
+  if (isCommunityNamedConflictError(error)) {
+    sendOperatorError(response, 409, error.refusal);
     return;
   }
   if (isCommunityConflictError(error)) {

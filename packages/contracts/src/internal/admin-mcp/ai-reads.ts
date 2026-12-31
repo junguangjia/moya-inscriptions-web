@@ -189,6 +189,7 @@ export const AI_SELECT_SOURCES = [
   "works",
   "users",
   "jobs",
+  "articles",
 ] as const satisfies readonly AiCountSource[];
 export type AiSelectSource = (typeof AI_SELECT_SOURCES)[number];
 
@@ -209,15 +210,19 @@ export const AI_SELECT_FREEZE_MAX = 5_000;
  * (section 8). The op picks one from its common input; the model never names one.
  * comments: `pending` to approve or reject, `visible` to hide, `hidden` to unhide,
  * `body_present` for a body not yet deleted, `thread_present` for a top-level comment
- * whose thread stands. works: not already in the state asked. users: `active` to
+ * whose thread stands. works: `visible` to hide, so a removal is never lowered to a
+ * hide; `not_visible` to bring back and `not_removed` to remove. users: `active` to
  * suspend, `suspended` to reinstate. jobs: `retryable` stopped, `abandonable` queued
- * or failed, neither a Catalog block job.
+ * or failed, neither a Catalog block job. articles: `published` to hide, `hidden` to
+ * bring back. What a restore moves leaves out a row that a decision on a member's
+ * report holds, because that write answers HELD_BY_REPORT.
  */
 export const AI_SELECT_MOVABLE = {
   comments: ["pending", "visible", "hidden", "body_present", "thread_present"],
-  works: ["not_visible", "not_hidden", "not_removed"],
+  works: ["not_visible", "visible", "not_removed"],
   users: ["active", "suspended"],
   jobs: ["retryable", "abandonable"],
+  articles: ["published", "hidden"],
 } as const satisfies { readonly [Source in AiSelectSource]: readonly string[] };
 export type AiSelectMovable =
   (typeof AI_SELECT_MOVABLE)[AiSelectSource][number];
@@ -259,6 +264,7 @@ export const aiSelectQuerySchema = z.union([
     byIds("works"),
     byIds("users"),
     byIds("jobs"),
+    byIds("articles"),
     z.strictObject({ source: z.literal("reports"), ids: selectIds }),
   ]),
   z
@@ -267,6 +273,7 @@ export const aiSelectQuerySchema = z.union([
       operatorWorksFilterSchema.omit(noPage).extend(byFilter("works")),
       operatorUsersQuerySchema.omit(noPage).extend(byFilter("users")),
       operatorPublishingJobQuerySchema.omit(noPage).extend(byFilter("jobs")),
+      operatorArticlesQuerySchema.omit(noPage).extend(byFilter("articles")),
     ])
     .refine((query) =>
       rangeInOrder(
@@ -280,6 +287,8 @@ export type AiSelectIdsQuery = Extract<
   AiSelectQuery,
   { readonly ids: readonly string[] }
 >;
+/** By filter: the next block of what a selector freezes. */
+export type AiSelectFilterQuery = Exclude<AiSelectQuery, AiSelectIdsQuery>;
 
 const fixedWord = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
 
@@ -354,10 +363,12 @@ export interface AiOperatorReader {
   /** `timed_out`: no number, and the same call is worth repeating. */
   count(query: AiCountQuery): Promise<AiCountResult | "timed_out">;
   /**
-   * The state of up to 100 named rows in one statement, a withheld one marked and never
-   * left out unnamed. A row that is not there is absent. `timed_out` is no answer.
+   * By ids, the state of up to 100 named rows in one statement, a withheld one marked
+   * and never left out unnamed; a row that is not there is absent. By filter, the next
+   * block of the rows a list filter matches, a withheld one never among them.
+   * `timed_out` is no answer.
    */
-  select(query: AiSelectIdsQuery): Promise<AiSelectResult | "timed_out">;
+  select(query: AiSelectQuery): Promise<AiSelectResult | "timed_out">;
   /** A subject that did not answer is `timed_out` or a throw, and never a settled one. */
   settlement(
     query: AiSettlementQuery,

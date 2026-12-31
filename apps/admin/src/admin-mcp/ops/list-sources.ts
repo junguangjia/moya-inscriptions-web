@@ -1,5 +1,6 @@
 import {
   ADMIN_READ_PAGE_SIZE_MAX,
+  ADMIN_RUN_FREEZE_MAX,
   adminApprovalListInputSchema,
   adminArticleListInputSchema,
   adminCatalogListInputSchema,
@@ -10,6 +11,7 @@ import {
   adminReceiptListInputSchema,
 } from "@moya/contracts/internal/admin-mcp";
 import type {
+  AdminCmsSelectMovable,
   AdminListFilterOf,
   AdminMcpEnvelope,
 } from "@moya/contracts/internal/admin-mcp";
@@ -113,7 +115,7 @@ const whereOf = (source: ListSource, filter: Record<string, unknown>) =>
     filter[key] === undefined ? [] : rule.where(filter[key] as never),
   );
 
-/** Each key of a filter as a count, and later a selector, asks it in SQL. */
+/** Each key of a filter as a count, and a selector, asks it in SQL. */
 export const conditionsOf = (
   source: ListSource,
   filter: Record<string, unknown>,
@@ -637,6 +639,84 @@ const countEnvelope = async (
         },
       }
     : envelope;
+};
+
+/** What the op must still find of a Catalog, on its latest version `v`. */
+const CATALOG_MOVABLE: Readonly<Record<AdminCmsSelectMovable, string>> = {
+  // Its latest version waits: one whose latest is live has nothing to publish.
+  unpublished: "v.version__status::text = 'draft'",
+  // The live row is what the public reads, whatever a later draft says.
+  live: `EXISTS (SELECT 1 FROM "catalogs" live WHERE live.id = v.parent_id AND live._status::text = 'published')`,
+};
+
+/** The states a selector must name one of: the list's own words. */
+export const CATALOG_STATUSES = ["draft", "published", "all"] as const;
+
+/** Whether a filter leaves any Catalog out: `status:"all"` alone leaves none. */
+export const narrowsCatalogs = (
+  filter: Readonly<Record<string, unknown>>,
+): boolean => conditionsOf(LIST_SOURCES.catalogs, filter).length > 0;
+
+export interface CatalogSelection {
+  readonly filter: Readonly<Record<string, unknown>>;
+  readonly movable?: string | undefined;
+  /** The row id the last block ended at; ids go down. */
+  readonly below?: number;
+}
+
+/**
+ * A block of Catalogs a selector freezes, by the SQL half of the list's own filter, on
+ * the record's id. Each with the revision its write compares: a record that moves after
+ * this is a conflict and never runs. Only a caller whose rule is "everything" is here.
+ */
+export const selectCatalogs = async (
+  req: PayloadRequest,
+  { filter, movable, below }: CatalogSelection,
+): Promise<
+  | {
+      readonly rows: readonly {
+        readonly id: number;
+        readonly revision: number;
+      }[];
+      readonly next?: number;
+    }
+  | "timed_out"
+> => {
+  if (!actsAsOwner(req)) throw new Error("ADMIN_SELECT_NOT_FOR_THIS_KEY");
+  const source = LIST_SOURCES.catalogs;
+  const state = CATALOG_MOVABLE[movable as AdminCmsSelectMovable];
+  const conditions = [
+    sql`latest = true`,
+    sql`parent_id IS NOT NULL`,
+    ...conditionsOf(source, filter),
+    ...(state === undefined ? [] : [sql.raw(state)]),
+    ...(below === undefined ? [] : [sql`parent_id < ${below}`]),
+  ];
+  const read = await withinBudget(
+    req,
+    async (_branch, db) =>
+      (
+        await db.execute(sql`
+          SELECT parent_id AS id, version_revision AS revision
+          FROM ${sql.raw(`"${source.count.table}" v`)}
+          WHERE ${sql.join(conditions, sql` AND `)}
+          ORDER BY parent_id DESC LIMIT ${ADMIN_RUN_FREEZE_MAX + 1}`)
+      ).rows,
+  );
+  if (read.status !== "ok") {
+    if (read.status === "timed_out") return "timed_out";
+    throw new Error("ADMIN_SELECT_FAILED");
+  }
+  const rows = read.value.slice(0, ADMIN_RUN_FREEZE_MAX).map((row) => ({
+    id: Number(row.id),
+    revision: Number(row.revision),
+  }));
+  return {
+    rows,
+    ...(read.value.length > ADMIN_RUN_FREEZE_MAX
+      ? { next: rows.at(-1)!.id }
+      : {}),
+  };
 };
 
 const rowsEnvelope = async (

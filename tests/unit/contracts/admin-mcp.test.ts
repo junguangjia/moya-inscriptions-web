@@ -902,7 +902,7 @@ describe("Admin MCP preview and run shapes", () => {
         {
           source: "works",
           authorId: `user-${"a".repeat(32)}`,
-          movable: "not_hidden",
+          movable: "visible",
         },
         { source: "users", search: "synthetic", movable: "active" },
         {

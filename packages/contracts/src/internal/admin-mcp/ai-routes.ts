@@ -113,12 +113,20 @@ const communityWrite = (
   ...(selfOnly === undefined ? {} : { selfOnly }),
 });
 
+/** A write nothing takes back: the Backend asks it for a run id, which only a run sends. */
+const communityIrreversible = (
+  path: string,
+  selfOnly: NonNullable<AiOperatorRoute["selfOnly"]>,
+): AiOperatorRoute => ({
+  ...communityWrite("POST", path, selfOnly),
+  klass: "irreversible",
+});
+
 /**
  * Where an AI credential may go on the Backend (admin-mcp-completion-v1 section 2).
  * Default deny: a method and path with no row answers 403, binary routes and
  * retired paths included. The base credential's routes are
- * apart, so Catalog work and analytics never need the community token. The
- * irreversible community writes join with the run engine, which sets their header.
+ * apart, so Catalog work and analytics never need the community token.
  */
 export const AI_OPERATOR_ROUTES: readonly AiOperatorRoute[] = [
   {
@@ -254,6 +262,9 @@ export const AI_OPERATOR_ROUTES: readonly AiOperatorRoute[] = [
   communityWrite("POST", "reports/:id/review", "report"),
   communityWrite("POST", "reports/:id/metadata", "report"),
   communityWrite("POST", "comments/:id/moderation", "comment"),
+  // admin-mcp-full-control-v1, slice F2: a run alone reaches these two.
+  communityIrreversible("comments/:id/delete-body", "comment"),
+  communityIrreversible("comments/:id/remove-thread", "comment"),
   communityWrite("POST", "users/:id/status"),
   communityWrite("PUT", "users/recommendation"),
   communityWrite("POST", "works/:id/moderation", "work"),

@@ -111,7 +111,7 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     },
   ),
   "moderate-work": reversibleOp(
-    "Set a work visible, hidden or removed.",
+    "Set a work visible, hidden or removed; visible lifts staff's own hides.",
     "receipt",
     {
       completion: asynchronous,
@@ -151,23 +151,14 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
   ),
   "delete-body": irreversibleOp("Delete a comment's body.", "receipt", {
     selectorSources: ["list.comments"],
-    example: {
-      id: example.comment,
-      requestId: example.requestId,
-      reason: example.reason,
-    },
+    example: { id: example.comment, reason: example.reason },
   }),
   "remove-thread": irreversibleOp(
     "Remove a comment thread; one target, whatever its replies.",
     "receipt",
     {
       selectorSources: ["list.comments"],
-      example: {
-        id: example.comment,
-        requestId: example.requestId,
-        reason: example.reason,
-        expectedAffectedCount: 3,
-      },
+      example: { id: example.comment, reason: example.reason },
     },
   ),
   "read-dm-conversation": readOp(
@@ -233,7 +224,7 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     example: { id: example.comment },
   }),
   "moderate-comment": reversibleOp(
-    "Approve, reject, hide or unhide one comment.",
+    "Approve, reject, hide or unhide a comment; unhide lifts staff's own hide.",
     "receipt",
     {
       selectorSources: ["list.comments"],
@@ -244,10 +235,15 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
       },
     },
   ),
-  "moderate-user": reversibleOp("Suspend or reinstate a user.", "receipt", {
-    completion: asynchronous,
-    example: { id: example.user, action: "suspend", reason: example.reason },
-  }),
+  "moderate-user": reversibleOp(
+    "Suspend a user, or reinstate one staff suspended.",
+    "receipt",
+    {
+      completion: asynchronous,
+      selectorSources: ["list.users"],
+      example: { id: example.user, action: "suspend", reason: example.reason },
+    },
+  ),
   "read-events": readOp("The moderation history of a subject.", {
     example: { subjectId: example.comment },
   }),
@@ -315,6 +311,7 @@ const rows: Readonly<Record<CommunityOpRoute, AdminOpEntry>> = {
     "receipt",
     {
       completion: asynchronous,
+      selectorSources: ["list.member_articles"],
       example: {
         id: example.article,
         state: "hidden",

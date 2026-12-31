@@ -91,7 +91,11 @@ export const callTool = async (
   return { envelope: envelope as Json, text };
 };
 
-export const startRunsHarness = async (name: string): Promise<RunsHarness> => {
+export const startRunsHarness = async (
+  name: string,
+  /** Rows one block of a selector holds, where a suite wants more than one. */
+  { selectBlock }: { readonly selectBlock?: number } = {},
+): Promise<RunsHarness> => {
   const target = process.env.CMS_TEST_DATABASE_URL!;
   const guard = await import(
     new URL("../../scripts/disposable-test-target.mjs", import.meta.url).href
@@ -193,7 +197,11 @@ export const startRunsHarness = async (name: string): Promise<RunsHarness> => {
         threadPort: new PostgresThreadAdapter(pool),
         feedbackPort: new PostgresFeedbackAdapter(pool),
         directMessagePort: new PostgresDirectMessageAdapter(pool),
-        aiOperatorReader: new PostgresAiOperatorReader(pool),
+        aiOperatorReader: new PostgresAiOperatorReader(
+          pool,
+          undefined,
+          selectBlock,
+        ),
         communityOperatorCredential: ownerToken,
         operatorAiBaseCredential: baseToken,
         operatorAiCommunityCredential: communityToken,

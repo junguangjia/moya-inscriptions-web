@@ -26,10 +26,10 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | Measure                                                               | Bytes | Ceiling | Used | Left |
 | --------------------------------------------------------------------- | ----- | ------- | ---- | ---- |
 | tools/list, profile `read`                                            | 7526  | 12000   | 63%  | 4474 |
-| tools/list, profile `operate`                                         | 9819  | 12000   | 82%  | 2181 |
-| tools/list, profile `full`                                            | 10626 | 12000   | 89%  | 1374 |
-| tools/list, profile `full` on the wire, with room for 1 tools to come | 11670 | 12000   | 97%  | 330  |
-| `admin_actions` index                                                 | 6199  | 9000    | 69%  | 2801 |
+| tools/list, profile `operate`                                         | 9828  | 12000   | 82%  | 2172 |
+| tools/list, profile `full`                                            | 10635 | 12000   | 89%  | 1365 |
+| tools/list, profile `full` on the wire, with room for 1 tools to come | 11679 | 12000   | 97%  | 321  |
+| `admin_actions` index                                                 | 6190  | 9000    | 69%  | 2810 |
 
 | Tool                         | Bytes listed |
 | ---------------------------- | ------------ |
@@ -41,7 +41,7 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | `admin_actions`              | 719          |
 | `admin_view_media`           | 948          |
 | `admin_job`                  | 693          |
-| `admin_preview`              | 1091         |
+| `admin_preview`              | 1100         |
 | `admin_execute`              | 1200         |
 | `admin_execute_irreversible` | 806          |
 
@@ -65,8 +65,8 @@ alarm: the registry test fails past 7200 bytes, 80% of the cap.
 | `community.read-featured`                 | read                                                    | `admin_read`                 | sync       | state_idempotent | community  |        | yes   |
 | `community.set-featured`                  | reversible                                              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
 | `community.set-featured-quantity`         | reversible                                              | `admin_execute`              | sync       | receipt          | community  |        | yes   |
-| `community.delete-body`                   | irreversible                                            | `admin_execute_irreversible` | sync       | receipt          | community  |        | no    |
-| `community.remove-thread`                 | irreversible                                            | `admin_execute_irreversible` | sync       | receipt          | community  |        | no    |
+| `community.delete-body`                   | irreversible                                            | `admin_execute_irreversible` | sync       | receipt          | community  |        | yes   |
+| `community.remove-thread`                 | irreversible                                            | `admin_execute_irreversible` | sync       | receipt          | community  |        | yes   |
 | `community.read-dm-conversation`          | read                                                    | `admin_sensitive_read`       | sync       | state_idempotent | community  | dm     | no    |
 | `community.lookup-dm-conversation`        | read                                                    | `admin_sensitive_read`       | sync       | state_idempotent | community  | dm     | no    |
 | `community.remove-dm-message`             | irreversible                                            | `admin_execute_irreversible` | sync       | receipt          | community  | dm     | no    |

@@ -80,7 +80,7 @@ export interface DiscussionPort {
     id: string,
     requestId: string,
     reason?: string,
-  ): Promise<void>;
+  ): Promise<"deleted" | "already_deleted" | "replayed">;
   ownComments(
     actor: string,
     query: DiscussionQuery,

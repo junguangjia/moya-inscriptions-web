@@ -1507,6 +1507,38 @@ describe("a save that binds a new identity", () => {
 });
 
 describe("an effect that committed before its outcome landed", () => {
+  // admin-mcp-full-control-v1, slice F2: what no op takes back happens once.
+  it("replays a deletion by its receipt: one body gone, one case, one message", async () => {
+    const author = await seeds.newUser();
+    const id = await seeds.newComment(await seeds.newWork(author), author);
+    const made = await preview({
+      op: "community.delete-body",
+      input: { reason: "Synthetic reason" },
+      targets: [{ id }],
+    });
+    const args = { requestId: randomUUID(), previewId: made.runId };
+    await withOutcomesRefused(() =>
+      crashed("admin_execute_irreversible", args),
+    );
+    const told = async () =>
+      (
+        await harness.setup.query(
+          "SELECT (SELECT body_deleted_at IS NOT NULL FROM community.catalog_comments WHERE id=$1) AS gone,(SELECT count(*)::integer FROM community.report_cases WHERE target_id=$1) AS cases,(SELECT count(*)::integer FROM community.report_messages m JOIN community.report_cases c ON c.id=m.case_id WHERE c.target_id=$1) AS messages",
+          [id],
+        )
+      ).rows[0];
+    expect(await told()).toEqual({ gone: true, cases: 1, messages: 1 });
+    const answer = await call("admin_execute_irreversible", args);
+    expect(answer).toMatchObject({
+      ok: true,
+      state: "succeeded",
+      data: { already_applied: [id] },
+    });
+    // The replay opened no case of its own.
+    expect(answer.data.moderationCases).toBeUndefined();
+    expect(await told()).toEqual({ gone: true, cases: 1, messages: 1 });
+  });
+
   it("replays a receipt: a Catalog created once", async () => {
     const record = newRecord();
     const made = await preview({

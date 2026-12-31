@@ -15,8 +15,6 @@ export const NOT_BUILT: Readonly<
   // that bind a new identity.
   S8: [
     "community.forward-report",
-    "community.delete-body",
-    "community.remove-thread",
     "community.abandon-publishing-job",
     "catalog.duplicate",
     "article.duplicate",
@@ -74,18 +72,6 @@ export const AI_ROUTE_PENDING: readonly {
     op: "community.forward-report",
     method: "POST",
     path: "/internal/community/reports/:id/forward",
-    slice: "S8",
-  },
-  {
-    op: "community.delete-body",
-    method: "POST",
-    path: "/internal/community/comments/:id/delete-body",
-    slice: "S8",
-  },
-  {
-    op: "community.remove-thread",
-    method: "POST",
-    path: "/internal/community/comments/:id/remove-thread",
     slice: "S8",
   },
   {

@@ -280,7 +280,8 @@ const write = (op: AdminOpName, input: Record<string, unknown>) => ({
 
 /**
  * What can be done to it. `requestId`, a reason and a version stay the caller's. An
- * irreversible op joins with the run engine, through admin_preview.
+ * irreversible op is never offered beside a record: admin_actions tells of it, and it
+ * starts at admin_preview.
  */
 export const COMMUNITY_WRITES: Readonly<
   Record<AdminRecordType, Around | Unbuilt>

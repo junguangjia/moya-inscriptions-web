@@ -56,6 +56,7 @@ import {
   opUnavailable,
   opsOnTool,
   renderAdminMcpCapabilities,
+  SELECTOR_LISTS,
   toolDetail,
   toolFor,
   toolListingFor,
@@ -212,7 +213,7 @@ describe("op names", () => {
         ];
       const entry = entryOf(`community.${route}` as AdminOpName);
       // A built write answers its own small echo, and takes its key from requestId.
-      if (entry.tool === "admin_execute" && entry.run !== undefined) {
+      if (entry.klass !== "read" && entry.run !== undefined) {
         const shapeOf = (schema: unknown) =>
           (schema as { shape: Record<string, unknown> }).shape;
         expect(Object.keys(shapeOf(entry.input)).sort(), route).toEqual(
@@ -975,6 +976,78 @@ describe("op rows", () => {
       }
   });
 
+  // admin-mcp-full-control-v1, slice F2: what a list's row gives must be a whole target of
+  // the op, and what the op needs of the row is read from the command, never sent.
+  it("takes every built op's targets from each list it names, and from no other", () => {
+    const COMMANDS: Readonly<Record<string, readonly [object, string][]>> = {
+      "community.moderate-comment": [
+        [{ action: "approve" }, "pending"],
+        [{ action: "reject" }, "pending"],
+        [{ action: "hide" }, "visible"],
+        [{ action: "unhide" }, "hidden"],
+      ],
+      "community.delete-body": [[{}, "body_present"]],
+      "community.remove-thread": [[{}, "thread_present"]],
+      "community.moderate-work": [
+        [{ state: "visible" }, "not_visible"],
+        [{ state: "hidden" }, "visible"],
+        [{ state: "removed" }, "not_removed"],
+      ],
+      "community.moderate-user": [
+        [{ action: "suspend" }, "active"],
+        [{ action: "reinstate" }, "suspended"],
+      ],
+      "community.moderate-article": [
+        [{ state: "hidden" }, "published"],
+        [{ state: "visible" }, "hidden"],
+      ],
+      "community.retry-publishing-job": [[{}, "retryable"]],
+      "catalog.publish": [[{}, "unpublished"]],
+      "catalog.withdraw": [[{}, "live"]],
+    };
+    const drawing = rows().filter(
+      ([, entry]) =>
+        entry.selectorSources !== undefined && entry.run !== undefined,
+    );
+    expect(names(drawing.map(([name]) => name))).toEqual(
+      names(Object.keys(COMMANDS) as AdminOpName[]),
+    );
+    for (const [name, entry] of drawing) {
+      const { selectorTarget } = entry.previewHooks!;
+      expect(Object.keys(selectorTarget!), name).toEqual(entry.selectorSources);
+      for (const source of entry.selectorSources!) {
+        expect(SELECTOR_LISTS, name).toContain(source);
+        const { target, movable } = selectorTarget![source]!;
+        const cms = source === "list.catalogs";
+        const id = cms ? 7 : (entry.example as { id: string }).id;
+        const drawn = target(
+          cms
+            ? { id: 7, revision: 4 }
+            : { id: String(id), stamp: "s1", version: 3 },
+        );
+        expect(entry.target!(drawn).id, name).toBe(String(id));
+        for (const [command, needs] of COMMANDS[name]!) {
+          expect(movable(command as never), name).toBe(needs);
+          const whole = {
+            ...(cms ? {} : { reason: "Synthetic reason" }),
+            ...(name === "community.retry-publishing-job" ? {} : command),
+            ...drawn,
+          };
+          if (name === "community.retry-publishing-job")
+            delete (whole as { reason?: string }).reason;
+          const parsed = entry.input!.safeParse(whole);
+          expect(parsed.success ? [] : parsed.error.issues, name).toEqual([]);
+        }
+        // A word no command holds needs nothing, and the op's own schema refuses it.
+        if (COMMANDS[name]!.length > 1)
+          expect(
+            movable({ action: "toString", state: 1 }),
+            name,
+          ).toBeUndefined();
+      }
+    }
+  });
+
   // S8 plan 2.5: a preview freezes the state of each record a stamp source reads, so a
   // write on one that forgot to say so would run on state it never froze.
   it("stamps every built community write on a record a stamp source reads", () => {
@@ -985,6 +1058,10 @@ describe("op rows", () => {
       publishing_job: "jobs",
       report: "reports",
     };
+    // An Article has two writes, and a submission's compares the candidate it names.
+    expect(
+      entryOf("community.moderate-article").previewHooks?.stampSource,
+    ).toBe("articles");
     const stamped: string[] = [];
     for (const [name, entry] of rows()) {
       if (entry.credential !== "community" || entry.run === undefined) continue;
@@ -1004,6 +1081,8 @@ describe("op rows", () => {
         "community.moderate-user",
         "community.retry-publishing-job",
         "community.decide-report",
+        "community.delete-body",
+        "community.remove-thread",
       ]),
     );
   });
@@ -1506,7 +1585,7 @@ describe("admin_actions", () => {
     expect(text).not.toContain("9007199254740991");
     expect(text).not.toContain('"$schema"');
     const keyed = JSON.stringify(
-      actionDetail("community.delete-body", allTools, open),
+      actionDetail("community.abandon-publishing-job", allTools, open),
     );
     expect(keyed).toContain('"format":"uuid"');
     expect(keyed).not.toContain("0000-0000-0000-000000000000");
@@ -1592,17 +1671,36 @@ describe("worked examples, by tool", () => {
         const at = `${tool.name} ${JSON.stringify(args)}`;
         const parsed = tool.input.safeParse(args);
         expect(parsed.success ? [] : parsed.error.issues, at).toEqual([]);
-        const { op, input, targets } = args as {
+        const { op, input, targets, selector } = args as {
           op?: string;
           input?: object;
           targets?: object[];
+          selector?: { listOp: string; filter?: object };
         };
         // A name that is no op is the next test's to refuse.
         if (tool.name === ACTIONS_TOOL_NAME || !isAdminOpName(op ?? ""))
           continue;
         // As each tool reads it: admin_read the input, admin_execute each target over it.
         const entry = entryOf(op as AdminOpName);
-        for (const command of (targets ?? [{}]).map((target) => ({
+        // A selector's rows are read by the server, under the list op's own filter.
+        const drawn =
+          selector === undefined
+            ? undefined
+            : [
+                entry.previewHooks!.selectorTarget![
+                  entry.selectorSources![0]!
+                ]!.target(entry.example as never),
+              ];
+        if (selector !== undefined && selector.listOp !== "run") {
+          expect(entry.selectorSources, at).toContain(selector.listOp);
+          expect(
+            entryOf(selector.listOp as AdminOpName).input!.safeParse(
+              selector.filter,
+            ).success,
+            at,
+          ).toBe(true);
+        }
+        for (const command of (targets ?? drawn ?? [{}]).map((target) => ({
           ...input,
           ...target,
         }))) {

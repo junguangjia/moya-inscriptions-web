@@ -27,6 +27,8 @@ import {
   adminModerateWorkRequestSchema,
   featuredMutationSchema,
   featuredSettingsMutationSchema,
+  operatorDeleteBodyResultSchema,
+  operatorRemoveThreadResultSchema,
   adminDeleteBodySchema,
   adminRemoveThreadSchema,
   adminModerateCommentRequestSchema,
@@ -435,11 +437,13 @@ export const communityOperationDefinitions = {
   }),
   "delete-body": define({
     input: adminDeleteBodySchema,
+    output: { ai: operatorDeleteBodyResultSchema },
     run: ({ id, ...command }, call) =>
       call("POST", `comments/${segment(id)}/delete-body`, command),
   }),
   "remove-thread": define({
     input: adminRemoveThreadSchema,
+    output: { ai: operatorRemoveThreadResultSchema },
     run: ({ id, ...command }, call) =>
       call("POST", `comments/${segment(id)}/remove-thread`, command),
   }),

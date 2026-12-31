@@ -183,8 +183,8 @@ const answerSettlement = async (
 };
 
 /**
- * A preview's stamps: up to 100 named rows of one source. Only by ids for now: a
- * filter and `movable` are the selector's, and are refused by name until it lands.
+ * What a preview freezes: up to 100 named rows of one source, or the next block of the
+ * rows one of its list filters matches.
  */
 const answerSelect = async (
   response: ServerResponse,
@@ -192,12 +192,7 @@ const answerSelect = async (
   reader: AiOperatorReader,
 ): Promise<void> => {
   const input = aiSelectQuerySchema.safeParse(query);
-  if (
-    !input.success ||
-    !("ids" in input.data) ||
-    ("movable" in input.data && input.data.movable !== undefined)
-  )
-    return refuse(response, 400, "INVALID_QUERY");
+  if (!input.success) return refuse(response, 400, "INVALID_QUERY");
   const answer = await reader.select(input.data);
   if (answer === "timed_out") refuse(response, 503, "READ_TIMED_OUT");
   else sendJson(response, 200, answer, noStore);

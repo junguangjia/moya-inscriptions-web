@@ -97,7 +97,7 @@ export const ADMIN_PREVIEW_CONSEQUENCES: Readonly<
   body_deleted_permanently:
     "Each comment's text is deleted for good: nobody can restore it, the Owner included. Replies under it stay.",
   thread_removed:
-    "Each thread leaves public view with every reply in it. No op brings it back; only a review that overturns the removal can.",
+    "Each thread leaves public view with every reply in it, and every author in it is told. No op brings it back; only a review that overturns the removal can.",
   job_not_retried:
     "Each job stops and no schedule plans it again: what it was doing stays undone until someone retries it by hand.",
   purge_not_retried:
