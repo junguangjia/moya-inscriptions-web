@@ -1,3 +1,4 @@
+import { catalogPictureCredit, readArticlePicture } from "./article-picture.js";
 import { asPostgresOperationError } from "./availability.js";
 import { parseCatalogCount } from "./adapter.js";
 import {
@@ -47,6 +48,9 @@ interface ArticleEntryRow extends QueryResultRow {
   readonly intro: string | null;
   readonly cover_alt: string | null;
   readonly cover_catalog_id: string | null;
+  readonly cover_catalog_title: string | null;
+  /** The Article's own cover picture (article-own-pictures-v1), or null. */
+  readonly cover_picture: unknown;
   readonly first_published_at: Date | null;
   readonly published_at: Date | null;
   readonly updated_at: Date;
@@ -59,6 +63,8 @@ interface ArticleSectionRow extends QueryResultRow {
   readonly body: string;
   readonly image_catalog_id: string | null;
   readonly image_caption: string | null;
+  readonly image_catalog_title: string | null;
+  readonly image_picture: unknown;
 }
 
 interface ArticleCitationRow extends QueryResultRow {
@@ -92,7 +98,8 @@ interface CollectionMemberRow extends QueryResultRow {
 
 const articleColumns = `
   article_id, presentation, title, subtitle, summary, section, issue, byline,
-  intro, cover_alt, cover_catalog_id, first_published_at, published_at, updated_at`;
+  intro, cover_alt, cover_catalog_id, cover_catalog_title, cover_picture,
+  first_published_at, published_at, updated_at`;
 
 const listArticlesSql = `
   SELECT ${articleColumns}
@@ -107,7 +114,8 @@ const findArticleSql = `SELECT ${articleColumns} FROM article_entries WHERE arti
 const articlesByIdSql = `SELECT ${articleColumns} FROM article_entries WHERE article_id = ANY($1::text[])`;
 const isArticlePublishedSql = `SELECT 1 FROM article_entries WHERE article_id = $1`;
 const listSectionsSql = `
-  SELECT article_id, position, heading, body, image_catalog_id, image_caption
+  SELECT article_id, position, heading, body, image_catalog_id, image_caption,
+         image_catalog_title, image_picture
   FROM article_sections WHERE article_id = $1 ORDER BY position ASC`;
 const listCitationsSql = `
   SELECT article_id, position, text, url
@@ -185,10 +193,12 @@ const withReadTransaction = async <Result>(
 
 /**
  * PostgreSQL read adapter over the published-only editorial views, using the
- * same public read role as the Catalog adapter. Cover and section images are
- * the representative media of the referenced published Catalog record; a
- * reference to a record that is no longer published reads as no image. With
- * `renditions`, those images carry their rendition delivery facts.
+ * same public read role as the Catalog adapter. A cover or section image is a
+ * picture of the Article's own, or the representative media of the referenced
+ * published Catalog record; a reference to a record that is no longer published
+ * reads as no image. With `renditions`, Catalog images carry their rendition
+ * delivery facts; the Backend's own composition reads those of every image,
+ * own pictures included, through its shared lookup.
  */
 export class PostgresEditorialContentAdapter implements EditorialContentReadPort {
   private readonly representativeMediaSql: string;
@@ -238,9 +248,9 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
     media: ReadonlyMap<string, EditorialMediaRecord>,
   ): ArticleSummaryRecord[] {
     return rows.map((row) => {
-      const cover = row.cover_catalog_id
-        ? media.get(row.cover_catalog_id)
-        : undefined;
+      const cover =
+        readArticlePicture(row.cover_picture)?.media ??
+        (row.cover_catalog_id ? media.get(row.cover_catalog_id) : undefined);
       return {
         id: row.article_id as ArticleId,
         presentation: row.presentation as ArticlePresentation,
@@ -306,15 +316,29 @@ export class PostgresEditorialContentAdapter implements EditorialContentReadPort
       const [summary] = this.summaries([row], media);
       return {
         ...summary!,
+        coverCredit:
+          readArticlePicture(row.cover_picture)?.credit ??
+          catalogPictureCredit(row.cover_catalog_id, row.cover_catalog_title),
         intro: text(row.intro),
-        sections: sections.rows.map((section) => ({
-          heading: text(section.heading),
-          body: section.body,
-          image: section.image_catalog_id
-            ? (media.get(section.image_catalog_id) ?? null)
-            : null,
-          imageCaption: text(section.image_caption),
-        })),
+        sections: sections.rows.map((section) => {
+          const picture = readArticlePicture(section.image_picture);
+          return {
+            heading: text(section.heading),
+            body: section.body,
+            image:
+              picture?.media ??
+              (section.image_catalog_id
+                ? (media.get(section.image_catalog_id) ?? null)
+                : null),
+            imageCaption: text(section.image_caption),
+            imageCredit:
+              picture?.credit ??
+              catalogPictureCredit(
+                section.image_catalog_id,
+                section.image_catalog_title,
+              ),
+          };
+        }),
         citations: citations.rows.map((citation) => ({
           text: citation.text,
           url: text(citation.url),

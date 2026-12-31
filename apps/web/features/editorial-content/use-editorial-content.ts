@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ArticleCollectionDetail,
   ArticleDetail,
+  ArticleDetailWithCredits,
   ArticlePresentation,
   ArticleSummary,
 } from "@moya/contracts";
@@ -169,7 +170,7 @@ const useDetail = <T>(
 };
 
 export const useArticle = (id: string) =>
-  useDetail<ArticleDetail>(
+  useDetail<ArticleDetail | ArticleDetailWithCredits>(
     useCallback((signal) => authorClient.editorial.article(id, signal), [id]),
     id,
   );

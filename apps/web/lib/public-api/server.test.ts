@@ -1707,6 +1707,35 @@ describe("Issue #326 reporting relay", () => {
   });
 });
 
+describe("Article credits negotiation (article-own-pictures-v1)", () => {
+  it("passes the exact marker on and nothing in its place", async () => {
+    vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");
+    for (const [sent, forwarded] of [
+      ["1", "1"],
+      ["2", null],
+      [undefined, null],
+    ] as const) {
+      const upstream = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ ok: true }));
+      vi.stubGlobal("fetch", upstream);
+      await relayServerAuthorCommunity(
+        new Request(
+          `http://localhost/api/community/editorial/articles/article-${"a".repeat(32)}`,
+          sent === undefined
+            ? {}
+            : { headers: { "x-yoyi-article-credits": sent } },
+        ),
+      );
+      expect(
+        new Headers(upstream.mock.calls[0]?.[1]?.headers).get(
+          "x-yoyi-article-credits",
+        ),
+      ).toBe(forwarded);
+    }
+  });
+});
+
 describe("feedback uses the ordinary same-origin community relay", () => {
   it("forwards the session/account and confirmed receipt without auth-service relay configuration", async () => {
     vi.stubEnv("MOYA_PUBLIC_API_BASE_URL", "http://127.0.0.1:3411");

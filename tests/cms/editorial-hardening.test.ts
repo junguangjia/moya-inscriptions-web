@@ -225,6 +225,7 @@ const draftWithMedia = async (name: string) => {
     data: {
       mediaId: `hardening-media-${name}-${run}`,
       catalogId: catalogId(name),
+      use: "catalog",
       origin: "upload",
       objectKey: "",
       sha256: "",

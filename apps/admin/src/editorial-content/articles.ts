@@ -5,6 +5,12 @@ import {
   createEditorialContentHooks,
   editorialContentAccess,
 } from "./hooks";
+import {
+  assertArticlePicturesPublishable,
+  assertOnePicturePerPlace,
+  requestArticlePictures,
+  settleArticlePictures,
+} from "./pictures";
 import { EditorialError } from "../editorial/errors";
 
 const httpsUrl = (value: unknown): true | string => {
@@ -20,15 +26,44 @@ const httpsUrl = (value: unknown): true | string => {
   }
 };
 
-/** A published Catalog record supplies cover and section images (approved media only). */
-const catalogReference = (name: string, label: string): Field => ({
+const isSet = (value: unknown) =>
+  value !== undefined && value !== null && value !== "";
+
+/**
+ * One place takes a picture of the Article's own or a Catalog record's, never both: the
+ * form shows one field once the other is filled, and a save that names both is refused.
+ */
+const pictureOf = (
+  name: string,
+  label: string,
+  catalogField: string,
+): Field => ({
+  name,
+  type: "upload",
+  relationTo: "media",
+  label,
+  filterOptions: { use: { equals: "article" } },
+  admin: {
+    condition: (_data, siblings) => !isSet(siblings?.[catalogField]),
+    description:
+      "上传时「用途」选「文章配图」，并写明署名、来源和权利状态。官方图片、书籍图录和网页上的图片都可以用。保存草稿后图片开始准备，约十分钟后可以发布。",
+  },
+});
+
+/** A published Catalog record supplies the picture instead (approved media only). */
+const catalogReference = (
+  name: string,
+  label: string,
+  pictureField: string,
+): Field => ({
   name,
   type: "relationship",
   relationTo: "catalogs",
   label,
   admin: {
+    condition: (_data, siblings) => !isSet(siblings?.[pictureField]),
     description:
-      "引用已发布的资料记录；图片来自该记录已批准的代表媒体。不支持上传或外链图片。",
+      "也可以引用已发布的资料记录，用它已批准的代表图片。读者会看到这是哪件资料。与正文无关的资料不要用作配图。",
   },
 });
 
@@ -68,7 +103,13 @@ export const Articles: CollectionConfig = {
       await assertPublishedCatalog(req, candidate.coverCatalog, "coverCatalog");
       for (const section of sections)
         await assertPublishedCatalog(req, section.imageCatalog, "sections");
+      await assertArticlePicturesPublishable(req, candidate);
     },
+    validateContent: assertOnePicturePerPlace,
+    afterWrite: (req, write, document) =>
+      write === "save"
+        ? requestArticlePictures(req, document)
+        : settleArticlePictures(req),
   }),
   versions: {
     drafts: { autosave: { interval: 1500 }, validate: true },
@@ -133,7 +174,12 @@ export const Articles: CollectionConfig = {
                   "编辑署名，仅用于展示；不是公开用户账号，不接收通知，不能登录。",
               },
             },
-            catalogReference("coverCatalog", "封面（引用资料记录）"),
+            pictureOf("coverImage", "封面图片", "coverCatalog"),
+            catalogReference(
+              "coverCatalog",
+              "封面（引用资料记录）",
+              "coverImage",
+            ),
             {
               name: "coverAlt",
               type: "text",
@@ -212,7 +258,12 @@ export const Articles: CollectionConfig = {
                   required: true,
                   maxLength: 20000,
                 },
-                catalogReference("imageCatalog", "插图（引用资料记录）"),
+                pictureOf("image", "插图图片", "imageCatalog"),
+                catalogReference(
+                  "imageCatalog",
+                  "插图（引用资料记录）",
+                  "image",
+                ),
                 {
                   name: "imageCaption",
                   type: "text",

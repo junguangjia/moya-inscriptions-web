@@ -36,7 +36,9 @@ import {
   contentTimelineEntrySchema,
   contentStateSchema,
   articlePageSchema,
-  articleDetailSchema,
+  ARTICLE_CREDITS_HEADER,
+  ARTICLE_CREDITS_VERSION,
+  articleDetailAnswerSchema,
   articleCollectionPageSchema,
   articleCollectionDetailSchema,
   threadPageSchema,
@@ -163,6 +165,8 @@ const request = async <T>(
     /** Only an answer for every account may stay in the browser's cache. */
     cache?: "default" | "no-cache" | "reload";
     timeoutMs?: number;
+    /** An Article with who made its pictures (article-own-pictures-v1). */
+    credits?: boolean;
   } = {},
 ): Promise<T> => {
   const epoch = accountEpoch;
@@ -210,6 +214,9 @@ const request = async <T>(
               accept: "application/json",
               [COMMENT_IMAGE_CAPABILITY_HEADER]:
                 COMMENT_IMAGE_CAPABILITY_VERSION,
+              ...(options.credits
+                ? { [ARTICLE_CREDITS_HEADER]: ARTICLE_CREDITS_VERSION }
+                : {}),
             }
           : {
               ...identityHeaders,
@@ -627,8 +634,8 @@ export const authorClient = {
     article: (id: string, signal?: AbortSignal) =>
       request(
         `editorial/articles/${encodeURIComponent(id)}`,
-        articleDetailSchema,
-        { ...(signal ? { signal } : {}) },
+        articleDetailAnswerSchema,
+        { credits: true, ...(signal ? { signal } : {}) },
       ),
     collections: (
       q: { page?: number; pageSize?: number } = {},

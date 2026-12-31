@@ -11,6 +11,7 @@ import {
 } from "@moya/contracts/internal/admin-mcp";
 
 import { contributorAttributionViewSql } from "admin/published";
+import { articlePictureViewsSql } from "admin/published-article-pictures";
 import { derivedCatalogDiscoverySql } from "admin/published-discovery";
 
 import { repositoryRoot } from "./workspace-scanner.js";
@@ -31,6 +32,8 @@ const FIRST_EXTRACTED = "20261130_120000_reviewer_role";
 const RUN_LEDGER = "20261201_100000_mcp_runs";
 /** Catalog relations storage: installs two published views. */
 const CATALOG_RELATIONS = "20261130_130022_catalog_relations_storage";
+/** Pictures of an Article's own: installs five views. */
+const ARTICLE_PICTURES = "20261231_100000_article_own_pictures";
 
 const source = (name: string) =>
   readFileSync(path.join(repositoryRoot, MIGRATIONS, `${name}.ts`), "utf8");
@@ -169,5 +172,12 @@ describe("the Catalog relations migration", () => {
     const up = templatesOf(bodyOf(source(CATALOG_RELATIONS), "up")!).join("\n");
     expect(up).toContain(contributorAttributionViewSql.trim());
     expect(up).toContain(derivedCatalogDiscoverySql.trim());
+  });
+});
+
+describe("the Article pictures migration", () => {
+  it("installs the views the CMS view tests install, as written", () => {
+    const up = templatesOf(bodyOf(source(ARTICLE_PICTURES), "up")!).join("\n");
+    expect(up).toContain(articlePictureViewsSql);
   });
 });

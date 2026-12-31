@@ -144,6 +144,7 @@ export class ReplayedEditorialError extends EditorialError {
 const RETRYABLE_REFUSALS: ReadonlySet<string> = new Set([
   "ALREADY_PUBLISHED",
   "ALREADY_WITHDRAWN",
+  "ARTICLE_PICTURE_NOT_READY",
   "CATALOG_DELIVERY_PREPARATION_REQUIRED",
   "CATALOG_OUT_OF_SCOPE",
   "CONCURRENT_OPERATION_BUSY",

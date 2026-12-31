@@ -1,5 +1,7 @@
 import {
   adminApprovalRevokeInputSchema,
+  adminArticlePicturesDataSchema,
+  adminArticlePicturesInputSchema,
   adminCollectionSaveInputSchema,
   adminLockReleaseEchoSchema,
   adminLockReleaseInputSchema,
@@ -24,6 +26,12 @@ import {
 } from "@moya/contracts/internal/admin-mcp";
 import type { AdminOpName } from "@moya/contracts/internal/admin-mcp";
 
+import {
+  articlePublishIssues,
+  picturePreparation,
+  prepareArticlePictures,
+  readArticlePictures,
+} from "./article-pictures";
 import {
   answerMediaRegistration,
   catalogWithdrawal,
@@ -178,10 +186,44 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
       example: { approvalId: 3, type: "catalog" },
     },
   ),
-  "article.publish": reversibleOp("Publish one Article.", "receipt", {
-    ...publication("article"),
-    run: publishRecord("article"),
-  }),
+  "article.publish": reversibleOp(
+    "Publish one Article; refuses until its own pictures are ready.",
+    "receipt",
+    {
+      ...publication("article"),
+      previewHooks: {
+        // Its state is the revision the input carries.
+        stampSource: "none",
+        consequences: () => [],
+        contentIssues: articlePublishIssues,
+      },
+      run: publishRecord("article"),
+    },
+  ),
+  // article-own-pictures-v1 (#553): the Owner and the operator AI only.
+  "article.picture_status": readOp(
+    "How far each own picture of an Article's draft is on its way to readers.",
+    {
+      input: adminArticlePicturesInputSchema,
+      output: { ai: adminArticlePicturesDataSchema },
+      run: readArticlePictures,
+      untrusted: ["/data/pictures/*/mediaId"],
+      example: { id: 7 },
+    },
+  ),
+  "article.prepare_pictures": reversibleOp(
+    "Ask again for an Article draft's own pictures; a draft save does it by itself.",
+    "state_idempotent",
+    {
+      completion: picturePreparation,
+      input: adminArticlePicturesInputSchema,
+      output: { ai: adminArticlePicturesDataSchema },
+      run: prepareArticlePictures,
+      target: onField("article", "id"),
+      untrusted: ["/data/results/*/pictures/*/mediaId"],
+      example: { id: 7 },
+    },
+  ),
   "article.withdraw": reversibleOp("Withdraw one Article.", "receipt", {
     ...publication("article"),
     run: withdrawRecord("article"),
@@ -246,7 +288,7 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
     },
   ),
   "media.update_metadata": reversibleOp(
-    "Edit a media row's alt; a Catalog keeps its own copy until it is saved.",
+    "Edit a media row's alt, or an Article picture's credit, source and rights.",
     "cas_read_back",
     {
       input: adminMediaUpdateInputSchema,

@@ -139,6 +139,8 @@ export const ADMIN_OP_NAMES = [
   "article.withdraw",
   "article.restore",
   "article.duplicate",
+  "article.picture_status",
+  "article.prepare_pictures",
   "collection.save",
   "collection.publish",
   "collection.withdraw",

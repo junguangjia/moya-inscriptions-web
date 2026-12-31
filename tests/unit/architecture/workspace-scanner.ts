@@ -1142,6 +1142,10 @@ const allowedClientContractTypes = new Set([
   "ArticleCollectionPage",
   "ArticleCollectionSummary",
   "ArticleDetail",
+  // article-own-pictures-v1 (#553): who made an Article's picture, for its readers.
+  "ArticleDetailWithCredits",
+  "ArticlePictureCredit",
+  "ArticlePictureLicence",
   "ArticleId",
   "ArticleListQuery",
   "ArticlePage",
@@ -1329,7 +1333,7 @@ export const isAuthorizedCmsServerFile = (
     /^src\/admin-mcp\/(?:actions-for|audit|budget|capabilities|dispatch|door|envelope|guard|index|locate|locate-reference|native|record-views|records|refusal|registry|settlement|surfaces|text-window)\.ts$/.test(
       relative,
     ) ||
-    /^src\/admin-mcp\/ops\/(?:cms|cms-writes|community|community-reads|community-writes|content-check|define|editorial|ingest|list|list-sources|locks|patch-text|relations|saves|scripts|target)\.ts$/.test(
+    /^src\/admin-mcp\/ops\/(?:article-pictures|cms|cms-writes|community|community-reads|community-writes|content-check|define|editorial|ingest|list|list-sources|locks|patch-text|relations|saves|scripts|target)\.ts$/.test(
       relative,
     ) ||
     /^src\/admin-mcp\/runs\/(?:answer|executor|hash|keys|ledger|ops|preview|sources|state)\.ts$/.test(
@@ -1409,6 +1413,7 @@ const isOwnerWorkflowTypes = (
         "src/media/MediaSnapshotPicker.tsx",
         "src/media/CatalogOwnershipField.tsx",
         "src/media/OriginalMediaMetadataField.tsx",
+        "src/media/MediaUseField.tsx",
       ].includes(relative) &&
         reference.specifier === "payload") ||
       // The consent form renders what the server decided the human should

@@ -665,6 +665,113 @@ describe("an upload through the four ops", () => {
   });
 });
 
+/*
+ * article-own-pictures-v1 (#553): the same four ops take a picture of an Article's own,
+ * which names its use and its rights in place of a Catalog record.
+ */
+describe("a picture of an Article's own through the four ops", () => {
+  const facts = {
+    credit: "合成博物馆",
+    source: "合成博物馆官网",
+    sourceUrl: "https://museum.example.invalid/show",
+    rightsState: "official_unconfirmed",
+  };
+  const pictureIntent = (label: string, bytes: Buffer, picture: Json) => {
+    const { catalogId: _record, ...intent } = intentFor(label, bytes);
+    void _record;
+    return { ...intent, use: "article", picture };
+  };
+
+  it("is refused before an address is signed where it does not say whose it is", async () => {
+    const bytes = await jpegOf();
+    const mark = cos.requests.length;
+    const { catalogId: _record, ...nobody } = intentFor("nobody", bytes);
+    void _record;
+    for (const intent of [
+      nobody,
+      pictureIntent("no-source", bytes, { ...facts, source: undefined }),
+      { ...pictureIntent("two-homes", bytes, facts), catalogId },
+    ])
+      expect(await execute("media.ingest_start", intent)).toMatchObject({
+        ok: false,
+        code: "INPUT_INVALID",
+      });
+    const leaking = await execute(
+      "media.ingest_start",
+      pictureIntent("leaking", bytes, {
+        ...facts,
+        sourceUrl: `${facts.sourceUrl}?signature=${"0".repeat(8)}`,
+      }),
+    );
+    expect(refusalOf(leaking)).toMatchObject({
+      code: "ARTICLE_PICTURE_LINK_REFUSED",
+      fields: ["sourceUrl"],
+    });
+    expect(cos.requests.slice(mark)).toEqual([]);
+  });
+
+  it("is signed, registered through a run, and read back with its facts and no record", async () => {
+    const bytes = await jpegOf();
+    const intent = pictureIntent("own-picture", bytes, facts);
+    const started = await execute("media.ingest_start", intent);
+    expect(started).toMatchObject({ ok: true });
+    upload(rowOf(started), bytes);
+    const planned = await preview("media.ingest_complete", [intent]);
+    const done = await executeRun(planned.data.previewId);
+    expect(done).toMatchObject({ ok: true, state: "succeeded" });
+    const { media } = rowOf(done);
+    expect(media).toMatchObject({
+      mediaId: intent.mediaId,
+      use: "article",
+      picture: facts,
+      sha256: intent.sha256,
+    });
+    expect(media).not.toHaveProperty("catalogId");
+    const [row] = await rowsOf(
+      sql`SELECT use, credit, source, source_url, rights_state, licence_url FROM media WHERE media_id = ${intent.mediaId}`,
+    );
+    expect(row).toEqual({
+      use: "article",
+      credit: facts.credit,
+      source: facts.source,
+      source_url: facts.sourceUrl,
+      rights_state: facts.rightsState,
+      licence_url: null,
+    });
+    // The same intent again finds it, and one that says otherwise of it does not.
+    expect(rowOf(await execute("media.ingest_start", intent))).toMatchObject({
+      state: "registered",
+    });
+    expect(
+      refusalOf(
+        await execute("media.ingest_start", {
+          ...intent,
+          picture: { ...facts, credit: "另一家" },
+        }),
+      ),
+    ).toMatchObject({ code: "MEDIA_IDENTITY_CONFLICT" });
+    expect(
+      await read("media.ingest_verify", { mediaId: intent.mediaId }),
+    ).toMatchObject({ ok: true, data: { intact: true } });
+  });
+
+  it("is refused to an automation account, whose scope names records alone", async () => {
+    const intent = pictureIntent("automation", await jpegOf(), facts);
+    const routes = config.endpoints as {
+      path: string;
+      custom?: { catalogIngest?: { start: (...args: unknown[]) => unknown } };
+    }[];
+    const { start } = routes.find(
+      ({ path }) => path === "/editorial/media-ingest/start",
+    )!.custom!.catalogIngest!;
+    await expect(start(await reqFor(automation), intent)).rejects.toMatchObject(
+      {
+        code: "INGEST_FORBIDDEN",
+      },
+    );
+  });
+});
+
 describe("who may upload", () => {
   const contextFor = async (user: TypedUser): Promise<AdminOpContext> => ({
     req: await reqFor(user),

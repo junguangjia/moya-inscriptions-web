@@ -868,6 +868,7 @@ describe("Catalog ingest through real Payload and a synthetic COS", () => {
     ).docs;
     expect(document).toHaveLength(1);
     expect(document[0]).toMatchObject({
+      use: "catalog",
       origin: "upload",
       prefix: `editorial/${hex(catalogA)}`,
       filename: `${hex(intent.mediaId)}-${intent.sha256}.jpg`,
@@ -1365,6 +1366,7 @@ describe("Catalog ingest through real Payload and a synthetic COS", () => {
           body: JSON.stringify({
             catalogId: catalogA,
             mediaId: other.mediaId,
+            use: "catalog",
             origin: "existing",
             objectKey: `display/v1/synthetic-${suffix}/${hex(other.mediaId)}.webp`,
             sha256: hex(`recheck-other-${suffix}`),
@@ -2025,6 +2027,7 @@ describe("Catalog ingest through real Payload and a synthetic COS", () => {
     const marker: VerifiedIngest = {
       catalogId: catalogA,
       mediaId,
+      use: "catalog",
       origin: "upload",
       objectKey: `editorial/${hex(catalogA)}/${hex(mediaId)}-${sha256}.jpg`,
       prefix: `editorial/${hex(catalogA)}`,
@@ -2167,6 +2170,7 @@ describe("Catalog ingest through real Payload and a synthetic COS", () => {
   it("leaves the Owner's registration of an existing object unchanged", async () => {
     const existing = {
       catalogId: catalogA,
+      use: "catalog",
       origin: "existing",
       objectKey: `display/v1/synthetic-${suffix}/${hex(`existing-${suffix}`)}.webp`,
       sha256: hex(`existing-${suffix}`),

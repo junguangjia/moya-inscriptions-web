@@ -1,20 +1,38 @@
 import { createHash, randomUUID } from "node:crypto";
 import { getFileKey } from "@payloadcms/plugin-cloud-storage/utilities";
 import {
+  ARTICLE_PICTURE_FIELDS,
+  ARTICLE_PICTURE_RIGHTS_LABELS,
+  ARTICLE_PICTURE_RIGHTS_STATES,
   CATALOG_ORIGINAL_MAX_BYTES,
   CATALOG_ORIGINAL_MAX_EDGE,
   CATALOG_ORIGINAL_MAX_PIXELS,
   editorialDraftSchema,
   editorialMediaSchema,
+  type ArticlePictureFacts,
+  type EditorialMediaUse,
 } from "@moya/contracts/internal/editorial";
 
+import {
+  ARTICLE_PICTURE_CREDIT_MAXIMUM,
+  ARTICLE_PICTURE_SOURCE_MAXIMUM,
+  ARTICLE_PICTURE_URL_MAXIMUM,
+} from "@moya/contracts/schemas";
 import {
   APIError,
   type Access,
   type CollectionConfig,
+  type Field,
   type PayloadRequest,
 } from "payload";
 import sharp from "sharp";
+import {
+  ARTICLE_PICTURE_HOME,
+  articlePictureFactsOf,
+  assertArticlePictureFacts,
+  given,
+  isArticlePicture,
+} from "./article-picture";
 import { createLocalPublishedMediaReadAccess } from "./local-read";
 import { catalogThumbnailURL } from "./thumbnail-url";
 
@@ -27,6 +45,7 @@ export const MAX_MEDIA_BYTES = 40 * 1024 * 1024;
 export const MAX_MEDIA_PIXELS = 80_000_000;
 const immutableFields = [
   "mediaId",
+  "use",
   "catalogId",
   "objectKey",
   "sha256",
@@ -89,9 +108,16 @@ export const editorialObjectKey = (
   return { prefix, filename, objectKey: `${prefix}/${filename}` };
 };
 
-/** A Catalog original the ingest endpoint verified in storage (catalog-ingest.ts). */
+/** An original the ingest endpoint verified in storage (catalog-ingest.ts). */
 export type VerifiedIngest = Readonly<{
+  use: EditorialMediaUse;
+  /** ARTICLE_PICTURE_HOME for a picture of an Article's own. */
   catalogId: string;
+  credit?: string;
+  source?: string;
+  sourceUrl?: string;
+  rightsState?: ArticlePictureFacts["rightsState"];
+  licenceUrl?: string;
   mediaId: string;
   origin: "upload";
   objectKey: string;
@@ -157,9 +183,79 @@ type MediaAccess = {
     catalogId: string,
   ) => boolean | Promise<boolean>;
   canRegister: (req: PayloadRequest) => boolean | Promise<boolean>;
+  /** Pictures of an Article's own: the Owner and the operator AI. */
+  canWriteArticlePicture: (req: PayloadRequest) => boolean;
   localDirectory: string;
   apiBase?: string;
 };
+
+const showsArticlePicture = (data: unknown) =>
+  isArticlePicture((data ?? {}) as { use?: unknown });
+
+/**
+ * Who made it, where it came from, and on what footing it is shown. Unlike a Catalog
+ * original's statement these can be corrected: a permission is often confirmed later.
+ */
+const articlePictureFields: Field[] = [
+  {
+    name: "credit",
+    type: "text",
+    label: "署名",
+    required: true,
+    maxLength: ARTICLE_PICTURE_CREDIT_MAXIMUM,
+    admin: {
+      condition: showsArticlePicture,
+      description: "摄影者、收藏机构或主办方。读者能看到。",
+    },
+  },
+  {
+    name: "source",
+    type: "text",
+    label: "来源",
+    required: true,
+    maxLength: ARTICLE_PICTURE_SOURCE_MAXIMUM,
+    admin: {
+      condition: showsArticlePicture,
+      description: "从哪里来：官网、书名和页码、图录、媒体包。读者能看到。",
+    },
+  },
+  {
+    name: "sourceUrl",
+    type: "text",
+    label: "来源链接（可选，仅 https）",
+    maxLength: ARTICLE_PICTURE_URL_MAXIMUM,
+    admin: { condition: showsArticlePicture },
+  },
+  {
+    name: "rightsState",
+    type: "select",
+    label: "权利状态",
+    required: true,
+    options: ARTICLE_PICTURE_RIGHTS_STATES.map((value) => ({
+      label: ARTICLE_PICTURE_RIGHTS_LABELS[value],
+      value,
+    })),
+    admin: {
+      condition: showsArticlePicture,
+      description:
+        "按实际情况选择。没有确认过授权就选「授权未确认」，不要写成某种许可。",
+    },
+  },
+  {
+    name: "licenceUrl",
+    type: "text",
+    label: "许可协议链接",
+    maxLength: ARTICLE_PICTURE_URL_MAXIMUM,
+    admin: {
+      condition: (data) =>
+        showsArticlePicture(data) &&
+        ["cc_by", "cc_by_sa", "cc0", "public_domain"].includes(
+          String((data as { rightsState?: unknown }).rightsState),
+        ),
+      description: "CC BY 和 CC BY-SA 必填。",
+    },
+  },
+];
 
 /** Native Payload uploads retain bytes; never configure global Payload `sharp`. */
 export function createMediaCollection(options: MediaAccess): CollectionConfig {
@@ -169,7 +265,7 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
     admin: {
       useAsTitle: "alt",
       group: "内容",
-      defaultColumns: ["alt", "orderConfidence", "updatedAt"],
+      defaultColumns: ["alt", "use", "updatedAt"],
       description: "保存原始图片。需要更换图片时，请上传一张新图。",
     },
     disableDuplicate: true,
@@ -177,8 +273,13 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
     access: {
       read: createLocalPublishedMediaReadAccess(options.read),
       create: async ({ req, data }) =>
+        // No record chosen: a picture of an Article's own, or the Admin asking whether to
+        // open an empty form at all. A create that names neither fails on its fields.
         typeof data?.catalogId === "string" &&
-        options.canWrite(req, data.catalogId),
+        data.catalogId.length > 0 &&
+        !isArticlePicture(data)
+          ? options.canWrite(req, data.catalogId)
+          : options.canWriteArticlePicture(req),
       update: options.update,
       delete: () => false,
     },
@@ -244,6 +345,22 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
         ],
       },
       {
+        name: "use",
+        type: "select",
+        label: "用途",
+        required: true,
+        defaultValue: "catalog",
+        options: [
+          { label: "资料图片", value: "catalog" },
+          { label: "文章配图", value: "article" },
+        ],
+        admin: {
+          components: { Field: "./src/media/MediaUseField#MediaUseField" },
+          description:
+            "文章配图用于近闻和学术文章：可以是官方图片，也可以来自书籍、图录或网页，须写明署名和来源。",
+        },
+      },
+      {
         name: "catalogId",
         type: "text",
         label: "所属资料",
@@ -265,6 +382,7 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
         required: true,
         maxLength: 2000,
       },
+      ...articlePictureFields,
       {
         name: "rights",
         type: "textarea",
@@ -286,6 +404,7 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
           { label: "低（顺序待核实）", value: "LOW" },
         ],
         admin: {
+          condition: (data) => !isArticlePicture(data ?? {}),
           components: {
             Field:
               "./src/media/OriginalMediaMetadataField#OriginalOrderConfidenceField",
@@ -317,15 +436,36 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
             if (req.file) fail("MEDIA_REPLACEMENT_DISABLED");
             return;
           }
+          // Left out reads as a Catalog original, as every row was before `use`.
+          const picture = isArticlePicture(data);
+          if (!picture && (data.use ?? "catalog") !== "catalog")
+            fail("MEDIA_INPUT_INVALID");
+          // Payload leaves a field's default out on a request that restored a version.
+          data.use ??= "catalog";
           if (
             !editorialMediaSchema.shape.mediaId.safeParse(data.mediaId)
               .success ||
-            !editorialDraftSchema.shape.catalogId.safeParse(data.catalogId)
-              .success
+            (picture
+              ? ![undefined, ARTICLE_PICTURE_HOME].includes(
+                  given(data.catalogId) as string | undefined,
+                )
+              : !editorialDraftSchema.shape.catalogId.safeParse(data.catalogId)
+                  .success)
           )
             fail("MEDIA_IDENTITY_INVALID");
-          if (!(await options.canWrite(req, String(data.catalogId))))
+          if (
+            !(picture
+              ? options.canWriteArticlePicture(req)
+              : await options.canWrite(req, String(data.catalogId)))
+          )
             throw new APIError("MEDIA_FORBIDDEN", 403);
+          if (picture) {
+            if (given(data.orderConfidence) !== undefined)
+              fail("MEDIA_INPUT_INVALID");
+            assertArticlePictureFacts(data);
+            data.catalogId = ARTICLE_PICTURE_HOME;
+          } else if (Object.keys(articlePictureFactsOf(data)).length > 0)
+            fail("MEDIA_INPUT_INVALID");
           const found = await req.payload.find({
             collection: "media",
             where: { mediaId: { equals: data.mediaId } },
@@ -337,7 +477,8 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
           if (found.docs.length)
             throw new APIError("MEDIA_IDENTITY_EXISTS", 409);
           if (data.origin === "existing") {
-            if (!(await options.canRegister(req)) || req.file)
+            // Only bytes this Admin received can be told to be the picture it names.
+            if (picture || !(await options.canRegister(req)) || req.file)
               throw new APIError("MEDIA_REGISTRATION_FORBIDDEN", 403);
             if (
               !validKey(data.objectKey) ||
@@ -464,30 +605,34 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
             fail("MEDIA_FILE_INVALID");
           }
           const digest = createHash("sha256").update(file.data).digest("hex");
-          const extension =
-            file.mimetype === "image/jpeg"
-              ? "jpg"
-              : MIME_FORMATS[file.mimetype as keyof typeof MIME_FORMATS];
-          const mediaKey = createHash("sha256")
-            .update(String(data.mediaId))
-            .digest("hex");
-          const catalogKey = createHash("sha256")
-            .update(String(data.catalogId))
-            .digest("hex");
-          file.name = `${mediaKey}-${digest}.${extension}`;
+          const key = editorialObjectKey(
+            String(data.catalogId),
+            String(data.mediaId),
+            digest,
+            file.mimetype as keyof typeof MIME_FORMATS,
+          );
+          file.name = key.filename;
           data.origin = "upload";
           data.sha256 = digest;
           data.width = width;
           data.height = height;
-          data.prefix = `editorial/${catalogKey}`;
-          data.objectKey = `${String(data.prefix)}/${file.name}`;
+          data.prefix = key.prefix;
+          data.objectKey = key.objectKey;
         },
       ],
       beforeChange: [
         async ({ data, originalDoc, operation, req }) => {
           if (operation === "update") {
-            if (!(await options.canWrite(req, String(originalDoc.catalogId))))
+            const picture = isArticlePicture(originalDoc);
+            if (
+              !(picture
+                ? options.canWriteArticlePicture(req)
+                : await options.canWrite(req, String(originalDoc.catalogId)))
+            )
               throw new APIError("MEDIA_FORBIDDEN", 403);
+            if (picture) assertArticlePictureFacts({ ...originalDoc, ...data });
+            else if (Object.keys(articlePictureFactsOf(data)).length > 0)
+              fail("MEDIA_INPUT_INVALID");
             for (const field of immutableFields) {
               if (
                 data[field] !== undefined &&
@@ -497,6 +642,10 @@ export function createMediaCollection(options: MediaAccess): CollectionConfig {
               data[field] = originalDoc[field];
             }
           }
+          // A form's empty field is no fact, and a Catalog original holds none.
+          for (const field of ARTICLE_PICTURE_FIELDS)
+            if (data[field] !== undefined)
+              data[field] = given(data[field]) ?? null;
           if (
             !validKey(data.objectKey) ||
             data.objectKey !==

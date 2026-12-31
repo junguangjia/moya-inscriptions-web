@@ -174,7 +174,8 @@ describe("one canonical skill body per skill, one adapter per tool", () => {
     // 133 adds the 2026-12-24 Home timeline without ceilings registration.
     // 134 adds the 2026-12-25 HarmonyOS native client registration.
     // 135 adds the Admin MCP full control amendment.
-    assert.ok(agents.split("\n").length <= 135, "root instructions stay brief");
+    // 136 adds the 2026-12-31 amendment on pictures of an Article's own.
+    assert.ok(agents.split("\n").length <= 136, "root instructions stay brief");
   });
 });
 

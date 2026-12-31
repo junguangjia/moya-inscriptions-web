@@ -1047,6 +1047,7 @@ describe("every other source: the two translations of each filter", () => {
     ["list.media", "no filter", {}],
     ["list.media", "catalogId", { catalogId }],
     ["list.media", "origin", { origin: "upload" }],
+    ["list.media", "use", { use: "catalog" }],
     ["list.media", "catalogId and origin", { catalogId, origin: "upload" }],
     ["list.approvals", "no filter", {}],
     ["list.approvals", "active", { status: "active" }],

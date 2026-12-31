@@ -2309,6 +2309,84 @@ export const articleDetailSchema = articleSummarySchema
         });
   });
 export type ArticleDetail = z.infer<typeof articleDetailSchema>;
+
+/**
+ * article-own-pictures-v1 (#553): who made an Article's picture and where it came
+ * from. A client asks for it by this request header on the Article detail; without it
+ * the answer is `ArticleDetail`, unchanged, because released clients read that shape
+ * strictly.
+ */
+export const ARTICLE_CREDITS_HEADER = "x-yoyi-article-credits";
+export const ARTICLE_CREDITS_VERSION = "1";
+export const ARTICLE_PICTURE_CREDIT_MAXIMUM = 200;
+export const ARTICLE_PICTURE_SOURCE_MAXIMUM = 300;
+export const ARTICLE_PICTURE_URL_MAXIMUM = 500;
+
+/** One trimmed line: no control character, line break or broken UTF-16. */
+export const isArticlePictureText = (value: string): boolean =>
+  value.length > 0 &&
+  value === value.trim() &&
+  !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(value);
+
+/** An https address with no account in it. */
+export const isArticlePictureUrl = (value: string): boolean => {
+  if (value.length > ARTICLE_PICTURE_URL_MAXIMUM) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+};
+
+const articlePictureUrlSchema = z
+  .url({ protocol: /^https$/u })
+  .max(ARTICLE_PICTURE_URL_MAXIMUM);
+export const articlePictureLicenceSchema = z.strictObject({
+  code: z.enum(["cc-by", "cc-by-sa", "cc0", "public-domain"]),
+  url: articlePictureUrlSchema.nullable(),
+});
+export type ArticlePictureLicence = z.infer<typeof articlePictureLicenceSchema>;
+/**
+ * `picture`: a picture of the Article's own. `licence` is null where none was given,
+ * which is not a statement that the picture is free to use. `catalog`: the picture of a
+ * published Catalog record, so readers can tell it from what the Article reports on.
+ */
+export const articlePictureCreditSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("picture"),
+    credit: z.string().min(1).max(ARTICLE_PICTURE_CREDIT_MAXIMUM),
+    source: z.string().min(1).max(ARTICLE_PICTURE_SOURCE_MAXIMUM),
+    sourceUrl: articlePictureUrlSchema.nullable(),
+    licence: articlePictureLicenceSchema.nullable(),
+  }),
+  z.strictObject({
+    type: z.literal("catalog"),
+    catalogId: catalogIdSchema,
+    title: catalogRecordCommonShape.title,
+  }),
+]);
+export type ArticlePictureCredit = z.infer<typeof articlePictureCreditSchema>;
+export const articleSectionWithCreditSchema = articleSectionSchema.extend({
+  /** Null exactly when the section shows no picture. */
+  imageCredit: articlePictureCreditSchema.nullable(),
+});
+export type ArticleSectionWithCredit = z.infer<
+  typeof articleSectionWithCreditSchema
+>;
+export const articleDetailWithCreditsSchema = articleDetailSchema.safeExtend({
+  /** Null without a cover, and on a member's Article, whose cover is `managedCover`. */
+  coverCredit: articlePictureCreditSchema.nullable(),
+  sections: z.array(articleSectionWithCreditSchema).max(40),
+});
+export type ArticleDetailWithCredits = z.infer<
+  typeof articleDetailWithCreditsSchema
+>;
+/** What a client that asks for credits may get: a Backend that has none answers plainly. */
+export const articleDetailAnswerSchema = z.union([
+  articleDetailWithCreditsSchema,
+  articleDetailSchema,
+]);
 export const ARTICLE_PAGE_SIZE_MAXIMUM = 50;
 export const articleListQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).default(1),

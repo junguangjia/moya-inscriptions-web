@@ -1076,6 +1076,7 @@ export function createResumableMediaEndpoints(options: {
               user: req.user,
               depth: 0,
               data: {
+                use: "catalog",
                 catalogId: intent.catalogId,
                 mediaId: intent.mediaId,
                 origin: "upload",

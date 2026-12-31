@@ -2,6 +2,7 @@ import { MediaSnapshotPicker as MediaSnapshotPicker_a43c203023e3389c5dc6b4863a27
 import { MediaTitleCell } from "../../../src/media/MediaTitleCell";
 import { LoginIntro } from "../../../src/branding/LoginIntro";
 import { OwnerWithdrawButton as OwnerWithdrawButton_9e998a9a7cb97e1d133b14fcf3c6aaf1 } from "../../../src/owner-workflow/OwnerWithdrawButton";
+import { MediaUseField } from "../../../src/media/MediaUseField";
 import { CatalogOwnershipField as CatalogOwnershipField_d68431953f65de60bd9cd6665817055b } from "../../../src/media/CatalogOwnershipField";
 import { OriginalRightsField as OriginalRightsField_f0988f7c8f9ddbf7bb7be320ee5c0422 } from "../../../src/media/OriginalMediaMetadataField";
 import { OriginalOrderConfidenceField as OriginalOrderConfidenceField_f0988f7c8f9ddbf7bb7be320ee5c0422 } from "../../../src/media/OriginalMediaMetadataField";
@@ -60,6 +61,7 @@ export const importMap = {
     MediaSnapshotPicker_a43c203023e3389c5dc6b4863a273b24,
   "/src/owner-workflow/OwnerWithdrawButton#OwnerWithdrawButton":
     OwnerWithdrawButton_9e998a9a7cb97e1d133b14fcf3c6aaf1,
+  "./src/media/MediaUseField#MediaUseField": MediaUseField,
   "./src/media/CatalogOwnershipField#CatalogOwnershipField":
     CatalogOwnershipField_d68431953f65de60bd9cd6665817055b,
   "./src/media/OriginalMediaMetadataField#OriginalRightsField":

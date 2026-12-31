@@ -54,6 +54,15 @@ simpler. If the official storage adapter would normalize an existing key, report
 the mismatch and retain that key; do not invent a replacement. Keep registration
 and actual byte upload receipts distinct.
 
+A picture of an Article's own (news or academic) is not a Catalog original: it
+is uploaded with `media.ingest_*` under `use: "article"` with its credit, source
+and rights state, attached by a draft save, and published once
+`article.picture_status` says ready. Record the rights state as it is known;
+where permission is not confirmed use `official_unconfirmed` or
+`other_unconfirmed`, never a licence nobody gave. Do not put an unrelated
+Catalog picture on an Article as its cover. The steps are in
+`docs/development/article-own-pictures-v1.md`.
+
 For Owner editing, save the Catalog draft first, then use its native media
 library or upload drawer to attach originals. The form copies registered media
 identity and original rights/order-confidence into the versioned media rows;

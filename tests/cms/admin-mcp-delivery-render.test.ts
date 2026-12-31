@@ -223,12 +223,19 @@ describe.skipIf(!enabled)(
     const intentOf = (answer: Answer) =>
       answer.data.results![0] as unknown as Intent;
 
-    it("prepares, renders, requests, copies and releases, and only the release answers ok:true", async () => {
+    /**
+     * The real media worker over both databases: the Catalog sync, the render in the
+     * sandbox container and the publication lanes. `mine` keeps other CMS tests' rows in
+     * the shared task database out of it.
+     */
+    const openWorker = async (
+      label: string,
+      mine: (mediaId?: string, home?: string) => boolean,
+    ) => {
       const {
         createCatalogPublicationAuthority,
         createCatalogRenderer,
         createCatalogSync,
-        createLocalReq,
         createPublicationWorkers,
         createPublishingJobHandlers,
         createSandboxRunner,
@@ -240,6 +247,107 @@ describe.skipIf(!enabled)(
         PostgresWorkPublishingAdapter,
         PublishingWorker,
         readCatalogSourceSnapshot,
+      } = modules;
+      const works = new PostgresWorkPublishingAdapter(appPool, {
+        publication: { allowPublish: () => true, isPublic: () => true },
+      });
+      const cms = payload.db.pool as unknown as Parameters<
+        typeof readCatalogSourceSnapshot
+      >[0];
+      const syncLog = { info: vi.fn(), error: vi.fn() };
+      const sync = createCatalogSync({
+        listSources: () => Promise.resolve([]),
+        readSnapshot: async () => {
+          const snapshot = await readCatalogSourceSnapshot(cms, cms);
+          if (snapshot === null) return null;
+          // Other CMS tests' rows in the shared task database stay out.
+          return {
+            ...snapshot,
+            sources: snapshot.sources.filter((source) => mine(source.mediaId)),
+            publishedSources: snapshot.publishedSources.filter((source) =>
+              mine(source.mediaId),
+            ),
+            preparations: (snapshot.preparations ?? []).filter((preparation) =>
+              mine(undefined, preparation.catalogId),
+            ),
+          };
+        },
+        port: works,
+        logger: syncLog,
+      });
+
+      // The real worker, rendering in the sandbox container.
+      const directories = ["store", "work", "published"].map((name) =>
+        path.join(base, `${label}-${name}`),
+      );
+      for (const directory of directories)
+        await mkdir(directory, { mode: 0o700 });
+      const [storeDirectory, workDirectory, publishedDirectory] =
+        directories as [string, string, string];
+      const store = await FilesystemPublishingMediaStore.open(storeDirectory, {
+        temporaryRoots: [],
+      });
+      const silent = {
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+      };
+      const renderErrors: string[] = [];
+      const renderer = new PublishingWorker({
+        port: works,
+        handlers: createPublishingJobHandlers({
+          port: works,
+          store,
+          catalog: {
+            port: works,
+            renderer: createCatalogRenderer({
+              store,
+              sandbox: await createSandboxRunner({
+                image: IMAGE,
+                workDirectory,
+                appDist: defaultSandboxAppDist().appDist,
+                temporaryRoots: [],
+              }),
+              source: new LocalCatalogSourceReader(process.env.CMS_MEDIA_DIR!),
+              logger: { error: (line) => renderErrors.push(line) },
+            }),
+          },
+          logger: silent,
+        }),
+        owner: `admin-mcp-delivery-${label}-${run}`,
+        kinds: ["catalog_render"],
+        maintenance: false,
+        concurrency: 1,
+        pollIntervalMs: 200,
+        logger: silent,
+      });
+      const publicationConfig = parsePublicationConfig(
+        {
+          MEDIA_PUBLICATION: "on",
+          MEDIA_PUBLISHED_ORIGIN: "http://127.0.0.1:9",
+          MEDIA_PUBLISHED_LOCAL_ROOT: publishedDirectory,
+        },
+        "development",
+        "public",
+      );
+      const publicationPort = new PostgresMediaPublicationAdapter(appPool, {
+        allowPublish: () => true,
+        isPublic: () => true,
+        catalogAuthority: createCatalogPublicationAuthority(cms, cms, appPool),
+      });
+      const publishers = createPublicationWorkers({
+        config: publicationConfig,
+        port: publicationPort,
+        queue: works,
+        source: store,
+        logger: silent,
+      });
+      return { sync, syncLog, renderer, publishers, renderErrors };
+    };
+
+    it("prepares, renders, requests, copies and releases, and only the release answers ok:true", async () => {
+      const {
+        createLocalReq,
         saveDraft,
         selectedMediaSnapshot,
         sharp,
@@ -264,6 +372,7 @@ describe.skipIf(!enabled)(
         data: {
           mediaId,
           catalogId,
+          use: "catalog",
           origin: "upload",
           objectKey: "",
           sha256: "",
@@ -286,35 +395,10 @@ describe.skipIf(!enabled)(
         },
       });
 
-      const works = new PostgresWorkPublishingAdapter(appPool, {
-        publication: { allowPublish: () => true, isPublic: () => true },
-      });
-      const cms = payload.db.pool as unknown as Parameters<
-        typeof readCatalogSourceSnapshot
-      >[0];
-      const syncLog = { info: vi.fn(), error: vi.fn() };
-      const sync = createCatalogSync({
-        listSources: () => Promise.resolve([]),
-        readSnapshot: async () => {
-          const snapshot = await readCatalogSourceSnapshot(cms, cms);
-          if (snapshot === null) return null;
-          // Other CMS tests' rows in the shared task database stay out.
-          return {
-            ...snapshot,
-            sources: snapshot.sources.filter(
-              (source) => source.mediaId === mediaId,
-            ),
-            publishedSources: snapshot.publishedSources.filter(
-              (source) => source.mediaId === mediaId,
-            ),
-            preparations: (snapshot.preparations ?? []).filter(
-              (preparation) => preparation.catalogId === catalogId,
-            ),
-          };
-        },
-        port: works,
-        logger: syncLog,
-      });
+      const { sync, syncLog, renderer, publishers, renderErrors } =
+        await openWorker("catalog", (media, home) =>
+          media === undefined ? home === catalogId : media === mediaId,
+        );
 
       // Delivery is connected, and a publish cannot get past images with no renditions.
       expect(
@@ -354,72 +438,6 @@ describe.skipIf(!enabled)(
         ).readiness;
       expect(await readiness()).toBe("PENDING");
 
-      // The real worker, rendering in the sandbox container.
-      const directories = ["store", "work", "published"].map((name) =>
-        path.join(base, name),
-      );
-      for (const directory of directories)
-        await mkdir(directory, { mode: 0o700 });
-      const [storeDirectory, workDirectory, publishedDirectory] =
-        directories as [string, string, string];
-      const store = await FilesystemPublishingMediaStore.open(storeDirectory, {
-        temporaryRoots: [],
-      });
-      const silent = {
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      };
-      const renderErrors: string[] = [];
-      const renderer = new PublishingWorker({
-        port: works,
-        handlers: createPublishingJobHandlers({
-          port: works,
-          store,
-          catalog: {
-            port: works,
-            renderer: createCatalogRenderer({
-              store,
-              sandbox: await createSandboxRunner({
-                image: IMAGE,
-                workDirectory,
-                appDist: defaultSandboxAppDist().appDist,
-                temporaryRoots: [],
-              }),
-              source: new LocalCatalogSourceReader(process.env.CMS_MEDIA_DIR!),
-              logger: { error: (line) => renderErrors.push(line) },
-            }),
-          },
-          logger: silent,
-        }),
-        owner: `admin-mcp-delivery-${run}`,
-        kinds: ["catalog_render"],
-        maintenance: false,
-        concurrency: 1,
-        pollIntervalMs: 200,
-        logger: silent,
-      });
-      const publicationConfig = parsePublicationConfig(
-        {
-          MEDIA_PUBLICATION: "on",
-          MEDIA_PUBLISHED_ORIGIN: "http://127.0.0.1:9",
-          MEDIA_PUBLISHED_LOCAL_ROOT: publishedDirectory,
-        },
-        "development",
-        "public",
-      );
-      const publicationPort = new PostgresMediaPublicationAdapter(appPool, {
-        allowPublish: () => true,
-        isPublic: () => true,
-        catalogAuthority: createCatalogPublicationAuthority(cms, cms, appPool),
-      });
-      const publishers = createPublicationWorkers({
-        config: publicationConfig,
-        port: publicationPort,
-        queue: works,
-        source: store,
-        logger: silent,
-      });
       renderer.start();
       for (const worker of publishers) worker.start();
       try {
@@ -502,6 +520,162 @@ describe.skipIf(!enabled)(
           sql`SELECT 1 FROM catalog_entries WHERE catalog_id = ${catalogId}`,
         );
         expect(rows).toHaveLength(1);
+      } finally {
+        await renderer.stop();
+        for (const worker of publishers) await worker.stop();
+      }
+    }, 420_000);
+
+    /*
+     * article-own-pictures-v1 (#553): a picture of an Article's own goes the same way
+     * with nothing in the worker or the Backend's image path told apart. A draft save
+     * asks, the worker renders and copies, the Article is published, the Backend's own
+     * reader answers its public address, and a withdrawal takes the copy back.
+     */
+    it("brings an Article's own picture to readers and takes it back, through the same worker", async () => {
+      const {
+        createCatalogDeliveryFacts,
+        createLocalReq,
+        PostgresEditorialContentAdapter,
+        sharp,
+      } = modules;
+      const bytes = await sharp({
+        create: {
+          width: 1_500,
+          height: 1_000,
+          channels: 3,
+          background: { r: 60, g: 90, b: 140 },
+        },
+      })
+        .jpeg()
+        .toBuffer();
+      const pictureId = `delivery-e2e-picture-${run}`;
+      const picture = await payload.create({
+        collection: "media",
+        req: await createLocalReq({ user: owner }, payload),
+        overrideAccess: false,
+        data: {
+          mediaId: pictureId,
+          use: "article",
+          credit: "合成博物馆",
+          source: "合成博物馆官网",
+          rightsState: "official_unconfirmed",
+          origin: "upload",
+          objectKey: "",
+          sha256: "",
+          alt: "合成配图",
+        } as never,
+        file: {
+          name: "synthetic.jpg",
+          data: bytes,
+          mimetype: "image/jpeg",
+          size: bytes.length,
+        },
+      });
+      const draft = (await payload.create({
+        collection: "articles",
+        req: await createLocalReq({ user: owner }, payload),
+        overrideAccess: false,
+        draft: true,
+        data: {
+          presentation: "news",
+          title: "合成近闻",
+          byline: "合成编辑部",
+          coverImage: picture.id,
+          sections: [{ body: "第一段。" }],
+        },
+      })) as unknown as { id: number; articleId: string; revision: number };
+      const status = async () =>
+        (await read("article.picture_status", { id: draft.id })).data as {
+          ready: boolean;
+          pictures: { state: string }[];
+        };
+      const publish = (revision: number) =>
+        execute("article.publish", { id: draft.id, expected: { revision } });
+      expect(await publish(draft.revision)).toMatchObject({
+        ok: false,
+        code: "ARTICLE_PICTURE_NOT_READY",
+      });
+
+      const { sync, syncLog, renderer, publishers, renderErrors } =
+        await openWorker("article", (media, home) =>
+          media === undefined
+            ? home === `article-picture-${picture.id}`
+            : media === pictureId,
+        );
+      const cms = payload.db.pool as unknown as Parameters<
+        typeof createCatalogDeliveryFacts
+      >[0];
+      const facts = async () =>
+        (
+          await createCatalogDeliveryFacts(
+            cms,
+            appPool,
+          )([{ mediaId: pictureId as never, objectKey: picture.objectKey }])
+        ).size;
+      const copies = async () =>
+        (
+          await appPool.query<{ state: string }>(
+            `SELECT DISTINCT p.state FROM community.media_publications p
+             JOIN community.media_renditions r ON r.id = p.rendition_id
+             JOIN community.catalog_media_assets a ON a.id = r.catalog_asset_id
+             WHERE a.media_id = $1`,
+            [pictureId],
+          )
+        ).rows.map(({ state }) => state);
+      renderer.start();
+      for (const worker of publishers) worker.start();
+      try {
+        await vi.waitFor(
+          async () => {
+            await sync.run(new Date());
+            expect(await status()).toMatchObject({
+              ready: true,
+              pictures: [{ state: "ready" }],
+            });
+          },
+          { timeout: 120_000, interval: 2_000 },
+        );
+        expect(renderErrors).toEqual([]);
+        // The copy is there, and no public read names the picture before its Article.
+        expect(await copies()).toEqual(["published"]);
+        expect(await facts()).toBe(0);
+
+        const published = await publish(draft.revision);
+        expect(published).toMatchObject({ ok: true });
+        expect(await facts()).toBe(1);
+        expect(
+          await new PostgresEditorialContentAdapter(cms).findArticle(
+            draft.articleId as never,
+          ),
+        ).toMatchObject({
+          cover: { id: pictureId, width: 1_500, height: 1_000 },
+          coverCredit: { type: "picture", credit: "合成博物馆", licence: null },
+        });
+
+        const { revision } = published.data.results![0] as unknown as {
+          revision: number;
+        };
+        expect(
+          await execute("article.withdraw", {
+            id: draft.id,
+            expected: { revision },
+          }),
+        ).toMatchObject({ ok: true });
+        // Gone from public reads at once, and the copy itself by the worker's hand.
+        expect(await facts()).toBe(0);
+        await vi.waitFor(
+          async () => {
+            await sync.run(new Date());
+            expect(await copies()).not.toContain("published");
+          },
+          { timeout: 120_000, interval: 2_000 },
+        );
+        expect(await status()).toMatchObject({
+          ready: false,
+          pictures: [{ state: "not_requested" }],
+        });
+        expect(syncLog.error).not.toHaveBeenCalled();
       } finally {
         await renderer.stop();
         for (const worker of publishers) await worker.stop();

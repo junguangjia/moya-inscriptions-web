@@ -170,6 +170,7 @@ beforeAll(async () => {
     data: {
       mediaId: `cos-${suffix}`,
       catalogId: `cos-catalog-${suffix}`,
+      use: "catalog",
       origin: "existing",
       objectKey,
       sha256,

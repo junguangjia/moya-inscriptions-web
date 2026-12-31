@@ -22,7 +22,7 @@ import { failedEnvelope, okEnvelope } from "../envelope";
 import { outlineEnvelope } from "../record-views";
 import { CMS_FAMILIES, readLatest, rowIdOf } from "../records";
 import { envelopeCodeOf, targetFailureOf } from "../refusal";
-import { contentIssuesOf } from "./content-check";
+import { articleSaveIssues } from "./article-pictures";
 import {
   bindingIdentities,
   example,
@@ -406,7 +406,7 @@ const rows: Readonly<Record<EditorialOperationName, AdminOpEntry>> = {
     {
       risesWhen: bindsIdentity,
       ...bindingIdentities(newIdentitiesOfArticleSave, {
-        contentIssues: contentIssuesOf("articles"),
+        contentIssues: articleSaveIssues,
       }),
       input: saveInput("save-article-draft").extend({
         content: adminArticleContentSchema,

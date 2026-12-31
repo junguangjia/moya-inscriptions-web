@@ -4,8 +4,19 @@ export class EditorialError extends APIError {
   readonly code: string;
   readonly fields: string[];
 
-  constructor(code: string, status = 400, fields: string[] = []) {
-    super(code, status, { code, fields }, true);
+  /** `words` is a fixed sentence for the person at the form; clients go by the code. */
+  constructor(
+    code: string,
+    status = 400,
+    fields: string[] = [],
+    words?: string,
+  ) {
+    super(
+      words === undefined ? code : `${words}（${code}）`,
+      status,
+      { code, fields },
+      true,
+    );
     this.code = code;
     this.fields = fields;
   }

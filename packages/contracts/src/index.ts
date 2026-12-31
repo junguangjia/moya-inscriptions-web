@@ -195,11 +195,15 @@ export type {
   ArticleCollectionPage,
   ArticleCollectionSummary,
   ArticleDetail,
+  ArticleDetailWithCredits,
   ArticleId,
   ArticleListQuery,
   ArticlePage,
+  ArticlePictureCredit,
+  ArticlePictureLicence,
   ArticlePresentation,
   ArticleSection,
+  ArticleSectionWithCredit,
   ArticleSummary,
 } from "./schemas.js";
 export type {

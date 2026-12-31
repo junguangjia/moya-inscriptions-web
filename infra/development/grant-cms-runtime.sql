@@ -98,6 +98,14 @@ GRANT UPDATE (state, state_version, release_requested_by, release_requested_at, 
   ended_at, end_reason, updated_at)
 ON public.catalog_delivery_intents TO :"cms_role";
 
+-- article-own-pictures-v1: a request for a picture's public copy is written once and
+-- only moves through its states; it is never deleted.
+GRANT SELECT, INSERT ON TABLE
+  public.article_picture_requests
+TO :"cms_role";
+GRANT UPDATE (state, state_version, ended_at, updated_at)
+ON public.article_picture_requests TO :"cms_role";
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public.catalog_search_documents
 TO :"cms_role";

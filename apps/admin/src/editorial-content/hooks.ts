@@ -55,6 +55,14 @@ export interface EditorialContentWorkflow {
     req: PayloadRequest,
     candidate: Record<string, unknown>,
   ) => Promise<void>;
+  /** What no saved revision may say, asked of every write but a withdrawal. */
+  readonly validateContent?: (candidate: Record<string, unknown>) => void;
+  /** After the write, in its transaction, with the document it left. */
+  readonly afterWrite?: (
+    req: PayloadRequest,
+    write: "save" | "publish" | "withdraw",
+    document: Record<string, unknown>,
+  ) => Promise<void>;
 }
 
 const revisionNumber = (value: unknown): number => {
@@ -213,8 +221,10 @@ export const createEditorialContentHooks = (
           throw new EditorialError("IDENTITY_INVALID", 400, [
             workflow.identityField,
           ]);
+        const candidate = { ...previous, ...data };
+        if (state.mode !== "withdraw") workflow.validateContent?.(candidate);
         if (state.mode === "publish")
-          await workflow.validatePublication(req, { ...previous, ...data });
+          await workflow.validatePublication(req, candidate);
         Object.assign(data, {
           revision: state.nextRevision,
           lastEditedBy: req.user?.id,
@@ -241,6 +251,18 @@ export const createEditorialContentHooks = (
           data.publishedAt = new Date().toISOString();
         }
         return data;
+      },
+    ],
+    afterChange: [
+      async ({ doc, req }) => {
+        const mode = mutationState(req)?.mode;
+        if (mode !== undefined)
+          await workflow.afterWrite?.(
+            req,
+            mode === "publish" || mode === "withdraw" ? mode : "save",
+            doc as Record<string, unknown>,
+          );
+        return doc;
       },
     ],
     afterOperation: [

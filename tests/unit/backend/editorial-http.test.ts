@@ -10,6 +10,7 @@ import {
   articleCollectionDetailSchema,
   articleCollectionPageSchema,
   articleDetailSchema,
+  articleDetailWithCreditsSchema,
   articlePageSchema,
 } from "@moya/contracts/schemas";
 import { MappedStorageUrlResolver } from "@moya/image";
@@ -345,4 +346,71 @@ describe("published editorial content HTTP reads (content-community-completion-v
       expect((await fetch(`${withoutPort}/articles`)).status).toBe(404);
     },
   );
+});
+
+describe("picture credits (article-own-pictures-v1)", () => {
+  const credit = {
+    type: "picture",
+    credit: "合成博物馆",
+    source: "合成图录，第 12 页",
+    sourceUrl: null,
+    licence: null,
+  } as const;
+  const catalogCredit = {
+    type: "catalog",
+    catalogId: "synthetic-catalog" as never,
+    title: "合成碑刻",
+  } as const;
+  const uncredited: ArticleDetailRecord = {
+    ...article,
+    sections: [
+      article.sections[0]!,
+      { heading: null, body: "无图。", image: null, imageCaption: null },
+    ],
+  };
+  const credited: ArticleDetailRecord = {
+    ...uncredited,
+    coverCredit: credit,
+    sections: [
+      { ...uncredited.sections[0]!, imageCredit: catalogCredit },
+      uncredited.sections[1]!,
+    ],
+  };
+  const read = async (record: ArticleDetailRecord, version?: string) => {
+    const base = await start("development", new FixtureEditorialPort(record));
+    const response = await fetch(`${base}/articles/${articleId}`, {
+      headers:
+        version === undefined ? {} : { "x-yoyi-article-credits": version },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("vary")).toBe("x-yoyi-article-credits");
+    return response.json();
+  };
+
+  it("are given only to a client that asks for them by name", async () => {
+    const body = await read(credited, "1");
+    const parsed = articleDetailWithCreditsSchema.parse(body);
+    expect(parsed.coverCredit).toEqual(credit);
+    expect(parsed.sections.map(({ imageCredit }) => imageCredit)).toEqual([
+      catalogCredit,
+      null,
+    ]);
+    // Released clients read this strictly: not one key more than before.
+    for (const version of [undefined, "2"]) {
+      const plain = await read(credited, version);
+      expect(articleDetailSchema.parse(plain)).toEqual(plain);
+      expect(plain).toEqual(await read(uncredited));
+    }
+  });
+
+  it("stand and fall with the picture they are of, and are null where none is known", async () => {
+    const none = articleDetailWithCreditsSchema.parse(await read(article, "1"));
+    expect(none.coverCredit).toBeNull();
+    expect(none.sections[0]!.imageCredit).toBeNull();
+    const hidden = articleDetailWithCreditsSchema.parse(
+      await read({ ...credited, cover: null }, "1"),
+    );
+    expect(hidden.cover).toBeNull();
+    expect(hidden.coverCredit).toBeNull();
+  });
 });

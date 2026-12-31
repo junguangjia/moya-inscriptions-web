@@ -8,6 +8,7 @@ import {
   parseArticleCollectionDetail,
   parseArticleCollectionPage,
   parseArticleDetail,
+  parseArticleDetailWithCredits,
   parseArticlePage,
 } from "../mappers/editorial-content-contract-mapper.js";
 
@@ -35,6 +36,7 @@ import type {
   ArticleCollectionListQuery,
   ArticleCollectionPage,
   ArticleDetail,
+  ArticleDetailWithCredits,
   ArticleId,
   ArticleListQuery,
   ArticlePage,
@@ -214,16 +216,40 @@ export class EditorialContentReadService {
 
   async readArticle(id: ArticleId): Promise<ArticleDetail | null> {
     const record = await this.port.findArticle(id);
-    if (record === null) return null;
-    return this.detail(record);
+    return record === null
+      ? null
+      : parseArticleDetail(await this.detail(record));
   }
 
-  private async detail(record: ArticleDetailRecord): Promise<ArticleDetail> {
+  /**
+   * The same Article for a client that asked for picture credits. An image that is not
+   * shown has no credit to show, so each credit stands and falls with its image.
+   */
+  async readArticleWithCredits(
+    id: ArticleId,
+  ): Promise<ArticleDetailWithCredits | null> {
+    const record = await this.port.findArticle(id);
+    if (record === null) return null;
+    const detail = await this.detail(record);
+    return parseArticleDetailWithCredits({
+      ...detail,
+      coverCredit: detail.cover === null ? null : (record.coverCredit ?? null),
+      sections: detail.sections.map((section, index) => ({
+        ...section,
+        imageCredit:
+          section.image === null
+            ? null
+            : (record.sections[index]?.imageCredit ?? null),
+      })),
+    });
+  }
+
+  private async detail(record: ArticleDetailRecord) {
     const resolved = await this.resolve(
       [record.cover, ...record.sections.map((section) => section.image)],
       "detail",
     );
-    return parseArticleDetail({
+    return {
       ...this.summary(record, resolved, "detail"),
       intro: record.intro,
       ...(record.document !== undefined ? { document: record.document } : {}),
@@ -240,7 +266,7 @@ export class EditorialContentReadService {
         text: citation.text,
         url: citation.url,
       })),
-    });
+    };
   }
 
   isArticlePublished(id: string): Promise<boolean> {

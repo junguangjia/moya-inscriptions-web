@@ -6,6 +6,7 @@ import {
   type PayloadRequest,
 } from "payload";
 import {
+  ARTICLE_PICTURE_FIELDS,
   CATALOG_INGEST_DEADLINE_MS,
   CATALOG_ORIGINAL_MAX_BYTES,
   editorialMediaIngestAbandonResultSchema,
@@ -38,6 +39,13 @@ import {
   catalogIngestDevelopmentStore,
   catalogIngestSettings,
 } from "../runtime-settings";
+import {
+  ARTICLE_PICTURE_HOME,
+  articlePictureFactsOf,
+  assertArticlePictureFacts,
+  isArticlePicture,
+  storedArticlePictureFacts,
+} from "./article-picture";
 import {
   editorialObjectKey,
   withVerifiedIngest,
@@ -182,6 +190,19 @@ async function readJson(req: PayloadRequest): Promise<unknown> {
   }
 }
 
+/**
+ * Who may ingest what the intent names: a Catalog original, whoever may edit its
+ * record; a picture of an Article's own (article-own-pictures-v1), the Owner and the
+ * operator AI.
+ */
+const mayIngest = (req: PayloadRequest, intent: EditorialMediaIngestStart) =>
+  intent.catalogId === undefined
+    ? actsAsOwner(req)
+    : canEditCatalog(req, intent.catalogId);
+
+const homeOf = ({ catalogId }: Pick<EditorialMediaIngestStart, "catalogId">) =>
+  catalogId ?? ARTICLE_PICTURE_HOME;
+
 /** Every field of the intent, in a fixed order; actor-bound. */
 const ingestIdFor = (
   key: Buffer,
@@ -194,7 +215,7 @@ const ingestIdFor = (
         "moya-catalog-ingest-v1",
         actorId,
         intent.transferId,
-        intent.catalogId,
+        intent.catalogId ?? null,
         intent.mediaId,
         intent.sha256,
         intent.bytes,
@@ -205,6 +226,12 @@ const ingestIdFor = (
         intent.alt,
         intent.rights ?? null,
         intent.orderConfidence ?? null,
+        // Absent for a Catalog original, whose ids stay what they were.
+        ...(intent.picture === undefined
+          ? []
+          : ARTICLE_PICTURE_FIELDS.map(
+              (field) => intent.picture![field] ?? null,
+            )),
       ]),
     )
     .digest("hex");
@@ -230,6 +257,11 @@ const projection = (document: unknown): EditorialRegisteredMedia => {
   ])
     if (record[field] !== undefined && record[field] !== null)
       value[field] = record[field];
+  if (isArticlePicture(record)) {
+    delete value.catalogId;
+    value.use = "article";
+    value.picture = articlePictureFactsOf(record);
+  }
   const parsed = editorialRegisteredMediaSchema.safeParse(value);
   if (!parsed.success) fail("MEDIA_IDENTITY_CONFLICT", 409);
   return parsed.data;
@@ -241,6 +273,10 @@ const matchesIntent = (
 ) =>
   media.mediaId === intent.mediaId &&
   media.catalogId === intent.catalogId &&
+  media.use === intent.use &&
+  ARTICLE_PICTURE_FIELDS.every(
+    (field) => media.picture?.[field] === intent.picture?.[field],
+  ) &&
   media.sha256 === intent.sha256 &&
   media.filesize === intent.bytes &&
   media.mimeType === intent.mimeType &&
@@ -779,7 +815,7 @@ export function createCatalogIngestEndpoints(options: {
       return reusedResult(prior);
     }
     const target = editorialObjectKey(
-      intent.catalogId,
+      homeOf(intent),
       intent.mediaId,
       intent.sha256,
       intent.mimeType,
@@ -908,7 +944,11 @@ export function createCatalogIngestEndpoints(options: {
       )
         fail("INGEST_FILE_PRESENT", 500);
       const marker: VerifiedIngest = {
-        catalogId: intent.catalogId,
+        catalogId: homeOf(intent),
+        use: intent.use ?? "catalog",
+        ...(intent.picture === undefined
+          ? {}
+          : storedArticlePictureFacts(intent.picture)),
         mediaId: intent.mediaId,
         origin: "upload",
         objectKey: target.objectKey,
@@ -964,7 +1004,10 @@ export function createCatalogIngestEndpoints(options: {
     async start(req, intent) {
       const context = ready(req);
       const actorId = String(requireActor(req).id);
-      if (!canEditCatalog(req, intent.catalogId)) fail("INGEST_FORBIDDEN", 403);
+      if (!mayIngest(req, intent)) fail("INGEST_FORBIDDEN", 403);
+      // Refused before any byte is sent, not once they are all there.
+      if (intent.picture !== undefined)
+        assertArticlePictureFacts(intent.picture);
       const media = await registered(req, intent);
       if (media)
         return output(editorialMediaIngestStartResultSchema, {
@@ -995,7 +1038,7 @@ export function createCatalogIngestEndpoints(options: {
     async complete(req, intent) {
       const context = ready(req);
       const actorId = String(requireActor(req).id);
-      if (!canEditCatalog(req, intent.catalogId)) fail("INGEST_FORBIDDEN", 403);
+      if (!mayIngest(req, intent)) fail("INGEST_FORBIDDEN", 403);
       const ingestId = ingestIdFor(context.ingestKey, actorId, intent);
       const deadline = new Deadline(deadlineMs);
       try {
@@ -1022,7 +1065,7 @@ export function createCatalogIngestEndpoints(options: {
     async abandon(req, intent) {
       const context = ready(req);
       const actorId = String(requireActor(req).id);
-      if (!canEditCatalog(req, intent.catalogId)) fail("INGEST_FORBIDDEN", 403);
+      if (!mayIngest(req, intent)) fail("INGEST_FORBIDDEN", 403);
       // Only the caller's own derived key; never during another holder's
       // verification and copy of this mediaId. HEAD first, so the answer
       // says whether anything was removed: a caller that is not the batch's
@@ -1081,7 +1124,7 @@ export function createCatalogIngestEndpoints(options: {
       const media = projection(found.docs[0]);
       if (
         editorialObjectKey(
-          media.catalogId,
+          homeOf(media),
           media.mediaId,
           media.sha256,
           media.mimeType,

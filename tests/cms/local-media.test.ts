@@ -77,6 +77,7 @@ describe("native local Payload file access against published snapshots", () => {
         data: {
           mediaId: `local-${label}-${suffix}`,
           catalogId,
+          use: "catalog",
           origin: "upload",
           objectKey: "",
           sha256: "",

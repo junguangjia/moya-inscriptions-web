@@ -6,6 +6,7 @@ import {
   FieldLabel,
   useDocumentInfo,
   useField,
+  useFormFields,
   useListDrawer,
 } from "@payloadcms/ui";
 import type { TextFieldClientComponent } from "payload";
@@ -17,11 +18,14 @@ export const CatalogOwnershipField: TextFieldClientComponent = ({
 }) => {
   const { id } = useDocumentInfo();
   const { value, setValue, disabled } = useField<string>({ path });
+  // A picture of an Article's own belongs to no record: the server fills this in.
+  const use = useFormFields(([fields]) => fields.use?.value);
   const [label, setLabel] = useState("");
   const [ListDrawer, , { openDrawer, closeDrawer }] = useListDrawer({
     collectionSlugs: ["catalogs"],
     selectedCollection: "catalogs",
   });
+  if (use === "article") return null;
   return (
     <div className="field-type text">
       <FieldLabel label={field.label ?? "所属目录"} path={path} required />

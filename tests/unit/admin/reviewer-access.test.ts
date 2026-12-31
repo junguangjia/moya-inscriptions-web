@@ -188,6 +188,7 @@ describe("collection access for a reviewer", () => {
       update: ({ req }) => catalogScopeAccess(req),
       canWrite: canEditCatalog,
       canRegister: actsAsOwner,
+      canWriteArticlePicture: actsAsOwner,
       localDirectory: "/nonexistent",
     });
     const read = media.access!.read as (args: object) => Promise<unknown>;

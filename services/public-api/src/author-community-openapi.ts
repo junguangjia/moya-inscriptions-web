@@ -3,6 +3,10 @@ import {
   COMMENT_IMAGE_CAPABILITY_HEADER,
   COMMENT_IMAGE_CAPABILITY_VERSION,
 } from "@moya/contracts/comment-images-protocol";
+import {
+  ARTICLE_CREDITS_HEADER,
+  ARTICLE_CREDITS_VERSION,
+} from "@moya/contracts/schemas";
 
 const reference = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const response = (schema: string) => ({
@@ -269,6 +273,14 @@ const answerHeader = {
   schema: { type: "string", enum: ["1"] },
   description:
     "Requests question summaries with answer counts, separate from linked works. Does not grant account access.",
+};
+const articleCreditsHeader = {
+  in: "header",
+  name: ARTICLE_CREDITS_HEADER,
+  required: false,
+  schema: { type: "string", enum: [ARTICLE_CREDITS_VERSION] },
+  description:
+    "Requests who made an Article's pictures and where they came from. Representation only; it grants no access.",
 };
 const negotiated = (base: string, extended: string) => ({
   ...response(base),
@@ -981,9 +993,13 @@ const editorialOperation = (
   path: string,
   output: string,
   parameters: readonly Record<string, unknown>[],
+  extended?: string,
 ) => ({
   operationId: name,
-  description: editorialDescription,
+  description:
+    extended === undefined
+      ? editorialDescription
+      : `${editorialDescription} Send ${ARTICLE_CREDITS_HEADER}: ${ARTICLE_CREDITS_VERSION} for ${extended}, which names who made each picture and where it came from; without it the answer is ${output}, unchanged.`,
   security: [{}, { session: [] }],
   parameters: [
     ...[...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
@@ -995,7 +1011,8 @@ const editorialOperation = (
     ...parameters,
   ],
   responses: {
-    "200": response(output),
+    "200":
+      extended === undefined ? response(output) : negotiated(output, extended),
     "400": failure("Invalid query"),
     "401": failure(
       "Invalid supplied session, or closed beta requires a valid session. ApiErrorCode UNAUTHENTICATED.",
@@ -1038,7 +1055,8 @@ authorCommunityPaths["/v1/community/editorial/articles/{articleId}"] = {
     "readPublishedArticle",
     "/v1/community/editorial/articles/{articleId}",
     "ArticleDetail",
-    [],
+    [articleCreditsHeader],
+    "ArticleDetailWithCredits",
   ),
 };
 authorCommunityPaths["/v1/community/editorial/collections"] = {

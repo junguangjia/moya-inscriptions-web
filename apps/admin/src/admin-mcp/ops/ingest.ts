@@ -3,6 +3,7 @@ import {
   adminMediaIngestIntentSchema,
   adminMediaIngestVerifyInputSchema,
 } from "@moya/contracts/internal/admin-mcp";
+import { ARTICLE_PICTURE_FIELDS } from "@moya/contracts/internal/editorial";
 import type { PayloadRequest } from "payload";
 
 import { actsAsOwner } from "../../editorial/access";
@@ -31,7 +32,14 @@ import { requireAdmission, type AdminOpContext } from "./define";
  */
 
 /** Every user-authored string an ingest answer can hold. */
-const MEDIA_STRINGS = ["alt", "rights", "mediaId", "catalogId", "filename"];
+const MEDIA_STRINGS = [
+  "alt",
+  "rights",
+  "mediaId",
+  "catalogId",
+  "filename",
+  ...ARTICLE_PICTURE_FIELDS.map((field) => `picture/${field}`),
+];
 export const INGEST_ECHO_UNTRUSTED = MEDIA_STRINGS.map(
   (name) => `/data/results/*/media/${name}`,
 );

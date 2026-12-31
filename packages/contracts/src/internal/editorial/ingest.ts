@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { catalogIdSchema, mediaIdSchema } from "../../schemas.js";
+import { articlePictureFactsSchema } from "./article-picture.js";
 import { editorialMediaSchema } from "./schemas.js";
 import { editorialUploadedMediaSchema } from "./upload.js";
 
@@ -86,12 +87,47 @@ const bytesSchema = z.number().int().min(1).max(CATALOG_ORIGINAL_MAX_BYTES);
 const mimeTypeSchema = editorialUploadedMediaSchema.shape.mimeType;
 
 /**
+ * What an image is for (article-own-pictures-v1): a Catalog original names its
+ * record; a picture of an Article's own names `use: "article"` in its place, with who
+ * made it, where it came from and its rights state. One or the other, never both.
+ */
+const ownershipShape = {
+  catalogId: catalogIdSchema.optional(),
+  use: z.literal("article").optional(),
+  picture: articlePictureFactsSchema.optional(),
+};
+type Ownership = {
+  readonly catalogId?: unknown;
+  readonly use?: unknown;
+  readonly picture?: unknown;
+  readonly orderConfidence?: unknown;
+};
+const ownedOnce = (value: Ownership, context: z.RefinementCtx) => {
+  const refuse = (field: keyof Ownership, message: string) =>
+    context.addIssue({ code: "custom", path: [field], message });
+  if (value.use === undefined) {
+    if (value.catalogId === undefined)
+      refuse("catalogId", 'Name a Catalog record, or use: "article"');
+    if (value.picture !== undefined)
+      refuse("picture", "Only a picture of an Article's own carries these");
+    return;
+  }
+  if (value.catalogId !== undefined)
+    refuse("catalogId", "A picture of an Article's own has no Catalog record");
+  if (value.picture === undefined)
+    refuse("picture", "Its credit, source and rights state are required");
+  if (value.orderConfidence !== undefined)
+    refuse("orderConfidence", "Only a Catalog original has an order");
+};
+
+/**
  * Every read of a registered media doc: the relay's projection, with a
  * filesize up to CATALOG_ORIGINAL_MAX_BYTES so an ingested original over the
  * relay's 40 MiB still parses. No provider credentials, URLs or staging keys.
  */
-export const editorialRegisteredMediaSchema =
-  editorialUploadedMediaSchema.extend({ filesize: bytesSchema });
+export const editorialRegisteredMediaSchema = editorialUploadedMediaSchema
+  .extend({ filesize: bytesSchema, ...ownershipShape })
+  .superRefine(ownedOnce);
 export type EditorialRegisteredMedia = z.infer<
   typeof editorialRegisteredMediaSchema
 >;
@@ -106,7 +142,7 @@ export type EditorialRegisteredMedia = z.infer<
 export const editorialMediaIngestStartSchema = z
   .strictObject({
     transferId: digestSchema,
-    catalogId: catalogIdSchema,
+    ...ownershipShape,
     mediaId: mediaIdSchema,
     sha256: digestSchema,
     bytes: bytesSchema,
@@ -127,7 +163,8 @@ export const editorialMediaIngestStartSchema = z
       path: ["width"],
       message: "A declared size must stay within the pixel bound.",
     },
-  );
+  )
+  .superRefine(ownedOnce);
 export type EditorialMediaIngestStart = z.infer<
   typeof editorialMediaIngestStartSchema
 >;

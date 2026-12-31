@@ -3,6 +3,8 @@ import {
   isCatalogQueryUnavailableError,
 } from "@moya/api";
 import {
+  ARTICLE_CREDITS_HEADER,
+  ARTICLE_CREDITS_VERSION,
   articleCollectionIdSchema,
   articleCollectionListQuerySchema,
   articleIdSchema,
@@ -56,12 +58,19 @@ export const handleEditorialRequest = async (
         sendApiError(response, "ITEM_NOT_FOUND", "Article not found");
         return;
       }
-      const detail = await service.readArticle(id.data);
+      // Asked for by name: released clients read the plain answer strictly.
+      const detail =
+        request.headers[ARTICLE_CREDITS_HEADER] === ARTICLE_CREDITS_VERSION
+          ? await service.readArticleWithCredits(id.data)
+          : await service.readArticle(id.data);
       if (detail === null) {
         sendApiError(response, "ITEM_NOT_FOUND", "Article not found");
         return;
       }
-      sendJson(response, 200, detail, headers);
+      sendJson(response, 200, detail, {
+        ...headers,
+        vary: ARTICLE_CREDITS_HEADER,
+      });
       return;
     }
     if (path.length === 1 && path[0] === "collections") {

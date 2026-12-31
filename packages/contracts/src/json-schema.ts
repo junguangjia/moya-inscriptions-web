@@ -293,6 +293,9 @@ import {
   articleSectionSchema,
   articleCitationSchema,
   articleDetailSchema,
+  articleDetailWithCreditsSchema,
+  articlePictureCreditSchema,
+  articleSectionWithCreditSchema,
   articlePageSchema,
   articleCollectionSummarySchema,
   articleCollectionMemberSchema,
@@ -411,6 +414,12 @@ export const authorCommunityJsonSchemas = {
   ArticleSection: toJsonSchema(articleSectionSchema),
   ArticleCitation: toJsonSchema(articleCitationSchema),
   ArticleDetail: articleAuthoringJsonSchema(articleDetailSchema),
+  // article-own-pictures-v1: only for a client that asks for picture credits.
+  ArticlePictureCredit: toJsonSchema(articlePictureCreditSchema),
+  ArticleSectionWithCredit: toJsonSchema(articleSectionWithCreditSchema),
+  ArticleDetailWithCredits: articleAuthoringJsonSchema(
+    articleDetailWithCreditsSchema,
+  ),
   ArticlePage: toJsonSchema(articlePageSchema),
   ArticleCollectionSummary: toJsonSchema(articleCollectionSummarySchema),
   ArticleCollectionMember: toJsonSchema(articleCollectionMemberSchema),

@@ -12,6 +12,25 @@ export {
   editorialArticleSaveDraftSchema,
 } from "./schemas.js";
 export {
+  ARTICLE_PICTURE_FIELDS,
+  ARTICLE_PICTURE_RIGHTS_LABELS,
+  ARTICLE_PICTURE_RIGHTS_STATES,
+  ARTICLE_PICTURE_STATES,
+  EDITORIAL_MEDIA_USES,
+  articlePictureEditSchema,
+  articlePictureFactsSchema,
+  articlePictureLicenceOf,
+  articlePictureLicenceUrlRule,
+} from "./article-picture.js";
+export type {
+  ArticlePictureEdit,
+  ArticlePictureFacts,
+  ArticlePictureField,
+  ArticlePictureRightsState,
+  ArticlePictureState,
+  EditorialMediaUse,
+} from "./article-picture.js";
+export {
   CATALOG_EVIDENCE_MAX,
   CATALOG_EVIDENCE_TEXT_MAX_LENGTH,
   CATALOG_PART_OF_DEPTH_MAX,

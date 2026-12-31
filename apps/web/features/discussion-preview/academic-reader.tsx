@@ -25,6 +25,8 @@ export interface AcademicFigure {
   readonly sizes?: string;
   readonly alt: string;
   readonly caption: string;
+  /** Who made it and where it came from, under the caption. */
+  readonly credit?: ReactNode;
 }
 export interface AcademicChapterView extends Chapter {
   readonly figures?: readonly AcademicFigure[];
@@ -790,7 +792,10 @@ export function AcademicReader({
                               loading="lazy"
                               decoding="async"
                             />
-                            <figcaption>{figure.caption}</figcaption>
+                            <figcaption>
+                              {figure.caption}
+                              {figure.credit}
+                            </figcaption>
                           </figure>
                         ))}
                     </div>
