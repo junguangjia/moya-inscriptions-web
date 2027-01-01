@@ -881,7 +881,9 @@ describe("positions", () => {
       label: "约前1250 · 晚商",
       year: null,
     });
-    expect(timelinePositionAt(list, list.length - 1)?.label).toBe("2026 · 今");
+    expect(timelinePositionAt(list, list.length - 1)?.label).toBe(
+      `${new Date().getFullYear()} · 今`,
+    );
     const head = list.findIndex((row) => row.key === "head:唐");
     expect(timelinePositionAt(list, head)?.label).toBe("唐");
     expect(timelinePositionAt(list, list.length)).toBeNull();
