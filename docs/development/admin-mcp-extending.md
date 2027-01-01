@@ -96,3 +96,13 @@ Rules for every feature:
 | The Backend's run mark               | `services/backend-runtime/src/community/operator-handler.ts` | `aiOperatorRefusal`  | guarded: `tests/cms/admin-mcp-community-writes.test.ts`      |
 | Preview and impact                   | `packages/contracts/src/internal/admin-mcp/op-meta.ts`       | `previewHooks`       | review (S8)                                                  |
 | Selection by a list                  | `packages/contracts/src/internal/admin-mcp/op-meta.ts`       | `selectorSources`    | guarded: `tests/unit/backend/admin-mcp-registry.test.ts`     |
+
+## A list a selector reads
+
+| Touch point                                             | File                                                     | Table               | Caught by                                                                                                                                         |
+| ------------------------------------------------------- | -------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The source, and what an op can need of its rows         | `packages/contracts/src/internal/admin-mcp/ai-reads.ts`  | `AI_SELECT_MOVABLE` | forced: `AI_SELECT_SOURCES` keys it                                                                                                               |
+| Its order, and each need in SQL                         | `services/community-postgres/src/ai-operator-queries.ts` | `SELECTORS`         | forced; what it withholds by `tests/integration/postgres/ai-operator-select.test.ts`                                                              |
+| Its rows' stamps                                        | `services/community-postgres/src/ai-operator-queries.ts` | `STAMPED`           | forced                                                                                                                                            |
+| The list op it answers to                               | `apps/admin/src/admin-mcp/runs/selector.ts`              | `COMMUNITY_SOURCES` | guarded: `tests/unit/backend/admin-mcp-registry.test.ts` holds every op's lists to these                                                          |
+| How a row becomes an op's target, and what the op needs | `apps/admin/src/admin-mcp/ops/community-writes.ts`       | `drawnFrom`         | guarded: `tests/unit/backend/admin-mcp-registry.test.ts` parses each drawn target by its op, and `tests/cms/admin-mcp-selector.test.ts` runs them |

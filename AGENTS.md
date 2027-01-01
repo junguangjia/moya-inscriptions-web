@@ -62,6 +62,7 @@ The authority order is:
 - [`2026-12-30 Admin MCP full control`](docs/governance/amendments/2026-12-30-admin-mcp-full-control.md)
 - [`2026-12-31 pictures of an Article's own`](docs/governance/amendments/2026-12-31-article-own-pictures.md)
 - [`2026-12-31 exhibitions in news`](docs/governance/amendments/2026-12-31-article-exhibition.md)
+- [`2026-12-31 Admin MCP restore, delete, select`](docs/governance/amendments/2026-12-31-admin-mcp-restore-delete-select.md)
 
 No lower-level prompt, Plan, implementation decision, PR description, inferred
 best practice, or code comment may relax or override a higher authority.

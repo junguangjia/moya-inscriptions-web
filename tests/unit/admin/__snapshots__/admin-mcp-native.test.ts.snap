@@ -583,7 +583,7 @@ exports[`tool table > matches the checked-in tools/list for the full profile 1`]
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Freeze a write before it runs: past 100 targets, or irreversible. {requestId,op,input?,targets,expectedCount?}; more as {requestId,previewId,chunkSeq,appendTargets}. Runs nothing; answers count, conflicts and needsOwnerConfirmation. Then admin_execute or admin_execute_irreversible, as class says, with {requestId,previewId}.",
+    "description": "Freeze a write before it runs: past 100 targets, by filter, or irreversible. {requestId,op,input?,targets or selector:{listOp,filter}}; more: {requestId,previewId,chunkSeq,appendTargets}. Runs nothing; answers count, conflicts, needsOwnerConfirmation. Then, by class, admin_execute or admin_execute_irreversible {requestId,previewId}.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1355,7 +1355,7 @@ exports[`tool table > matches the checked-in tools/list for the operate profile 
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Freeze a write before it runs: past 100 targets, or irreversible. {requestId,op,input?,targets,expectedCount?}; more as {requestId,previewId,chunkSeq,appendTargets}. Runs nothing; answers count, conflicts and needsOwnerConfirmation. Then admin_execute or admin_execute_irreversible, as class says, with {requestId,previewId}.",
+    "description": "Freeze a write before it runs: past 100 targets, by filter, or irreversible. {requestId,op,input?,targets or selector:{listOp,filter}}; more: {requestId,previewId,chunkSeq,appendTargets}. Runs nothing; answers count, conflicts, needsOwnerConfirmation. Then, by class, admin_execute or admin_execute_irreversible {requestId,previewId}.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

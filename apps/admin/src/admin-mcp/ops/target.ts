@@ -62,6 +62,8 @@ export interface TargetOutcome {
    * has; a run's settling lands it as unknown.
    */
   readonly settlementRefused?: string;
+  /** Read back from a run's ledger: this run's own write committed. */
+  readonly committed?: true;
 }
 
 export const COMPLETE: ReadonlySet<TargetOutcome["state"]> = new Set([

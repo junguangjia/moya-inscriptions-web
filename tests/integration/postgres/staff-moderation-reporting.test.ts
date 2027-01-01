@@ -1270,4 +1270,292 @@ describe("current human moderation creates private appealable staff cases", () =
       ).toBe(0);
     });
   });
+
+  // admin-mcp-full-control-v1, slice F2.
+  describe("a restore of what staff alone took down", () => {
+    const answerOf = async (author: string) => {
+      const thread = opaque("thread"),
+        id = opaque("comment") as CatalogCommentId,
+        reply = opaque("comment") as CatalogCommentId;
+      await pool.query(
+        "INSERT INTO community.threads(id,title,created_by) VALUES($1,'Synthetic thread','owner')",
+        [thread],
+      );
+      await pool.query(
+        "INSERT INTO community.thread_answers(id,thread_id,author_id,text,moderation) VALUES($1,$2,$3,'Synthetic answer','visible')",
+        [id, thread, author],
+      );
+      await pool.query(
+        "INSERT INTO community.thread_answer_replies(id,root_comment_id,author_id,text,moderation) VALUES($1,$2,$3,'Synthetic reply','visible')",
+        [reply, id, author],
+      );
+      return { id, reply };
+    };
+    const setComment = (id: CatalogCommentId, action: "hide" | "unhide") =>
+      comments.applyCommentModeration(
+        id,
+        action === "hide" ? "hidden" : "visible",
+        [action === "hide" ? "visible" : "hidden"],
+        "owner",
+        new Date(),
+        audit(action, `Synthetic ${action}`),
+      );
+    const setUser = (id: PublicUserId, action: "suspend" | "reinstate") =>
+      identities.setUserStatus(
+        id,
+        action === "suspend" ? "suspended" : "active",
+        new Date(),
+        audit(action, `Synthetic ${action}`),
+      );
+    const versionOf = async (id: string) =>
+      (
+        await pool.query("SELECT version FROM community.works WHERE id=$1", [
+          id,
+        ])
+      ).rows[0].version as number;
+    const setWork = async (
+      id: string,
+      state: "hidden" | "removed" | "visible",
+    ) =>
+      works.moderateWork(id, "owner", {
+        requestId: randomUUID(),
+        expectedVersion: await versionOf(id),
+        state,
+        reason: `Synthetic ${state}`,
+      });
+    const restrictionsOf = async (key: string) =>
+      (
+        await pool.query(
+          "SELECT (SELECT count(*)::integer FROM community.report_decisions WHERE restriction_key=$1 AND reversed_at IS NULL) AS standing,(SELECT count(*)::integer FROM community.report_restriction_heads WHERE restriction_key=$1) AS heads",
+          [key],
+        )
+      ).rows[0];
+    type Reportable =
+      | { type: "work" | "user"; id: string }
+      | { type: "comment"; id: CatalogCommentId };
+    /** A member's report on it, made while it was public. */
+    const report = async (target: Reportable) =>
+      (
+        await reports.create(
+          await user(),
+          target.type === "comment"
+            ? { kind: "quick_comment", target, requestId: randomUUID() }
+            : {
+                kind: "standard",
+                target,
+                reason: "other",
+                description: "Synthetic report",
+                requestId: randomUUID(),
+              },
+        )
+      ).id;
+    /** Decided by staff: the case that alone may lift it. */
+    const decide = async (id: string, action: "hide" | "suspend") =>
+      reports.decide("owner", id, {
+        expectedVersion: (await reports.operatorRead(id)).version,
+        action,
+        reason: "Synthetic decision on a report",
+      });
+
+    it("brings a work back in one command, whatever number of staff hides stood", async () => {
+      const author = await user(),
+        id = await work(author);
+      await setWork(id, "hidden");
+      await setWork(id, "removed");
+      expect(await restrictionsOf(`work:${id}`)).toEqual({
+        standing: 2,
+        heads: 1,
+      });
+      const before = (await own(author)).length;
+      const command = {
+        requestId: randomUUID(),
+        expectedVersion: await versionOf(id),
+        state: "visible" as const,
+        reason: "Synthetic restore",
+      };
+      const back = await works.moderateWork(id, "ai-admin", command);
+      expect(back).toMatchObject({ id, state: "visible" });
+      expect(back.closedCases).toHaveLength(2);
+      expect(await restrictionsOf(`work:${id}`)).toEqual({
+        standing: 0,
+        heads: 0,
+      });
+      // Each closed as a review that overturns it would, and no case for the restore.
+      expect(await own(author)).toHaveLength(before);
+      for (const caseId of back.closedCases!) {
+        const row = await reports.operatorRead(caseId);
+        expect(row).toMatchObject({ status: "resolved", kind: "moderation" });
+        expect(row.decision!.reversedAt).not.toBeNull();
+        expect(row.history.at(-1)).toMatchObject({
+          operator: "ai-admin",
+          action: "overturn",
+          reason: "Synthetic restore",
+        });
+      }
+      expect(
+        (await reports.inbox(author)).items.filter(({ text }) =>
+          text.includes("内容恢复公开"),
+        ),
+      ).toHaveLength(2);
+      // The stored receipt answers the same command, and nothing runs twice.
+      expect(await works.moderateWork(id, "ai-admin", command)).toEqual({
+        ...back,
+        replayed: true,
+      });
+      // Nothing stood, so a restore of it opens its own informational case as before.
+      const plain = await work(author);
+      await pool.query(
+        "UPDATE community.works SET operator_state='hidden' WHERE id=$1",
+        [plain],
+      );
+      expect((await setWork(plain, "visible")).closedCases).toBeUndefined();
+      expect((await staffCase(author, plain)).decision!.action).toBe("restore");
+    });
+
+    it("brings a comment, a reply and an answer to a Thread back in one command", async () => {
+      const author = await user(),
+        root = await comment(author),
+        answer = await answerOf(author);
+      for (const [id, key] of [
+        [root, `comment:${root}`],
+        [answer.id, `comment:${answer.id}`],
+        [answer.reply, `reply:${answer.reply}`],
+      ] as const) {
+        await setComment(id, "hide");
+        expect(await restrictionsOf(key)).toEqual({ standing: 1, heads: 1 });
+        const back = await setComment(id, "unhide");
+        expect(back).toMatchObject({ id, moderation: "visible" });
+        expect(back!.closedCases).toHaveLength(1);
+        expect(await restrictionsOf(key)).toEqual({ standing: 0, heads: 0 });
+      }
+    });
+
+    it("reinstates an account in one command, and its author is told so", async () => {
+      const author = await user();
+      await setUser(author, "suspend");
+      const back = await setUser(author, "reinstate");
+      expect(back).toMatchObject({ user: { status: "active" } });
+      expect(back!.closedCases).toHaveLength(1);
+      expect(await restrictionsOf(`user_status:${author}`)).toEqual({
+        standing: 0,
+        heads: 0,
+      });
+      expect(
+        (await reports.inbox(author)).items.map(({ text }) => text),
+      ).toEqual(
+        expect.arrayContaining([expect.stringContaining("账号恢复使用")]),
+      );
+    });
+
+    it("never lifts what a member's report decided, by name, and writes nothing", async () => {
+      const author = await user(),
+        id = await work(author),
+        root = await comment(author),
+        suspended = await user();
+      // A report names a comment its reporter can read, so this one is under a work.
+      await pool.query(
+        "UPDATE community.catalog_comments SET target_type='work',catalog_id=$2 WHERE id=$1",
+        [root, await work(author)],
+      );
+      const cases = [
+        {
+          target: { type: "work", id },
+          key: `work:${id}`,
+          action: "hide",
+          takeDown: () => setWork(id, "hidden"),
+          restore: () => setWork(id, "visible"),
+        },
+        {
+          target: { type: "comment", id: root },
+          key: `comment:${root}`,
+          action: "hide",
+          takeDown: () => setComment(root, "hide"),
+          restore: () => setComment(root, "unhide"),
+        },
+        {
+          target: { type: "user", id: suspended },
+          key: `user_status:${suspended}`,
+          action: "suspend",
+          takeDown: () => setUser(suspended, "suspend"),
+          restore: () => setUser(suspended, "reinstate"),
+        },
+      ] as const;
+      for (const { target, key, action, takeDown, restore } of cases) {
+        const reported = await report(target);
+        await takeDown();
+        const decided = await decide(reported, action);
+        expect(await restrictionsOf(key)).toEqual({ standing: 2, heads: 1 });
+        await expect(restore()).rejects.toMatchObject({
+          refusal: "HELD_BY_REPORT",
+        });
+        expect(await restrictionsOf(key)).toEqual({ standing: 2, heads: 1 });
+        // Its own review lifts the report's, and then the staff one is all that stands.
+        await reports.review("owner", decided.id, {
+          expectedVersion: decided.version,
+          outcome: "overturn",
+          reason: "Synthetic review",
+        });
+        await restore();
+        expect(await restrictionsOf(key)).toEqual({ standing: 0, heads: 0 });
+      }
+    });
+
+    it("keeps the cases of a restore that did not happen", async () => {
+      const author = await user(),
+        id = await work(author);
+      await setWork(id, "hidden");
+      await expect(
+        works.moderateWork(id, "owner", {
+          requestId: randomUUID(),
+          expectedVersion: 99,
+          state: "visible",
+          reason: "Synthetic stale restore",
+        }),
+      ).rejects.toBeInstanceOf(CommunityConflictError);
+      expect(await restrictionsOf(`work:${id}`)).toEqual({
+        standing: 1,
+        heads: 1,
+      });
+      // A reply whose whole thread was removed is not one an unhide can leave.
+      const { id: answer, reply } = await answerOf(author);
+      await setComment(reply, "hide");
+      await comments.removeDiscussionThread(
+        "owner",
+        answer,
+        randomUUID(),
+        2,
+        "Synthetic removal",
+      );
+      await expect(setComment(reply, "unhide")).rejects.toBeInstanceOf(
+        CommunityConflictError,
+      );
+      expect(await restrictionsOf(`reply:${reply}`)).toEqual({
+        standing: 1,
+        heads: 1,
+      });
+    });
+  });
+
+  it("says of an AI deletion whether it ran, replayed, or found nothing to delete", async () => {
+    const author = await user(),
+      id = await comment(author),
+      other = await comment(author),
+      request = randomUUID(),
+      removal = randomUUID();
+    const drop = (key: string) =>
+      comments.operatorDeleteBody("ai-admin", id, key, "Synthetic erasure");
+    expect(await drop(request)).toBe("deleted");
+    expect(await drop(request)).toBe("replayed");
+    expect(await drop(randomUUID())).toBe("already_deleted");
+    const remove = () =>
+      comments.removeDiscussionThread(
+        "ai-admin",
+        other,
+        removal,
+        1,
+        "Synthetic removal",
+      );
+    expect(await remove()).toEqual({ removed: 1 });
+    expect(await remove()).toEqual({ removed: 1, replayed: true });
+  });
 });

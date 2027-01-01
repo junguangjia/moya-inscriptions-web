@@ -1,7 +1,7 @@
 import {
   captureStaffArticle,
   captureStaffSubject,
-  closeStaffArticleHides,
+  closeStaffRestrictions,
   recordStaffModeration,
   staffAuditCommand,
 } from "./staff-moderation-reporting.js";
@@ -62,6 +62,7 @@ import type {
   OperatorUsersQuery,
   OperatorUserPage,
   RecommendUserCommand,
+  ModeratedWork,
   OperatorWork,
   OperatorWorkPage,
   ModerateWorkCommand,
@@ -373,14 +374,36 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
     id: string,
     operator: string,
     input: ModerateWorkCommand,
-  ): Promise<OperatorWork> {
-    return this.mutate(
+  ): Promise<ModeratedWork> {
+    return this.mutate<ModeratedWork>(
       operator,
       input.requestId,
       "work.moderate",
       { type: "work", id },
       input,
       async (db, unchanged) => {
+        // Without a lock: whether there is a hide whose staff cases to close first.
+        const hidden =
+          input.state === "visible" &&
+          (
+            await db.query<{ at: Date }>(
+              `SELECT statement_timestamp() AS at FROM community.works
+               WHERE id=$1 AND operator_state<>'visible' AND deleted_at IS NULL`,
+              [id],
+            )
+          ).rows[0];
+        const closedCases = hidden
+          ? await closeStaffRestrictions(
+              db,
+              "work",
+              id,
+              operator,
+              input.reason,
+              hidden.at,
+            )
+          : [];
+        if (closedCases === null)
+          throw new CommunityConflictError("Work changed");
         const staff = await captureStaffSubject(
           db,
           { type: "work", id },
@@ -397,6 +420,9 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
           throw new CommunityConflictError("Work changed or author deleted it");
         // Already in the requested state: no version bump and no audit event.
         if (before.operator_state === input.state) {
+          // Closed for a hide someone else has lifted meanwhile: none of it commits.
+          if (closedCases.length > 0)
+            throw new CommunityConflictError("Work changed");
           unchanged();
           return workDto(before);
         }
@@ -423,17 +449,22 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
           heldItems,
           input.state === "removed" ? "withdraw" : "publish",
         );
-        await recordStaffModeration(
-          db,
-          staff,
-          operator,
-          input.state === "visible" ? "restore" : "hide",
-          at,
-        );
-        return workDto(
-          (await db.query<WorkRow>(`${workProjection} WHERE w.id=$1`, [id]))
-            .rows[0]!,
-        );
+        // A restore that closed the hide's own cases has said so there.
+        if (closedCases.length === 0)
+          await recordStaffModeration(
+            db,
+            staff,
+            operator,
+            input.state === "visible" ? "restore" : "hide",
+            at,
+          );
+        return {
+          ...workDto(
+            (await db.query<WorkRow>(`${workProjection} WHERE w.id=$1`, [id]))
+              .rows[0]!,
+          ),
+          ...(closedCases.length === 0 ? {} : { closedCases }),
+        };
       },
     );
   }
@@ -561,8 +592,17 @@ export class PostgresCommunityContentOperatorAdapter implements CommunityContent
         );
         const closedCases =
           !hide && seen.state === "hidden"
-            ? await closeStaffArticleHides(db, id, operator, input.reason, at)
+            ? await closeStaffRestrictions(
+                db,
+                "article",
+                id,
+                operator,
+                input.reason,
+                at,
+              )
             : [];
+        if (closedCases === null)
+          throw new CommunityConflictError("Article changed");
         const staff = await captureStaffArticle(db, id, input.reason);
         const before = await read(" FOR UPDATE OF a");
         if (!before || before.version !== input.expectedVersion)

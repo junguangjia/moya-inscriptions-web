@@ -532,16 +532,18 @@ describe("what only ai-admin is told of a write", () => {
       status: "suspended",
       revokedSessions: 0,
     });
-    // Another command under that key reaches the route's own guard, and no receipt.
-    expect(
-      await send(
-        ownerToken,
-        "POST",
-        `users/${other}/status`,
-        { action: "reinstate", reason: REASON },
-        header,
-      ),
-    ).toMatchObject({ status: 409, code: "STATE_CONFLICT" });
+    // Another command under that key runs as itself, and meets no receipt: it lifts the
+    // suspension and closes the staff case that made it.
+    const lifted = await send(
+      ownerToken,
+      "POST",
+      `users/${other}/status`,
+      { action: "reinstate", reason: REASON },
+      header,
+    );
+    expect(lifted).toMatchObject({ status: 200, json: { status: "active" } });
+    expect(lifted.json).toHaveProperty("closedCases.length", 1);
+    expect(lifted.json).not.toHaveProperty("replayed");
   });
 
   it("marks a timeline replay for AI alone, and the Owner's chosen id replays unmarked", async () => {
@@ -731,6 +733,46 @@ describe("what only ai-admin is told of a write", () => {
       [user],
     );
     expect(rows).toHaveLength(1);
+
+    // Its restore, and a comment's: each waits on the case the first call is closing, and
+    // then answers from the receipt that call left (slice F2).
+    const author = await newUser();
+    const comment = `comment-${randomUUID().replaceAll("-", "")}`;
+    await setup.query(
+      "INSERT INTO community.catalog_comments(id,catalog_id,author_id,text,moderation) VALUES($1,'catalog-synthetic',$2,'Synthetic','visible')",
+      [comment, author],
+    );
+    const hidden = await send(
+      communityToken,
+      "POST",
+      `comments/${comment}/moderation`,
+      { action: "hide", reason: REASON },
+      { [AI_OPERATOR_REQUEST_ID_HEADER]: randomUUID() },
+    );
+    expect(hidden.status).toBe(200);
+    for (const [route, action, subject] of [
+      [`users/${user}/status`, "reinstate", user],
+      [`comments/${comment}/moderation`, "unhide", comment],
+    ] as const) {
+      const key = { [AI_OPERATOR_REQUEST_ID_HEADER]: randomUUID() };
+      const restored = await Promise.all(
+        [0, 1, 2, 3].map(() =>
+          send(communityToken, "POST", route, { action, reason: REASON }, key),
+        ),
+      );
+      expect(restored.map(({ status }) => status)).toEqual([
+        200, 200, 200, 200,
+      ]);
+      expect(
+        restored.filter(({ json }) => json.replayed !== true),
+      ).toHaveLength(1);
+      for (const { json } of restored) expect(json.closedCases).toHaveLength(1);
+      const { rows: events } = await setup.query(
+        "SELECT id FROM community.moderation_events WHERE subject_id=$1 AND action=$2",
+        [subject, action],
+      );
+      expect(events).toHaveLength(1);
+    }
 
     // A timeline row under one key: one row, one event, one receipt.
     const command = newTimelineEntry();

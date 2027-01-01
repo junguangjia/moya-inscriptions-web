@@ -103,14 +103,36 @@ export interface AdminPreviewIssue {
 export type AdminSelectedRow =
   AiSelectItem | { readonly id: number; readonly revision: number };
 
+/**
+ * What a selected CMS row must still allow, as AI_SELECT_MOVABLE says it of a community
+ * row: `unpublished`, its latest version waits as a draft; `live`, readers have it.
+ */
+export type AdminCmsSelectMovable = "unpublished" | "live";
+
 /** How a source's selected rows become this op's targets. */
 export interface AdminSelectorTarget {
   /** The target's own fields, merged over the common input as a given target is. */
   readonly target: (row: AdminSelectedRow) => Readonly<Record<string, unknown>>;
-  /** Picked by the op from its common input, never by the model. */
-  readonly movable?: (
+  /**
+   * Picked by the op from its common input, never by the model. Undefined where that
+   * input names no command, which its schema then refuses.
+   */
+  readonly movable: (
     common: Readonly<Record<string, unknown>>,
-  ) => AiSelectMovable | undefined;
+  ) => AiSelectMovable | AdminCmsSelectMovable | undefined;
+  /**
+   * The stamp this op's own write leaves where it found `stamp`, so a later run on the
+   * same targets knows a row nothing else has touched since. Absent, no run is drawn
+   * from a run of this op.
+   */
+  readonly leaves?: (stamp: string) => string;
+  /**
+   * The public state this command returns a row to, where it returns one. Drawn from an
+   * earlier run, it takes only rows that were in that state before that run.
+   */
+  readonly returnsTo?: (
+    common: Readonly<Record<string, unknown>>,
+  ) => string | undefined;
 }
 
 /**

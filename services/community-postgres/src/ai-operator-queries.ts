@@ -1,4 +1,6 @@
+import { CommunityInputError } from "@moya/api";
 import {
+  AI_SELECT_FREEZE_MAX,
   aiCountResultSchema,
   aiFindResultSchema,
   aiSelectResultSchema,
@@ -8,6 +10,7 @@ import {
   SELF_ONLY_OWNER_REVIEW,
 } from "@moya/contracts/internal/admin-mcp";
 import type {
+  AI_SELECT_MOVABLE,
   AiCountQuery,
   AiCountResult,
   AiCountSource,
@@ -19,9 +22,12 @@ import type {
   AiLookupType,
   AiOperatorReader,
   AiOperatorSubject,
+  AiSelectFilterQuery,
   AiSelectIdsQuery,
   AiSelectItem,
+  AiSelectQuery,
   AiSelectResult,
+  AiSelectSource,
   AiSettlementQuery,
   AiSettlementResult,
   AiSettlementType,
@@ -34,6 +40,7 @@ import {
   operatorArticleColumns,
   operatorArticleFrom,
   operatorArticleOrder,
+  operatorArticleState,
   operatorArticleSubmitted,
 } from "./operator-articles.js";
 import type { OperatorArticleRow } from "./operator-articles.js";
@@ -66,6 +73,8 @@ import { userMatchRankArms } from "./user-match-rank.js";
  */
 
 const BRANCH_STATEMENT_TIMEOUT = "2000ms";
+/** A selector's block can go over a whole source; still well inside Admin's 15 s call. */
+const SELECT_STATEMENT_TIMEOUT = "5000ms";
 const QUERY_CANCELED = "57014";
 
 /**
@@ -153,13 +162,16 @@ const workItem = (row: WorkRow, match: AiFindItem["match"]): AiFindItem => ({
   match,
 });
 
-/** Roots and replies alike; `e` is what the search and the exact read select from. */
+/**
+ * Roots and replies alike, an answer to a Thread and its replies among them, as the
+ * comment queue reads them; `e` is what the search and the exact read select from.
+ */
 const commentEntries = `(
   SELECT c.id,'comment' AS kind,c.text,c.moderation,c.created_at,c.author_id,c.target_type,c.catalog_id,NULL::text AS root_comment_id
-  FROM community.catalog_comments c
+  FROM community.discussion_roots c
   UNION ALL
   SELECT r.id,'reply',r.text,r.moderation,r.created_at,r.author_id,c.target_type,c.catalog_id,r.root_comment_id
-  FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id
+  FROM community.discussion_replies r JOIN community.discussion_roots c ON c.id=r.root_comment_id
 ) e`;
 
 interface CommentRow extends QueryResultRow {
@@ -616,40 +628,231 @@ interface SelectRow extends QueryResultRow {
   kind: string | null;
   affected: number | null;
   withheld: "self_only" | "personal_info" | null;
+  /** By ids, with a `movable`: past what the op moves. */
+  immovable?: boolean;
+  /** By filter: the row's place in the order, to the microsecond PostgreSQL keeps. */
+  at?: string;
 }
 
-/**
- * By ids, `$1` (admin-mcp-completion-v1 section 8): each row's stamp, the counter its
- * moderation bumps or its version, and the facts an op's preview reads. Each withheld
- * test is a lookup per row, so these few rows never read a whole table's self-only set.
- * A comment's stamp holds its thread's counter too, and a job's its attempts.
- */
-const SELECT_BY_IDS: Readonly<Record<AiStampSource, string>> = {
-  comments: `SELECT e.id,e.stamp,NULL::integer AS version,e.moderation AS state,e.kind,e.affected,
-      CASE WHEN e.target_type='work' AND ${workIsSelfOnlySql("e.catalog_id")} THEN 'self_only' END AS withheld
-    FROM (
+/** One discussion's own pair of tables: its counters stand on no shared view. */
+const commentStampRows = (roots: string, replies: string, named: string) => `
       SELECT c.id,'comment' AS kind,c.moderation,c.target_type,c.catalog_id,
         'c'||c.reporting_revision||'.'||c.reporting_thread_revision AS stamp,
-        1+(SELECT count(*) FROM community.catalog_comment_replies x WHERE x.root_comment_id=c.id)::integer AS affected
-      FROM community.catalog_comments c WHERE c.id=ANY($1::text[])
+        1+(SELECT count(*) FROM community.${replies} x WHERE x.root_comment_id=c.id)::integer AS affected
+      FROM ${roots} c WHERE c.id${named}
       UNION ALL
       SELECT r.id,'reply',r.moderation,c.target_type,c.catalog_id,'r'||r.reporting_revision,NULL
-      FROM community.catalog_comment_replies r JOIN community.catalog_comments c ON c.id=r.root_comment_id
-      WHERE r.id=ANY($1::text[])
+      FROM community.${replies} r JOIN ${roots} c ON c.id=r.root_comment_id
+      WHERE r.id${named}`;
+
+/**
+ * What each source's rows hold for a run (admin-mcp-completion-v1 section 8), of the ids
+ * `named` compares with: each row's stamp, the counter its moderation bumps or its
+ * version, and the facts an op's preview reads. Each withheld test is a lookup per row,
+ * so a few rows never read a whole table's self-only set. A comment's stamp holds its
+ * thread's counter too, and a job's its attempts.
+ */
+const STAMPED: Readonly<Record<AiStampSource, (named: string) => string>> = {
+  comments: (
+    named,
+  ) => `SELECT e.id,e.stamp,NULL::integer AS version,e.moderation AS state,e.kind,e.affected,
+      CASE WHEN e.target_type='work' AND ${workIsSelfOnlySql("e.catalog_id")} THEN 'self_only' END AS withheld
+    FROM (${commentStampRows("community.catalog_comments", "catalog_comment_replies", named)}
+      UNION ALL ${commentStampRows("(SELECT *,'thread'::text AS target_type,thread_id AS catalog_id FROM community.thread_answers)", "thread_answer_replies", named)}
     ) e`,
-  works: `SELECT w.id,'w'||w.version AS stamp,w.version,w.operator_state AS state,NULL AS kind,NULL::integer AS affected,
+  works: (
+    named,
+  ) => `SELECT w.id,'w'||w.version AS stamp,w.version,w.operator_state AS state,NULL AS kind,NULL::integer AS affected,
       CASE WHEN ${isSelfOnlyWorkSql("w")} THEN 'self_only' END AS withheld
-    FROM community.works w WHERE w.id=ANY($1::text[])`,
-  users: `SELECT u.id,'u'||u.reporting_revision AS stamp,NULL::integer AS version,u.status AS state,NULL AS kind,
+    FROM community.works w WHERE w.id${named}`,
+  users: (
+    named,
+  ) => `SELECT u.id,'u'||u.reporting_revision AS stamp,NULL::integer AS version,u.status AS state,NULL AS kind,
       NULL::integer AS affected,NULL AS withheld
-    FROM community.public_users u WHERE u.id=ANY($1::text[])`,
-  jobs: `SELECT j.id,'j'||j.state||'.'||j.attempts AS stamp,NULL::integer AS version,j.state,j.kind,NULL::integer AS affected,
+    FROM community.public_users u WHERE u.id${named}`,
+  jobs: (
+    named,
+  ) => `SELECT j.id,'j'||j.state||'.'||j.attempts AS stamp,NULL::integer AS version,j.state,j.kind,NULL::integer AS affected,
       CASE WHEN ${jobSubjectIsSelfOnlySql("j.id")} THEN 'self_only' END AS withheld
-    FROM community.publishing_jobs j WHERE j.id=ANY($1::text[])`,
-  reports: `SELECT c.id,'r'||c.version AS stamp,c.version,c.status AS state,c.kind,NULL::integer AS affected,
+    FROM community.publishing_jobs j WHERE j.id${named}`,
+  // Submitted ones alone, so what an author has not submitted reads as not there.
+  articles: (
+    named,
+  ) => `SELECT a.id,'a'||a.version AS stamp,a.version,${operatorArticleState} AS state,NULL AS kind,NULL::integer AS affected,
+      CASE WHEN ${articleUsesSelfOnlyMediaSql("a.id")} THEN 'self_only' END AS withheld
+    ${operatorArticleFrom} WHERE ${operatorArticleSubmitted} AND a.id${named}`,
+  reports: (
+    named,
+  ) => `SELECT c.id,'r'||c.version AS stamp,c.version,c.status AS state,c.kind,NULL::integer AS affected,
       CASE WHEN ${reportIsSelfOnlySql("c")} THEN 'self_only'
         WHEN ${reportAsksOfOwnProfileSql("c")} THEN 'personal_info' END AS withheld
-    FROM community.report_cases c WHERE c.id=ANY($1::text[])`,
+    FROM community.report_cases c WHERE c.id${named}`,
+};
+
+/**
+ * Not a run's to bring back: a decision on a member's report or a rights notice holds
+ * it, or a review has upheld staff's own on appeal, which one restore by id may still
+ * lift and a selection may not. One set read once in the statement, since a selector goes over the whole source.
+ */
+const heldByReportSql = (key: string): string =>
+  `${key} IN (SELECT d.restriction_key FROM community.report_decisions d
+    JOIN community.report_cases held ON held.id=d.case_id
+    WHERE d.reversed_at IS NULL AND d.restriction_key IS NOT NULL AND (held.kind<>'moderation' OR d.appeal_status='upheld'))`;
+
+interface SelectorSpec<Source extends AiSelectSource> {
+  readonly id: string;
+  /** Never moves, so a block goes on exactly where the last one ended. */
+  readonly at: string;
+  /** What a write must find, by the name its op picks; a row past it is not selected. */
+  readonly movable: Readonly<
+    Record<(typeof AI_SELECT_MOVABLE)[Source][number], string>
+  >;
+  /** What the source's own filter does not leave out already. */
+  readonly withheld?: string;
+}
+
+const liveComment =
+  "entries.body_deleted_at IS NULL AND entries.thread_removed_at IS NULL";
+/** The states `publishing/jobs.ts` retries and abandons, and the jobs it refuses. */
+const notBlockJob =
+  "NOT COALESCE(kind='catalog_render' AND payload->>'variant'='blocks',FALSE)";
+const movableWork = (state: string) =>
+  `w.deleted_at IS NULL AND w.operator_state<>'${state}'`;
+
+const SELECTORS: {
+  readonly [Source in AiSelectSource]: SelectorSpec<Source>;
+} = {
+  comments: {
+    id: "entries.id",
+    at: "entries.created_at",
+    movable: {
+      pending: `entries.moderation='pending' AND ${liveComment}`,
+      visible: `entries.moderation='visible' AND ${liveComment}`,
+      hidden: `entries.moderation='hidden' AND ${liveComment} AND NOT ${heldByReportSql("entries.kind||':'||entries.id")}`,
+      body_present: liveComment,
+      thread_present:
+        "entries.kind='comment' AND entries.thread_removed_at IS NULL",
+    },
+  },
+  works: {
+    id: "w.id",
+    // A work keeps no creation time, and each time it does keep can move. Its id cannot.
+    at: "'epoch'::timestamptz",
+    movable: {
+      not_visible: `${movableWork("visible")} AND NOT ${heldByReportSql("'work:'||w.id")}`,
+      visible: "w.deleted_at IS NULL AND w.operator_state='visible'",
+      not_removed: movableWork("removed"),
+    },
+  },
+  users: {
+    id: "u.id",
+    at: "u.created_at",
+    movable: {
+      active: "u.status='active'",
+      suspended: `u.status='suspended' AND NOT ${heldByReportSql("'user_status:'||u.id")}`,
+    },
+  },
+  jobs: {
+    id: "id",
+    at: "created_at",
+    movable: {
+      retryable: `state IN ('failed','abandoned') AND ${notBlockJob}`,
+      abandonable: `state IN ('queued','failed') AND ${notBlockJob}`,
+    },
+    withheld: `${workInSelfOnlySetSql("subject_id")}`,
+  },
+  articles: {
+    id: "a.id",
+    at: "a.created_at",
+    movable: {
+      published: `${operatorArticleState}='published'`,
+      hidden: `${operatorArticleState}='hidden' AND NOT ${heldByReportSql("'article:'||a.id")}`,
+    },
+    withheld: articleUsesSelfOnlyMediaSql("a.id"),
+  },
+};
+
+const movableSql = (source: AiSelectSource, movable: string): string =>
+  (SELECTORS[source].movable as Readonly<Record<string, string>>)[movable]!;
+
+/** By ids. With `movable`, a row past it is marked, so its op never counts it. */
+const selectByIds = (query: AiSelectIdsQuery) => {
+  if (!("movable" in query) || query.movable === undefined)
+    return {
+      text: STAMPED[query.source]("=ANY($1::text[])"),
+      values: [query.ids],
+    };
+  const { source, movable } = query;
+  const spec = SOURCES[source] as SourceSpec<never>;
+  // No filter, so only what the source's own rows are; a search is the empty one.
+  const none = { search: "" } as never;
+  const values = [...spec.values(none, AI_READ), query.ids];
+  const named = `=ANY($${values.length}::text[])`;
+  return {
+    text: `SELECT s.*,s.id NOT IN (SELECT ${SELECTORS[source].id} ${spec.from} ${spec.where(none, AI_READ)}
+        AND ${SELECTORS[source].id}${named} AND ${movableSql(source, movable)}) AS immovable
+      FROM (${STAMPED[source](named)}) s`,
+    values,
+  };
+};
+
+const SELECT_CURSOR = /^k1:([A-Za-z0-9_-]+)$/u;
+const MICROSECOND_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u;
+
+interface SelectKeyset {
+  readonly at: string;
+  readonly id: string;
+}
+
+const encodeKeyset = ({ at, id }: SelectKeyset): string =>
+  `k1:${Buffer.from(JSON.stringify({ at, id }), "utf8").toString("base64url")}`;
+
+/** The place a cursor of ours names; anything else is a query nobody issued. */
+const keysetOf = (cursor: string): SelectKeyset => {
+  try {
+    const { at, id } = JSON.parse(
+      Buffer.from(SELECT_CURSOR.exec(cursor)![1]!, "base64url").toString(
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
+    if (
+      typeof at === "string" &&
+      MICROSECOND_TIME.test(at) &&
+      typeof id === "string" &&
+      encodeKeyset({ at, id }) === cursor
+    )
+      return { at, id };
+  } catch {
+    // Named below, as any cursor this source did not write.
+  }
+  throw new CommunityInputError("Unknown select cursor");
+};
+
+/**
+ * By filter: one statement, in one snapshot. The page is the source's own list filter,
+ * with what only the Owner reads and what the op cannot move left out, past the place
+ * the last block ended; its rows' stamps are read beside it. One row past the block says
+ * whether another follows.
+ */
+const selectByFilter = (query: AiSelectFilterQuery, block: number) => {
+  const { source, movable, after, ...filter } = query;
+  const spec = SOURCES[source] as SourceSpec<never>;
+  const { id, at, withheld } = SELECTORS[source];
+  const values = spec.values(filter as never, AI_READ);
+  const from = values.length;
+  const place = after === undefined ? undefined : keysetOf(after);
+  return {
+    text: `WITH page AS MATERIALIZED (
+        SELECT ${id} AS id,${at} AS at ${spec.from} ${spec.where(filter as never, AI_READ)}
+          ${movable === undefined ? "" : `AND ${movableSql(source, movable)}`}
+          ${withheld === undefined ? "" : `AND NOT ${withheld}`}
+          AND ($${from + 1}::timestamptz IS NULL OR (${at},${id})>($${from + 1}::timestamptz,$${from + 2}::text))
+        ORDER BY 2,1 LIMIT $${from + 3})
+      SELECT s.*,to_char(page.at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+      FROM page JOIN (${STAMPED[source](" IN (SELECT id FROM page)")}) s ON s.id=page.id
+      ORDER BY page.at,page.id`,
+    values: [...values, place?.at ?? null, place?.id ?? null, block + 1],
+  };
 };
 
 /** What a source can withhold, named on every answer whatever it holds. */
@@ -658,6 +861,7 @@ const SELECT_WITHHOLDS: Readonly<Record<AiStampSource, readonly string[]>> = {
   works: ["self_only"],
   users: [],
   jobs: ["self_only"],
+  articles: ["self_only", "private_draft"],
   reports: ["self_only", "personal_info"],
 };
 
@@ -672,6 +876,7 @@ const selectItem = (row: SelectRow): AiSelectItem =>
         ...(row.state === null ? {} : { state: row.state }),
         ...(row.kind === null ? {} : { kind: row.kind }),
         ...(row.affected === null ? {} : { affected: row.affected }),
+        ...(row.immovable === true ? { immovable: true as const } : {}),
       };
 
 /**
@@ -776,10 +981,13 @@ export class PostgresAiOperatorReader implements AiOperatorReader {
     private readonly pool: Pool,
     /** The gates publishing asks. Absent, nothing publishes, as in publication-sync. */
     private readonly publication?: PublicationSyncOptions,
+    /** Rows one block of a selector holds; a test takes fewer. */
+    private readonly selectBlock: number = AI_SELECT_FREEZE_MAX,
   ) {}
 
   private async branch<T>(
     read: (db: PoolClient) => Promise<T>,
+    timeout: string = BRANCH_STATEMENT_TIMEOUT,
   ): Promise<Branch<T>> {
     let db: PoolClient;
     try {
@@ -789,9 +997,7 @@ export class PostgresAiOperatorReader implements AiOperatorReader {
     }
     try {
       await db.query("BEGIN READ ONLY");
-      await db.query(
-        `SET LOCAL statement_timeout='${BRANCH_STATEMENT_TIMEOUT}'`,
-      );
+      await db.query(`SET LOCAL statement_timeout='${timeout}'`);
       const value = await read(db);
       await db.query("COMMIT");
       return { status: "ok", value };
@@ -896,17 +1102,31 @@ export class PostgresAiOperatorReader implements AiOperatorReader {
     });
   }
 
-  async select(query: AiSelectIdsQuery): Promise<AiSelectResult | "timed_out"> {
+  async select(query: AiSelectQuery): Promise<AiSelectResult | "timed_out"> {
+    const byIds = "ids" in query;
+    const block = this.selectBlock;
+    const { text, values } = byIds
+      ? selectByIds(query)
+      : selectByFilter(query, block);
     const answer = await this.branch(
-      async (db) =>
-        (await db.query<SelectRow>(SELECT_BY_IDS[query.source], [query.ids]))
-          .rows,
+      async (db) => (await db.query<SelectRow>(text, [...values])).rows,
+      byIds ? BRANCH_STATEMENT_TIMEOUT : SELECT_STATEMENT_TIMEOUT,
     );
     if (answer.status === "timed_out") return "timed_out";
     if (answer.status !== "ok")
       throw asCommunityOperationError(new Error("select failed"), "query");
+    const rows = byIds ? answer.value : answer.value.slice(0, block);
+    const last = rows.at(-1);
     return aiSelectResultSchema.parse({
-      items: answer.value.map(selectItem),
+      items: rows.map(selectItem),
+      ...(byIds
+        ? {}
+        : {
+            next:
+              answer.value.length > block && last !== undefined
+                ? encodeKeyset({ at: last.at!, id: last.id })
+                : null,
+          }),
       excluded: [...SELECT_WITHHOLDS[query.source]],
     });
   }

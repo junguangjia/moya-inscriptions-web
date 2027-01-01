@@ -1,4 +1,7 @@
-export { operatorModerationReasonSchema } from "./moderation-reason.js";
+export {
+  HELD_BY_REPORT,
+  operatorModerationReasonSchema,
+} from "./moderation-reason.js";
 export {
   BULK_MODERATION_MAXIMUM,
   OPERATOR_SEARCH_MAXIMUM,
@@ -104,7 +107,9 @@ export {
   featuredSettingsMutationSchema,
   featuredItemSchema,
   featuredPageSchema,
+  operatorDeleteBodyResultSchema,
   operatorDeleteBodySchema,
+  operatorRemoveThreadResultSchema,
   operatorRemoveThreadSchema,
   adminDeleteBodySchema,
   adminRemoveThreadSchema,
@@ -117,6 +122,7 @@ export type {
   OperatorUser,
   OperatorUserPage,
   RecommendUserCommand,
+  ModeratedWork,
   OperatorWork,
   OperatorWorkPage,
   ModerateWorkCommand,

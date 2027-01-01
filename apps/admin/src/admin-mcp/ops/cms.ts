@@ -24,7 +24,10 @@ import {
   adminRestoreInputSchema,
   adminSaveEchoSchema,
 } from "@moya/contracts/internal/admin-mcp";
-import type { AdminOpName } from "@moya/contracts/internal/admin-mcp";
+import type {
+  AdminCmsSelectMovable,
+  AdminOpName,
+} from "@moya/contracts/internal/admin-mcp";
 
 import {
   articlePublishIssues,
@@ -76,7 +79,28 @@ type CmsOpName = Extract<
   `${"catalog" | "approval" | "article" | "collection" | "media" | "relation" | "document" | "catalog_search"}.${string}`
 >;
 
-const catalogs = { selectorSources: ["list.catalogs"] } as const;
+/**
+ * A Catalog drawn from its list: its row, and the revision its write compares
+ * (admin-mcp-full-control-v1, slice F2). A restore takes a version no list row names.
+ */
+const fromCatalogs = (movable: AdminCmsSelectMovable) =>
+  ({
+    selectorSources: ["list.catalogs"],
+    previewHooks: {
+      // Its state is the revision the input carries.
+      stampSource: "none",
+      consequences: () => [],
+      selectorTarget: {
+        "list.catalogs": {
+          movable: () => movable,
+          target: (row) => ({
+            id: row.id,
+            expected: { revision: (row as { revision: number }).revision },
+          }),
+        },
+      },
+    },
+  }) satisfies Partial<AdminOpEntry>;
 
 /** A synthetic ingest intent: 64 hex digits, a canonical MD5 and no address. */
 const ingestIntent = {
@@ -133,13 +157,17 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
   "catalog.publish": reversibleOp(
     "Publish one Catalog; refuses until its images are ready.",
     "receipt",
-    { ...catalogs, ...publication("catalog"), run: publishRecord("catalog") },
+    {
+      ...fromCatalogs("unpublished"),
+      ...publication("catalog"),
+      run: publishRecord("catalog"),
+    },
   ),
   "catalog.withdraw": reversibleOp(
     "Withdraw one Catalog from public reads.",
     "receipt",
     {
-      ...catalogs,
+      ...fromCatalogs("live"),
       ...publication("catalog"),
       completion: catalogWithdrawal,
       run: withdrawRecord("catalog"),
@@ -148,7 +176,7 @@ export const cmsOps: Readonly<Record<CmsOpName, AdminOpEntry>> = {
   "catalog.restore": reversibleOp(
     "Restore a Catalog version as a new draft.",
     "receipt",
-    { ...catalogs, ...restoration("catalog") },
+    restoration("catalog"),
   ),
   "catalog.patch_text": reversibleOp(
     "Replace exact text in one long field, all or nothing.",

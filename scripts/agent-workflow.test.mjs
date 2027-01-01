@@ -176,7 +176,8 @@ describe("one canonical skill body per skill, one adapter per tool", () => {
     // 135 adds the Admin MCP full control amendment.
     // 136 adds the 2026-12-31 amendment on pictures of an Article's own.
     // 137 adds the 2026-12-31 amendment on exhibitions in news.
-    assert.ok(agents.split("\n").length <= 137, "root instructions stay brief");
+    // 138 adds the 2026-12-31 amendment on Admin MCP restore, delete and select.
+    assert.ok(agents.split("\n").length <= 138, "root instructions stay brief");
   });
 });
 

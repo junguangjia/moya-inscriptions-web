@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import {
+  AI_OPERATOR_RUN_HEADER,
   AI_OPERATOR_REQUEST_ID_HEADER,
   AI_OPERATOR_ROUTES,
   aiOperatorRouteFor,
@@ -137,7 +138,7 @@ describe("the route table's community rows", () => {
     ).toHaveLength(1);
   });
 
-  it("holds each reversible write once, and no irreversible one until the run engine", () => {
+  it("holds each write once, and marks the two that only a run may make", () => {
     const writes = AI_OPERATOR_ROUTES.filter(
       ({ credentials, klass, method }) =>
         credentials.includes("community") &&
@@ -156,6 +157,8 @@ describe("the route table's community rows", () => {
       ["POST", "reports/:id/review", "write", "report"],
       ["POST", "reports/:id/metadata", "write", "report"],
       ["POST", "comments/:id/moderation", "write", "comment"],
+      ["POST", "comments/:id/delete-body", "irreversible", "comment"],
+      ["POST", "comments/:id/remove-thread", "irreversible", "comment"],
       ["POST", "users/:id/status", "write", undefined],
       ["PUT", "users/recommendation", "write", undefined],
       ["POST", "works/:id/moderation", "write", "work"],
@@ -383,8 +386,6 @@ describe("the two AI credentials", () => {
     ["GET", "catalog-delivery/render-backlog"],
     ["POST", "comments/moderation"],
     ["POST", `reports/${id}/forward`],
-    ["POST", `comments/${comment}/delete-body`],
-    ["POST", `comments/${comment}/remove-thread`],
     ["POST", `publishing/jobs/publishing-job-${"a".repeat(32)}/abandon`],
     ["PUT", "featured/order"],
     ["GET", "unlisted"],
@@ -444,9 +445,9 @@ describe("the two AI credentials", () => {
     expect(answers.isSelfOnly).not.toHaveBeenCalled();
   });
 
-  // S8-08: a preview's stamps. A filter and `movable` are the selector's (S8-14), so
-  // they are refused by name, never answered as if by ids.
-  it("reads ai/select by ids alone, up to 100 distinct ones", async () => {
+  // S8-08 and slice F2: a preview's stamps by ids, and a selector's rows by a filter.
+  // The two never mix, so a filter is never answered as if it were ids.
+  it("reads ai/select by up to 100 distinct ids, or by a list's own filter", async () => {
     const answers = reader(false);
     const backend = await startBackend({ aiOperatorReader: answers });
     const ids = (count: number) =>
@@ -465,11 +466,35 @@ describe("the two AI credentials", () => {
       source: "comments",
       ids: ids(100).split(","),
     });
+    for (const [route, asked] of [
+      [
+        `ai/select?source=comments&ids=${comment}&movable=visible`,
+        { source: "comments", ids: [comment], movable: "visible" },
+      ],
+      [
+        "ai/select?source=comments&moderation=pending&movable=pending",
+        { source: "comments", moderation: "pending", movable: "pending" },
+      ],
+      [
+        "ai/select?source=works&search=x&after=k1:e30",
+        { source: "works", search: "x", after: "k1:e30" },
+      ],
+    ] as const) {
+      expect(await backend.send("GET", route, communityToken), route).toEqual({
+        status: 200,
+        code: undefined,
+      });
+      expect(answers.select).toHaveBeenLastCalledWith(asked);
+    }
     for (const route of [
       `ai/select?source=comments&ids=${ids(101)}`,
       `ai/select?source=comments&ids=${comment},${comment}`,
-      `ai/select?source=comments&ids=${comment}&movable=visible`,
-      "ai/select?source=comments&moderation=pending",
+      // Another source's word, a filter beside ids, a page, and a cursor of no format.
+      `ai/select?source=comments&ids=${comment}&movable=active`,
+      `ai/select?source=comments&ids=${comment}&moderation=pending`,
+      "ai/select?source=works&page=2",
+      "ai/select?source=comments&after=2026-05-01",
+      "ai/select?source=reports&status=open",
       `ai/select?source=reports&ids=${id}&movable=open`,
       `ai/select?source=threads&ids=${id}`,
       `ai/select?source=comments&ids=${comment}&ids=${comment}`,
@@ -478,7 +503,34 @@ describe("the two AI credentials", () => {
         status: 400,
         code: "INVALID_QUERY",
       });
-    expect(answers.select).toHaveBeenCalledTimes(1);
+    expect(answers.select).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks a run id of a deletion before anything else, and refuses a withheld comment", async () => {
+    for (const leaf of ["delete-body", "remove-thread"]) {
+      const route = `comments/${comment}/${leaf}`;
+      const open = await startBackend({ aiOperatorReader: reader(false) });
+      expect(await open.send("POST", route, baseToken)).toEqual({
+        status: 403,
+        code: "AI_ROUTE_FORBIDDEN",
+      });
+      expect(await open.send("POST", route, communityToken)).toEqual({
+        status: 403,
+        code: "AI_RUN_REQUIRED",
+      });
+      const withheld = await startBackend({ aiOperatorReader: reader(true) });
+      expect(
+        await withheld.send(
+          "POST",
+          route,
+          communityToken,
+          {},
+          {
+            [AI_OPERATOR_RUN_HEADER]: randomUUID(),
+          },
+        ),
+      ).toEqual({ status: 403, code: "SELF_ONLY_OWNER_REVIEW" });
+    }
   });
 
   it("keeps the base token off every community write", async () => {

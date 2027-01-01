@@ -1,5 +1,6 @@
 /**
- * admin-mcp-completion-v1 S8-08: admin_preview with explicit targets, real JSON-RPC
+ * admin-mcp-completion-v1 S8-08: admin_preview with given targets (a selector's are in
+ * admin-mcp-selector.test.ts), real JSON-RPC
  * over HTTP with the official client, through the real door and guard, to the real
  * Backend's select route on a disposable community database. What it holds to: a
  * preview runs nothing; the same requestId answers the same run; a chunk lands whole
@@ -137,7 +138,7 @@ describe("the tool on the wire", () => {
     ).rejects.toMatchObject({ code: -32602 });
   });
 
-  it("answers a read with the tool it runs on, a selector as not built, and a call of two shapes as invalid", async () => {
+  it("answers a read with the tool it runs on, a selector that narrows nothing by name, and a call of two shapes as invalid", async () => {
     expect(
       await preview({
         requestId: randomUUID(),
@@ -156,7 +157,11 @@ describe("the tool on the wire", () => {
         input: hide,
         selector: { listOp: "list.comments" },
       }),
-    ).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+    ).toMatchObject({
+      ok: false,
+      code: "INPUT_INVALID",
+      issues: [{ path: ["selector", "filter"], code: "filter_required" }],
+    });
     expect(
       await preview({
         requestId: randomUUID(),

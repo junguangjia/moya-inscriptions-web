@@ -170,6 +170,11 @@ interface Stored {
   readonly settledState?: string;
   readonly alreadyApplied?: true;
   readonly refs?: readonly AdminJobRef[];
+  /**
+   * The op answered this run's own key, now or on a replay, so its write is this run's,
+   * whatever its media work came to. A later run undoes these and no others.
+   */
+  readonly committed?: true;
 }
 
 const storedOf = (outcome: TargetOutcome): Stored => {
@@ -184,6 +189,11 @@ const storedOf = (outcome: TargetOutcome): Stored => {
       : { settledState: outcome.settledState }),
     ...(outcome.alreadyApplied ? { alreadyApplied: true as const } : {}),
     ...(refs === undefined ? {} : { refs }),
+    // An op answers a result only once it committed; one that found its effect already
+    // in place, or was refused, throws and answers none.
+    ...(outcome.committed || outcome.result !== undefined
+      ? { committed: true as const }
+      : {}),
   };
 };
 
@@ -202,6 +212,7 @@ const outcomeOfTarget = (target: LedgerTarget): TargetOutcome => {
       ? {}
       : { settledState: stored.settledState }),
     ...(stored.alreadyApplied ? { alreadyApplied: true as const } : {}),
+    ...(stored.committed ? { committed: true as const } : {}),
   };
 };
 

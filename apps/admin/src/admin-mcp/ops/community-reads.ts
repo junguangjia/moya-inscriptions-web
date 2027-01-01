@@ -304,12 +304,26 @@ const naming = (
 export const askStamps = async (
   source: AiStampSource,
   ids: readonly string[],
+  /** What the op needs of each row: one past it answers `immovable`. */
+  movable?: string,
 ): Promise<AiSelectResult> =>
   backendAnswer(
     aiSelectResultSchema,
     await community(
       "GET",
-      `ai/select?${new URLSearchParams({ source, ids: ids.join(",") }).toString()}`,
+      `ai/select?${new URLSearchParams({ source, ids: ids.join(","), ...(movable === undefined ? {} : { movable }) }).toString()}`,
+    ),
+  ).data;
+
+/** The same route by filter: the next block of the rows a selector freezes. */
+export const askSelection = async (
+  query: Readonly<Record<string, string>>,
+): Promise<AiSelectResult> =>
+  backendAnswer(
+    aiSelectResultSchema,
+    await community(
+      "GET",
+      `ai/select?${new URLSearchParams(query).toString()}`,
     ),
   ).data;
 
@@ -812,6 +826,23 @@ const withoutPaging = (query: Readonly<Record<string, unknown>>) =>
   Object.fromEntries(
     Object.entries(without(query, ["page", "pageSize", "cursor"])).filter(
       ([, value]) => value !== "",
+    ),
+  );
+
+/**
+ * A list's input as a selector asks it: the filter its count applies, with a named range
+ * as the instants it stood for when it was sent, so every block asks the same one.
+ */
+export const selectorFilterOf = (
+  input: Readonly<Record<string, unknown>>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(
+      without(withoutPaging(resolvedFilter({ ...input }, undefined).query), [
+        "order",
+      ]),
+    ).flatMap(([name, value]) =>
+      value === undefined ? [] : [[name, String(value)]],
     ),
   );
 

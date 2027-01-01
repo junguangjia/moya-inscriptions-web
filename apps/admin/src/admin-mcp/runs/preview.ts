@@ -46,11 +46,20 @@ import {
   recordPreview,
 } from "./ledger";
 import type { LedgerRead, LedgerRefusal, NewTarget } from "./ledger";
+import {
+  itemsOfRows,
+  resolveSelection,
+  selectBlock,
+  shownSelection,
+  storedSelection,
+  targetsOfRows,
+} from "./selector";
+import type { Selection } from "./selector";
 import { ABSENT_STAMP, NO_STAMP, stampsOf, withheldCode } from "./sources";
 
 /**
- * admin_preview with explicit targets (admin-mcp-completion-v1 section 8, S8 plan 2.4
- * and 2.5). Each target is checked against its op's input and classed, its record's
+ * admin_preview (admin-mcp-completion-v1 section 8, S8 plan 2.4 and 2.5), on targets a
+ * caller gives or a selector reads. Each target is checked against its op's input and classed, its record's
  * state is read and frozen beside its input, and what the op's hooks say of it is kept
  * on its row, so the answer sums rows and never reads a frozen input back. A chunk
  * lands whole with its stamps, or not at all. Nothing runs here, and nothing a preview
@@ -75,6 +84,8 @@ const TOOL_NOT_LISTED =
   "This write is irreversible here, and admin_execute_irreversible is not on this credential, so it could never run: no run was written.";
 const WAITING =
   "Waiting for the rest of the targets, so nothing is sealed and nothing runs: send them with this previewId and requestId as appendTargets under chunkSeq";
+const SELECTING =
+  "More rows match than one call freezes, so nothing is sealed and nothing runs yet: call next to go on.";
 const SEALED_IRREVERSIBLE =
   "Sealed. Run it with admin_execute_irreversible {requestId, previewId}; past the Owner's threshold it waits for one confirmation on the control page first.";
 
@@ -158,6 +169,8 @@ const factsOf = async (
 interface Prepared {
   readonly klass: "reversible" | "irreversible";
   readonly targets: readonly NewTarget[];
+  /** Where a selection's next block starts; absent once this one reached the end. */
+  readonly cursor?: string;
 }
 
 const targetOf = (entry: AdminOpEntry, command: unknown) => {
@@ -166,6 +179,21 @@ const targetOf = (entry: AdminOpEntry, command: unknown) => {
   } catch {
     return undefined;
   }
+};
+
+/**
+ * What an op nothing takes back needs of each row it is given, where it draws targets
+ * from a list: a row past it is a conflict from the preview on, so the count set against
+ * the Owner's threshold holds only what will run. A reversible one is left to say
+ * `already_applied`, as admin_execute says it.
+ */
+const neededState = (
+  entry: AdminOpEntry,
+  common: Readonly<Record<string, unknown>>,
+): string | undefined => {
+  if (entry.klass !== "irreversible") return undefined;
+  const [target] = Object.values(entry.previewHooks?.selectorTarget ?? {});
+  return target?.movable(common);
 };
 
 /**
@@ -179,6 +207,8 @@ const prepareChunk = async (
   sent: readonly Readonly<Record<string, unknown>>[],
   field: "targets" | "appendTargets",
   { key, req }: PreviewContext,
+  /** What a selector read of these very rows, so none of them is read twice. */
+  selected?: ReadonlyMap<string, AiSelectItem>,
 ): Promise<Prepared | AdminMcpEnvelope> => {
   const merged = sent.map((target) => ({ ...common, ...target }));
   const named = new Set<string>();
@@ -222,12 +252,14 @@ const prepareChunk = async (
   const items =
     source === "none"
       ? undefined
-      : await stampsOf(
+      : (selected ??
+        (await stampsOf(
           source,
           targets.flatMap((target) =>
             target?.id === undefined ? [] : [target.id],
           ),
-        );
+          neededState(entry, common),
+        )));
   const prepared: NewTarget[] = [];
   for (const [index, command] of merged.entries()) {
     const target = targets[index];
@@ -288,6 +320,64 @@ const prepareChunk = async (
   return { klass, targets: prepared };
 };
 
+/**
+ * One block of a selection, as targets. What one row's command lacks, every row's does,
+ * so a slip is named once, on the input they share. A row that an earlier run touched and
+ * this op cannot now is listed as a conflict, as a given target is.
+ */
+const prepareSelected = async (
+  entry: AdminOpEntry,
+  selection: Selection,
+  common: Readonly<Record<string, unknown>>,
+  cursor: string | undefined,
+  context: PreviewContext,
+): Promise<Prepared | AdminMcpEnvelope> => {
+  const block = await selectBlock(
+    entry,
+    selection,
+    common,
+    cursor,
+    context.req,
+  );
+  if (!("rows" in block)) return block;
+  const sent = targetsOfRows(entry, selection, block.rows);
+  const parsed =
+    sent[0] === undefined
+      ? undefined
+      : entry.input?.safeParse({ ...common, ...sent[0] });
+  if (parsed !== undefined && !parsed.success)
+    return inputInvalidEnvelope(
+      issuesOfError(parsed.error, entry.input, ["input"]),
+    );
+  const prepared = await prepareChunk(
+    entry,
+    common,
+    sent,
+    "targets",
+    context,
+    itemsOfRows(block.rows),
+  );
+  if (!("targets" in prepared)) return prepared;
+  return {
+    klass: prepared.klass,
+    targets: [
+      ...prepared.targets,
+      ...block.refused.map(({ refKey, id, stamp, code }): NewTarget => {
+        const ref = safeRef(id);
+        return {
+          ref: ref === undefined ? {} : { id: ref },
+          refKey,
+          frozenInput: { id },
+          stamp,
+          state: "conflict",
+          code,
+        };
+      }),
+    ],
+    ...(block.cursor === undefined ? {} : { cursor: block.cursor }),
+  };
+};
+
 /** By the order the contract names them, so an answer reads the same each time. */
 const inContractOrder = (codes: readonly string[]) =>
   ADMIN_PREVIEW_CONSEQUENCE_CODES.filter((code) => codes.includes(code));
@@ -345,6 +435,7 @@ const answerOf = async (
   });
   if (sealed && run.preview === null)
     try {
+      // Without the filter: a caller's words go when the run ends, and this row stays.
       await recordPreview(req.payload, run.runId, data, impact);
     } catch {
       // The control page reads it; this answer stands without it.
@@ -358,11 +449,16 @@ const answerOf = async (
       : { excluded: ["self_only"] }),
   };
   // An identity is text a caller or an editor wrote, as an id is on every answer.
-  const untrusted =
-    (data.newIdentities?.first.length ?? 0) > 0 ? [IDENTITY_VALUES] : [];
+  const selector = shownSelection(run.selection);
+  const untrusted = [
+    ...((data.newIdentities?.first.length ?? 0) > 0 ? [IDENTITY_VALUES] : []),
+    ...(selector === undefined ? [] : ["/data/details/selector/filter"]),
+  ];
+  const shown =
+    selector === undefined ? data : { ...data, details: { selector } };
   if (!sealed) {
     const answer = failedEnvelope("IN_PROGRESS", {
-      data,
+      data: shown,
       runId: run.runId,
       state: run.state,
       done: run.targetCount,
@@ -373,6 +469,22 @@ const answerOf = async (
             remaining: run.expectedCount - run.targetCount,
           }),
     });
+    if (storedSelection(run.selection) !== undefined)
+      return {
+        ...answer,
+        hint: SELECTING,
+        next: {
+          tool: "admin_preview",
+          args: {
+            requestId: run.requestId,
+            previewId: run.runId,
+            chunkSeq: run.lastChunkSeq + 1,
+            continuePlanning: true,
+          },
+        },
+        untrusted,
+        meta,
+      };
     // The same call again cannot move it: only the next chunk can.
     delete answer.retryable;
     return {
@@ -383,7 +495,7 @@ const answerOf = async (
     };
   }
   const answer = {
-    ...okEnvelope(data),
+    ...okEnvelope(shown),
     runId: run.runId,
     state: run.state,
     untrusted,
@@ -428,11 +540,10 @@ const createOf = async (
   if (refusal !== undefined) return refusal;
   if (entry.tool === IRREVERSIBLE_TOOL && !tools.includes(IRREVERSIBLE_TOOL))
     return toolNotListed();
-  // A selector and a run's own targets plan through the selector, which is S8-14's.
-  if (call.selector !== undefined) return failedEnvelope("NOT_AVAILABLE");
   const unsafe =
     unsafeInputOf(call.input, ["input"]) ??
-    unsafeInputOf(call.targets, ["targets"]);
+    unsafeInputOf(call.targets, ["targets"]) ??
+    unsafeInputOf(call.selector, ["selector"]);
   if (unsafe !== undefined) return inputInvalidEnvelope([unsafe]);
   const credential = runCredentialOf(key);
   const sent = sentOf(call);
@@ -447,14 +558,26 @@ const createOf = async (
     return earlier.ok
       ? answerOf(earlier, true, entry, context)
       : refusalEnvelope(earlier);
-  const prepared = await prepareChunk(
-    entry,
-    call.input ?? {},
-    call.targets!,
-    "targets",
-    context,
-  );
+  const common = call.input ?? {};
+  const selection =
+    call.selector === undefined
+      ? undefined
+      : await resolveSelection(
+          entry,
+          call.selector,
+          credential.credential,
+          req,
+        );
+  if (selection !== undefined && "ok" in selection) return selection;
+  const prepared =
+    selection === undefined
+      ? await prepareChunk(entry, common, call.targets!, "targets", context)
+      : await prepareSelected(entry, selection, common, undefined, context);
   if (!("targets" in prepared)) return prepared;
+  if (selection !== undefined && prepared.targets.length === 0)
+    return inputInvalidEnvelope([
+      { path: ["selector"], code: "matches_nothing" },
+    ]);
   if (prepared.klass === "irreversible" && !tools.includes(IRREVERSIBLE_TOOL))
     return toolNotListed();
   const created = await createRun(
@@ -470,10 +593,20 @@ const createOf = async (
         ? {}
         : { reason: reasonOf(call.input)! }),
       ...(call.input === undefined ? {} : { commonInput: call.input }),
-      selection: { kind: "targets" },
-      expectedCount: call.expectedCount ?? call.targets!.length,
+      ...(selection === undefined
+        ? {
+            selection: { kind: "targets" },
+            expectedCount: call.expectedCount ?? call.targets!.length,
+          }
+        : {
+            selection: { ...selection },
+            ...(prepared.cursor === undefined
+              ? {}
+              : { planningCursor: prepared.cursor }),
+          }),
     },
     prepared.targets,
+    { final: selection !== undefined && prepared.cursor === undefined },
   );
   return created.ok
     ? answerOf(created, created.replayed, entry, context)
@@ -517,33 +650,55 @@ const planOf = async (
       ? answerOf(answered, answered.replayed, entry, context)
       : refusalEnvelope(answered);
   }
-  // A selector's planning goes on by this, and none is planned until S8-14.
-  if (call.appendTargets === undefined)
+  // Given targets go on by the next ones, and a selection by itself.
+  const selection = storedSelection(run.selection);
+  if (selection === undefined && call.appendTargets === undefined)
     return inputInvalidEnvelope([
       { path: ["continuePlanning"], code: "no_selector" },
+    ]);
+  if (selection !== undefined && call.appendTargets !== undefined)
+    return inputInvalidEnvelope([
+      { path: ["appendTargets"], code: "selects_its_own" },
     ]);
   const refusal = await opRefusalOf(entry, req);
   if (refusal !== undefined) return refusal;
   const unsafe = unsafeInputOf(call.appendTargets, ["appendTargets"]);
   if (unsafe !== undefined) return inputInvalidEnvelope([unsafe]);
-  const prepared = await prepareChunk(
-    entry,
-    run.commonInput ?? {},
-    call.appendTargets,
-    "appendTargets",
-    context,
-  );
+  const common = run.commonInput ?? {};
+  const prepared =
+    selection === undefined
+      ? await prepareChunk(
+          entry,
+          common,
+          call.appendTargets!,
+          "appendTargets",
+          context,
+        )
+      : await prepareSelected(
+          entry,
+          selection,
+          common,
+          run.planningCursor ?? undefined,
+          context,
+        );
   if (!("targets" in prepared)) return prepared;
   if (
     (prepared.klass === "irreversible" || run.klass === "irreversible") &&
     !tools.includes(IRREVERSIBLE_TOOL)
   )
     return toolNotListed();
-  const planned = await appendChunk(req.payload, {
-    ...chunk,
-    targets: prepared.targets,
-    klass: prepared.klass,
-  });
+  const planned = await appendChunk(
+    req.payload,
+    {
+      ...chunk,
+      targets: prepared.targets,
+      klass: prepared.klass,
+      ...(prepared.cursor === undefined
+        ? {}
+        : { planningCursor: prepared.cursor }),
+    },
+    { final: selection !== undefined && prepared.cursor === undefined },
+  );
   return planned.ok
     ? answerOf(planned, planned.replayed, entry, context)
     : refusalEnvelope(planned);

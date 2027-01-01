@@ -113,6 +113,8 @@ export interface ModeratedSubject {
   readonly id: CatalogCommentId;
   readonly kind: "comment" | "reply";
   readonly moderation: CommentModerationState;
+  /** The staff cases a restore closed, absent where it closed none. */
+  readonly closedCases?: readonly string[];
   /** `ai-admin` only: its receipt answered, and nothing ran. */
   readonly replayed?: true;
 }

@@ -5,7 +5,7 @@ import { z } from "zod";
  * date: raised on the day a release changes what a client sees, and only then; a second
  * such release on one day adds `.2` (then `.3`).
  */
-export const ADMIN_MCP_CONTRACT_VERSION = "2027-01-01";
+export const ADMIN_MCP_CONTRACT_VERSION = "2027-01-01.2";
 
 /**
  * Server-only result shape of the `admin_*` MCP tools (admin-mcp-completion-v1,
@@ -20,6 +20,7 @@ export const ADMIN_MCP_CODES = [
   "AWAITING_OWNER",
   "PARTIAL",
   "STATE_CONFLICT",
+  "HELD_BY_REPORT",
   "DOCUMENT_LOCKED",
   "CONCURRENT_OPERATION_BUSY",
   "EXECUTE_BUSY",

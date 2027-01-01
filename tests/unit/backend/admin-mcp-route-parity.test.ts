@@ -6,7 +6,12 @@ import {
   type AiOperatorRoute,
   type AiOperatorRouteClass,
 } from "@moya/contracts/internal/admin-mcp";
-import { adminOpMeta, requestKeyFor, type AdminOpEntry } from "admin/admin-mcp";
+import {
+  adminOpMeta,
+  issueRunTicket,
+  requestKeyFor,
+  type AdminOpEntry,
+} from "admin/admin-mcp";
 import {
   communityOperationDefinitions,
   type CommunityOperationName,
@@ -130,13 +135,22 @@ describe("a built op on an AI credential", () => {
       const input =
         entry.klass === "read"
           ? (entry.input?.parse(entry.example ?? {}) ?? {})
-          : entry.example;
+          : // As a run freezes it: with what its preview read of the row filled in.
+            (entry.previewHooks?.fillFromStamp?.(entry.example, {
+              id: "x",
+              stamp: "s1",
+              affected: 3,
+            }) ?? entry.example);
       recorded.length = 0;
       const answer: unknown = await entry.run!(input, {
         req,
         key: {} as never,
         read: {},
         requestKey,
+        // Its Backend route refuses it anywhere but inside a run, and so does Admin.
+        ...(entry.klass === "irreversible"
+          ? { run: issueRunTicket("00000000-0000-4000-8000-00000000000c") }
+          : {}),
       }).catch((error: unknown) => error);
       expect(
         recorded.length,
