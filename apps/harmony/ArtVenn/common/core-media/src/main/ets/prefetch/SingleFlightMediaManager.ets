@@ -24,7 +24,8 @@ export interface MediaRequestObserver {
 export class SingleFlightMediaManager {
   private readonly warmCache: Map<string, string> = new Map<string, string>();
   private readonly inflight: Map<string, Promise<MediaFetchResult>> = new Map<string, Promise<MediaFetchResult>>();
-  private readonly activePrefetchSlots: Set<string> = new Set<string>();
+  private readonly activePrefetchSlots: Map<string, number> = new Map<string, number>();
+  private prefetchReservationSeq: number = 0;
   private readonly observer: MediaRequestObserver | undefined;
   private networkRequestCount: number = 0;
   private fullOriginalRequestCount: number = 0;
@@ -95,12 +96,16 @@ export class SingleFlightMediaManager {
     if (this.activePrefetchSlots.size >= MAX_CONCURRENT_PREFETCH_LANES) {
       return false;
     }
-    this.activePrefetchSlots.add(slotId);
+    this.prefetchReservationSeq += 1;
+    const reservationId = this.prefetchReservationSeq;
+    this.activePrefetchSlots.set(slotId, reservationId);
     try {
       await this.requestSlot(rendition, fetcher);
       return true;
     } finally {
-      this.activePrefetchSlots.delete(slotId);
+      if (this.activePrefetchSlots.get(slotId) === reservationId) {
+        this.activePrefetchSlots.delete(slotId);
+      }
     }
   }
 

@@ -113,6 +113,13 @@ export class ArticleAuthoringClient {
     return headers;
   }
 
+  private apiUrl(pathWithQuery: string): string {
+    const base = this.config.backendOrigin.endsWith('/')
+      ? this.config.backendOrigin.slice(0, -1)
+      : this.config.backendOrigin;
+    return `${base}${pathWithQuery}`;
+  }
+
   private async requestJson<T>(
     method: HttpMethod,
     pathWithQuery: string,
@@ -126,7 +133,7 @@ export class ArticleAuthoringClient {
     }
     const req: HttpRequestSpec = {
       method,
-      url: `${this.config.backendOrigin}${pathWithQuery}`,
+      url: this.apiUrl(pathWithQuery),
       headers,
       body: bodyJson,
       timeoutMs: this.config.timeoutMs
@@ -165,7 +172,7 @@ export class ArticleAuthoringClient {
     }
     const req: HttpRequestSpec = {
       method,
-      url: `${this.config.backendOrigin}${pathWithQuery}`,
+      url: this.apiUrl(pathWithQuery),
       headers,
       body: bodyJson,
       timeoutMs: this.config.timeoutMs

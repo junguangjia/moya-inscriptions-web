@@ -79,16 +79,24 @@ export class RcpHttpTransport implements HttpTransport {
       rcpHeaders,
       payloadContent
     );
-
-    if (cancelToken !== undefined) {
-      cancelToken.onCancel(() => {
-        try {
-          session.cancel(rcpRequest);
-        } catch {
-          // Request may already have finished.
+    rcpRequest.configuration = {
+      transfer: {
+        timeout: {
+          connectMs: Math.min(request.timeoutMs, 10000),
+          transferMs: request.timeoutMs
         }
-      });
-    }
+      }
+    };
+
+    const unsubCancel = cancelToken !== undefined
+      ? cancelToken.onCancel(() => {
+          try {
+            session.cancel(rcpRequest);
+          } catch {
+            // Request may already have finished.
+          }
+        })
+      : undefined;
 
     try {
       const response: rcp.Response = await session.fetch(rcpRequest);
@@ -137,6 +145,10 @@ export class RcpHttpTransport implements HttpTransport {
         cancelled: false,
         errorCategory: 'NETWORK_FAILURE'
       };
+    } finally {
+      if (unsubCancel !== undefined) {
+        unsubCancel();
+      }
     }
   }
 
@@ -198,15 +210,15 @@ export class RcpHttpTransport implements HttpTransport {
       }
     };
 
-    if (cancelToken !== undefined) {
-      cancelToken.onCancel(() => {
-        try {
-          session.cancel(rcpRequest);
-        } catch {
-          // Stream may already have closed.
-        }
-      });
-    }
+    const unsubCancel = cancelToken !== undefined
+      ? cancelToken.onCancel(() => {
+          try {
+            session.cancel(rcpRequest);
+          } catch {
+            // Stream may already have closed.
+          }
+        })
+      : undefined;
 
     try {
       const response: rcp.Response = await session.fetch(rcpRequest);
@@ -243,6 +255,10 @@ export class RcpHttpTransport implements HttpTransport {
         cancelled: false,
         errorCategory: 'NETWORK_FAILURE'
       };
+    } finally {
+      if (unsubCancel !== undefined) {
+        unsubCancel();
+      }
     }
   }
 

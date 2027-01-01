@@ -1,17 +1,24 @@
 import { describe, it, expect } from '@ohos/hypium';
+import { MediaCrop } from '@artvenn/core-model';
 import {
   DEFAULT_PHOTO_EDIT_RECIPE,
   PHOTO_LOOK_OPTIONS,
   PhotoEditStore,
+  applyCropHandleDrag,
   applyHomography,
   buildAppleLivePhotoPairing,
   buildEffectiveSourceQuad,
   buildSampleCalligraphyFrame,
   computeBoundedStandardDimensions,
+  computeFittedStageRect,
+  computeStraightenCoverScale,
   detectMotionPhotoContainer,
+  estimateAutoStraightenAngle,
   exportStandardImageV1,
   hasPixelLevelEdits,
+  hitTestCropHandle,
   renderEditedPhotoFrame,
+  sanitizeCropRect,
   solveUnitSquareToQuadHomography,
   toBackendMediaEdit
 } from '../../Index';
@@ -144,6 +151,118 @@ export default function photoEditUnitTest() {
       expect(matched.pairing?.method).assertEqual('apple-content-identifier');
       expect(matched.pairing?.identifierSha256?.length).assertEqual(64);
       expect(matched.pairing?.stillTimeMs).assertEqual(300);
+    });
+
+    it('clamps_boundary_crop_guards_crossed_quad_rejects_truncated_rgba_and_respects_jpeg_eoi', 0, () => {
+      // Boundary & NaN crop sanitization keeps x+width <= 1 and minimum >= MEDIA_CROP_MINIMUM (0.01)
+      const safeCrop = sanitizeCropRect({ x: 0.99, y: Number.NaN, width: 0.5, height: 0.001 });
+      expect(safeCrop.width >= 0.01).assertTrue();
+      expect(safeCrop.height >= 0.01).assertTrue();
+      expect(safeCrop.x + safeCrop.width <= 1.0001).assertTrue();
+      expect(safeCrop.y + safeCrop.height <= 1.0001).assertTrue();
+
+      // Crossed bow-tie quad falls back to non-crossed unit square
+      const safeQuad = buildEffectiveSourceQuad({
+        topLeft: { x: 0.9, y: 0.1 },
+        topRight: { x: 0.1, y: 0.1 },
+        bottomRight: { x: 0.9, y: 0.9 },
+        bottomLeft: { x: 0.1, y: 0.9 },
+        verticalKeystoneDeg: 0,
+        horizontalKeystoneDeg: 0
+      });
+      expect(safeQuad[0].x < safeQuad[1].x).assertTrue();
+
+      // Truncated RGBA buffer fails closed without throwing
+      const badExport = exportStandardImageV1(
+        { width: 20, height: 20, rgba: new Uint8Array(4), sourceUri: 'unit://truncated' },
+        DEFAULT_PHOTO_EDIT_RECIPE
+      );
+      expect(badExport.ok).assertFalse();
+
+      // Fake 'ftyp' inside XMP after an EXIF thumbnail EOI (FF D9) is skipped in favor of real MP4 after final EOI!
+      const exifThumb = [0xff, 0xd8, 0x00, 0x01, 0xff, 0xd9];
+      const xmp = 'MotionPhoto="1" comment="fakeftypinside"';
+      const mp4 = '    ftypisom00000000mp41';
+      const bytes = new Uint8Array(2 + exifThumb.length + xmp.length + 2 + mp4.length);
+      bytes[0] = 0xff;
+      bytes[1] = 0xd8;
+      for (let i = 0; i < exifThumb.length; i++) {
+        bytes[2 + i] = exifThumb[i];
+      }
+      for (let i = 0; i < xmp.length; i++) {
+        bytes[2 + exifThumb.length + i] = xmp.charCodeAt(i);
+      }
+      bytes[2 + exifThumb.length + xmp.length] = 0xff;
+      bytes[2 + exifThumb.length + xmp.length + 1] = 0xd9;
+      for (let i = 0; i < mp4.length; i++) {
+        bytes[4 + exifThumb.length + xmp.length + i] = mp4.charCodeAt(i);
+      }
+      const det = detectMotionPhotoContainer(bytes);
+      expect(det.isMotionPhoto).assertTrue();
+      expect(det.motionBytes?.length).assertEqual(mp4.length);
+      expect(det.stillBytes.length).assertEqual(4 + exifThumb.length + xmp.length);
+
+      // CW 90-degree rotation maps keystone angles clockwise: bottom (-4v) -> left (+4h) -> top (+4v) -> right (-4h) -> bottom (-4v)
+      const rotStore = new PhotoEditStore();
+      rotStore.openForItem('k-rot', buildSampleCalligraphyFrame(32, 48), DEFAULT_PHOTO_EDIT_RECIPE);
+      rotStore.applySmartStraighten(true);
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(-4);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(0);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(0);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(4);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(4);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(0);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(0);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(-4);
+      rotStore.rotateClockwise90();
+      expect(rotStore.recipe.perspective.verticalKeystoneDeg).assertEqual(-4);
+      expect(rotStore.recipe.perspective.horizontalKeystoneDeg).assertEqual(0);
+    });
+
+    it('handles_interactive_crop_geometry_look_strength_blending_auto_level_and_batched_gesture_undo', 0, () => {
+      // 1. Fitted stage rect & handle hit-testing + aspect-locked drag
+      const rect = computeFittedStageRect(360, 400, 0.75, 20);
+      expect(Math.abs(rect.width / rect.height - 0.75) < 0.02).assertTrue();
+      const fullCrop: MediaCrop = { x: 0, y: 0, width: 1, height: 1 };
+      expect(hitTestCropHandle(rect.x + 2, rect.y + 2, rect, fullCrop, 24)).assertEqual('tl');
+      expect(hitTestCropHandle(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5, rect, fullCrop, 24)).assertEqual('move');
+
+      const startCrop: MediaCrop = { x: 0.1, y: 0.1, width: 0.8, height: 0.6 };
+      const draggedSquare = applyCropHandleDrag(startCrop, 'br', -0.2, -0.1, 0.75, '1:1');
+      const actualAspect = (draggedSquare.width * 0.75) / draggedSquare.height;
+      expect(Math.abs(actualAspect - 1.0) < 0.02).assertTrue();
+      expect(computeStraightenCoverScale(10, 1.0) > 1.1).assertTrue();
+
+      // 2. Continuous drag batching produces ONE clean undo entry instead of flooding the 20-step stack
+      const sample = buildSampleCalligraphyFrame(48, 64);
+      const store = new PhotoEditStore();
+      store.openForItem('k-batch', sample, DEFAULT_PHOTO_EDIT_RECIPE);
+      store.beginContinuousEdit();
+      for (let i = 1; i <= 15; i++) {
+        store.previewLightValue('exposure', i * 0.04);
+      }
+      store.commitContinuousEdit();
+      expect(store.undoDepth).assertEqual(1);
+      expect(Math.abs(store.recipe.light.exposure - 0.6) < 0.01).assertTrue();
+      expect(store.undo()).assertTrue();
+      expect(store.recipe.light.exposure).assertEqual(0);
+
+      // 3. Look strength blending: 0% strength matches original pixels while 100% applies full vermilion rubbing
+      store.setLook('vermilion_rubbing');
+      store.setLookStrength(0);
+      expect(hasPixelLevelEdits(store.recipe)).assertFalse();
+      const zeroStrength = renderEditedPhotoFrame(sample, store.recipe, 48, 64);
+      const centerIdx = (32 * 48 + 24) * 4;
+      expect(Math.abs(zeroStrength.rgba[centerIdx] - zeroStrength.rgba[centerIdx + 2]) < 15).assertTrue();
+      store.setLookStrength(1.0);
+      expect(hasPixelLevelEdits(store.recipe)).assertTrue();
+
+      // 4. Sobel auto-straighten returns bounded angle (0 for upright sample strokes)
+      const uprightDeg = estimateAutoStraightenAngle(sample);
+      expect(Math.abs(uprightDeg) <= 1.0).assertTrue();
     });
   });
 }

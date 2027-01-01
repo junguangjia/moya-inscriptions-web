@@ -26,12 +26,18 @@ export class HttpCancellationToken {
     return this.cancelledFlag;
   }
 
-  onCancel(listener: () => void): void {
+  onCancel(listener: () => void): () => void {
     if (this.cancelledFlag) {
       listener();
-      return;
+      return () => {};
     }
     this.listeners.push(listener);
+    return () => {
+      const idx = this.listeners.indexOf(listener);
+      if (idx >= 0) {
+        this.listeners.splice(idx, 1);
+      }
+    };
   }
 
   cancel(): void {

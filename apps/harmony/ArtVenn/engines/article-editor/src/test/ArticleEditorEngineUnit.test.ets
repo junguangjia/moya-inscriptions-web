@@ -3,20 +3,29 @@ import {
   ArticleBlock,
   ArticleBlockEdit,
   ArticleDocument,
+  ArticleGalleryGroup,
+  ArticleMediaReference,
   createEmptyArticleDocument
 } from '@artvenn/core-model';
 import {
   ARTICLE_UNDO_MAX_STEPS,
   ArticleUndoHistory,
   appendSafeLinkToBlock,
+  applyLinkToRange,
   applyLocalBlockEdits,
+  applyStyleToRange,
   convertBlockType,
+  detectMarkdownBlockShortcut,
   extractBlockPlainText,
+  extractStyleAtRange,
   indentListItemBlock,
   insertBlockAfter,
   insertImageGalleryIntoDoc,
   insertManagedImageIntoDoc,
+  mergeBlockWithPrevious,
   outdentListItemBlock,
+  pruneUnusedReferencesAndGalleries,
+  splitBlockAtOffset,
   updateBlockInlineStyle,
   updateBlockTextPreservingStyle,
   updateManagedImageBlockFrame,
@@ -142,6 +151,99 @@ export default function articleEditorEngineUnitTest(): void {
       expect(history.canRedo()).assertTrue();
       const redone = history.redo(undone!);
       expect(redone?.title).assertEqual('第25版');
+    });
+
+    it('lifts_non_list_insert_out_of_nested_list_guards_managed_image_convert_and_prunes_unused_refs', 0, () => {
+      let doc: ArticleDocument = createEmptyArticleDocument();
+      const firstId = doc.blocks[0].id;
+      const l1: ArticleBlock = { id: 'nl1', type: 'bulletListItem', props: {}, content: [{ type: 'text', text: '外层', styles: {} }], children: [] };
+      const l2: ArticleBlock = { id: 'nl2', type: 'bulletListItem', props: {}, content: [{ type: 'text', text: '内层', styles: {} }], children: [] };
+      doc = insertBlockAfter(doc, firstId, l1);
+      doc = insertBlockAfter(doc, 'nl1', l2);
+      doc = indentListItemBlock(doc, 'nl2');
+
+      // Inserting a non-list block after a nested list item MUST lift it to root so schema stays valid!
+      const para: ArticleBlock = { id: 'p_after_nest', type: 'paragraph', props: {}, content: [{ type: 'text', text: '正文回归根级', styles: {} }], children: [] };
+      doc = insertBlockAfter(doc, 'nl2', para);
+      expect(validateArticleDraftLocal('嵌套测试', null, doc).ok).assertTrue();
+      expect(doc.blocks.some((b) => b.id === 'p_after_nest')).assertTrue();
+
+      // Converting a managedImage block into a paragraph MUST be refused to avoid wiping media references!
+      doc = insertManagedImageIntoDoc(
+        doc,
+        'p_after_nest',
+        { type: 'managed', itemId: 'media-item-0123456789abcdef0123456789abcdef' },
+        '图注',
+        '替代文本',
+        0.8
+      );
+      const img = doc.blocks.find((b) => b.type === 'managedImage')!;
+      const afterConvert = convertBlockType(doc, img.id, 'paragraph');
+      expect(afterConvert.blocks.find((b) => b.id === img.id)?.type).assertEqual('managedImage');
+
+      // Orphaned reference / gallery entries are pruned while referenced ones (and coverRefId) stay intact!
+      const refs: Record<string, ArticleMediaReference> = {};
+      refs['ref_keep'] = { type: 'managed', itemId: 'media-item-0123456789abcdef0123456789abcdef' };
+      refs['ref_orphan'] = { type: 'managed', itemId: 'media-item-ffffffffffffffffffffffffffffffff' };
+      const gals: Record<string, ArticleGalleryGroup> = {};
+      gals['gal_orphan'] = { referenceIds: ['ref_orphan'] };
+      const withOrphans: ArticleDocument = {
+        format: 'blocknote',
+        version: 1,
+        blocks: doc.blocks,
+        references: refs,
+        galleries: gals
+      };
+      const pruned = pruneUnusedReferencesAndGalleries(withOrphans, 'ref_keep');
+      expect(pruned.references['ref_keep'] !== undefined).assertTrue();
+      expect(pruned.references['ref_orphan']).assertUndefined();
+      expect(pruned.galleries['gal_orphan']).assertUndefined();
+    });
+
+    it('applies_character_range_styles_and_inline_links_splits_merges_and_detects_markdown_shortcuts', 0, () => {
+      let doc: ArticleDocument = createEmptyArticleDocument();
+      const firstId = doc.blocks[0].id;
+      doc = updateBlockTextPreservingStyle(doc, firstId, '永和九年岁在癸丑');
+
+      // Apply bold + red strictly to substring [2, 4) ("九年"), leaving "永和" and "岁在癸丑" unstyled!
+      doc = applyStyleToRange(doc, firstId, 2, 4, { bold: true, textColor: 'red' });
+      const runs = doc.blocks[0].content ?? [];
+      expect(runs.length).assertEqual(3);
+      expect(extractStyleAtRange(runs, 0, 1).bold).assertFalse();
+      expect(extractStyleAtRange(runs, 2, 4).bold).assertTrue();
+      expect(extractStyleAtRange(runs, 2, 4).textColor).assertEqual('red');
+      expect(extractStyleAtRange(runs, 5, 6).bold).assertFalse();
+
+      // Wrap [4, 8) ("岁在癸丑") with an inline HTTPS link, then verify validation passes
+      const linked = applyLinkToRange(doc, firstId, 4, 8, 'https://archive.example.org/lanting');
+      expect(linked !== undefined).assertTrue();
+      doc = linked!;
+      expect(extractStyleAtRange(doc.blocks[0].content, 5, 6).linkHref).assertEqual('https://archive.example.org/lanting');
+      expect(validateArticleDraftLocal('兰亭考', null, doc).ok).assertTrue();
+
+      // Split block at offset 4: first half keeps "永和九年" (bold red on "九年"), second half gets linked "岁在癸丑"!
+      const splitRes = splitBlockAtOffset(doc, firstId, 4);
+      doc = splitRes.doc;
+      expect(doc.blocks.length).assertEqual(2);
+      expect(extractBlockPlainText(doc.blocks[0])).assertEqual('永和九年');
+      expect(extractBlockPlainText(doc.blocks[1])).assertEqual('岁在癸丑');
+      expect(extractStyleAtRange(doc.blocks[1].content, 1, 2).linkHref).assertEqual('https://archive.example.org/lanting');
+
+      // Merge second block back with previous via Backspace at offset 0
+      const mergeRes = mergeBlockWithPrevious(doc, splitRes.targetBlockId);
+      expect(mergeRes.handled).assertTrue();
+      expect(mergeRes.targetBlockId).assertEqual(firstId);
+      expect(mergeRes.caretOffset).assertEqual(4);
+      expect(mergeRes.doc.blocks.length).assertEqual(1);
+      expect(extractBlockPlainText(mergeRes.doc.blocks[0])).assertEqual('永和九年岁在癸丑');
+
+      // Markdown block shortcut detection
+      expect(detectMarkdownBlockShortcut('## 第一章')?.targetType).assertEqual('heading');
+      expect(detectMarkdownBlockShortcut('### 小节')?.headingLevel).assertEqual(3);
+      expect(detectMarkdownBlockShortcut('- 列表项')?.targetType).assertEqual('bulletListItem');
+      expect(detectMarkdownBlockShortcut('1. 编号')?.targetType).assertEqual('numberedListItem');
+      expect(detectMarkdownBlockShortcut('> 碑文')?.targetType).assertEqual('quote');
+      expect(detectMarkdownBlockShortcut('---')?.kind).assertEqual('divider');
     });
   });
 }

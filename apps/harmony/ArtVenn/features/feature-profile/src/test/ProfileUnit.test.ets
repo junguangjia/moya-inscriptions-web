@@ -12,7 +12,8 @@ import {
   CoverEditorStore,
   HEIC_UNSUPPORTED_COPY,
   ProfileStore,
-  buildXuanSampleBitmap
+  buildXuanSampleBitmap,
+  renderAdjustedRgba
 } from '../../Index';
 
 export default function profileUnitTest() {
@@ -191,6 +192,60 @@ export default function profileUnitTest() {
       expect(profileUpdateReq !== undefined).assertTrue();
       expect((profileUpdateReq?.body ?? '').includes('"studioName":""')).assertTrue();
       expect((profileUpdateReq?.body ?? '').includes('"studioNameSuffix":""')).assertTrue();
+    });
+
+    it('renders_rotated_non_square_isotropically_and_guards_empty_or_cross_account_save', 0, async () => {
+      // Non-square 60x30 bitmap rotated 90 degrees must preserve opaque alpha & bounded sampling even with NaN inputs.
+      const src = buildXuanSampleBitmap(60, 30);
+      const rendered = renderAdjustedRgba(src, 32, 32, {
+        zoom: Number.NaN,
+        panX: Number.NaN,
+        panY: Number.NaN,
+        rotationQuarterTurns: 1,
+        fineAngleDeg: Number.NaN,
+        tonePreset: 'original',
+        exposure: 0,
+        contrast: 0
+      });
+      expect(rendered.length).assertEqual(32 * 32 * 4);
+      expect(rendered[3]).assertEqual(255);
+      expect(rendered[(16 * 32 + 16) * 4 + 3]).assertEqual(255);
+
+      const mock = new InMemoryMockTransport();
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/media',
+        statusCode: 0,
+        bodyText: '',
+        isNetworkError: true
+      });
+      const sess = new SessionCredential('user-a1', 'sess-a1');
+      const client = new CommunityAuthProfileClient(DEFAULT_DEV_NETWORK_CONFIG, mock, () => sess);
+
+      // Refuses saving avatar or cover without selecting a photo first!
+      const avatar = new AvatarEditorStore(client, 32);
+      avatar.setActiveAccountId('user-a1');
+      expect(await avatar.saveAvatar()).assertFalse();
+      expect(avatar.errorMessage.includes('请先从相册选择')).assertTrue();
+
+      const cover = new CoverEditorStore(client);
+      expect(await cover.saveCover()).assertFalse();
+      expect(cover.errorMessage.includes('请先从相册选择')).assertTrue();
+
+      // Network failure queues pending upload; mutating zoom invalidates pending requestId; switching account refuses resume!
+      avatar.selectSourceBitmap(buildXuanSampleBitmap(32, 32));
+      expect(await avatar.saveAvatar()).assertFalse();
+      expect(avatar.savePhase).assertEqual('waiting_network');
+      expect(avatar.getPendingUploadRequestId() !== undefined).assertTrue();
+
+      avatar.setZoom(2.0);
+      expect(avatar.getPendingUploadRequestId()).assertUndefined();
+
+      expect(await avatar.saveAvatar()).assertFalse();
+      expect(avatar.savePhase).assertEqual('waiting_network');
+      avatar.setActiveAccountId('user-a2');
+      expect(await avatar.resumePendingSave()).assertFalse();
+      expect(avatar.savePhase).assertEqual('idle');
     });
   });
 }

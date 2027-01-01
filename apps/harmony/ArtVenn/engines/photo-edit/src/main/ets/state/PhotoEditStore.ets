@@ -12,22 +12,36 @@ import {
   clampSignedUnit,
   clampUnit,
   computeAspectCrop,
+  isLightToneIdentity,
+  isPerspectiveIdentity,
+  resolveLookStrength,
   sanitizeCropRect
 } from '../model/PhotoEditRecipe';
+import { isConvexNonCrossedQuad } from '../pipeline/HomographyWarp';
 import {
   PhotoRgbaFrame,
-  buildSampleCalligraphyFrame
+  buildSampleCalligraphyFrame,
+  estimateAutoStraightenAngle
 } from '../pipeline/PhotoEditPipeline';
 
 export type PhotoEditToolTab = 'crop' | 'perspective' | 'light' | 'look' | 'framing';
+export type PhotoLightChannelKey =
+  | 'exposure'
+  | 'brilliance'
+  | 'highlights'
+  | 'shadows'
+  | 'contrast'
+  | 'brightness'
+  | 'blackPoint';
 
 const MAX_UNDO_HISTORY: number = 20;
 
 /**
  * `@ObservedV2` state store for ArtVenn's native PhotoEdit studio with a
- * 20-step Undo/Redo history stack, 4-corner crop, keystone perspective,
- * 7 lighting sliders, 6 calligraphic paper/rubbing looks, `#341` feed framing,
- * and independent cover framing.
+ * 20-step Undo/Redo history stack, continuous live-drag gesture batching,
+ * 4-corner crop, keystone perspective, 7 lighting channels, 6 calligraphic
+ * paper/rubbing looks with adjustable strength, `#341` feed framing, and
+ * independent cover framing.
  */
 @ObservedV2
 export class PhotoEditStore {
@@ -41,6 +55,7 @@ export class PhotoEditStore {
 
   private undoStack: PhotoEditRecipe[] = [];
   private redoStack: PhotoEditRecipe[] = [];
+  private continuousBeforeSnapshot: PhotoEditRecipe | undefined = undefined;
 
   openForItem(itemKey: string, frame: PhotoRgbaFrame, initialRecipe: PhotoEditRecipe, coverMode: boolean = false): void {
     this.itemKey = itemKey;
@@ -50,11 +65,31 @@ export class PhotoEditStore {
     this.coverMode = coverMode;
     this.undoStack = [];
     this.redoStack = [];
+    this.continuousBeforeSnapshot = undefined;
     this.undoDepth = 0;
     this.redoDepth = 0;
   }
 
+  private withRecipe(
+    overrides: Partial<PhotoEditRecipe>
+  ): PhotoEditRecipe {
+    const r = this.recipe;
+    return {
+      rotationQuarterTurns: overrides.rotationQuarterTurns !== undefined ? overrides.rotationQuarterTurns : r.rotationQuarterTurns,
+      straightenDeg: overrides.straightenDeg !== undefined ? overrides.straightenDeg : r.straightenDeg,
+      crop: overrides.crop !== undefined ? overrides.crop : r.crop,
+      aspectPreset: overrides.aspectPreset !== undefined ? overrides.aspectPreset : r.aspectPreset,
+      perspective: overrides.perspective !== undefined ? overrides.perspective : r.perspective,
+      light: overrides.light !== undefined ? overrides.light : r.light,
+      look: overrides.look !== undefined ? overrides.look : r.look,
+      lookStrength: overrides.lookStrength !== undefined ? overrides.lookStrength : resolveLookStrength(r),
+      feedFraming: overrides.feedFraming !== undefined ? overrides.feedFraming : r.feedFraming,
+      coverCrop: overrides.coverCrop !== undefined ? overrides.coverCrop : r.coverCrop
+    };
+  }
+
   private commitRecipe(next: PhotoEditRecipe): void {
+    this.continuousBeforeSnapshot = undefined;
     this.undoStack.push(this.recipe);
     if (this.undoStack.length > MAX_UNDO_HISTORY) {
       this.undoStack.shift();
@@ -65,6 +100,46 @@ export class PhotoEditStore {
     this.redoDepth = 0;
   }
 
+  /** Starts a continuous drag gesture that commits ONE clean undo step on release. */
+  beginContinuousEdit(): void {
+    if (this.continuousBeforeSnapshot === undefined) {
+      this.continuousBeforeSnapshot = this.recipe;
+    }
+  }
+
+  /** Applies a live recipe preview during drag without flooding the 20-step undo history. */
+  previewRecipeLive(next: PhotoEditRecipe): void {
+    if (this.continuousBeforeSnapshot === undefined) {
+      this.continuousBeforeSnapshot = this.recipe;
+    }
+    this.recipe = next;
+  }
+
+  /** Commits the current live drag state as a single clean undo history entry. */
+  commitContinuousEdit(): void {
+    const before = this.continuousBeforeSnapshot;
+    this.continuousBeforeSnapshot = undefined;
+    if (before === undefined || before === this.recipe) {
+      return;
+    }
+    this.undoStack.push(before);
+    if (this.undoStack.length > MAX_UNDO_HISTORY) {
+      this.undoStack.shift();
+    }
+    this.redoStack = [];
+    this.undoDepth = this.undoStack.length;
+    this.redoDepth = 0;
+  }
+
+  /** Restores the recipe snapshot captured before an interrupted drag gesture. */
+  cancelContinuousEdit(): void {
+    const before = this.continuousBeforeSnapshot;
+    this.continuousBeforeSnapshot = undefined;
+    if (before !== undefined) {
+      this.recipe = before;
+    }
+  }
+
   canUndo(): boolean {
     return this.undoDepth > 0;
   }
@@ -73,7 +148,12 @@ export class PhotoEditStore {
     return this.redoDepth > 0;
   }
 
+  isEdited(): boolean {
+    return !this.isRecipeDefault(this.recipe);
+  }
+
   undo(): boolean {
+    this.continuousBeforeSnapshot = undefined;
     if (this.undoStack.length === 0) {
       return false;
     }
@@ -89,6 +169,7 @@ export class PhotoEditStore {
   }
 
   redo(): boolean {
+    this.continuousBeforeSnapshot = undefined;
     if (this.redoStack.length === 0) {
       return false;
     }
@@ -103,8 +184,87 @@ export class PhotoEditStore {
     return true;
   }
 
+  private isRecipeDefault(r: PhotoEditRecipe): boolean {
+    return (
+      r.rotationQuarterTurns === 0 &&
+      Math.abs(r.straightenDeg) < 1e-4 &&
+      r.crop === null &&
+      r.aspectPreset === 'free' &&
+      isPerspectiveIdentity(r.perspective) &&
+      isLightToneIdentity(r.light) &&
+      (r.look === 'original' || resolveLookStrength(r) < 1e-4) &&
+      r.feedFraming === undefined &&
+      r.coverCrop === null
+    );
+  }
+
+  private rotateRectClockwise90(r: MediaCrop): MediaCrop {
+    return sanitizeCropRect({
+      x: 1 - (r.y + r.height),
+      y: r.x,
+      width: r.height,
+      height: r.width
+    });
+  }
+
+  private rotatePointClockwise90(pt: NormalizedPoint): NormalizedPoint {
+    return { x: clampUnit(1 - pt.y), y: clampUnit(pt.x) };
+  }
+
+  private rotatePerspectiveClockwise90(q: PerspectiveQuad): PerspectiveQuad {
+    if (isPerspectiveIdentity(q)) {
+      return q;
+    }
+    return {
+      topLeft: this.rotatePointClockwise90(q.bottomLeft),
+      topRight: this.rotatePointClockwise90(q.topLeft),
+      bottomRight: this.rotatePointClockwise90(q.topRight),
+      bottomLeft: this.rotatePointClockwise90(q.bottomRight),
+      verticalKeystoneDeg: Math.max(-45, Math.min(45, q.horizontalKeystoneDeg)),
+      horizontalKeystoneDeg: Math.max(-45, Math.min(45, -q.verticalKeystoneDeg))
+    };
+  }
+
   resetAll(): void {
+    if (this.isRecipeDefault(this.recipe)) {
+      return;
+    }
     this.commitRecipe(DEFAULT_PHOTO_EDIT_RECIPE);
+  }
+
+  applySmartStraighten(enabled: boolean): void {
+    const prev = this.recipe.perspective;
+    const nextPerspective: PerspectiveQuad = enabled
+      ? {
+          topLeft: prev.topLeft,
+          topRight: prev.topRight,
+          bottomRight: prev.bottomRight,
+          bottomLeft: prev.bottomLeft,
+          verticalKeystoneDeg: -4,
+          horizontalKeystoneDeg: 0
+        }
+      : IDENTITY_PERSPECTIVE_QUAD;
+    this.commitRecipe(this.withRecipe({
+      straightenDeg: enabled ? -1.5 : 0,
+      perspective: nextPerspective
+    }));
+  }
+
+  /**
+   * Analyzes real image Sobel edge orientations to level tilted calligraphy photographs
+   * automatically (`-12°..+12°`), toggling cleanly back to `0°` on a second tap.
+   */
+  applyAutoLevel(): number {
+    if (Math.abs(this.recipe.straightenDeg) > 0.05) {
+      this.setStraightenDeg(0);
+      return 0;
+    }
+    const detected = estimateAutoStraightenAngle(this.sourceFrame);
+    if (Math.abs(detected) >= 0.5) {
+      this.setStraightenDeg(detected);
+      return detected;
+    }
+    return 0;
   }
 
   rotateClockwise90(): void {
@@ -114,33 +274,36 @@ export class PhotoEditStore {
     const effH = swapped ? this.sourceFrame.width : this.sourceFrame.height;
     const nextCrop = this.recipe.aspectPreset !== 'free'
       ? computeAspectCrop(effW, effH, this.recipe.aspectPreset)
-      : this.recipe.crop;
-    this.commitRecipe({
+      : (this.recipe.crop !== null ? this.rotateRectClockwise90(this.recipe.crop) : null);
+    const nextCoverCrop = this.recipe.coverCrop !== null ? this.rotateRectClockwise90(this.recipe.coverCrop) : null;
+    this.commitRecipe(this.withRecipe({
       rotationQuarterTurns: nextTurns,
-      straightenDeg: this.recipe.straightenDeg,
       crop: nextCrop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: this.recipe.perspective,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+      perspective: this.rotatePerspectiveClockwise90(this.recipe.perspective),
+      coverCrop: nextCoverCrop
+    }));
+  }
+
+  private buildStraightenRecipe(deg: number): PhotoEditRecipe | undefined {
+    if (!Number.isFinite(deg)) {
+      return undefined;
+    }
+    const clamped = Math.max(-45, Math.min(45, Math.round(deg * 10) / 10));
+    return this.withRecipe({ straightenDeg: clamped });
+  }
+
+  previewStraightenDeg(deg: number): void {
+    const next = this.buildStraightenRecipe(deg);
+    if (next !== undefined) {
+      this.previewRecipeLive(next);
+    }
   }
 
   setStraightenDeg(deg: number): void {
-    const clamped = Math.max(-45, Math.min(45, deg));
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: clamped,
-      crop: this.recipe.crop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: this.recipe.perspective,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+    const next = this.buildStraightenRecipe(deg);
+    if (next !== undefined) {
+      this.commitRecipe(next);
+    }
   }
 
   setAspectPreset(preset: CropAspectPreset): void {
@@ -148,57 +311,62 @@ export class PhotoEditStore {
     const effW = swapped ? this.sourceFrame.height : this.sourceFrame.width;
     const effH = swapped ? this.sourceFrame.width : this.sourceFrame.height;
     const crop = computeAspectCrop(effW, effH, preset);
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
+    this.commitRecipe(this.withRecipe({
       crop,
-      aspectPreset: preset,
-      perspective: this.recipe.perspective,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+      aspectPreset: preset
+    }));
   }
 
   setFreeCrop(crop: MediaCrop | null): void {
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
+    this.commitRecipe(this.withRecipe({
       crop: crop !== null ? sanitizeCropRect(crop) : null,
-      aspectPreset: 'free',
-      perspective: this.recipe.perspective,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+      aspectPreset: 'free'
+    }));
   }
 
-  setKeystone(verticalDeg: number, horizontalDeg: number): void {
+  previewCropKeepingPreset(crop: MediaCrop | null): void {
+    this.previewRecipeLive(this.withRecipe({
+      crop: crop !== null ? sanitizeCropRect(crop) : null
+    }));
+  }
+
+  setCropKeepingPreset(crop: MediaCrop | null): void {
+    this.commitRecipe(this.withRecipe({
+      crop: crop !== null ? sanitizeCropRect(crop) : null
+    }));
+  }
+
+  private buildKeystoneRecipe(verticalDeg: number, horizontalDeg: number): PhotoEditRecipe | undefined {
+    if (!Number.isFinite(verticalDeg) || !Number.isFinite(horizontalDeg)) {
+      return undefined;
+    }
     const prev = this.recipe.perspective;
     const nextQuad: PerspectiveQuad = {
       topLeft: prev.topLeft,
       topRight: prev.topRight,
       bottomRight: prev.bottomRight,
       bottomLeft: prev.bottomLeft,
-      verticalKeystoneDeg: Math.max(-45, Math.min(45, verticalDeg)),
-      horizontalKeystoneDeg: Math.max(-45, Math.min(45, horizontalDeg))
+      verticalKeystoneDeg: Math.max(-45, Math.min(45, Math.round(verticalDeg * 10) / 10)),
+      horizontalKeystoneDeg: Math.max(-45, Math.min(45, Math.round(horizontalDeg * 10) / 10))
     };
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
-      crop: this.recipe.crop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: nextQuad,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+    return this.withRecipe({ perspective: nextQuad });
   }
 
-  setPerspectiveCorner(corner: 'tl' | 'tr' | 'br' | 'bl', pt: NormalizedPoint): void {
+  previewKeystone(verticalDeg: number, horizontalDeg: number): void {
+    const next = this.buildKeystoneRecipe(verticalDeg, horizontalDeg);
+    if (next !== undefined) {
+      this.previewRecipeLive(next);
+    }
+  }
+
+  setKeystone(verticalDeg: number, horizontalDeg: number): void {
+    const next = this.buildKeystoneRecipe(verticalDeg, horizontalDeg);
+    if (next !== undefined) {
+      this.commitRecipe(next);
+    }
+  }
+
+  private buildCornerRecipe(corner: 'tl' | 'tr' | 'br' | 'bl', pt: NormalizedPoint): PhotoEditRecipe | undefined {
     const prev = this.recipe.perspective;
     const safePt: NormalizedPoint = { x: clampUnit(pt.x), y: clampUnit(pt.y) };
     const nextQuad: PerspectiveQuad = {
@@ -209,37 +377,33 @@ export class PhotoEditStore {
       verticalKeystoneDeg: prev.verticalKeystoneDeg,
       horizontalKeystoneDeg: prev.horizontalKeystoneDeg
     };
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
-      crop: this.recipe.crop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: nextQuad,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+    if (!isConvexNonCrossedQuad([nextQuad.topLeft, nextQuad.topRight, nextQuad.bottomRight, nextQuad.bottomLeft])) {
+      return undefined;
+    }
+    return this.withRecipe({ perspective: nextQuad });
+  }
+
+  previewPerspectiveCorner(corner: 'tl' | 'tr' | 'br' | 'bl', pt: NormalizedPoint): boolean {
+    const next = this.buildCornerRecipe(corner, pt);
+    if (next === undefined) {
+      return false;
+    }
+    this.previewRecipeLive(next);
+    return true;
+  }
+
+  setPerspectiveCorner(corner: 'tl' | 'tr' | 'br' | 'bl', pt: NormalizedPoint): void {
+    const next = this.buildCornerRecipe(corner, pt);
+    if (next !== undefined) {
+      this.commitRecipe(next);
+    }
   }
 
   resetPerspective(): void {
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
-      crop: this.recipe.crop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: IDENTITY_PERSPECTIVE_QUAD,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+    this.commitRecipe(this.withRecipe({ perspective: IDENTITY_PERSPECTIVE_QUAD }));
   }
 
-  setLightValue(
-    key: 'exposure' | 'brilliance' | 'highlights' | 'shadows' | 'contrast' | 'brightness' | 'blackPoint',
-    value: number
-  ): void {
+  private buildLightRecipe(key: PhotoLightChannelKey, value: number): PhotoEditRecipe {
     const clamped = clampSignedUnit(value);
     const prev = this.recipe.light;
     const nextLight: LightToneAdjustments = {
@@ -251,43 +415,47 @@ export class PhotoEditStore {
       brightness: key === 'brightness' ? clamped : prev.brightness,
       blackPoint: key === 'blackPoint' ? clamped : prev.blackPoint
     };
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
-      crop: this.recipe.crop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: this.recipe.perspective,
-      light: nextLight,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+    return this.withRecipe({ light: nextLight });
+  }
+
+  previewLightValue(key: PhotoLightChannelKey, value: number): void {
+    this.previewRecipeLive(this.buildLightRecipe(key, value));
+  }
+
+  setLightValue(key: PhotoLightChannelKey, value: number): void {
+    this.commitRecipe(this.buildLightRecipe(key, value));
   }
 
   resetLight(): void {
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
-      crop: this.recipe.crop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: this.recipe.perspective,
-      light: DEFAULT_LIGHT_TONE,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
-      coverCrop: this.recipe.coverCrop
-    });
+    this.commitRecipe(this.withRecipe({ light: DEFAULT_LIGHT_TONE }));
   }
 
   setLook(look: PhotoLookPreset): void {
-    this.commitRecipe({
+    this.commitRecipe(this.withRecipe({
+      look,
+      lookStrength: look === 'original' ? 1.0 : resolveLookStrength(this.recipe)
+    }));
+  }
+
+  previewLookStrength(strength: number): void {
+    this.previewRecipeLive(this.withRecipe({ lookStrength: clampUnit(strength) }));
+  }
+
+  setLookStrength(strength: number): void {
+    this.commitRecipe(this.withRecipe({ lookStrength: clampUnit(strength) }));
+  }
+
+  previewFeedFraming(framing: PublishingFeedFraming | undefined): void {
+    this.previewRecipeLive({
       rotationQuarterTurns: this.recipe.rotationQuarterTurns,
       straightenDeg: this.recipe.straightenDeg,
       crop: this.recipe.crop,
       aspectPreset: this.recipe.aspectPreset,
       perspective: this.recipe.perspective,
       light: this.recipe.light,
-      look,
-      feedFraming: this.recipe.feedFraming,
+      look: this.recipe.look,
+      lookStrength: resolveLookStrength(this.recipe),
+      feedFraming: framing,
       coverCrop: this.recipe.coverCrop
     });
   }
@@ -301,22 +469,15 @@ export class PhotoEditStore {
       perspective: this.recipe.perspective,
       light: this.recipe.light,
       look: this.recipe.look,
+      lookStrength: resolveLookStrength(this.recipe),
       feedFraming: framing,
       coverCrop: this.recipe.coverCrop
     });
   }
 
   setCoverCrop(crop: MediaCrop | null): void {
-    this.commitRecipe({
-      rotationQuarterTurns: this.recipe.rotationQuarterTurns,
-      straightenDeg: this.recipe.straightenDeg,
-      crop: this.recipe.crop,
-      aspectPreset: this.recipe.aspectPreset,
-      perspective: this.recipe.perspective,
-      light: this.recipe.light,
-      look: this.recipe.look,
-      feedFraming: this.recipe.feedFraming,
+    this.commitRecipe(this.withRecipe({
       coverCrop: crop !== null ? sanitizeCropRect(crop) : null
-    });
+    }));
   }
 }

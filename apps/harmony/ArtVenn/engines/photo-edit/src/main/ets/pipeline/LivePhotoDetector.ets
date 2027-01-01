@@ -96,8 +96,43 @@ export function detectMotionPhotoContainer(containerBytes: Uint8Array): MotionPh
     };
   }
 
+  // Locate JPEG EOI (`FF D9`) or explicit XMP MicroVideoOffset so `'ftyp'` inside EXIF/XMP text is never misidentified.
+  let scanFrom = 16;
+  const microVideoOffset = parseOptionalIntAttr(containerBytes, 'MicroVideoOffset="');
+  if (microVideoOffset !== undefined && microVideoOffset >= 16 && microVideoOffset < containerBytes.length - 16) {
+    const candidateStart = containerBytes.length - microVideoOffset;
+    if (
+      candidateStart >= 4 &&
+      candidateStart + 8 <= containerBytes.length &&
+      containerBytes[candidateStart + 4] === 0x66 && // 'f'
+      containerBytes[candidateStart + 5] === 0x74 && // 't'
+      containerBytes[candidateStart + 6] === 0x79 && // 'y'
+      containerBytes[candidateStart + 7] === 0x70    // 'p'
+    ) {
+      scanFrom = candidateStart;
+    }
+  }
+  if (scanFrom === 16) {
+    let lastEoiAfterStart = -1;
+    for (let i = 2; i + 1 < containerBytes.length; i++) {
+      if (containerBytes[i] === 0xff && containerBytes[i + 1] === 0xd9) {
+        // Keep advancing to the LAST EOI that still precedes an `ftyp` box so EXIF thumbnail EOIs before XMP are skipped!
+        const nextFtyp = findAsciiSequence(containerBytes, 'ftyp', i + 2);
+        if (nextFtyp < 0) {
+          break;
+        }
+        if (nextFtyp >= i + 6) {
+          lastEoiAfterStart = i + 2;
+        }
+      }
+    }
+    if (lastEoiAfterStart > 0) {
+      scanFrom = lastEoiAfterStart;
+    }
+  }
+
   // Locate ISO-BMFF `ftyp` box (4-byte size prefix precedes ASCII `ftyp`)
-  const ftypIdx = findAsciiSequence(containerBytes, 'ftyp', 16);
+  const ftypIdx = findAsciiSequence(containerBytes, 'ftyp', scanFrom);
   if (ftypIdx < 4) {
     return {
       isMotionPhoto: false,
@@ -110,12 +145,21 @@ export function detectMotionPhotoContainer(containerBytes: Uint8Array): MotionPh
   const mp4Start = ftypIdx - 4;
   const stillBytes = containerBytes.slice(0, mp4Start);
   const motionBytes = containerBytes.slice(mp4Start);
+  if (motionBytes.length < 16 || stillBytes.length < 4) {
+    return {
+      isMotionPhoto: false,
+      stillBytes: containerBytes,
+      motionBytes: undefined,
+      stillTimeMs: undefined,
+      pairing: undefined
+    };
+  }
   const presentationUs = parseOptionalIntAttr(containerBytes, 'MotionPhotoPresentationTimestampUs="')
     ?? parseOptionalIntAttr(containerBytes, 'MicroVideoPresentationTimestampUs="');
   const stillTimeMs = presentationUs !== undefined ? Math.min(60000, Math.floor(presentationUs / 1000)) : 0;
 
   return {
-    isMotionPhoto: motionBytes.length >= 16,
+    isMotionPhoto: true,
     stillBytes,
     motionBytes,
     stillTimeMs,

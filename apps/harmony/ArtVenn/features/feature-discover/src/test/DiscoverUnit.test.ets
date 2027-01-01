@@ -9,7 +9,7 @@ import {
   MemoryKeyValueDriver,
   ReadingCacheStore
 } from '@artvenn/core-storage';
-import { DiscoverFeedStore } from '../../Index';
+import { DiscoverFeedStore } from '../main/ets/state/DiscoverFeedStore';
 
 function makeItemsJson(start: number, count: number): string {
   const parts: string[] = [];

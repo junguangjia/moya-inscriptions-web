@@ -381,7 +381,9 @@ export class DeepZoomTileCoordinator {
           this.markTileFailed(tile);
         }
       } finally {
-        this.activeKeys.delete(tile.cacheKey);
+        if (this.generation === myGen) {
+          this.activeKeys.delete(tile.cacheKey);
+        }
       }
     }
     return completed;

@@ -150,8 +150,14 @@ export interface PngEncodeAttempt {
  * (zero EXIF/GPS/iCCP/tEXt metadata) and is validated through `sanitizePngForCommunityMedia`.
  */
 export function tryEncodeRgbaToSanitizedPng(width: number, height: number, rgba: Uint8Array): PngEncodeAttempt {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return { ok: false, bytes: undefined, errorCode: 'INVALID_DIMENSIONS' };
+  }
   const safeW = Math.max(1, Math.min(8192, Math.floor(width)));
   const safeH = Math.max(1, Math.min(8192, Math.floor(height)));
+  if (rgba.length < safeW * safeH * 4) {
+    return { ok: false, bytes: undefined, errorCode: 'TRUNCATED_RGBA_BUFFER' };
+  }
   const stride = safeW * 3 + 1;
   const scanlines = new Uint8Array(stride * safeH);
 
@@ -161,15 +167,18 @@ export function tryEncodeRgbaToSanitizedPng(width: number, height: number, rgba:
     for (let x = 0; x < safeW; x++) {
       const srcIdx = (y * safeW + x) * 4;
       const dstIdx = rowStart + 1 + x * 3;
-      if (srcIdx + 2 < rgba.length) {
+      const a = rgba[srcIdx + 3];
+      if (a >= 255) {
         scanlines[dstIdx] = rgba[srcIdx];
         scanlines[dstIdx + 1] = rgba[srcIdx + 1];
         scanlines[dstIdx + 2] = rgba[srcIdx + 2];
       } else {
-        // Xuan paper fallback #F4F0E6
-        scanlines[dstIdx] = 0xF4;
-        scanlines[dstIdx + 1] = 0xF0;
-        scanlines[dstIdx + 2] = 0xE6;
+        const alpha = a / 255.0;
+        const inv = 1.0 - alpha;
+        // Composite over Xuan paper #F4F0E6
+        scanlines[dstIdx] = clampByte(rgba[srcIdx] * alpha + 244 * inv);
+        scanlines[dstIdx + 1] = clampByte(rgba[srcIdx + 1] * alpha + 240 * inv);
+        scanlines[dstIdx + 2] = clampByte(rgba[srcIdx + 2] * alpha + 230 * inv);
       }
     }
   }
@@ -227,31 +236,78 @@ export function renderAdjustedRgba(
   outH: number,
   adj: ProfileImageAdjustments
 ): Uint8Array {
-  const out = new Uint8Array(outW * outH * 4);
-  const safeZoom = Math.max(1.0, Math.min(4.0, adj.zoom));
-  const totalAngleRad = -(((adj.rotationQuarterTurns % 4) * 90 + adj.fineAngleDeg) * Math.PI) / 180;
-  const cosA = Math.cos(totalAngleRad);
-  const sinA = Math.sin(totalAngleRad);
-  const scaleSrc = Math.min(source.width, source.height) / safeZoom;
-  const centerSrcX = source.width * 0.5 - adj.panX * source.width * 0.35;
-  const centerSrcY = source.height * 0.5 - adj.panY * source.height * 0.35;
+  const safeOutW = Number.isFinite(outW) && outW > 0 ? Math.floor(outW) : 1;
+  const safeOutH = Number.isFinite(outH) && outH > 0 ? Math.floor(outH) : 1;
+  const out = new Uint8Array(safeOutW * safeOutH * 4);
+  if (
+    !Number.isFinite(source.width) ||
+    !Number.isFinite(source.height) ||
+    source.width <= 0 ||
+    source.height <= 0 ||
+    source.rgba.length < source.width * source.height * 4
+  ) {
+    for (let i = 0; i < out.length; i += 4) {
+      out[i] = 244;
+      out[i + 1] = 240;
+      out[i + 2] = 230;
+      out[i + 3] = 255;
+    }
+    return out;
+  }
 
-  const expGain = Math.pow(2, adj.exposure * 0.8);
-  const contrastFactor = 1.0 + adj.contrast * 0.55;
+  const safeZoom = Number.isFinite(adj.zoom) ? Math.max(1.0, Math.min(4.0, adj.zoom)) : 1.0;
+  const safePanX = Number.isFinite(adj.panX) ? Math.max(-1.0, Math.min(1.0, adj.panX)) : 0;
+  const safePanY = Number.isFinite(adj.panY) ? Math.max(-1.0, Math.min(1.0, adj.panY)) : 0;
+  const safeQuarter = Number.isFinite(adj.rotationQuarterTurns)
+    ? ((Math.round(adj.rotationQuarterTurns) % 4) + 4) % 4
+    : 0;
+  const safeFine = Number.isFinite(adj.fineAngleDeg) ? Math.max(-45, Math.min(45, adj.fineAngleDeg)) : 0;
+  const safeExposure = Number.isFinite(adj.exposure) ? Math.max(-1.0, Math.min(1.0, adj.exposure)) : 0;
+  const safeContrast = Number.isFinite(adj.contrast) ? Math.max(-1.0, Math.min(1.0, adj.contrast)) : 0;
 
-  for (let y = 0; y < outH; y++) {
-    const ny = (y + 0.5) / outH - 0.5;
-    for (let x = 0; x < outW; x++) {
-      const nx = (x + 0.5) / outW - 0.5;
-      const rx = nx * cosA - ny * sinA;
-      const ry = nx * sinA + ny * cosA;
-      const sx = Math.max(0, Math.min(source.width - 1, Math.floor(centerSrcX + rx * scaleSrc * (outW / Math.min(outW, outH)))));
-      const sy = Math.max(0, Math.min(source.height - 1, Math.floor(centerSrcY + ry * scaleSrc * (outH / Math.min(outW, outH)))));
+  // Isotropic cover-fit scaling accounting for arbitrary clockwise rotation angle `thetaRad`
+  // so 90° non-square images never stretch and corners stay inside the source frame.
+  const thetaRad = ((safeQuarter * 90 + safeFine) * Math.PI) / 180.0;
+  const absCos = Math.abs(Math.cos(thetaRad));
+  const absSin = Math.abs(Math.sin(thetaRad));
+  const baseScale = Math.max(
+    (safeOutW * absCos + safeOutH * absSin) / source.width,
+    (safeOutW * absSin + safeOutH * absCos) / source.height
+  );
+  const effScale = Math.max(1e-6, baseScale * safeZoom);
+  const cosInv = Math.cos(-thetaRad);
+  const sinInv = Math.sin(-thetaRad);
+  const halfOutW = safeOutW * 0.5;
+  const halfOutH = safeOutH * 0.5;
+  const panPxX = safePanX * safeOutW * 0.35;
+  const panPxY = safePanY * safeOutH * 0.35;
+  const halfSrcW = source.width * 0.5;
+  const halfSrcH = source.height * 0.5;
+
+  const expGain = Math.pow(2, safeExposure * 0.8);
+  const contrastFactor = 1.0 + safeContrast * 0.55;
+
+  for (let y = 0; y < safeOutH; y++) {
+    const dy = (y + 0.5) - halfOutH - panPxY;
+    const uy = dy / effScale;
+    for (let x = 0; x < safeOutW; x++) {
+      const dx = (x + 0.5) - halfOutW - panPxX;
+      const ux = dx / effScale;
+      const sx = Math.max(0, Math.min(source.width - 1, Math.floor(halfSrcW + ux * cosInv - uy * sinInv)));
+      const sy = Math.max(0, Math.min(source.height - 1, Math.floor(halfSrcH + ux * sinInv + uy * cosInv)));
       const srcIdx = (sy * source.width + sx) * 4;
 
+      const a = source.rgba[srcIdx + 3];
       let r = source.rgba[srcIdx];
       let g = source.rgba[srcIdx + 1];
       let b = source.rgba[srcIdx + 2];
+      if (a < 255) {
+        const alpha = a / 255.0;
+        const inv = 1.0 - alpha;
+        r = r * alpha + 244 * inv;
+        g = g * alpha + 240 * inv;
+        b = b * alpha + 230 * inv;
+      }
 
       // Exposure & contrast
       r = (r * expGain - 128) * contrastFactor + 128;
@@ -274,7 +330,7 @@ export function renderAdjustedRgba(
         b = b * 0.86;
       }
 
-      const dstIdx = (y * outW + x) * 4;
+      const dstIdx = (y * safeOutW + x) * 4;
       out[dstIdx] = clampByte(r);
       out[dstIdx + 1] = clampByte(g);
       out[dstIdx + 2] = clampByte(b);
@@ -284,20 +340,55 @@ export function renderAdjustedRgba(
   return out;
 }
 
-/** Synthesizes a clean Xuan-ink preview canvas when user edits before picking a file or in tests. */
+/** Synthesizes an artistic Xuan-paper calligraphy sample canvas when user edits before picking a file or in tests. */
 export function buildXuanSampleBitmap(width: number = 64, height: number = 48): RgbaSourceBitmap {
-  const rgba = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = (y * width + x) * 4;
-      const shade = Math.round(((x + y) / (width + height)) * 34);
-      rgba[idx] = 244 - shade;
-      rgba[idx + 1] = 240 - shade;
-      rgba[idx + 2] = 230 - shade;
+  const w = Math.max(8, Math.floor(width));
+  const h = Math.max(8, Math.floor(height));
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const ny = y / Math.max(1, h - 1);
+    for (let x = 0; x < w; x++) {
+      const nx = x / Math.max(1, w - 1);
+      const idx = (y * w + x) * 4;
+      const shade = Math.round(((x + y) / (w + h)) * 26);
+      const fiber = (((x * 17 + y * 31) % 9) - 4) * 0.7;
+      let r = 244 - shade + fiber;
+      let g = 240 - shade + fiber;
+      let b = 230 - shade + fiber;
+
+      // On larger preview canvases, render delicate ink mountain/brush strokes and a cinnabar corner seal
+      if (w >= 120) {
+        const ridge = 0.56 + Math.sin(nx * 5.2) * 0.11 + Math.cos(nx * 11.4) * 0.04;
+        if (ny > ridge) {
+          const depth = Math.min(1, (ny - ridge) * 3.8);
+          r = r * (1 - depth * 0.78) + 34 * (depth * 0.78);
+          g = g * (1 - depth * 0.78) + 31 * (depth * 0.78);
+          b = b * (1 - depth * 0.78) + 27 * (depth * 0.78);
+        }
+        const inStroke =
+          ny > 0.18 && ny < 0.52 &&
+          (Math.abs(nx - (0.68 + Math.sin(ny * 12) * 0.015)) < 0.018 ||
+            Math.abs(nx - (0.78 + Math.cos(ny * 10) * 0.014)) < 0.016);
+        if (inStroke) {
+          r = 42;
+          g = 38;
+          b = 33;
+        }
+        const inSeal = nx > 0.62 && nx < 0.665 && ny > 0.44 && ny < 0.51;
+        if (inSeal) {
+          r = 179;
+          g = 74;
+          b = 50;
+        }
+      }
+
+      rgba[idx] = clampByte(r);
+      rgba[idx + 1] = clampByte(g);
+      rgba[idx + 2] = clampByte(b);
       rgba[idx + 3] = 255;
     }
   }
-  return { width, height, rgba, sourceUri: 'memory://xuan-sample' };
+  return { width: w, height: h, rgba, sourceUri: 'memory://xuan-sample' };
 }
 
 export interface SteppedCoverExportResult {

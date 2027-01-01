@@ -7,18 +7,22 @@ export type VerticalGlyphKind =
   | 'tate_chu_yoko'
   | 'space';
 
+export type VerticalGlyphTone = 'ink' | 'second' | 'seal';
+
 export interface VerticalGlyphToken {
   readonly text: string;
   readonly kind: VerticalGlyphKind;
   readonly rotateDeg: number;
   readonly offsetXRatio: number;
   readonly offsetYRatio: number;
+  readonly tone?: VerticalGlyphTone;
 }
 
 export interface VerticalColumn {
   readonly index: number;
   readonly indentTopChars: number;
   readonly tokens: ReadonlyArray<VerticalGlyphToken>;
+  readonly stepVp?: number;
 }
 
 export interface VerticalLayoutConfig {
@@ -28,6 +32,9 @@ export interface VerticalLayoutConfig {
   readonly glyphStepVp: number;
   readonly showColumnRules: boolean;
   readonly indentTopChars: number;
+  readonly showRuledFrame?: boolean;
+  readonly firstColumnIndentPx?: number;
+  readonly fillsColumns?: boolean;
 }
 
 export const DEFAULT_TRANSCRIPTION_VERTICAL_CONFIG: VerticalLayoutConfig = {
@@ -36,31 +43,40 @@ export const DEFAULT_TRANSCRIPTION_VERTICAL_CONFIG: VerticalLayoutConfig = {
   maxColumnHeightVp: 420,
   glyphStepVp: 24,
   showColumnRules: true,
-  indentTopChars: 0
+  indentTopChars: 0,
+  showRuledFrame: true,
+  fillsColumns: false
 };
 
 export const DEFAULT_COLOPHON_VERTICAL_CONFIG: VerticalLayoutConfig = {
   fontSizeFp: HARMONY_TYPOGRAPHY.colophonBodyFp,
   columnWidthVp: HARMONY_TYPOGRAPHY.colophonColumnVp,
-  maxColumnHeightVp: 440,
-  glyphStepVp: 26,
-  showColumnRules: true,
-  indentTopChars: 0
+  maxColumnHeightVp: 380,
+  glyphStepVp: 25,
+  showColumnRules: false,
+  indentTopChars: 0,
+  showRuledFrame: false,
+  fillsColumns: true
 };
 
 export const DEFAULT_COLOPHON_REPLY_VERTICAL_CONFIG: VerticalLayoutConfig = {
   fontSizeFp: HARMONY_TYPOGRAPHY.colophonReplyFp,
   columnWidthVp: HARMONY_TYPOGRAPHY.colophonReplyColumnVp,
-  maxColumnHeightVp: 440,
-  glyphStepVp: 20,
+  maxColumnHeightVp: 336,
+  glyphStepVp: 19,
   showColumnRules: false,
-  indentTopChars: 2
+  indentTopChars: 2,
+  showRuledFrame: false,
+  fillsColumns: true
 };
 
-const ROTATED_PUNCTUATION: string = '「」『』《》〈〉（）【】—…－–—~～';
-const CORNER_PUNCTUATION: string = '。，、；：！？｡､,.;:!?';
-const LINE_HEAD_FORBIDDEN: string = '。，、；：！？」』》〉）】.,;:!?';
-const LINE_END_FORBIDDEN: string = '「『《〈（【';
+const ROTATED_PUNCTUATION: string = '「」『』《》〈〉（）【】〔〕“”‘’()—…－–—~～';
+const UPPER_RIGHT_PUNCTUATION: string = '。，、｡､,.';
+const COLON_SEMI_PUNCTUATION: string = '；：;:';
+const CENTERED_END_PUNCTUATION: string = '！？!?';
+const LINE_HEAD_FORBIDDEN: string = '。，、；：！？」』》〉）】〕”’).,;:!?';
+const LINE_END_FORBIDDEN: string = '「『《〈（【〔“‘(';
+const MAX_HUNG_MARKS_PER_COLUMN: number = 2;
 
 function isAsciiDigit(code: number): boolean {
   return code >= 48 && code <= 57;
@@ -124,7 +140,7 @@ export function tokenizeVerticalParagraph(paragraph: string): VerticalGlyphToken
       i += 1;
     }
 
-    if (glyph === ' ' || glyph === '\u3000') {
+    if (glyph === ' ' || glyph === '\u3000' || glyph === '\t') {
       tokens.push({
         text: '',
         kind: 'space',
@@ -140,13 +156,29 @@ export function tokenizeVerticalParagraph(paragraph: string): VerticalGlyphToken
         offsetXRatio: 0,
         offsetYRatio: 0
       });
-    } else if (CORNER_PUNCTUATION.includes(glyph)) {
+    } else if (UPPER_RIGHT_PUNCTUATION.includes(glyph)) {
       tokens.push({
         text: glyph,
         kind: 'punctuation_corner',
         rotateDeg: 0,
-        offsetXRatio: 0.24,
-        offsetYRatio: -0.22
+        offsetXRatio: 0.40,
+        offsetYRatio: -0.38
+      });
+    } else if (COLON_SEMI_PUNCTUATION.includes(glyph)) {
+      tokens.push({
+        text: glyph,
+        kind: 'punctuation_corner',
+        rotateDeg: 0,
+        offsetXRatio: 0.42,
+        offsetYRatio: -0.32
+      });
+    } else if (CENTERED_END_PUNCTUATION.includes(glyph)) {
+      tokens.push({
+        text: glyph,
+        kind: 'punctuation_corner',
+        rotateDeg: 0,
+        offsetXRatio: 0,
+        offsetYRatio: 0
       });
     } else {
       tokens.push({
@@ -176,7 +208,25 @@ export function layoutVerticalText(
   const step = Math.max(12, config.glyphStepVp);
   const indent = Math.max(0, Math.floor(config.indentTopChars));
   const usableHeight = Math.max(step, config.maxColumnHeightVp - indent * step);
-  const maxCharsPerColumn = Math.max(2, Math.floor(usableHeight / step));
+  let maxCharsPerColumn = Math.max(2, Math.floor(usableHeight / step));
+
+  // Flush-bottom orphan avoidance solver (`fillsColumns`): adjust target chars/column by ±1
+  // when a multi-column paragraph would otherwise leave a 1–2 character orphan on the final column.
+  if (config.fillsColumns === true && rawText.length > maxCharsPerColumn) {
+    const approxTokens = tokenizeVerticalParagraph(rawText.replace(/\r?\n/g, '')).length;
+    const rem = approxTokens % maxCharsPerColumn;
+    if (rem > 0 && rem < 3 && maxCharsPerColumn >= 6) {
+      const minusRem = approxTokens % (maxCharsPerColumn - 1);
+      if (minusRem === 0 || minusRem >= 3) {
+        maxCharsPerColumn = maxCharsPerColumn - 1;
+      } else {
+        const plusRem = approxTokens % (maxCharsPerColumn + 1);
+        if (plusRem === 0 || plusRem >= 3) {
+          maxCharsPerColumn = maxCharsPerColumn + 1;
+        }
+      }
+    }
+  }
 
   const columns: VerticalColumn[] = [];
   let columnIndex = 0;
@@ -202,16 +252,18 @@ export function layoutVerticalText(
         continue;
       }
 
-      // Strict kinsoku 1: never start the next column with closing/forbidden marks (including consecutive pairs like 」。).
+      // Strict kinsoku 1: never start the next column with closing/forbidden marks (capped to 2 hung marks to prevent overflow).
       if (glyph.text.length === 1 && LINE_HEAD_FORBIDDEN.includes(glyph.text)) {
-        // Hang the punctuation mark (and any immediately following closing mark) at the foot of the current column.
+        let hung = 1;
         current.push(glyph);
         while (
+          hung < MAX_HUNG_MARKS_PER_COLUMN &&
           t + 1 < tokens.length &&
           tokens[t + 1].text.length === 1 &&
           LINE_HEAD_FORBIDDEN.includes(tokens[t + 1].text)
         ) {
           t += 1;
+          hung += 1;
           current.push(tokens[t]);
         }
         columns.push({ index: columnIndex, indentTopChars: indent, tokens: current });

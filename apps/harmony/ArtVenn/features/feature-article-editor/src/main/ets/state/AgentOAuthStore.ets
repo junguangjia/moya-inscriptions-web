@@ -66,10 +66,13 @@ export class AgentOAuthStore {
   @Trace consentReview: ArticleConsentReview | undefined = undefined;
   @Trace publishScopeConfirmed: boolean = false;
   private pendingConsentRequestId: string = '';
+  private pendingConsentApprove: boolean | undefined = undefined;
 
   // Candidate approval flow
   @Trace approvalReview: ArticleApprovalReview | undefined = undefined;
   @Trace approvalResult: ArticleApprovalResult | undefined = undefined;
+  private pendingApprovalTicket: string = '';
+  private pendingApprovalRequestId: string = '';
 
   // Ephemeral origin-locked ArkWeb OAuth handoff URL (cleared on close)
   @Trace ephemeralResumeUrl: string = '';
@@ -101,8 +104,11 @@ export class AgentOAuthStore {
     this.consentReview = undefined;
     this.publishScopeConfirmed = false;
     this.pendingConsentRequestId = '';
+    this.pendingConsentApprove = undefined;
     this.approvalReview = undefined;
     this.approvalResult = undefined;
+    this.pendingApprovalTicket = '';
+    this.pendingApprovalRequestId = '';
     this.ephemeralResumeUrl = '';
     this.allowedWebOrigins = [];
   }
@@ -155,20 +161,26 @@ export class AgentOAuthStore {
   }
 
   async revokeConnection(grant: ArticleAuthoringGrant): Promise<boolean> {
-    this.submitting = true;
-    this.errorMessage = '';
-    const res = await this.client.revokeOwnArticleAgentConnection(grant.id, {
-      requestId: generateRequestUuid(),
-      expectedGeneration: grant.generation
-    });
-    this.submitting = false;
-    if (!res.ok) {
-      this.errorMessage = res.errorMessage ?? '撤销连接失败，请重试。';
+    if (this.submitting) {
       return false;
     }
-    this.statusMessage = '已撤销该协作客户端授权。';
-    await this.loadConnections();
-    return true;
+    this.submitting = true;
+    this.errorMessage = '';
+    try {
+      const res = await this.client.revokeOwnArticleAgentConnection(grant.id, {
+        requestId: generateRequestUuid(),
+        expectedGeneration: grant.generation
+      });
+      if (!res.ok) {
+        this.errorMessage = res.errorMessage ?? '撤销连接失败，请重试。';
+        return false;
+      }
+      this.statusMessage = '已撤销该协作客户端授权。';
+      await this.loadConnections();
+      return true;
+    } finally {
+      this.submitting = false;
+    }
   }
 
   requiresPublishConfirmation(): boolean {
@@ -188,6 +200,7 @@ export class AgentOAuthStore {
     this.consentReview = undefined;
     this.publishScopeConfirmed = false;
     this.pendingConsentRequestId = '';
+    this.pendingConsentApprove = undefined;
     this.ephemeralResumeUrl = '';
     this.loading = true;
     this.errorMessage = '';
@@ -205,44 +218,49 @@ export class AgentOAuthStore {
   }
 
   async submitConsentDecision(approve: boolean): Promise<boolean> {
-    if (this.consentReview === undefined) {
+    if (this.submitting || this.consentReview === undefined) {
       return false;
     }
     if (approve && !this.canSubmitApprove()) {
       this.errorMessage = '请先确认允许提交已批准版本发布，或选择拒绝。';
       return false;
     }
-    if (this.pendingConsentRequestId.length === 0) {
+    if (this.pendingConsentRequestId.length === 0 || this.pendingConsentApprove !== approve) {
       this.pendingConsentRequestId = generateRequestUuid();
+      this.pendingConsentApprove = approve;
     }
     // Backend enforces exact requested-scope equality on both approve and deny.
     const scopes: ArticleAuthoringScope[] = this.consentReview.scopes.slice();
     this.submitting = true;
     this.errorMessage = '';
-    const cmd: CreateArticleAuthoringGrantCommand = {
-      requestId: this.pendingConsentRequestId,
-      interactionUid: this.consentReview.interactionUid,
-      consentTicket: this.consentReview.consentTicket,
-      scopes
-    };
-    const res = approve
-      ? await this.client.approveOwnArticleAgentConsent(this.consentReview.interactionUid, cmd)
-      : await this.client.denyOwnArticleAgentConsent(this.consentReview.interactionUid, cmd);
-    this.submitting = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '提交授权决定失败，请重试。';
-      return false;
+    try {
+      const cmd: CreateArticleAuthoringGrantCommand = {
+        requestId: this.pendingConsentRequestId,
+        interactionUid: this.consentReview.interactionUid,
+        consentTicket: this.consentReview.consentTicket,
+        scopes
+      };
+      const res = approve
+        ? await this.client.approveOwnArticleAgentConsent(this.consentReview.interactionUid, cmd)
+        : await this.client.denyOwnArticleAgentConsent(this.consentReview.interactionUid, cmd);
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '提交授权决定失败，请重试。';
+        return false;
+      }
+      this.pendingConsentRequestId = '';
+      this.pendingConsentApprove = undefined;
+      this.statusMessage = res.data.decision === 'approve' ? '已批准授权，正在完成安全回调。' : '已拒绝此次授权请求。';
+      if (isSafeExternalLinkUrl(res.data.resumeUrl)) {
+        this.allowedWebOrigins = this.buildAllowedOrigins(res.data.resumeUrl);
+        this.ephemeralResumeUrl = res.data.resumeUrl;
+      }
+      // Clear one-use consent review once consumed so stale tickets cannot be resubmitted.
+      this.consentReview = undefined;
+      this.publishScopeConfirmed = false;
+      return true;
+    } finally {
+      this.submitting = false;
     }
-    this.pendingConsentRequestId = '';
-    this.statusMessage = res.data.decision === 'approve' ? '已批准授权，正在完成安全回调。' : '已拒绝此次授权请求。';
-    if (isSafeExternalLinkUrl(res.data.resumeUrl)) {
-      this.allowedWebOrigins = this.buildAllowedOrigins(res.data.resumeUrl);
-      this.ephemeralResumeUrl = res.data.resumeUrl;
-    }
-    // Clear one-use consent review once consumed so stale tickets cannot be resubmitted.
-    this.consentReview = undefined;
-    this.publishScopeConfirmed = false;
-    return true;
   }
 
   closeEphemeralWeb(): void {
@@ -254,41 +272,55 @@ export class AgentOAuthStore {
     this.viewMode = 'approval';
     this.approvalReview = undefined;
     this.approvalResult = undefined;
+    this.pendingApprovalTicket = '';
+    this.pendingApprovalRequestId = '';
     this.loading = true;
     this.errorMessage = '';
     this.statusMessage = '';
-    const res = await this.client.reviewOwnArticleAgentCandidate(candidate);
-    this.loading = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '无法读取待批准文章候选版本。';
-      return false;
+    try {
+      const res = await this.client.reviewOwnArticleAgentCandidate(candidate);
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '无法读取待批准文章候选版本。';
+        return false;
+      }
+      this.approvalReview = res.data;
+      return true;
+    } finally {
+      this.loading = false;
     }
-    this.approvalReview = res.data;
-    return true;
   }
 
   async approveActiveCandidate(): Promise<boolean> {
     const rev = this.approvalReview;
-    if (rev === undefined) {
+    if (this.submitting || rev === undefined) {
       return false;
+    }
+    if (this.pendingApprovalTicket !== rev.reviewTicket || this.pendingApprovalRequestId.length === 0) {
+      this.pendingApprovalTicket = rev.reviewTicket;
+      this.pendingApprovalRequestId = generateRequestUuid();
     }
     this.submitting = true;
     this.errorMessage = '';
-    const res = await this.client.approveOwnArticleAgentCandidate({
-      requestId: generateRequestUuid(),
-      connectionId: rev.connection.id,
-      articleId: rev.preview.draft.id,
-      expectedVersion: rev.preview.draft.version,
-      fingerprint: rev.preview.draft.fingerprint,
-      reviewTicket: rev.reviewTicket
-    });
-    this.submitting = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '批准候选版本失败。';
-      return false;
+    try {
+      const res = await this.client.approveOwnArticleAgentCandidate({
+        requestId: this.pendingApprovalRequestId,
+        connectionId: rev.connection.id,
+        articleId: rev.preview.draft.id,
+        expectedVersion: rev.preview.draft.version,
+        fingerprint: rev.preview.draft.fingerprint,
+        reviewTicket: rev.reviewTicket
+      });
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '批准候选版本失败。';
+        return false;
+      }
+      this.pendingApprovalTicket = '';
+      this.pendingApprovalRequestId = '';
+      this.approvalResult = res.data;
+      this.statusMessage = `已批准版本 v${res.data.expectedVersion}，授权凭证已生效。`;
+      return true;
+    } finally {
+      this.submitting = false;
     }
-    this.approvalResult = res.data;
-    this.statusMessage = `已批准版本 v${res.data.expectedVersion}，授权凭证已生效。`;
-    return true;
   }
 }

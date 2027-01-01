@@ -1,5 +1,6 @@
 import { webview } from '@kit.ArkWeb';
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -103,7 +104,7 @@ export struct AgentOAuthSheet {
                 .backgroundColor(this.palette.slot)
                 .fontColor(this.palette.seal)
                 .fontSize(12)
-                .height(34)
+                .height(40)
                 .enabled(!this.store.submitting)
                 .onClick(() => {
                   ArtVennHaptics.trigger('toggle_on');
@@ -169,7 +170,7 @@ export struct AgentOAuthSheet {
             .width('100%')
 
           if (this.store.requiresPublishConfirmation()) {
-            Row() {
+            Row({ space: 10 }) {
               Text('我确认允许该协作客户端提交我人工批准的版本发布（artvenn:article:publish）')
                 .fontSize(13)
                 .fontColor(this.palette.ink)
@@ -181,6 +182,7 @@ export struct AgentOAuthSheet {
                 })
             }
             .width('100%')
+            .padding({ top: 4, bottom: 4 })
           }
         }
         .width('100%')
@@ -190,7 +192,7 @@ export struct AgentOAuthSheet {
             .type(ButtonType.Capsule)
             .backgroundColor(this.palette.slot)
             .fontColor(this.palette.ink)
-            .height(42)
+            .height(44)
             .layoutWeight(1)
             .enabled(!this.store.submitting)
             .onClick(() => {
@@ -203,7 +205,7 @@ export struct AgentOAuthSheet {
             .type(ButtonType.Capsule)
             .backgroundColor(this.palette.seal)
             .fontColor(this.palette.onSeal)
-            .height(42)
+            .height(44)
             .layoutWeight(1)
             .enabled(this.store.canSubmitApprove())
             .onClick(() => {
@@ -274,7 +276,7 @@ export struct AgentOAuthSheet {
             .backgroundColor(this.palette.seal)
             .fontColor(this.palette.onSeal)
             .width('100%')
-            .height(42)
+            .height(46)
             .enabled(!this.store.submitting && this.store.approvalReview.preview.validation.valid)
             .onClick(() => {
               ArtVennHaptics.trigger('toggle_on');
@@ -291,14 +293,18 @@ export struct AgentOAuthSheet {
       // Isolated ephemeral ArkWeb strictly for external OAuth resumeUrl completion (HD10)
       if (this.store.ephemeralResumeUrl.length > 0) {
         Column() {
-          Row() {
+          Row({ space: 8 }) {
             Text('安全回调完成中（隔离会话，关闭即清空）')
               .fontSize(12)
               .fontColor(this.palette.inkSecond)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
             Text('完成关闭')
               .fontSize(13)
               .fontColor(this.palette.seal)
+              .maxLines(1)
+              .padding({ left: 8, right: 4, top: 8, bottom: 8 })
               .onClick(() => {
                 this.wipeEphemeralWebSession();
                 this.store.closeEphemeralWeb();
@@ -306,7 +312,7 @@ export struct AgentOAuthSheet {
               })
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+          .padding({ left: 16, right: 16, top: 6, bottom: 6 })
           .border({ width: { bottom: 0.5 }, color: this.palette.borderRule })
 
           Web({
@@ -376,7 +382,7 @@ export struct AgentOAuthSheet {
             left: HARMONY_SPACING.sideMarginVp,
             right: HARMONY_SPACING.sideMarginVp,
             top: 12,
-            bottom: 36
+            bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
           })
         }
         .width('100%')

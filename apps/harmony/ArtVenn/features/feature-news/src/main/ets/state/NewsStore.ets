@@ -73,6 +73,9 @@ export class NewsStore {
       return;
     }
     this.presentationFilter = filter;
+    this.articles = [];
+    this.articlesPage = 1;
+    this.articlesTotalPages = 0;
     await this.loadArticles(true);
   }
 
@@ -98,9 +101,21 @@ export class NewsStore {
     if (reset) {
       this.articles = res.data.items.slice();
     } else {
-      const merged = this.articles.slice();
+      const seen = new Set<string>();
+      const merged: ArticleSummary[] = [];
+      for (let i = 0; i < this.articles.length; i++) {
+        const item = this.articles[i];
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
       for (let i = 0; i < res.data.items.length; i++) {
-        merged.push(res.data.items[i]);
+        const item = res.data.items[i];
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
       }
       this.articles = merged;
     }
@@ -126,9 +141,21 @@ export class NewsStore {
     if (reset) {
       this.collections = res.data.items.slice();
     } else {
-      const merged = this.collections.slice();
+      const seen = new Set<string>();
+      const merged: ArticleCollectionSummary[] = [];
+      for (let i = 0; i < this.collections.length; i++) {
+        const item = this.collections[i];
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
       for (let i = 0; i < res.data.items.length; i++) {
-        merged.push(res.data.items[i]);
+        const item = res.data.items[i];
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
       }
       this.collections = merged;
     }
@@ -157,8 +184,10 @@ export class NewsStore {
   }
 
   closeArticleReader(): void {
+    this.articleDetailGen += 1;
     this.articleReaderOpen = false;
     this.articleColophonOpen = false;
+    this.articleDetailLoading = false;
   }
 
   async openCollection(collectionId: string): Promise<void> {
@@ -183,6 +212,8 @@ export class NewsStore {
   }
 
   closeCollectionDetail(): void {
+    this.collectionDetailGen += 1;
     this.collectionDetailOpen = false;
+    this.collectionDetailLoading = false;
   }
 }

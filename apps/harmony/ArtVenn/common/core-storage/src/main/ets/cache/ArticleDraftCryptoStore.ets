@@ -92,10 +92,36 @@ const ITEM_PREFIX: string = 'artvenn.article.enc_draft_v1.';
 export class ArticleDraftCryptoStore {
   private readonly driver: KeyValueDriver;
   private readonly cipher: DraftCipherDriver;
+  private readonly wipeGenerationByAccount: Map<string, number> = new Map<string, number>();
+  private readonly opQueueByAccount: Map<string, Promise<void>> = new Map<string, Promise<void>>();
 
   constructor(driver: KeyValueDriver, cipher: DraftCipherDriver = new TestDraftCipherDriver()) {
     this.driver = driver;
     this.cipher = cipher;
+  }
+
+  private getWipeGen(accountId: string): number {
+    return this.wipeGenerationByAccount.get(accountId) ?? 0;
+  }
+
+  private serializeAccountOp<T>(accountId: string, op: () => Promise<T>): Promise<T> {
+    const prev = this.opQueueByAccount.get(accountId) ?? Promise.resolve();
+    let releaseNext: () => void = () => {};
+    const nextGate = new Promise<void>((resolve: () => void) => {
+      releaseNext = resolve;
+    });
+    const tail = prev.then(() => nextGate);
+    this.opQueueByAccount.set(accountId, tail);
+    return prev.then(async (): Promise<T> => {
+      try {
+        return await op();
+      } finally {
+        releaseNext();
+        if (this.opQueueByAccount.get(accountId) === tail) {
+          this.opQueueByAccount.delete(accountId);
+        }
+      }
+    });
   }
 
   private itemStorageKey(accountId: string, draftKey: string): string {
@@ -136,18 +162,27 @@ export class ArticleDraftCryptoStore {
     if (record.accountId.length === 0 || record.draftKey.length === 0) {
       return false;
     }
-    const serialized = JSON.stringify(record);
-    const cipherText = await this.cipher.encryptForAccount(record.accountId, serialized);
-    if (cipherText === undefined || cipherText.length === 0) {
-      return false;
-    }
-    this.driver.putString(this.itemStorageKey(record.accountId, record.draftKey), cipherText);
-    const idx = this.readIndex(record.accountId);
-    if (idx.indexOf(record.draftKey) < 0) {
-      idx.push(record.draftKey);
-      this.writeIndex(record.accountId, idx);
-    }
-    return true;
+    const genAtStart = this.getWipeGen(record.accountId);
+    return this.serializeAccountOp<boolean>(record.accountId, async (): Promise<boolean> => {
+      if (this.getWipeGen(record.accountId) !== genAtStart) {
+        return false;
+      }
+      const serialized = JSON.stringify(record);
+      const cipherText = await this.cipher.encryptForAccount(record.accountId, serialized);
+      if (cipherText === undefined || cipherText.length === 0) {
+        return false;
+      }
+      if (this.getWipeGen(record.accountId) !== genAtStart) {
+        return false;
+      }
+      this.driver.putString(this.itemStorageKey(record.accountId, record.draftKey), cipherText);
+      const idx = this.readIndex(record.accountId);
+      if (idx.indexOf(record.draftKey) < 0) {
+        idx.push(record.draftKey);
+        this.writeIndex(record.accountId, idx);
+      }
+      return true;
+    });
   }
 
   async loadEncryptedDraft(accountId: string, draftKey: string): Promise<PersistedLocalArticleDraft | undefined> {
@@ -190,11 +225,22 @@ export class ArticleDraftCryptoStore {
   }
 
   async clearAccountDrafts(accountId: string): Promise<void> {
+    if (accountId.length === 0) {
+      return;
+    }
+    const nextGen = this.getWipeGen(accountId) + 1;
+    this.wipeGenerationByAccount.set(accountId, nextGen);
+    // Synchronously purge stored ciphertexts & index immediately so no reader sees stale data while key deletion queues.
     const idx = this.readIndex(accountId);
     for (let i = 0; i < idx.length; i++) {
       this.driver.deleteKey(this.itemStorageKey(accountId, idx[i]));
     }
     this.driver.deleteKey(`${INDEX_PREFIX}${accountId}`);
-    await this.cipher.destroyAccountKey(accountId);
+    await this.serializeAccountOp<void>(accountId, async (): Promise<void> => {
+      if (this.getWipeGen(accountId) !== nextGen) {
+        return;
+      }
+      await this.cipher.destroyAccountKey(accountId);
+    });
   }
 }

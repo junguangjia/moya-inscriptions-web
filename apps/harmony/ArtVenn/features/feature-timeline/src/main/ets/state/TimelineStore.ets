@@ -75,6 +75,7 @@ export class TimelineStore {
   @Trace deckOpen: boolean = false;
   @Trace deckEntries: TimelineEntry[] = [];
   @Trace deckIndex: number = 0;
+  @Trace deckPostsEntryId: string = '';
   @Trace deckPosts: PublishedWorkItem[] = [];
   @Trace deckPostsTotal: number = 0;
   @Trace deckPostsPage: number = 1;
@@ -386,8 +387,9 @@ export class TimelineStore {
   // ---------------------------------------------------------------------------
 
   openYearSheet(): void {
+    this.yearInputText = '';
     this.yearJumpError = '';
-    this.reignMatches = lookupReign(this.index, this.yearInputText);
+    this.reignMatches = [];
     this.yearSheetOpen = true;
   }
 
@@ -417,12 +419,18 @@ export class TimelineStore {
   jumpToEra(era: TimelineEra): number {
     const target = rowIndexForEra(this.rows, era);
     this.yearSheetOpen = false;
+    this.yearInputText = '';
+    this.yearJumpError = '';
+    this.reignMatches = [];
     return this.jumpToRowIndex(target);
   }
 
   jumpToReign(match: TimelineReignMatch): number {
     const target = rowIndexInEra(this.rows, match.era, match.year);
     this.yearSheetOpen = false;
+    this.yearInputText = '';
+    this.yearJumpError = '';
+    this.reignMatches = [];
     return this.jumpToRowIndex(target);
   }
 
@@ -437,6 +445,9 @@ export class TimelineStore {
     }
     const target = rowIndexForYear(this.rows, parsed);
     this.yearSheetOpen = false;
+    this.yearInputText = '';
+    this.yearJumpError = '';
+    this.reignMatches = [];
     return this.jumpToRowIndex(target);
   }
 
@@ -484,11 +495,12 @@ export class TimelineStore {
       return;
     }
     const clamped = Math.max(0, Math.min(this.deckEntries.length - 1, nextIdx));
-    if (clamped === this.deckIndex && this.deckPosts.length > 0) {
+    const entryId = this.deckEntries[clamped].id;
+    if (clamped === this.deckIndex && this.deckPostsEntryId === entryId && this.deckPosts.length > 0) {
       return;
     }
     this.deckIndex = clamped;
-    this.loadDeckEntryPosts(this.deckEntries[clamped].id, true);
+    this.loadDeckEntryPosts(entryId, true);
   }
 
   activeDeckEntry(): TimelineEntry | undefined {
@@ -504,8 +516,11 @@ export class TimelineStore {
 
   async loadDeckEntryPosts(entryId: string, reset: boolean): Promise<void> {
     const reqGen = ++this.deckPostsRequestGen;
-    const nextPage = reset ? 1 : this.deckPostsPage + 1;
-    if (reset) {
+    const isTargetChange = this.deckPostsEntryId !== entryId;
+    const effectiveReset = reset || isTargetChange;
+    const nextPage = effectiveReset ? 1 : this.deckPostsPage + 1;
+    this.deckPostsEntryId = entryId;
+    if (effectiveReset) {
       this.deckPosts = [];
       this.deckPostsTotal = 0;
       this.deckPostsPage = 1;
@@ -521,14 +536,27 @@ export class TimelineStore {
       this.deckPostsError = res.errorMessage ?? '节点帖子暂时无法载入。';
       return;
     }
+    this.deckPostsEntryId = entryId;
     this.deckPostsPage = res.data.page;
     this.deckPostsTotal = res.data.total;
-    if (reset) {
+    if (effectiveReset) {
       this.deckPosts = res.data.items.slice();
     } else {
-      const merged = this.deckPosts.slice();
+      const seen = new Set<string>();
+      const merged: PublishedWorkItem[] = [];
+      for (let i = 0; i < this.deckPosts.length; i++) {
+        const item = this.deckPosts[i];
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
       for (let i = 0; i < res.data.items.length; i++) {
-        merged.push(res.data.items[i]);
+        const item = res.data.items[i];
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
       }
       this.deckPosts = merged;
     }

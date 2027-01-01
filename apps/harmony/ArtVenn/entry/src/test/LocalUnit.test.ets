@@ -1,12 +1,20 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { HARMONY_LIGHT_PALETTE, HARMONY_SEAL_RED_SLOTS } from '@artvenn/design-system';
+import {
+  ART_VENN_ADAPTIVE,
+  ART_VENN_WINDOW_INSETS,
+  HARMONY_LIGHT_PALETTE,
+  HARMONY_SEAL_RED_SLOTS
+} from '@artvenn/design-system';
 import {
   OPENAPI_OPERATION_COUNT,
+  classifyIncomingLink,
   createEmptyArticleDocument,
   resolveBackendMediaUrl
 } from '@artvenn/core-model';
+import { isQaEnabledForEnvironment } from '@artvenn/feature-qa';
+import { PerfTraceMeter } from '../main/ets/runtime/PerfTraceMeter';
 import { DEFAULT_DEV_NETWORK_CONFIG, InMemoryMockTransport } from '@artvenn/core-network';
-import { MemoryCredentialVault, MemoryKeyValueDriver } from '@artvenn/core-storage';
+import { MemoryCredentialVault, MemoryKeyValueDriver, TestDraftCipherDriver } from '@artvenn/core-storage';
 import { AppShellState } from '../main/ets/state/AppShellState';
 import {
   BOOTSTRAP_PROBES,
@@ -437,6 +445,291 @@ export default function localUnitTest() {
       await shell.accountSecurityStore.signOutAllAccounts();
       expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct2, 'd2') === undefined).assertTrue();
       expect(await shell.articleDraftCryptoStore.loadEncryptedDraft(acct3, 'd3') === undefined).assertTrue();
+    });
+
+    it('preserves_lifo_navigation_history_tab_scroll_anchors_accessibility_and_link_association', 0, () => {
+      const mock = new InMemoryMockTransport();
+      const kv = new MemoryKeyValueDriver();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        kv,
+        mock,
+        new MemoryCredentialVault()
+      );
+
+      // 1. Per-tab scroll anchor persistence & restoration
+      shell.saveTabScrollIndex('discover', 7);
+      shell.saveTabScrollIndex('catalog', 3);
+      expect(shell.readTabScrollIndex('discover')).assertEqual(7);
+      expect(shell.readTabScrollIndex('catalog')).assertEqual(3);
+
+      // 2. LIFO NavigationHistoryStack across WorkPage, chained Author Profiles, Notification Article, and Composer Edit
+      shell.openAuthorProfile('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      expect(shell.viewingAuthorProfileId).assertEqual('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      shell.openAuthorProfile('user-cccccccccccccccccccccccccccccccc');
+      expect(shell.viewingAuthorProfileId).assertEqual('user-cccccccccccccccccccccccccccccccc');
+      shell.closeAuthorProfile();
+      expect(shell.viewingAuthorProfileId).assertEqual('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+
+      shell.openPublishedWorkPage('work-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '兰亭临本');
+      expect(shell.workPageOpen).assertTrue();
+      expect(shell.navHistory.depth()).assertEqual(2);
+
+      // WorkPage -> Author Profile -> Back (closeAuthorProfile) MUST restore WorkPage!
+      shell.openAuthorProfile('user-dddddddddddddddddddddddddddddddd');
+      expect(shell.workPageOpen).assertFalse();
+      expect(shell.viewingAuthorProfileId).assertEqual('user-dddddddddddddddddddddddddddddddd');
+      shell.closeAuthorProfile();
+      expect(shell.viewingAuthorProfileId).assertEqual('');
+      expect(shell.workPageOpen).assertTrue();
+
+      // WorkPage -> Notification Article -> first Back MUST close ArticleReader and restore WorkPage!
+      shell.openNotificationTarget('article', 'article-notify-1');
+      expect(shell.newsStore.articleReaderOpen).assertTrue();
+      expect(shell.workPageOpen).assertFalse();
+      expect(shell.popTopSurface()).assertTrue();
+      expect(shell.newsStore.articleReaderOpen).assertFalse();
+      expect(shell.workPageOpen).assertTrue();
+
+      // WorkPage -> Composer Edit -> closeComposer MUST restore WorkPage!
+      shell.openComposerNew();
+      shell.navHistory.push({ kind: 'composer', targetId: 'edit:work-b', openerTab: 'discover', openerFocusKey: 'work-b' });
+      shell.workPageOpen = false;
+      shell.composerOpen = true;
+      shell.closeComposer();
+      expect(shell.composerOpen).assertFalse();
+      expect(shell.workPageOpen).assertTrue();
+
+      expect(shell.popTopSurface()).assertTrue();
+      expect(shell.workPageOpen).assertFalse();
+      expect(shell.viewingAuthorProfileId).assertEqual('user-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+
+      expect(shell.popTopSurface()).assertTrue();
+      expect(shell.viewingAuthorProfileId).assertEqual('');
+      expect(shell.navHistory.depth()).assertEqual(0);
+
+      // 3. Accessibility toggles persist across cold start & honor system font scaling
+      shell.setReduceMotion(true);
+      shell.setHighContrast(true);
+      shell.updateSystemAccessibility(1.45, true);
+      expect(shell.reduceMotion).assertTrue();
+      expect(shell.highContrast).assertTrue();
+      expect(shell.fontSizeScale).assertEqual(1.45);
+      expect(shell.screenReaderEnabled).assertTrue();
+
+      const reloaded = new AppShellState(DEFAULT_DEV_NETWORK_CONFIG, kv, mock, new MemoryCredentialVault());
+      expect(reloaded.reduceMotion).assertTrue();
+      expect(reloaded.highContrast).assertTrue();
+
+      // 4. Verified link association & unverified external fallback classifier
+      const schemeDecision = classifyIncomingLink('artvenn://catalog/cat-1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(schemeDecision.disposition).assertEqual('in_app_scheme');
+      expect(schemeDecision.route.kind).assertEqual('catalog_detail');
+
+      const configuredOrigin = classifyIncomingLink(
+        `${DEFAULT_DEV_NETWORK_CONFIG.webOrigin}/catalog/cat-2`,
+        DEFAULT_DEV_NETWORK_CONFIG.webOrigin,
+        false
+      );
+      expect(configuredOrigin.disposition).assertEqual('in_app_configured_origin');
+      expect(configuredOrigin.verifiedHostAssociationPending).assertTrue();
+
+      const extFallback = classifyIncomingLink('https://museum.example/exhibit/1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(extFallback.disposition).assertEqual('external_browser_fallback');
+
+      // Generic external paths and untrusted OAuth consent hosts must fall back to external browser
+      const extNews = classifyIncomingLink('https://museum.example/news/1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(extNews.disposition).assertEqual('external_browser_fallback');
+      const untrustedConsent = classifyIncomingLink('https://untrusted.example/article-authoring/consent/uid-1', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(untrustedConsent.disposition).assertEqual('external_browser_fallback');
+
+      const blocked = classifyIncomingLink('javascript:alert(1)', DEFAULT_DEV_NETWORK_CONFIG.webOrigin, false);
+      expect(blocked.disposition).assertEqual('rejected');
+
+      // Shell deep link populates explicit browser fallback banner on external link
+      shell.handleDeepLink('https://museum.example/exhibit/1');
+      expect(shell.pendingExternalLinkFallbackUrl).assertEqual('https://museum.example/exhibit/1');
+
+      // 5. Release baseline: QA disabled in both Production AND Release (`isDebugBuild = false`) builds
+      expect(isQaEnabledForEnvironment('production', true)).assertFalse();
+      expect(isQaEnabledForEnvironment('development', false)).assertFalse();
+      const releaseShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        kv,
+        mock,
+        new MemoryCredentialVault(),
+        new TestDraftCipherDriver(),
+        false
+      );
+      expect(releaseShell.isQaAvailable()).assertFalse();
+      releaseShell.applyQaScenario('visual');
+      expect(releaseShell.qaScenario).assertEqual('live_backend');
+
+      const tid = PerfTraceMeter.begin(PerfTraceMeter.HP1_COLD_START);
+      PerfTraceMeter.end(PerfTraceMeter.HP1_COLD_START, tid);
+      expect(tid >= 100).assertTrue();
+    });
+
+    it('preserves_deep_linked_article_history_and_reconciles_non_tail_removals', 0, () => {
+      const mock = new InMemoryMockTransport();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        new MemoryKeyValueDriver(),
+        mock,
+        new MemoryCredentialVault()
+      );
+      const artId = 'article-0123456789abcdef0123456789abcdef';
+      shell.handleDeepLink(`artvenn://articles/${artId}`);
+      expect(shell.activeTab).assertEqual('news');
+      expect(shell.newsStore.articleReaderOpen).assertTrue();
+      expect(shell.navHistory.depth()).assertEqual(1);
+      expect(shell.navHistory.peek()?.kind).assertEqual('article_reader');
+      expect(shell.navHistory.peek()?.targetId).assertEqual(artId);
+
+      // Simulate nested stack: WorkPage(A) -> AuthorProfile(U) -> WorkPage(B), then removeKind('work_page')
+      shell.navHistory.clear();
+      const revBefore = shell.navHistory.revision;
+      shell.navHistory.push({ kind: 'work_page', targetId: 'work-a', openerTab: 'discover', openerFocusKey: 'work-a' });
+      shell.navHistory.push({ kind: 'author_profile', targetId: 'user-u', openerTab: 'discover', openerFocusKey: 'user-u' });
+      shell.navHistory.push({ kind: 'work_page', targetId: 'work-b', openerTab: 'discover', openerFocusKey: 'work-b' });
+      expect(shell.navHistory.depth()).assertEqual(3);
+      shell.navHistory.removeKind('work_page');
+      expect(shell.navHistory.depth()).assertEqual(1);
+      expect(shell.navHistory.peek()?.kind).assertEqual('author_profile');
+      expect(shell.navHistory.peek()?.targetId).assertEqual('user-u');
+      expect(shell.navHistory.revision > revBefore).assertTrue();
+    });
+
+    it('populates_all_tabs_and_surfaces_in_debug_visual_qa_and_purges_cleanly_on_live_backend', 0, async () => {
+      const mock = new InMemoryMockTransport();
+      const kv = new MemoryKeyValueDriver();
+      const vault = new MemoryCredentialVault();
+      const shell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        kv,
+        mock,
+        vault,
+        new TestDraftCipherDriver(),
+        true
+      );
+
+      shell.applyQaScenario('visual');
+      // Wait for async preloads across all stores to resolve through QaSwitchableHttpTransport
+      for (let tick = 0; tick < 8; tick++) {
+        await Promise.resolve();
+      }
+
+      // Zero outbound live HTTP requests fired while every domain is populated!
+      expect(mock.recordedRequests.length).assertEqual(0);
+      expect(shell.heldAccountCount).assertEqual(2);
+      expect(shell.activeAccount?.displayName).assertEqual('沈墨卿');
+      expect(shell.discoverStore.items.length >= 12).assertTrue();
+      expect(shell.catalogStore.items.length).assertEqual(7);
+      expect(shell.catalogStore.calligraphyItems.length).assertEqual(2);
+      expect(shell.timelineStore.entries.length >= 15).assertTrue();
+      expect(shell.newsStore.articles.length).assertEqual(4);
+      expect(shell.newsStore.collections.length).assertEqual(3);
+      expect(shell.threadsStore.threads.length).assertEqual(4);
+      expect(shell.ownProfileStore.profile?.studioName).assertEqual('清风斋');
+      expect(shell.inboxStore.items.length).assertEqual(4);
+      expect(shell.dmStore.conversations.length).assertEqual(3);
+
+      // Opening a synthetic work page loads social state, timeline pill & colophons
+      await shell.workPageStore.openCatalog('qa-synthetic-shimen', '石门颂');
+      for (let tick = 0; tick < 4; tick++) {
+        await Promise.resolve();
+      }
+      expect(shell.workPageStore.likeCount).assertEqual(128);
+      expect(shell.workPageStore.contentTimelineEntry?.id).assertEqual('qa-synthetic-tl-shimen');
+
+      // Switching back to live_backend immediately purges all synthetic accounts
+      mock.registerRoute({
+        method: 'POST',
+        urlPrefix: 'http://127.0.0.1:3001/v1/community/discover/queue',
+        statusCode: 200,
+        bodyText: '{"queue":"00000000-0000-4000-8000-000000000001","rankingVersion":"d1","hasMore":false,"ordinals":[],"items":[]}'
+      });
+      shell.applyQaScenario('live_backend');
+      expect(shell.heldAccountCount).assertEqual(0);
+      expect(shell.activeAccount).assertUndefined();
+      expect(mock.recordedRequests.length > 0).assertTrue();
+
+      // Fresh Debug phone launch with unreachable loopback 127.0.0.1 auto-hydrates 'visual' post-first-frame
+      const offlineMock = new InMemoryMockTransport();
+      const freshKv = new MemoryKeyValueDriver();
+      const freshShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        freshKv,
+        offlineMock,
+        new MemoryCredentialVault(),
+        new TestDraftCipherDriver(),
+        true
+      );
+      freshShell.onPostFirstFrameAppear();
+      for (let tick = 0; tick < 8; tick++) {
+        await Promise.resolve();
+      }
+      expect(freshShell.qaScenario).assertEqual('visual');
+      expect(freshShell.discoverStore.items.length >= 12).assertTrue();
+
+      // Once user explicitly selects 'live_backend', cold restart respects 'live_backend' (no unwanted auto-switch)
+      freshShell.applyQaScenario('live_backend');
+      const restartedLiveShell = new AppShellState(
+        DEFAULT_DEV_NETWORK_CONFIG,
+        freshKv,
+        offlineMock,
+        new MemoryCredentialVault(),
+        new TestDraftCipherDriver(),
+        true
+      );
+      restartedLiveShell.onPostFirstFrameAppear();
+      for (let tick = 0; tick < 8; tick++) {
+        await Promise.resolve();
+      }
+      expect(restartedLiveShell.qaScenario).assertEqual('live_backend');
+    });
+
+    it('synchronizes_adaptive_breakpoints_insets_and_capsule_width_across_fold_transitions', 0, () => {
+      ART_VENN_ADAPTIVE.reset();
+      ART_VENN_WINDOW_INSETS.reset();
+
+      // 1. Folded outer screen (1080x2444 @3x => 360x815 vp) with gesture bar
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, 0, true, 0, 0);
+      ART_VENN_ADAPTIVE.updateGeometry(360, 815, 'sm', 'lg');
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertFalse();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(0);
+      expect(ART_VENN_WINDOW_INSETS.floatingBottomBarActive).assertTrue();
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleSideMarginVp(14)).assertEqual(14);
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleWidthVp(ART_VENN_ADAPTIVE.windowWidthVp, 14)).assertEqual(332);
+
+      // 2. Unfold to md (684x768 vp): vertical rail clears top status bar & bottom indicator
+      ART_VENN_ADAPTIVE.updateGeometry(684, 768, 'md', 'md');
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertTrue();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(68);
+      expect(ART_VENN_WINDOW_INSETS.floatingBottomBarActive).assertFalse();
+      expect(ART_VENN_WINDOW_INSETS.verticalRailTopInsetVp()).assertEqual(47);
+      expect(ART_VENN_WINDOW_INSETS.verticalRailBottomInsetVp()).assertEqual(36);
+
+      // 2b. Unfolded md with horizontal cutouts (leftVp = 24, rightVp = 18): effective rail & cutout-adjusted shell width
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, 0, true, 24, 18);
+      const effectiveRailWidthVp = ART_VENN_ADAPTIVE.railWidthVp + ART_VENN_WINDOW_INSETS.leftVp;
+      expect(effectiveRailWidthVp).assertEqual(92);
+      expect(ART_VENN_ADAPTIVE.resolveShellContentWidthVp(ART_VENN_WINDOW_INSETS.leftVp, ART_VENN_WINDOW_INSETS.rightVp)).assertEqual(574);
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleWidthVp(390, 14)).assertEqual(314);
+      ART_VENN_WINDOW_INSETS.update(38.9, 28, 0, true, 0, 0);
+
+      // 3. Fold back md -> sm: railWidth resets to 0 and floating capsule width cleanly recomputes
+      ART_VENN_ADAPTIVE.updateGeometry(332, 768, 'sm', 'lg');
+      ART_VENN_WINDOW_INSETS.setFloatingBottomBarActive(!ART_VENN_ADAPTIVE.useVerticalTabRail);
+      expect(ART_VENN_ADAPTIVE.useVerticalTabRail).assertFalse();
+      expect(ART_VENN_ADAPTIVE.railWidthVp).assertEqual(0);
+      expect(ART_VENN_WINDOW_INSETS.floatingBottomBarActive).assertTrue();
+      expect(ART_VENN_WINDOW_INSETS.resolveFloatingCapsuleWidthVp(ART_VENN_ADAPTIVE.windowWidthVp, 14)).assertEqual(304);
+
+      ART_VENN_ADAPTIVE.reset();
+      ART_VENN_WINDOW_INSETS.reset();
     });
   });
 }

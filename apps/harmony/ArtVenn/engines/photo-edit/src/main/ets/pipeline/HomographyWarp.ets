@@ -10,25 +10,64 @@ export const IDENTITY_HOMOGRAPHY: HomographyMatrix3x3 = {
 };
 
 /**
+ * Verifies that 4 clockwise corners `[tl, tr, br, bl]` in Y-down normalized space
+ * form a strictly convex, non-crossed quadrilateral with non-degenerate area.
+ */
+export function isConvexNonCrossedQuad(pts: ReadonlyArray<NormalizedPoint>): boolean {
+  if (pts.length !== 4) {
+    return false;
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % 4];
+    const c = pts[(i + 2) % 4];
+    if (
+      !Number.isFinite(a.x) || !Number.isFinite(a.y) ||
+      !Number.isFinite(b.x) || !Number.isFinite(b.y) ||
+      !Number.isFinite(c.x) || !Number.isFinite(c.y)
+    ) {
+      return false;
+    }
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (cross <= 1e-4) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Builds an effective 4-corner normalized source quadrilateral by combining
  * manual 4-point corner pins with vertical/horizontal keystone tilt degrees
  * (equivalent to HarmonyOS `Matrix4` / `drawing.Matrix.setPolyToPoly`).
+ * Falls back safely to the unit square if any resulting quad is crossed/degenerate.
  */
 export function buildEffectiveSourceQuad(quad: PerspectiveQuad): ReadonlyArray<NormalizedPoint> {
-  const vFactor = Math.max(-0.35, Math.min(0.35, (quad.verticalKeystoneDeg / 45.0) * 0.25));
-  const hFactor = Math.max(-0.35, Math.min(0.35, (quad.horizontalKeystoneDeg / 45.0) * 0.25));
+  const safeV = Number.isFinite(quad.verticalKeystoneDeg) ? quad.verticalKeystoneDeg : 0;
+  const safeH = Number.isFinite(quad.horizontalKeystoneDeg) ? quad.horizontalKeystoneDeg : 0;
+  const vFactor = Math.max(-0.35, Math.min(0.35, (safeV / 45.0) * 0.25));
+  const hFactor = Math.max(-0.35, Math.min(0.35, (safeH / 45.0) * 0.25));
 
   const topInset = vFactor > 0 ? vFactor : 0;
   const botInset = vFactor < 0 ? -vFactor : 0;
   const leftInset = hFactor > 0 ? hFactor : 0;
   const rightInset = hFactor < 0 ? -hFactor : 0;
 
-  return [
+  const candidate: ReadonlyArray<NormalizedPoint> = [
     { x: Math.max(0, Math.min(0.95, quad.topLeft.x + topInset)), y: Math.max(0, Math.min(0.95, quad.topLeft.y + leftInset)) },
     { x: Math.max(0.05, Math.min(1, quad.topRight.x - topInset)), y: Math.max(0, Math.min(0.95, quad.topRight.y + rightInset)) },
     { x: Math.max(0.05, Math.min(1, quad.bottomRight.x - botInset)), y: Math.max(0.05, Math.min(1, quad.bottomRight.y - rightInset)) },
     { x: Math.max(0, Math.min(0.95, quad.bottomLeft.x + botInset)), y: Math.max(0.05, Math.min(1, quad.bottomLeft.y - leftInset)) }
   ];
+  if (!isConvexNonCrossedQuad(candidate)) {
+    return [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 }
+    ];
+  }
+  return candidate;
 }
 
 /**

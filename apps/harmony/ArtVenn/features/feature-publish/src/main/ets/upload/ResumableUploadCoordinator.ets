@@ -55,6 +55,27 @@ export class ResumableUploadCoordinator {
     this.recoveryStore = recoveryStore;
   }
 
+  private async delayWithCancel(ms: number, cancelToken?: HttpCancellationToken): Promise<void> {
+    if (ms <= 0 || (cancelToken !== undefined && cancelToken.isCancelled())) {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      let unsub: (() => void) | undefined = undefined;
+      const timerId = setTimeout(() => {
+        if (unsub !== undefined) {
+          unsub();
+        }
+        resolve();
+      }, ms);
+      if (cancelToken !== undefined) {
+        unsub = cancelToken.onCancel(() => {
+          clearTimeout(timerId);
+          resolve();
+        });
+      }
+    });
+  }
+
   async uploadComponentBytes(
     accountId: string,
     itemKey: string,
@@ -71,7 +92,14 @@ export class ResumableUploadCoordinator {
     let existing: PersistedUploadTaskCheckpoint | undefined = undefined;
     for (let i = 0; i < existingCheckpoints.length; i++) {
       if (existingCheckpoints[i].componentId === componentId) {
-        existing = existingCheckpoints[i];
+        if (
+          existingCheckpoints[i].sha256 === sha256 &&
+          existingCheckpoints[i].byteSize === bytes.byteLength
+        ) {
+          existing = existingCheckpoints[i];
+        } else {
+          this.recoveryStore.removeUploadCheckpoint(accountId, componentId);
+        }
         break;
       }
     }
@@ -79,6 +107,37 @@ export class ResumableUploadCoordinator {
     const attemptUuid = existing !== undefined && existing.attemptUuid.length > 0
       ? existing.attemptUuid
       : generateRequestUuid();
+
+    // Short-circuit retry when a prior direct upload checkpoint already committed on server
+    if (existing !== undefined && existing.directTaskId !== undefined && existing.directTaskId.length > 0) {
+      const checkRes = await this.client.readMediaItem(itemId, cancelToken);
+      if (checkRes.ok && checkRes.data !== undefined) {
+        const comp = checkRes.data.components.find(c => c.id === componentId);
+        if (
+          checkRes.data.state === 'ready' ||
+          checkRes.data.state === 'processing' ||
+          comp?.state === 'verified' ||
+          comp?.state === 'received'
+        ) {
+          this.recoveryStore.removeUploadCheckpoint(accountId, componentId);
+          return {
+            ok: true,
+            recoveredWithoutResend: true,
+            usedDirectMultipart: true,
+            directTaskOpened: true,
+            result: {
+              componentId,
+              sha256,
+              receivedBytes: bytes.byteLength,
+              item: checkRes.data
+            },
+            item: checkRes.data,
+            errorCode: undefined,
+            errorMessage: ''
+          };
+        }
+      }
+    }
 
     // 1. Check whether direct multipart upload is available and desired
     let useDirect = false;
@@ -283,8 +342,21 @@ export class ResumableUploadCoordinator {
       }
     }
 
-    // Complete direct upload (poll up to 5 times if status === 'finalizing')
+    // Complete direct upload (poll up to 5 times with bounded backoff if status === 'finalizing')
+    const pollDelaysMs: ReadonlyArray<number> = [250, 500, 750, 1000];
     for (let poll = 0; poll < 5; poll++) {
+      if (cancelToken !== undefined && cancelToken.isCancelled()) {
+        return {
+          ok: false,
+          recoveredWithoutResend: false,
+          usedDirectMultipart: true,
+          directTaskOpened: true,
+          result: undefined,
+          item: undefined,
+          errorCode: 'CANCELLED',
+          errorMessage: '上传已取消。'
+        };
+      }
       const completeRes = await this.client.completePublishingDirectUpload(componentId, { taskId }, cancelToken);
       if (!completeRes.ok || completeRes.data === undefined) {
         return {
@@ -313,6 +385,9 @@ export class ResumableUploadCoordinator {
       }
       if (completeRes.data.status !== 'finalizing') {
         break;
+      }
+      if (poll < pollDelaysMs.length) {
+        await this.delayWithCancel(pollDelaysMs[poll], cancelToken);
       }
     }
 

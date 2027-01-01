@@ -150,6 +150,12 @@ export {
 } from './src/main/ets/router/AppLinkRouter';
 
 export {
+  IncomingLinkDisposition,
+  IncomingLinkDecision,
+  classifyIncomingLink
+} from './src/main/ets/router/AppLinkAssociationHelper';
+
+export {
   ProductAccessStatus,
   ProductAccessMode,
   ProductAccessState,

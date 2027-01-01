@@ -11,6 +11,7 @@
     "@artvenn/core-network": "file:../../common/core-network",
     "@artvenn/core-storage": "file:../../common/core-storage",
     "@artvenn/core-media": "file:../../common/core-media",
+    "@artvenn/vertical-text": "file:../../engines/vertical-text",
     "@artvenn/feature-qa": "file:../feature-qa"
   }
 }

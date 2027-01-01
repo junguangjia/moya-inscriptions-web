@@ -11,6 +11,7 @@ import {
   PhotoLookPreset,
   hasPixelLevelEdits,
   isPerspectiveIdentity,
+  resolveLookStrength,
   sanitizeCropRect
 } from '../model/PhotoEditRecipe';
 import {
@@ -156,6 +157,9 @@ export function computeBoundedStandardDimensions(
   maxEdgePx: number = STANDARD_IMAGE_V1_MAX_EDGE_PX,
   maxPixels: number = STANDARD_IMAGE_V1_LONG_SCROLL_MAX_PIXELS
 ): ReadonlyArray<number> {
+  if (!Number.isFinite(srcWidth) || !Number.isFinite(srcHeight) || srcWidth <= 0 || srcHeight <= 0) {
+    return [1, 1];
+  }
   let w = Math.max(1, Math.floor(srcWidth));
   let h = Math.max(1, Math.floor(srcHeight));
   const aspect = Math.max(w, h) / Math.min(w, h);
@@ -237,44 +241,61 @@ function applyCalligraphicLook(
   rIn: number,
   gIn: number,
   bIn: number,
-  look: PhotoLookPreset
+  look: PhotoLookPreset,
+  strength: number = 1.0
 ): number[] {
-  if (look === 'original') {
+  const s = Math.max(0, Math.min(1, Number.isFinite(strength) ? strength : 1.0));
+  if (look === 'original' || s <= 1e-4) {
     return [rIn, gIn, bIn];
   }
   const luma = 0.299 * rIn + 0.587 * gIn + 0.114 * bIn;
+  let outR = rIn;
+  let outG = gIn;
+  let outB = bIn;
   if (look === 'xuan_paper') {
     // Warm Xuan paper ground (#F4F0E6 tint) with crisp dark ink preserved
-    return [rIn * 0.98 + 10, gIn * 0.96 + 7, bIn * 0.90 + 2];
-  }
-  if (look === 'clear_ink') {
+    outR = rIn * 0.98 + 10;
+    outG = gIn * 0.96 + 7;
+    outB = bIn * 0.90 + 2;
+  } else if (look === 'clear_ink') {
     // High-clarity monochrome ink with warm rice-paper neutral tone
     const c = (luma - 128) * 1.18 + 128;
-    return [c * 0.99, c * 0.98, c * 0.95];
-  }
-  if (look === 'wujin_rubbing') {
+    outR = c * 0.99;
+    outG = c * 0.98;
+    outB = c * 0.95;
+  } else if (look === 'wujin_rubbing') {
     // 乌金拓: rich deep obsidian-gold rubbing contrast
     const c = (luma - 115) * 1.48 + 102;
-    return [c * 0.96, c * 0.95, c * 0.90];
-  }
-  if (look === 'chanyi_rubbing') {
+    outR = c * 0.96;
+    outG = c * 0.95;
+    outB = c * 0.90;
+  } else if (look === 'chanyi_rubbing') {
     // 蝉翼拓: delicate translucent gossamer grey rubbing
     const c = (luma - 128) * 0.78 + 150;
-    return [c * 0.98, c * 0.97, c * 0.95];
+    outR = c * 0.98;
+    outG = c * 0.97;
+    outB = c * 0.95;
+  } else {
+    // 朱拓 (vermilion_rubbing): authentic seal-cinnabar #B34A32 rubbing on Xuan paper
+    const inkDepth = Math.max(0, Math.min(1, 1.0 - luma / 255.0));
+    const paperR = 244.0;
+    const paperG = 240.0;
+    const paperB = 230.0;
+    const vermR = 179.0; // #B3
+    const vermG = 74.0;  // #4A
+    const vermB = 50.0;  // #32
+    const t = Math.pow(inkDepth, 0.85);
+    outR = paperR * (1 - t) + vermR * t;
+    outG = paperG * (1 - t) + vermG * t;
+    outB = paperB * (1 - t) + vermB * t;
   }
-  // 朱拓 (vermilion_rubbing): authentic seal-cinnabar #B34A32 rubbing on Xuan paper
-  const inkDepth = Math.max(0, Math.min(1, 1.0 - luma / 255.0));
-  const paperR = 244.0;
-  const paperG = 240.0;
-  const paperB = 230.0;
-  const vermR = 179.0; // #B3
-  const vermG = 74.0;  // #4A
-  const vermB = 50.0;  // #32
-  const t = Math.pow(inkDepth, 0.85);
+  if (s >= 0.999) {
+    return [outR, outG, outB];
+  }
   return [
-    paperR * (1 - t) + vermR * t,
-    paperG * (1 - t) + vermG * t,
-    paperB * (1 - t) + vermB * t
+    rIn + (outR - rIn) * s,
+    gIn + (outG - gIn) * s,
+    bIn + (outB - bIn) * s
   ];
 }
 
@@ -296,9 +317,30 @@ function sampleBilinearRgba(frame: PhotoRgbaFrame, fx: number, fy: number): numb
   const w01 = (1 - tx) * ty;
   const w11 = tx * ty;
 
-  const r = frame.rgba[i00] * w00 + frame.rgba[i10] * w10 + frame.rgba[i01] * w01 + frame.rgba[i11] * w11;
-  const g = frame.rgba[i00 + 1] * w00 + frame.rgba[i10 + 1] * w10 + frame.rgba[i01 + 1] * w01 + frame.rgba[i11 + 1] * w11;
-  const b = frame.rgba[i00 + 2] * w00 + frame.rgba[i10 + 2] * w10 + frame.rgba[i01 + 2] * w01 + frame.rgba[i11 + 2] * w11;
+  const sampleOverXuan = (idx: number, ch: number, paperCh: number): number => {
+    const a = frame.rgba[idx + 3];
+    if (a >= 255) {
+      return frame.rgba[idx + ch];
+    }
+    const alpha = a / 255.0;
+    return frame.rgba[idx + ch] * alpha + paperCh * (1.0 - alpha);
+  };
+
+  const r =
+    sampleOverXuan(i00, 0, 244) * w00 +
+    sampleOverXuan(i10, 0, 244) * w10 +
+    sampleOverXuan(i01, 0, 244) * w01 +
+    sampleOverXuan(i11, 0, 244) * w11;
+  const g =
+    sampleOverXuan(i00, 1, 240) * w00 +
+    sampleOverXuan(i10, 1, 240) * w10 +
+    sampleOverXuan(i01, 1, 240) * w01 +
+    sampleOverXuan(i11, 1, 240) * w11;
+  const b =
+    sampleOverXuan(i00, 2, 230) * w00 +
+    sampleOverXuan(i10, 2, 230) * w10 +
+    sampleOverXuan(i01, 2, 230) * w01 +
+    sampleOverXuan(i11, 2, 230) * w11;
   return [r, g, b];
 }
 
@@ -334,9 +376,24 @@ export function renderEditedPhotoFrame(
   const angleRad = (-recipe.straightenDeg * Math.PI) / 180.0;
   const cosA = Math.cos(angleRad);
   const sinA = Math.sin(angleRad);
-  const hasStraighten = Math.abs(recipe.straightenDeg) > 1e-4;
+  const hasStraighten = Number.isFinite(recipe.straightenDeg) && Math.abs(recipe.straightenDeg) > 1e-4;
+  const rotAspect = rotatedW / Math.max(1, rotatedH);
 
   const outRgba = new Uint8Array(outW * outH * 4);
+  if (
+    source.width <= 0 ||
+    source.height <= 0 ||
+    source.rgba.length < source.width * source.height * 4
+  ) {
+    for (let i = 0; i < outRgba.length; i += 4) {
+      outRgba[i] = 244;
+      outRgba[i + 1] = 240;
+      outRgba[i + 2] = 230;
+      outRgba[i + 3] = 255;
+    }
+    return { width: outW, height: outH, rgba: outRgba, sourceUri: source.sourceUri };
+  }
+
   for (let y = 0; y < outH; y++) {
     const vCrop = crop.y + ((y + 0.5) / outH) * crop.height;
     for (let x = 0; x < outW; x++) {
@@ -344,9 +401,10 @@ export function renderEditedPhotoFrame(
       let v = vCrop;
 
       if (hasStraighten) {
-        const du = u - 0.5;
+        // Aspect-corrected rotation so non-square photos rotate isotropically without shear
+        const du = (u - 0.5) * rotAspect;
         const dv = v - 0.5;
-        u = 0.5 + du * cosA - dv * sinA;
+        u = 0.5 + (du * cosA - dv * sinA) / rotAspect;
         v = 0.5 + du * sinA + dv * cosA;
       }
 
@@ -374,7 +432,7 @@ export function renderEditedPhotoFrame(
       const fy = Math.max(0, Math.min(source.height - 1, sv * (source.height - 1)));
       const sampled = sampleBilinearRgba(source, fx, fy);
       const lit = applySevenLightControls(sampled[0], sampled[1], sampled[2], recipe.light);
-      const styled = applyCalligraphicLook(lit[0], lit[1], lit[2], recipe.look);
+      const styled = applyCalligraphicLook(lit[0], lit[1], lit[2], recipe.look, resolveLookStrength(recipe));
 
       const dst = (y * outW + x) * 4;
       outRgba[dst] = clampByte(styled[0]);
@@ -412,6 +470,25 @@ export function exportStandardImageV1(
       standardOutcome: 'retained',
       bakedPixelEdits: false,
       errorMessage: ''
+    };
+  }
+
+  if (
+    !Number.isFinite(source.width) ||
+    !Number.isFinite(source.height) ||
+    source.width <= 0 ||
+    source.height <= 0 ||
+    source.rgba.length < source.width * source.height * 4
+  ) {
+    return {
+      ok: false,
+      width: 0,
+      height: 0,
+      pngBytes: undefined,
+      sha256: '',
+      standardOutcome: 'optimized',
+      bakedPixelEdits: needsBake,
+      errorMessage: '照片本地像素未就绪，请重新从相册选择照片后再尝试像素编辑或重新上传。'
     };
   }
 
@@ -466,25 +543,220 @@ export function exportStandardImageV1(
   };
 }
 
+/**
+ * Fast downsampler creating a crisp bounded working frame for interactive live previews
+ * and miniature look-strip thumbnails without touching the full-resolution source RGBA.
+ */
+export function downsamplePhotoFrame(source: PhotoRgbaFrame, maxEdgePx: number = 420): PhotoRgbaFrame {
+  if (
+    !Number.isFinite(source.width) ||
+    !Number.isFinite(source.height) ||
+    source.width <= 0 ||
+    source.height <= 0 ||
+    source.rgba.length < source.width * source.height * 4
+  ) {
+    return source;
+  }
+  const safeMax = Math.max(16, Math.floor(maxEdgePx));
+  const longest = Math.max(source.width, source.height);
+  if (longest <= safeMax) {
+    return source;
+  }
+  const scale = safeMax / longest;
+  const outW = Math.max(1, Math.round(source.width * scale));
+  const outH = Math.max(1, Math.round(source.height * scale));
+  const out = new Uint8Array(outW * outH * 4);
+  for (let y = 0; y < outH; y++) {
+    const fy = ((y + 0.5) / outH) * source.height - 0.5;
+    for (let x = 0; x < outW; x++) {
+      const fx = ((x + 0.5) / outW) * source.width - 0.5;
+      const sampled = sampleBilinearRgba(source, fx, fy);
+      const dst = (y * outW + x) * 4;
+      out[dst] = clampByte(sampled[0]);
+      out[dst + 1] = clampByte(sampled[1]);
+      out[dst + 2] = clampByte(sampled[2]);
+      out[dst + 3] = 255;
+    }
+  }
+  return { width: outW, height: outH, rgba: out, sourceUri: source.sourceUri };
+}
+
+/**
+ * Fast color-only pass (7 light channels + calligraphic look + strength) without
+ * crop/rotation/homography — ideal for real-time thumbnail strips and uncropped stages.
+ */
+export function renderPreviewColorOnly(
+  source: PhotoRgbaFrame,
+  light: LightToneAdjustments,
+  look: PhotoLookPreset,
+  lookStrength: number = 1.0
+): PhotoRgbaFrame {
+  const w = Math.max(1, Math.floor(source.width));
+  const h = Math.max(1, Math.floor(source.height));
+  const out = new Uint8Array(w * h * 4);
+  if (source.rgba.length < w * h * 4) {
+    return { width: w, height: h, rgba: out, sourceUri: source.sourceUri };
+  }
+  const total = w * h * 4;
+  for (let i = 0; i < total; i += 4) {
+    const a = source.rgba[i + 3];
+    let r = source.rgba[i];
+    let g = source.rgba[i + 1];
+    let b = source.rgba[i + 2];
+    if (a < 255) {
+      const alpha = a / 255.0;
+      const inv = 1.0 - alpha;
+      r = r * alpha + 244 * inv;
+      g = g * alpha + 240 * inv;
+      b = b * alpha + 230 * inv;
+    }
+    const lit = applySevenLightControls(r, g, b, light);
+    const styled = applyCalligraphicLook(lit[0], lit[1], lit[2], look, lookStrength);
+    out[i] = clampByte(styled[0]);
+    out[i + 1] = clampByte(styled[1]);
+    out[i + 2] = clampByte(styled[2]);
+    out[i + 3] = 255;
+  }
+  return { width: w, height: h, rgba: out, sourceUri: source.sourceUri };
+}
+
+/**
+ * Estimates a genuine horizon/column straightening correction angle in `[-12°, +12°]`
+ * by accumulating a weighted Sobel edge-orientation histogram folded modulo 90° on a
+ * downsampled frame. Returns `0` for already-straight or low-contrast images.
+ */
+export function estimateAutoStraightenAngle(frame: PhotoRgbaFrame): number {
+  if (
+    !Number.isFinite(frame.width) ||
+    !Number.isFinite(frame.height) ||
+    frame.width < 8 ||
+    frame.height < 8 ||
+    frame.rgba.length < frame.width * frame.height * 4
+  ) {
+    return 0;
+  }
+  const small = downsamplePhotoFrame(frame, 96);
+  const w = small.width;
+  const h = small.height;
+  const luma = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const idx = i * 4;
+    luma[i] = 0.299 * small.rgba[idx] + 0.587 * small.rgba[idx + 1] + 0.114 * small.rgba[idx + 2];
+  }
+
+  // Histogram over [-15°, +15°] at 0.5° resolution (61 bins)
+  const bins = new Float64Array(61);
+  let totalWeight = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const gx =
+        -luma[(y - 1) * w + (x - 1)] + luma[(y - 1) * w + (x + 1)] -
+        2 * luma[y * w + (x - 1)] + 2 * luma[y * w + (x + 1)] -
+        luma[(y + 1) * w + (x - 1)] + luma[(y + 1) * w + (x + 1)];
+      const gy =
+        -luma[(y - 1) * w + (x - 1)] - 2 * luma[(y - 1) * w + x] - luma[(y - 1) * w + (x + 1)] +
+        luma[(y + 1) * w + (x - 1)] + 2 * luma[(y + 1) * w + x] + luma[(y + 1) * w + (x + 1)];
+      const mag = Math.hypot(gx, gy);
+      if (mag < 28) {
+        continue;
+      }
+      // Edge tangent angle relative to nearest horizontal or vertical axis
+      let deg = (Math.atan2(gy, gx) * 180.0) / Math.PI;
+      while (deg > 45) deg -= 90;
+      while (deg < -45) deg += 90;
+      if (Math.abs(deg) <= 15.0) {
+        const bin = Math.max(0, Math.min(60, Math.round((deg + 15.0) * 2.0)));
+        bins[bin] += mag;
+        totalWeight += mag;
+      }
+    }
+  }
+  if (totalWeight < 100) {
+    return 0;
+  }
+  let bestBin = 30;
+  let bestScore = -1;
+  for (let b = 1; b < 60; b++) {
+    const smoothed = bins[b - 1] * 0.25 + bins[b] * 0.5 + bins[b + 1] * 0.25;
+    if (smoothed > bestScore) {
+      bestScore = smoothed;
+      bestBin = b;
+    }
+  }
+  const detectedTilt = bestBin * 0.5 - 15.0;
+  if (Math.abs(detectedTilt) < 0.6) {
+    return 0;
+  }
+  const correction = Math.max(-12, Math.min(12, Math.round(-detectedTilt * 2) / 2));
+  return correction;
+}
+
 /** Deterministic Xuan calligraphy sample bitmap for offline previews & Hypium tests. */
 export function buildSampleCalligraphyFrame(width: number = 64, height: number = 96): PhotoRgbaFrame {
-  const rgba = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = (y * width + x) * 4;
-      // Draw a dark ink stroke column down the center on Xuan paper ground #F4F0E6
-      const isInkStroke = x >= Math.floor(width * 0.42) && x <= Math.floor(width * 0.58) && y >= Math.floor(height * 0.15) && y <= Math.floor(height * 0.85);
-      if (isInkStroke) {
-        rgba[idx] = 39;
-        rgba[idx + 1] = 36;
-        rgba[idx + 2] = 31;
-      } else {
-        rgba[idx] = 244;
-        rgba[idx + 1] = 240;
-        rgba[idx + 2] = 230;
+  const w = Math.max(8, Math.floor(width));
+  const h = Math.max(8, Math.floor(height));
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const ny = y / Math.max(1, h - 1);
+    for (let x = 0; x < w; x++) {
+      const nx = x / Math.max(1, w - 1);
+      const idx = (y * w + x) * 4;
+      // Warm Xuan paper with subtle silk mounting border and fiber texture
+      const inSilkBorder = nx < 0.06 || nx > 0.94 || ny < 0.05 || ny > 0.95;
+      const fiber = (((x * 19 + y * 37) % 13) - 6) * 0.65;
+      let r = inSilkBorder ? 210 : 244 + fiber;
+      let g = inSilkBorder ? 198 : 239 + fiber;
+      let b = inSilkBorder ? 176 : 228 + fiber;
+
+      // Subtle ruled vertical guide lines on larger frames
+      if (!inSilkBorder && w >= 120) {
+        const colDist1 = Math.abs(nx - 0.30);
+        const colDist2 = Math.abs(nx - 0.50);
+        const colDist3 = Math.abs(nx - 0.70);
+        if (colDist1 < 0.004 || colDist2 < 0.004 || colDist3 < 0.004) {
+          r -= 16;
+          g -= 16;
+          b -= 18;
+        }
       }
+
+      // Expressive ink stroke columns (always keeping center pixel dark ink for rubbing tests!)
+      const inCenterMainStroke =
+        nx >= 0.42 && nx <= 0.58 && ny >= 0.15 && ny <= 0.85 &&
+        (w < 120 ||
+          Math.abs(nx - (0.50 + Math.sin(ny * 14.0) * 0.025)) < 0.048 ||
+          (ny > 0.24 && ny < 0.29 && nx > 0.39 && nx < 0.61) ||
+          (ny > 0.47 && ny < 0.53 && nx > 0.40 && nx < 0.60) ||
+          (ny > 0.70 && ny < 0.75 && nx > 0.41 && nx < 0.62));
+      const inRightCol =
+        w >= 120 &&
+        ny >= 0.16 && ny <= 0.78 &&
+        (Math.abs(nx - (0.76 + Math.cos(ny * 11.0) * 0.02)) < 0.032 ||
+          (Math.abs(((ny * 5) % 1) - 0.5) < 0.12 && nx >= 0.70 && nx <= 0.83));
+      const inLeftCol =
+        w >= 120 &&
+        ny >= 0.22 && ny <= 0.66 &&
+        (Math.abs(nx - (0.24 + Math.sin(ny * 10.0) * 0.018)) < 0.028 ||
+          (Math.abs(((ny * 4) % 1) - 0.5) < 0.12 && nx >= 0.19 && nx <= 0.30));
+
+      // Lower-left vermilion seal stamp
+      const inSeal = w >= 120 && nx >= 0.14 && nx <= 0.23 && ny >= 0.76 && ny <= 0.85;
+      if (inSeal) {
+        const inner = nx > 0.152 && nx < 0.218 && ny > 0.772 && ny < 0.838 && (((x + y) % 5) === 0);
+        r = inner ? 244 : 179;
+        g = inner ? 240 : 74;
+        b = inner ? 230 : 50;
+      } else if (inCenterMainStroke || inRightCol || inLeftCol) {
+        r = 39;
+        g = 36;
+        b = 31;
+      }
+
+      rgba[idx] = clampByte(r);
+      rgba[idx + 1] = clampByte(g);
+      rgba[idx + 2] = clampByte(b);
       rgba[idx + 3] = 255;
     }
   }
-  return { width, height, rgba, sourceUri: 'memory://sample-scroll' };
+  return { width: w, height: h, rgba, sourceUri: 'memory://sample-scroll' };
 }

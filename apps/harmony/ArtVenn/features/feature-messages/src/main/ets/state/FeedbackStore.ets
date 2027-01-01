@@ -23,6 +23,22 @@ export class FeedbackStore {
     this.client = client;
   }
 
+  prepareOpen(): void {
+    this.errorMessage = '';
+    this.statusMessage = '';
+    this.receiptId = '';
+  }
+
+  resetForAccountChange(): void {
+    this.messageInput = '';
+    this.attachedImageIds = [];
+    this.submitting = false;
+    this.errorMessage = '';
+    this.receiptId = '';
+    this.statusMessage = '';
+    this.pendingSubmissionId = undefined;
+  }
+
   addImageId(mediaId: string): void {
     if (mediaId.length === 0 || this.attachedImageIds.length >= TEXT_LIMITS.feedbackMaxImages) {
       return;
@@ -49,6 +65,9 @@ export class FeedbackStore {
   }
 
   async submit(): Promise<boolean> {
+    if (this.submitting) {
+      return false;
+    }
     const check = validateFeedbackBody(this.messageInput);
     if (!check.valid) {
       this.errorMessage = '请填写反馈内容（不含非法控制字符）。';
@@ -59,22 +78,25 @@ export class FeedbackStore {
     }
     this.submitting = true;
     this.errorMessage = '';
-    const res = await this.client.submitFeedback({
-      submissionId: this.pendingSubmissionId,
-      message: check.normalized,
-      imageIds: this.attachedImageIds.length > 0 ? this.attachedImageIds : undefined
-    });
-    this.submitting = false;
-    if (!res.ok || res.data === undefined) {
-      // Preserve pendingSubmissionId & draft text for idempotent retry!
-      this.errorMessage = res.errorMessage ?? '反馈发送失败，已保留内容，请稍后重试。';
-      return false;
+    try {
+      const res = await this.client.submitFeedback({
+        submissionId: this.pendingSubmissionId,
+        message: check.normalized,
+        imageIds: this.attachedImageIds.length > 0 ? this.attachedImageIds : undefined
+      });
+      if (!res.ok || res.data === undefined) {
+        // Preserve pendingSubmissionId & draft text for idempotent retry!
+        this.errorMessage = res.errorMessage ?? '反馈发送失败，已保留内容，请稍后重试。';
+        return false;
+      }
+      this.receiptId = res.data.id;
+      this.statusMessage = '已收到您的反馈，感谢协助完善由于艺。';
+      this.messageInput = '';
+      this.attachedImageIds = [];
+      this.pendingSubmissionId = undefined;
+      return true;
+    } finally {
+      this.submitting = false;
     }
-    this.receiptId = res.data.id;
-    this.statusMessage = '已收到您的反馈，感谢协助完善由于艺。';
-    this.messageInput = '';
-    this.attachedImageIds = [];
-    this.pendingSubmissionId = undefined;
-    return true;
   }
 }

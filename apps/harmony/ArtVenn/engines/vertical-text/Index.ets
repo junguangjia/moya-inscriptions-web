@@ -1,5 +1,6 @@
 export {
   VerticalGlyphKind,
+  VerticalGlyphTone,
   VerticalGlyphToken,
   VerticalColumn,
   VerticalLayoutConfig,
@@ -12,5 +13,6 @@ export {
 } from './src/main/ets/layout/VerticalLayoutEngine';
 
 export {
-  VerticalTextView
+  VerticalTextView,
+  VerticalBlockCanvas
 } from './src/main/ets/components/VerticalTextView';

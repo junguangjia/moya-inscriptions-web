@@ -59,6 +59,9 @@ export class ColophonStore {
 
   private pinnedParam: string | undefined = undefined;
   private loadGeneration: number = 0;
+  private submitGeneration: number = 0;
+  private mentionSearchGen: number = 0;
+  private readonly inFlightLikeCommentIds: Set<string> = new Set<string>();
   private readonly client: CommunityInteractionClient;
 
   constructor(client: CommunityInteractionClient) {
@@ -69,12 +72,43 @@ export class ColophonStore {
     this.currentAccountId = accountId ?? '';
   }
 
+  resetForAccountChange(): void {
+    this.loadGeneration += 1;
+    this.submitGeneration += 1;
+    this.mentionSearchGen += 1;
+    this.inFlightLikeCommentIds.clear();
+    this.hotComments = [];
+    this.comments = [];
+    this.ownComments = [];
+    this.page = 1;
+    this.totalPages = 1;
+    this.visibleTotal = 0;
+    this.loading = false;
+    this.submitting = false;
+    this.errorMessage = '';
+    this.statusMessage = '';
+    this.highlightedCommentId = '';
+    this.pendingDeleteCommentId = '';
+    this.pinnedParam = undefined;
+    this.cancelComposer();
+  }
+
   async openDiscussion(
     type: DiscussionTargetType,
     id: string,
     title: string = '',
     pinned?: string
   ): Promise<void> {
+    const switchingTarget = this.targetType !== type || this.targetId !== id;
+    if (switchingTarget) {
+      this.hotComments = [];
+      this.comments = [];
+      this.page = 1;
+      this.totalPages = 1;
+      this.visibleTotal = 0;
+      this.inFlightLikeCommentIds.clear();
+      this.cancelComposer();
+    }
     this.targetType = type;
     this.targetId = id;
     this.workTitle = title;
@@ -121,7 +155,13 @@ export class ColophonStore {
   }
 
   async loadMoreReplies(rootId: string, replyPage: number = 1): Promise<boolean> {
-    const res = await this.client.readDiscussionReplies(this.targetType, this.targetId, rootId, replyPage, 20);
+    const gen = this.loadGeneration;
+    const reqType = this.targetType;
+    const reqId = this.targetId;
+    const res = await this.client.readDiscussionReplies(reqType, reqId, rootId, replyPage, 20);
+    if (gen !== this.loadGeneration || this.targetType !== reqType || this.targetId !== reqId) {
+      return false;
+    }
     if (!res.ok || res.data === undefined) {
       this.errorMessage = res.errorMessage ?? '无法载入更多回复。';
       return false;
@@ -130,6 +170,22 @@ export class ColophonStore {
     this.comments = this.comments.map((c: DiscussionComment): DiscussionComment => {
       if (c.id !== rootId) {
         return c;
+      }
+      let mergedReplies: DiscussionReply[] = fetchedReplies.slice();
+      if (replyPage > 1 && c.replies.length > 0) {
+        const seenIds = new Set<string>();
+        const combined: DiscussionReply[] = [];
+        for (let i = 0; i < c.replies.length; i++) {
+          seenIds.add(c.replies[i].id);
+          combined.push(c.replies[i]);
+        }
+        for (let i = 0; i < fetchedReplies.length; i++) {
+          if (!seenIds.has(fetchedReplies[i].id)) {
+            seenIds.add(fetchedReplies[i].id);
+            combined.push(fetchedReplies[i]);
+          }
+        }
+        mergedReplies = combined;
       }
       const nextComment: DiscussionComment = {
         id: c.id,
@@ -144,7 +200,7 @@ export class ColophonStore {
         target: c.target,
         replyTo: c.replyTo,
         images: c.images,
-        replies: fetchedReplies.slice()
+        replies: mergedReplies
       };
       return nextComment;
     });
@@ -241,13 +297,18 @@ export class ColophonStore {
 
   async searchMentions(rawQuery: string): Promise<void> {
     this.mentionQuery = rawQuery;
+    const reqGen = ++this.mentionSearchGen;
     const check = validateMentionQuery(rawQuery);
     if (!check.valid) {
       this.mentionCandidates = [];
+      this.mentionLoading = false;
       return;
     }
     this.mentionLoading = true;
     const res = await this.client.lookupMentionPeople(check.normalized);
+    if (reqGen !== this.mentionSearchGen) {
+      return;
+    }
     this.mentionLoading = false;
     if (res.ok && res.data !== undefined) {
       this.mentionCandidates = res.data.slice();
@@ -271,6 +332,8 @@ export class ColophonStore {
     let baseText = this.composerText;
     if (this.mentionQuery.length > 0 && baseText.endsWith(`@${this.mentionQuery}`)) {
       baseText = baseText.slice(0, baseText.length - (this.mentionQuery.length + 1));
+    } else if (baseText.endsWith('@')) {
+      baseText = baseText.slice(0, baseText.length - 1);
     }
     // Backend `validMentionReferences` strictly matches `normalizeMentionText(text).slice(start, end) === '@' + handle`.
     const tokenText = `@${candidate.handle} `;
@@ -287,31 +350,52 @@ export class ColophonStore {
 
   /**
    * Recomputes ascending, non-overlapping, unique-userId mention offsets strictly
-   * matching Backend `validMentionReferences(trimmedText, mentions)`.
+   * matching Backend `validMentionReferences(trimmedText, mentions)`, checking
+   * handle word boundaries so `@li` never falsely matches inside `@liwei` and
+   * supporting mentions inserted out of order.
    */
   private resolveValidatedMentions(trimmedText: string): CommentMentionInput[] {
-    const resolved: CommentMentionInput[] = [];
+    const candidates: CommentMentionInput[] = [];
     const seenUserIds: Set<string> = new Set<string>();
-    let searchFrom = 0;
-    for (let i = 0; i < this.attachedMentions.length && resolved.length < MAX_COMMENT_MENTIONS; i++) {
+    const isHandleChar = (ch: string): boolean => /^[a-zA-Z0-9_-]$/.test(ch);
+    for (let i = 0; i < this.attachedMentions.length; i++) {
       const m = this.attachedMentions[i];
       if (seenUserIds.has(m.userId)) {
         continue;
       }
       const needle = `@${m.handle}`;
-      const idx = trimmedText.indexOf(needle, searchFrom);
-      if (idx < 0) {
-        continue;
+      let pos = 0;
+      while (pos <= trimmedText.length - needle.length) {
+        const idx = trimmedText.indexOf(needle, pos);
+        if (idx < 0) {
+          break;
+        }
+        const end = idx + needle.length;
+        const afterOk = end >= trimmedText.length || !isHandleChar(trimmedText.charAt(end));
+        if (afterOk) {
+          seenUserIds.add(m.userId);
+          candidates.push({ userId: m.userId, handle: m.handle, start: idx, end });
+          break;
+        }
+        pos = idx + 1;
       }
-      seenUserIds.add(m.userId);
-      const end = idx + needle.length;
-      resolved.push({ userId: m.userId, handle: m.handle, start: idx, end });
-      searchFrom = end;
+    }
+    candidates.sort((a: CommentMentionInput, b: CommentMentionInput) => a.start - b.start);
+    const resolved: CommentMentionInput[] = [];
+    let lastEnd = 0;
+    for (let i = 0; i < candidates.length && resolved.length < MAX_COMMENT_MENTIONS; i++) {
+      if (candidates[i].start >= lastEnd) {
+        resolved.push(candidates[i]);
+        lastEnd = candidates[i].end;
+      }
     }
     return resolved;
   }
 
   async submitComposer(): Promise<boolean> {
+    if (this.submitting) {
+      return false;
+    }
     const bodyCheck = validateCommentBody(this.composerText);
     if (!bodyCheck.valid) {
       this.errorMessage = '题跋内容超长或包含非法控制字符。';
@@ -337,6 +421,8 @@ export class ColophonStore {
     }
     const validatedMentions = this.resolveValidatedMentions(canonicalText);
 
+    const gen = this.loadGeneration;
+    const subGen = ++this.submitGeneration;
     this.submitting = true;
     this.errorMessage = '';
     const reqId = generateRequestUuid();
@@ -345,35 +431,46 @@ export class ColophonStore {
       this.replyingToCommentId.length > 0 && this.replyingToCommentId !== this.replyingToRootId
         ? this.replyingToCommentId
         : undefined;
-    const res = this.replyingToRootId.length > 0
-      ? await this.client.submitDiscussionReply(this.targetType, this.targetId, this.replyingToRootId, {
-          text: canonicalText,
-          requestId: reqId,
-          replyTo: siblingReplyTo,
-          images: sortedImages.length > 0 ? sortedImages : undefined,
-          mentions: validatedMentions.length > 0 ? validatedMentions : undefined
-        })
-      : await this.client.submitDiscussion(this.targetType, this.targetId, {
-          text: canonicalText,
-          requestId: reqId,
-          images: sortedImages.length > 0 ? sortedImages : undefined,
-          mentions: validatedMentions.length > 0 ? validatedMentions : undefined
-        });
+    try {
+      const res = this.replyingToRootId.length > 0
+        ? await this.client.submitDiscussionReply(this.targetType, this.targetId, this.replyingToRootId, {
+            text: canonicalText,
+            requestId: reqId,
+            replyTo: siblingReplyTo,
+            images: sortedImages.length > 0 ? sortedImages : undefined,
+            mentions: validatedMentions.length > 0 ? validatedMentions : undefined
+          })
+        : await this.client.submitDiscussion(this.targetType, this.targetId, {
+            text: canonicalText,
+            requestId: reqId,
+            images: sortedImages.length > 0 ? sortedImages : undefined,
+            mentions: validatedMentions.length > 0 ? validatedMentions : undefined
+          });
 
-    this.submitting = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '发送题跋失败，请重试。';
-      return false;
+      if (gen !== this.loadGeneration) {
+        return res.ok;
+      }
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '发送题跋失败，请重试。';
+        return false;
+      }
+
+      const awaiting = res.data.awaitingApproval;
+      this.cancelComposer();
+      this.statusMessage = awaiting ? '已提交，等待审核后公开显示。' : '已落款。';
+      await this.loadPage(1);
+      return true;
+    } finally {
+      if (subGen === this.submitGeneration) {
+        this.submitting = false;
+      }
     }
-
-    const awaiting = res.data.awaitingApproval;
-    this.cancelComposer();
-    this.statusMessage = awaiting ? '已提交，等待审核后公开显示。' : '已落款。';
-    await this.loadPage(1);
-    return true;
   }
 
   async toggleLikeComment(commentId: string): Promise<boolean> {
+    if (this.inFlightLikeCommentIds.has(commentId)) {
+      return false;
+    }
     let targetLiked = false;
     let found = false;
     for (let i = 0; i < this.comments.length; i++) {
@@ -394,18 +491,28 @@ export class ColophonStore {
       return false;
     }
 
+    const gen = this.loadGeneration;
     const nextLiked = !targetLiked;
-    const prevComments = this.comments.slice();
+    this.inFlightLikeCommentIds.add(commentId);
     this.applyLocalLike(commentId, nextLiked);
 
-    const res = await this.client.setCommentLike(commentId, nextLiked, generateRequestUuid());
-    if (!res.ok) {
-      // Honest rollback
-      this.comments = prevComments;
-      this.errorMessage = res.errorMessage ?? '点赞操作失败，已恢复原状态。';
-      return false;
+    try {
+      const res = await this.client.setCommentLike(commentId, nextLiked, generateRequestUuid());
+      if (gen !== this.loadGeneration) {
+        return res.ok;
+      }
+      if (!res.ok) {
+        // Targeted single-comment rollback so concurrent likes, replies, or cross-work switches are never clobbered!
+        this.applyLocalLike(commentId, targetLiked);
+        this.errorMessage = res.errorMessage ?? '点赞操作失败，已恢复原状态。';
+        return false;
+      }
+      return true;
+    } finally {
+      if (gen === this.loadGeneration) {
+        this.inFlightLikeCommentIds.delete(commentId);
+      }
     }
-    return true;
   }
 
   private applyLocalLike(commentId: string, nextLiked: boolean): void {
@@ -473,22 +580,32 @@ export class ColophonStore {
   }
 
   async confirmDeleteBranch(): Promise<boolean> {
-    if (this.pendingDeleteCommentId.length === 0) {
+    if (this.submitting || this.pendingDeleteCommentId.length === 0) {
       return false;
     }
+    const gen = this.loadGeneration;
+    const subGen = ++this.submitGeneration;
     const targetId = this.pendingDeleteCommentId;
     this.submitting = true;
     this.errorMessage = '';
-    const res = await this.client.deleteOwnCommentBranch(targetId, generateRequestUuid());
-    this.submitting = false;
-    this.pendingDeleteCommentId = '';
-    if (!res.ok || res.data !== true) {
-      this.errorMessage = res.errorMessage ?? '删除失败，请重试。';
-      return false;
+    try {
+      const res = await this.client.deleteOwnCommentBranch(targetId, generateRequestUuid());
+      if (gen !== this.loadGeneration) {
+        return res.ok && res.data === true;
+      }
+      this.pendingDeleteCommentId = '';
+      if (!res.ok || res.data !== true) {
+        this.errorMessage = res.errorMessage ?? '删除失败，请重试。';
+        return false;
+      }
+      this.statusMessage = '已删除该条题跋及其回复分支。';
+      await this.loadPage(this.page);
+      return true;
+    } finally {
+      if (subGen === this.submitGeneration) {
+        this.submitting = false;
+      }
     }
-    this.statusMessage = '已删除该条题跋及其回复分支。';
-    await this.loadPage(this.page);
-    return true;
   }
 
   async loadOwnComments(page: number = 1): Promise<void> {

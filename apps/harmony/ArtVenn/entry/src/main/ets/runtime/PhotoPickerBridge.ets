@@ -30,13 +30,39 @@ export interface PickedComposerBatchResult {
   readonly errorMessage: string;
 }
 
-function guessMimeFromUri(uri: string): PublishingMediaMimeType {
+function resolveMime(detectedMime: string | undefined, uri: string): PublishingMediaMimeType {
+  const mime = (detectedMime ?? '').toLowerCase();
+  if (mime === 'image/png') return 'image/png';
+  if (mime === 'image/webp') return 'image/webp';
+  if (mime === 'image/heic') return 'image/heic';
+  if (mime === 'image/heif') return 'image/heif';
+  if (mime === 'image/jpeg' || mime === 'image/jpg') return 'image/jpeg';
   const lower = uri.toLowerCase();
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.webp')) return 'image/webp';
   if (lower.endsWith('.heic')) return 'image/heic';
   if (lower.endsWith('.heif')) return 'image/heif';
   return 'image/jpeg';
+}
+
+async function readFullFileBytes(fd: number, totalSize: number): Promise<Uint8Array | undefined> {
+  if (totalSize <= 0 || totalSize > 52428800) {
+    return undefined;
+  }
+  const full = new Uint8Array(totalSize);
+  const chunkSize = Math.min(totalSize, 1048576);
+  const chunkBuf = new ArrayBuffer(chunkSize);
+  let offset = 0;
+  while (offset < totalSize) {
+    const toRead = Math.min(chunkSize, totalSize - offset);
+    const readLen = await fileIo.read(fd, chunkBuf, { offset, length: toRead });
+    if (readLen <= 0) {
+      break;
+    }
+    full.set(new Uint8Array(chunkBuf, 0, readLen), offset);
+    offset += readLen;
+  }
+  return offset > 0 ? full.subarray(0, offset) : undefined;
 }
 
 /**
@@ -73,15 +99,17 @@ export async function pickMultiplePhotosForComposer(
     try {
       file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
       const stat = fileIo.statSync(file.fd);
-      let rawBytes: Uint8Array | undefined = undefined;
-      if (stat.size > 0 && stat.size <= 52428800) {
-        const rawBuf = new ArrayBuffer(stat.size);
-        const readLen = fileIo.readSync(file.fd, rawBuf);
-        if (readLen > 0) {
-          rawBytes = new Uint8Array(rawBuf, 0, readLen);
-        }
+      const rawBytes = await readFullFileBytes(file.fd, stat.size);
+      // Decode directly from the read ArrayBuffer when available (avoiding EOF fd seek bugs!);
+      // when file exceeds 50 MiB, `file.fd` was never advanced so `createImageSource(file.fd)` starts at byte 0.
+      if (rawBytes !== undefined) {
+        const decodeBuf = rawBytes.byteOffset === 0 && rawBytes.byteLength === rawBytes.buffer.byteLength
+          ? rawBytes.buffer
+          : rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+        imgSource = image.createImageSource(decodeBuf);
+      } else {
+        imgSource = image.createImageSource(file.fd);
       }
-      imgSource = image.createImageSource(file.fd);
       const info = await imgSource.getImageInfo();
       const srcW = Math.max(1, info.size.width);
       const srcH = Math.max(1, info.size.height);
@@ -100,7 +128,7 @@ export async function pickMultiplePhotosForComposer(
         uri,
         frame: { width: w, height: h, rgba: new Uint8Array(buf), sourceUri: uri },
         rawBytes,
-        mime: guessMimeFromUri(uri)
+        mime: resolveMime(info.mimeType, uri)
       });
     } catch (err) {
       lastErr = isUnsupportedHeicPathOrError(uri, JSON.stringify(err))

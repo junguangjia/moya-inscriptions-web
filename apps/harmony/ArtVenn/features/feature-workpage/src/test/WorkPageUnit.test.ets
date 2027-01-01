@@ -12,7 +12,7 @@ import {
   MemoryKeyValueDriver,
   ReadingCacheStore
 } from '@artvenn/core-storage';
-import { WorkPageStateStore } from '../../Index';
+import { WorkPageStateStore } from '../main/ets/state/WorkPageStateStore';
 
 const ZOOM_TEST_MEDIA: CatalogMediaItem = {
   id: 'wm-1',

@@ -91,3 +91,8 @@ and open in the system browser on the configured Web origin.
 - Top bar & authoring lifecycle: `写专题`, `新草稿`, `草稿箱 ▾`, `保存`, `校验发布`, `确认公开发布`, `撤回公开发布`, `采用云端版本`, `已从本机硬件加密暂存恢复未提交草稿。`.
 - Dual cover preview & 6-icon keyboard bar: `近闻封面`, `专论封面`, `选封面`, `去封面`, `标 / 标题`, `式 / 样式`, `列 / 列表`, `图 / 插图`, `帖 / 引据`, `撤 / 重`, `调整宽度与裁剪`, `专题草稿箱`.
 - Isolated AI Agent OAuth & candidate approval: `AI 协作授权管理`, `已授权的写作协作连接`, `撤销此连接授权`, `协作客户端授权确认`, `批准授权`, `文章候选版本人工批准`, `批准该候选版本`, `安全回调完成中（隔离会话，关闭即清空）`, `已拦截非授信来源跳转，以保护账号安全。`.
+
+## H7 Multi-Device Polish, Accessibility, Navigation History & Link Association
+
+- Accessibility & motion toggles (Settings): `减弱动态效果`, `关闭非必要过渡动效，优先瞬时清晰切换。`, `高对比度界面`, `以不透明宣纸底面与加粗界线替代半透明毛玻璃。`, `当前断点：{bp}（{w} × {h} vp）· 字号缩放 {scale}× · 支持 artvenn:// 应用内直达`.
+- Link association & browser fallback banner: `浏览器打开 ↗`, `已在应用内打开该链接；如在外部浏览器访问，请点按页面提示「在由于艺中打开」。`, `该链接非当前已关联站内页面，将在系统浏览器中安全打开。`.

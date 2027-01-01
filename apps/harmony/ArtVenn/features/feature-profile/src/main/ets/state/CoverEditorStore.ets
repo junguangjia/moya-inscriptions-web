@@ -8,7 +8,6 @@ import {
   ProfileImageAdjustments,
   ProfileTonePreset,
   RgbaSourceBitmap,
-  buildXuanSampleBitmap,
   exportSteppedCoverPng,
   isUnsupportedHeicPathOrError
 } from '../editors/ProfileMediaPipeline';
@@ -30,6 +29,7 @@ export const COVER_DISPLAY_FALLBACK_COPY: string = '主页背景已保存，重�
 @ObservedV2
 export class CoverEditorStore {
   @Trace sourceUri: string = '';
+  @Trace bitmapRevision: number = 0;
   @Trace zoom: number = 1.0;
   @Trace panX: number = 0;
   @Trace panY: number = 0;
@@ -51,6 +51,7 @@ export class CoverEditorStore {
   @Trace fallbackDisplayNotice: string = '';
 
   private sourceBitmap: RgbaSourceBitmap | undefined = undefined;
+  private accountGen: number = 0;
   private readonly client: CommunityAuthProfileClient;
   private readonly steppedDimensions: ReadonlyArray<CoverDimensionStep>;
   private readonly maxBytes: number;
@@ -65,6 +66,31 @@ export class CoverEditorStore {
     this.maxBytes = maxBytes;
   }
 
+  resetForAccountChange(): void {
+    this.accountGen += 1;
+    this.sourceBitmap = undefined;
+    this.sourceUri = '';
+    this.resetAdjustments();
+    this.previewViewport = 'phone';
+    this.showGuides = true;
+    this.receiptStep = 0;
+    this.receiptLabel = '';
+    this.saving = false;
+    this.errorMessage = '';
+    this.lastExportWidth = 0;
+    this.lastExportHeight = 0;
+    this.savedAtMs = 0;
+    this.fallbackDisplayNotice = '';
+  }
+
+  hasSelectedPhoto(): boolean {
+    return this.sourceBitmap !== undefined;
+  }
+
+  getSourceBitmap(): RgbaSourceBitmap | undefined {
+    return this.sourceBitmap;
+  }
+
   selectSourceBitmap(bitmap: RgbaSourceBitmap): void {
     if (isUnsupportedHeicPathOrError(bitmap.sourceUri)) {
       this.errorMessage = HEIC_UNSUPPORTED_COPY;
@@ -72,6 +98,7 @@ export class CoverEditorStore {
     }
     this.sourceBitmap = bitmap;
     this.sourceUri = bitmap.sourceUri;
+    this.bitmapRevision += 1;
     this.resetAdjustments();
     this.errorMessage = '';
     this.receiptStep = 0;
@@ -104,8 +131,29 @@ export class CoverEditorStore {
   }
 
   setPan(nextX: number, nextY: number): void {
-    this.panX = Math.max(-1.0, Math.min(1.0, nextX));
-    this.panY = Math.max(-1.0, Math.min(1.0, nextY));
+    const sx = Number.isFinite(nextX) ? nextX : 0;
+    const sy = Number.isFinite(nextY) ? nextY : 0;
+    this.panX = Math.max(-1.0, Math.min(1.0, sx));
+    this.panY = Math.max(-1.0, Math.min(1.0, sy));
+  }
+
+  setFineAngleDeg(next: number): void {
+    const safe = Number.isFinite(next) ? Math.round(next) : 0;
+    this.fineAngleDeg = Math.max(-45, Math.min(45, safe));
+  }
+
+  setExposure(next: number): void {
+    const safe = Number.isFinite(next) ? next : 0;
+    this.exposure = Math.max(-1.0, Math.min(1.0, Math.round(safe * 100) / 100));
+  }
+
+  setContrast(next: number): void {
+    const safe = Number.isFinite(next) ? next : 0;
+    this.contrast = Math.max(-1.0, Math.min(1.0, Math.round(safe * 100) / 100));
+  }
+
+  setTonePreset(preset: ProfileTonePreset): void {
+    this.tonePreset = preset;
   }
 
   toggleGuides(): void {
@@ -136,6 +184,15 @@ export class CoverEditorStore {
   }
 
   async saveCover(): Promise<boolean> {
+    if (this.saving) {
+      return false;
+    }
+    if (this.sourceBitmap === undefined) {
+      this.errorMessage = '请先从相册选择一张主页背景照片。';
+      return false;
+    }
+    const gen = this.accountGen;
+    const src = this.sourceBitmap;
     this.saving = true;
     this.errorMessage = '';
     this.fallbackDisplayNotice = '';
@@ -143,7 +200,6 @@ export class CoverEditorStore {
       // Step 1: Validate & strip metadata
       this.receiptStep = 1;
       this.receiptLabel = '1 / 4 校验构图与清理隐私元数据…';
-      const src = this.sourceBitmap ?? buildXuanSampleBitmap(80, 60);
 
       // Step 2: Stepped 4:3 PNG export (bounded strictly <= 4 MiB backend hard cap)
       this.receiptStep = 2;
@@ -160,6 +216,9 @@ export class CoverEditorStore {
       this.receiptStep = 3;
       this.receiptLabel = '3 / 4 上传主页背景图…';
       const uploadRes = await this.client.uploadOwnedMedia(exported.pngBytes, generateRequestUuid());
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!uploadRes.ok || uploadRes.data === undefined) {
         this.errorMessage = uploadRes.errorMessage ?? '主页背景上传失败，请重试。';
         return false;
@@ -169,6 +228,9 @@ export class CoverEditorStore {
       this.receiptStep = 4;
       this.receiptLabel = '4 / 4 应用至个人主页…';
       const bindRes = await this.client.changeOwnBackground(uploadRes.data.id, generateRequestUuid());
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!bindRes.ok || bindRes.data !== true) {
         this.errorMessage = bindRes.errorMessage ?? '背景应用失败，请重试。';
         return false;
@@ -177,18 +239,29 @@ export class CoverEditorStore {
       this.receiptLabel = `主页背景已保存（${exported.width} × ${exported.height}）`;
       return true;
     } catch {
-      this.errorMessage = '背景导出失败，请调整构图或更换照片后重试。';
+      if (gen === this.accountGen) {
+        this.errorMessage = '背景导出失败，请调整构图或更换照片后重试。';
+      }
       return false;
     } finally {
-      this.saving = false;
+      if (gen === this.accountGen) {
+        this.saving = false;
+      }
     }
   }
 
   async removeCover(): Promise<boolean> {
+    if (this.saving) {
+      return false;
+    }
+    const gen = this.accountGen;
     this.saving = true;
     this.errorMessage = '';
     try {
       const res = await this.client.changeOwnBackground(null, generateRequestUuid());
+      if (gen !== this.accountGen) {
+        return false;
+      }
       if (!res.ok || res.data !== true) {
         this.errorMessage = res.errorMessage ?? '移除背景失败，请重试。';
         return false;
@@ -197,7 +270,9 @@ export class CoverEditorStore {
       this.receiptLabel = '已移除主页背景。';
       return true;
     } finally {
-      this.saving = false;
+      if (gen === this.accountGen) {
+        this.saving = false;
+      }
     }
   }
 }

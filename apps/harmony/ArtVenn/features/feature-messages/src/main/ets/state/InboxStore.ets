@@ -39,10 +39,28 @@ export class InboxStore {
   private reconnectTimerId: number | undefined = undefined;
   private reconnectAttempt: number = 0;
   private streamGeneration: number = 0;
+  private loadGen: number = 0;
+  private accountGen: number = 0;
   private readonly client: CommunityInteractionClient;
 
   constructor(client: CommunityInteractionClient) {
     this.client = client;
+  }
+
+  resetForAccountChange(): void {
+    this.stopForegroundStream();
+    this.accountGen += 1;
+    this.loadGen += 1;
+    this.activeFilter = 'all';
+    this.items = [];
+    this.unread = { comments: 0, likes: 0, mentions: 0, total: 0 };
+    this.nextCursor = undefined;
+    this.latestObservation = '';
+    this.loading = false;
+    this.streamEventsReceived = 0;
+    this.lastScheduledBackoffMs = 0;
+    this.errorMessage = '';
+    this.statusMessage = '';
   }
 
   unreadForActiveFilter(): number {
@@ -64,56 +82,88 @@ export class InboxStore {
   }
 
   async loadNotifications(reset: boolean = true): Promise<boolean> {
+    if (!reset && (this.loading || this.nextCursor === undefined)) {
+      return false;
+    }
+    const gen = ++this.loadGen;
+    const filterAtRequest = this.activeFilter;
     this.loading = true;
     this.errorMessage = '';
     const cursor = reset ? undefined : this.nextCursor;
-    const res = await this.client.readNotifications(this.activeFilter, 20, cursor);
-    this.loading = false;
-    if (!res.ok || res.data === undefined) {
-      this.errorMessage = res.errorMessage ?? '无法载入消息通知。';
-      return false;
-    }
-    this.unread = res.data.unread;
-    this.nextCursor = res.data.nextCursor;
-    this.latestObservation = res.data.observation;
-    if (reset) {
-      this.items = res.data.items.slice();
-    } else {
-      const merged = this.items.slice();
-      for (let i = 0; i < res.data.items.length; i++) {
-        merged.push(res.data.items[i]);
+    try {
+      const res = await this.client.readNotifications(filterAtRequest, 20, cursor);
+      if (gen !== this.loadGen) {
+        return false;
       }
-      this.items = merged;
+      if (!res.ok || res.data === undefined) {
+        this.errorMessage = res.errorMessage ?? '无法载入消息通知。';
+        return false;
+      }
+      this.unread = res.data.unread;
+      this.nextCursor = res.data.nextCursor;
+      this.latestObservation = res.data.observation;
+      if (reset) {
+        this.items = res.data.items.slice();
+      } else {
+        const seen = new Set<string>();
+        const merged: NotificationItem[] = [];
+        for (let i = 0; i < this.items.length; i++) {
+          const item = this.items[i];
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        for (let i = 0; i < res.data.items.length; i++) {
+          const item = res.data.items[i];
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        this.items = merged;
+      }
+      return true;
+    } finally {
+      if (gen === this.loadGen) {
+        this.loading = false;
+      }
     }
-    return true;
   }
 
   async markObservedRead(): Promise<boolean> {
     if (this.latestObservation.length === 0) {
       return false;
     }
+    const acctGen = this.accountGen;
     const filterAtRequest = this.activeFilter;
-    const res = await this.client.markObservedNotificationsRead(this.latestObservation);
+    const observation = this.latestObservation;
+    const res = await this.client.markObservedNotificationsRead(observation);
+    if (acctGen !== this.accountGen) {
+      return false;
+    }
     if (!res.ok || res.data !== true) {
       this.errorMessage = res.errorMessage ?? '标记已读失败，请重试。';
       return false;
     }
-    this.items = this.items.map((item: NotificationItem): NotificationItem => {
-      const updated: NotificationItem = {
-        id: item.id,
-        reason: item.reason,
-        available: item.available,
-        target: item.target,
-        commentId: item.commentId,
-        actors: item.actors,
-        actorCount: item.actorCount,
-        text: item.text,
-        createdAt: item.createdAt,
-        unread: false,
-        observation: item.observation
-      };
-      return updated;
-    });
+    if (filterAtRequest === this.activeFilter) {
+      this.items = this.items.map((item: NotificationItem): NotificationItem => {
+        const updated: NotificationItem = {
+          id: item.id,
+          reason: item.reason,
+          available: item.available,
+          target: item.target,
+          commentId: item.commentId,
+          actors: item.actors,
+          actorCount: item.actorCount,
+          text: item.text,
+          createdAt: item.createdAt,
+          unread: false,
+          observation: item.observation
+        };
+        return updated;
+      });
+    }
     // Only zero the unread bucket that was actually marked read (`observed.filter`);
     // preserve unrelated unread buckets honestly!
     const prev = this.unread;

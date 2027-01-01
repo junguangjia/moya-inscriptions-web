@@ -1,4 +1,5 @@
 import {
+  ART_VENN_WINDOW_INSETS,
   ArtVennFontRegistry,
   ArtVennHaptics,
   HARMONY_RADII,
@@ -89,25 +90,31 @@ export struct AccountDeletionSheet {
               .fontColor(this.palette.seal)
               .width('100%')
           } else {
-            Row({ space: 12 }) {
+            Flex({ wrap: FlexWrap.Wrap }) {
               if (this.store.emailUsable) {
-                Button('发送到绑定邮箱')
+                Button(this.store.loading && this.store.selectedChannel === 'email' ? '正在发送…' : '发送到绑定邮箱')
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.palette.seal)
                   .fontColor(this.palette.onSeal)
-                  .layoutWeight(1)
+                  .constraintSize({ minWidth: 140 })
+                  .flexGrow(1)
                   .height(44)
+                  .margin({ right: 10, bottom: 8 })
+                  .enabled(!this.store.loading)
                   .onClick(async () => {
                     await this.store.sendReauthChallenge('email');
                   })
               }
               if (this.store.phoneUsable) {
-                Button('发送到绑定手机')
+                Button(this.store.loading && this.store.selectedChannel === 'phone' ? '正在发送…' : '发送到绑定手机')
                   .type(ButtonType.Capsule)
                   .backgroundColor(this.store.emailUsable ? this.palette.slot : this.palette.seal)
                   .fontColor(this.store.emailUsable ? this.palette.ink : this.palette.onSeal)
-                  .layoutWeight(1)
+                  .constraintSize({ minWidth: 140 })
+                  .flexGrow(1)
                   .height(44)
+                  .margin({ bottom: 8 })
+                  .enabled(!this.store.loading)
                   .onClick(async () => {
                     await this.store.sendReauthChallenge('phone');
                   })
@@ -125,6 +132,9 @@ export struct AccountDeletionSheet {
             .height(46)
             .borderRadius(HARMONY_RADII.inputFieldVp)
             .backgroundColor(this.palette.slot)
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkThird)
+            .caretColor(this.palette.seal)
             .padding({ left: 16, right: 16 })
             .onChange((v: string) => {
               this.store.verifyCodeInput = v;
@@ -136,9 +146,30 @@ export struct AccountDeletionSheet {
             .fontColor(this.palette.onSeal)
             .width('100%')
             .height(46)
+            .enabled(!this.store.loading)
             .onClick(async () => {
               await this.store.verifyReauthCode();
             })
+
+          Row({ space: 16 }) {
+            Text('重新发送验证码')
+              .fontSize(12)
+              .fontColor(this.store.loading ? this.palette.inkThird : this.palette.seal)
+              .padding({ top: 6, bottom: 6 })
+              .onClick(() => {
+                if (!this.store.loading) {
+                  this.store.sendReauthChallenge(this.store.selectedChannel);
+                }
+              })
+            Text('更换验证方式')
+              .fontSize(12)
+              .fontColor(this.palette.inkSecond)
+              .padding({ top: 6, bottom: 6 })
+              .onClick(() => {
+                this.store.goBackToChannelSelection();
+              })
+          }
+          .width('100%')
         } else if (this.store.step === 5) {
           Row({ space: 10 }) {
             Checkbox({ name: 'confirm_delete' })
@@ -153,6 +184,7 @@ export struct AccountDeletionSheet {
               .layoutWeight(1)
           }
           .width('100%')
+          .padding({ top: 6, bottom: 6 })
 
           Button(this.store.loading ? '正在注销…' : '确认永久注销')
             .type(ButtonType.Capsule)
@@ -185,7 +217,12 @@ export struct AccountDeletionSheet {
             })
         }
       }
-      .padding({ left: HARMONY_SPACING.sideMarginVp, right: HARMONY_SPACING.sideMarginVp, top: 8, bottom: 28 })
+      .padding({
+        left: HARMONY_SPACING.sideMarginVp,
+        right: HARMONY_SPACING.sideMarginVp,
+        top: 8,
+        bottom: ART_VENN_WINDOW_INSETS.standaloneBottomPadVp + 24
+      })
     }
     .width('100%')
     .height('100%')

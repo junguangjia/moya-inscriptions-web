@@ -47,6 +47,35 @@ export interface ManagedImageFrameUpdate {
   readonly cropHeight?: number;
 }
 
+export interface InlineRangeStyleSummary {
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly underline: boolean;
+  readonly textColor: ArticleInlineColor;
+  readonly backgroundColor: ArticleInlineColor;
+  readonly linkHref: string;
+}
+
+export interface BlockSplitResult {
+  readonly doc: ArticleDocument;
+  readonly targetBlockId: string;
+  readonly caretOffset: number;
+}
+
+export interface BlockMergeResult {
+  readonly doc: ArticleDocument;
+  readonly targetBlockId: string;
+  readonly caretOffset: number;
+  readonly handled: boolean;
+}
+
+export interface MarkdownShortcutMatch {
+  readonly kind: 'convert' | 'divider';
+  readonly targetType: ArticleBlockType;
+  readonly headingLevel: 2 | 3;
+  readonly remainingText: string;
+}
+
 let blockSeqCounter: number = 0;
 
 export function generateStableArticleId(prefix: string = 'blk'): string {
@@ -585,12 +614,14 @@ export function updateBlockTextPreservingStyle(
     return cloned;
   }
   let baseStyles: ArticleTextStyles = {};
+  let foundFirstTextRun = false;
   const preservedLinks: ArticleInlineContent[] = [];
   if (slot.block.content !== undefined) {
     for (let i = 0; i < slot.block.content.length; i++) {
       const part = slot.block.content[i];
-      if (part.type === 'text' && Object.keys(baseStyles).length === 0) {
+      if (part.type === 'text' && !foundFirstTextRun) {
         baseStyles = cloneStyles(part.styles);
+        foundFirstTextRun = true;
       } else if (part.type === 'link') {
         preservedLinks.push(part);
       }
@@ -709,6 +740,29 @@ export function appendSafeLinkToBlock(
   return cloned;
 }
 
+function isTextualBlockType(type: ArticleBlockType): boolean {
+  return (
+    type === 'paragraph' ||
+    type === 'heading' ||
+    type === 'bulletListItem' ||
+    type === 'numberedListItem' ||
+    type === 'quote'
+  );
+}
+
+function isListItemType(type: ArticleBlockType): boolean {
+  return type === 'bulletListItem' || type === 'numberedListItem';
+}
+
+function findRootAncestorIndex(rootBlocks: ArticleBlock[], blockId: string): number {
+  for (let i = 0; i < rootBlocks.length; i++) {
+    if (subtreeContainsId(rootBlocks[i], blockId)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 export function convertBlockType(
   doc: ArticleDocument,
   blockId: string,
@@ -718,8 +772,13 @@ export function convertBlockType(
   lineSpacing?: ArticleLineSpacing
 ): ArticleDocument {
   const cloned = cloneArticleDocument(doc);
-  const slot = findBlockSlot(cloned.blocks as ArticleBlock[], blockId);
+  const rootBlocks = cloned.blocks as ArticleBlock[];
+  const slot = findBlockSlot(rootBlocks, blockId);
   if (slot === undefined) {
+    return cloned;
+  }
+  // Never wipe media/gallery/catalogReference/divider blocks via textual conversion!
+  if (!isTextualBlockType(slot.block.type) || !isTextualBlockType(targetType)) {
     return cloned;
   }
   const nextProps: ArticleBlockProps = {
@@ -728,14 +787,26 @@ export function convertBlockType(
     level: targetType === 'heading' ? headingLevel : undefined,
     start: targetType === 'numberedListItem' ? slot.block.props.start : undefined
   };
-  const nextBlock: ArticleBlock = {
+  const nextBlock: ArticleBlock = sanitizeBlockForWire({
     id: slot.block.id,
     type: targetType,
     props: nextProps,
     content: slot.block.content ?? [],
-    children: (targetType === 'bulletListItem' || targetType === 'numberedListItem') ? slot.block.children : []
-  };
-  slot.siblings.splice(slot.index, 1, sanitizeBlockForWire(nextBlock));
+    children: isListItemType(targetType) ? slot.block.children : []
+  });
+  // If converting a nested list item (depth > 1) into a non-list textual block, lift it to root
+  // right after its root list ancestor so BlockNote schema (`list children must be list items`) stays valid!
+  if (slot.depth > 1 && !isListItemType(targetType)) {
+    const rootIdx = findRootAncestorIndex(rootBlocks, blockId);
+    slot.siblings.splice(slot.index, 1);
+    if (rootIdx >= 0) {
+      rootBlocks.splice(rootIdx + 1, 0, nextBlock);
+    } else {
+      rootBlocks.push(nextBlock);
+    }
+    return cloned;
+  }
+  slot.siblings.splice(slot.index, 1, nextBlock);
   return cloned;
 }
 
@@ -802,10 +873,79 @@ export function insertBlockAfter(
   const slot = findBlockSlot(root, afterBlockId);
   if (slot === undefined) {
     root.push(sanitized);
+  } else if (slot.depth > 1 && !isListItemType(sanitized.type)) {
+    // Nested list children may ONLY contain list items; insert non-list blocks after the root list ancestor!
+    const rootIdx = findRootAncestorIndex(root, afterBlockId);
+    if (rootIdx >= 0) {
+      root.splice(rootIdx + 1, 0, sanitized);
+    } else {
+      root.push(sanitized);
+    }
   } else {
     slot.siblings.splice(slot.index + 1, 0, sanitized);
   }
   return cloned;
+}
+
+/**
+ * Prunes unreferenced `galleries` and `references` entries not cited by any
+ * active block or `coverRefId`, preventing orphaned entries from exhausting
+ * `ARTICLE_DOCUMENT_LIMITS.imageReferences` or `documentBytes`.
+ */
+export function pruneUnusedReferencesAndGalleries(
+  doc: ArticleDocument,
+  coverRefId: string | null
+): ArticleDocument {
+  const cloned = cloneArticleDocument(doc);
+  const usedRefs = new Set<string>();
+  const usedGalleries = new Set<string>();
+  if (coverRefId !== null && coverRefId.length > 0 && cloned.references[coverRefId] !== undefined) {
+    usedRefs.add(coverRefId);
+  }
+  const collect = (blocks: ReadonlyArray<ArticleBlock>): void => {
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.type === 'managedImage' && b.props.refId !== undefined && b.props.refId.length > 0) {
+        usedRefs.add(b.props.refId);
+      } else if (b.type === 'imageGallery' && b.props.groupId !== undefined && b.props.groupId.length > 0) {
+        usedGalleries.add(b.props.groupId);
+        const gal = cloned.galleries[b.props.groupId];
+        if (gal !== undefined) {
+          for (let j = 0; j < gal.referenceIds.length; j++) {
+            usedRefs.add(gal.referenceIds[j]);
+          }
+        }
+      }
+      if (b.children.length > 0) {
+        collect(b.children);
+      }
+    }
+  };
+  collect(cloned.blocks);
+
+  const nextRefs: Record<string, ArticleMediaReference> = {};
+  const refKeys = Object.keys(cloned.references);
+  for (let i = 0; i < refKeys.length; i++) {
+    const k = refKeys[i];
+    if (usedRefs.has(k)) {
+      nextRefs[k] = cloned.references[k];
+    }
+  }
+  const nextGalleries: Record<string, ArticleGalleryGroup> = {};
+  const galKeys = Object.keys(cloned.galleries);
+  for (let i = 0; i < galKeys.length; i++) {
+    const k = galKeys[i];
+    if (usedGalleries.has(k)) {
+      nextGalleries[k] = cloned.galleries[k];
+    }
+  }
+  return {
+    format: 'blocknote',
+    version: 1,
+    blocks: cloned.blocks,
+    references: nextRefs,
+    galleries: nextGalleries
+  };
 }
 
 export function removeBlockById(doc: ArticleDocument, blockId: string): ArticleDocument {
@@ -995,4 +1135,500 @@ export class ArticleUndoHistory {
     this.past.length = 0;
     this.future.length = 0;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Character-range inline rich text, block split/merge & Markdown shortcuts (r14)
+// ---------------------------------------------------------------------------
+
+function normalizeTextStyles(s: ArticleTextStyles): ArticleTextStyles {
+  const out: Record<string, Object> = {};
+  if (s.bold === true) {
+    out['bold'] = true;
+  }
+  if (s.italic === true) {
+    out['italic'] = true;
+  }
+  if (s.underline === true) {
+    out['underline'] = true;
+  }
+  if (s.textColor !== undefined && s.textColor !== 'default') {
+    out['textColor'] = s.textColor;
+  }
+  if (s.backgroundColor !== undefined && s.backgroundColor !== 'default') {
+    out['backgroundColor'] = s.backgroundColor;
+  }
+  return out as ArticleTextStyles;
+}
+
+function areTextStylesEqual(a: ArticleTextStyles, b: ArticleTextStyles): boolean {
+  return (
+    (a.bold === true) === (b.bold === true) &&
+    (a.italic === true) === (b.italic === true) &&
+    (a.underline === true) === (b.underline === true) &&
+    (a.textColor ?? 'default') === (b.textColor ?? 'default') &&
+    (a.backgroundColor ?? 'default') === (b.backgroundColor ?? 'default')
+  );
+}
+
+function mergeStylePatch(existing: ArticleTextStyles, patch: ArticleTextStyles): ArticleTextStyles {
+  const next: Record<string, Object> = {};
+  const bold = patch.bold !== undefined ? patch.bold : existing.bold;
+  const italic = patch.italic !== undefined ? patch.italic : existing.italic;
+  const underline = patch.underline !== undefined ? patch.underline : existing.underline;
+  const textColor = patch.textColor !== undefined ? patch.textColor : existing.textColor;
+  const backgroundColor = patch.backgroundColor !== undefined ? patch.backgroundColor : existing.backgroundColor;
+  if (bold === true) {
+    next['bold'] = true;
+  }
+  if (italic === true) {
+    next['italic'] = true;
+  }
+  if (underline === true) {
+    next['underline'] = true;
+  }
+  if (textColor !== undefined && textColor !== 'default') {
+    next['textColor'] = textColor;
+  }
+  if (backgroundColor !== undefined && backgroundColor !== 'default') {
+    next['backgroundColor'] = backgroundColor;
+  }
+  return next as ArticleTextStyles;
+}
+
+interface FlatCharRun {
+  readonly text: string;
+  readonly styles: ArticleTextStyles;
+  readonly href: string | undefined;
+}
+
+function flattenInlineToCharRuns(content: ReadonlyArray<ArticleInlineContent> | undefined): FlatCharRun[] {
+  const out: FlatCharRun[] = [];
+  if (content === undefined) {
+    return out;
+  }
+  for (let i = 0; i < content.length; i++) {
+    const part = content[i];
+    if (part.type === 'text') {
+      if (part.text.length > 0) {
+        out.push({ text: part.text, styles: normalizeTextStyles(part.styles), href: undefined });
+      }
+    } else if (part.type === 'link') {
+      const safeHref = isSafeExternalLinkUrl(part.href) ? part.href : undefined;
+      for (let j = 0; j < part.content.length; j++) {
+        const sub = part.content[j];
+        if (sub.text.length > 0) {
+          out.push({ text: sub.text, styles: normalizeTextStyles(sub.styles), href: safeHref });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function unflattenCharRunsToInline(runs: ReadonlyArray<FlatCharRun>): ArticleInlineContent[] {
+  const out: ArticleInlineContent[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    if (run.text.length === 0) {
+      continue;
+    }
+    const styles = normalizeTextStyles(run.styles);
+    if (run.href === undefined) {
+      const prev = out.length > 0 ? out[out.length - 1] : undefined;
+      if (prev !== undefined && prev.type === 'text' && areTextStylesEqual(prev.styles, styles)) {
+        out[out.length - 1] = { type: 'text', text: prev.text + run.text, styles };
+      } else {
+        out.push({ type: 'text', text: run.text, styles });
+      }
+    } else {
+      const prev = out.length > 0 ? out[out.length - 1] : undefined;
+      if (prev !== undefined && prev.type === 'link' && prev.href === run.href) {
+        const subList = prev.content.slice();
+        const lastSub = subList.length > 0 ? subList[subList.length - 1] : undefined;
+        if (lastSub !== undefined && areTextStylesEqual(lastSub.styles, styles)) {
+          subList[subList.length - 1] = { type: 'text', text: lastSub.text + run.text, styles };
+        } else {
+          subList.push({ type: 'text', text: run.text, styles });
+        }
+        out[out.length - 1] = { type: 'link', href: prev.href, content: subList };
+      } else {
+        out.push({
+          type: 'link',
+          href: run.href,
+          content: [{ type: 'text', text: run.text, styles }]
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Drops empty runs and merges adjacent runs sharing identical styles / hrefs. */
+export function normalizeInlineRuns(content: ReadonlyArray<ArticleInlineContent>): ArticleInlineContent[] {
+  return unflattenCharRunsToInline(flattenInlineToCharRuns(content));
+}
+
+/** Replaces a textual block's inline content with normalized character-level runs. */
+export function setBlockInlineContent(
+  doc: ArticleDocument,
+  blockId: string,
+  content: ReadonlyArray<ArticleInlineContent>
+): ArticleDocument {
+  const cloned = cloneArticleDocument(doc);
+  const slot = findBlockSlot(cloned.blocks as ArticleBlock[], blockId);
+  if (slot === undefined || !isTextualBlockType(slot.block.type)) {
+    return cloned;
+  }
+  slot.siblings.splice(slot.index, 1, sanitizeBlockForWire({
+    id: slot.block.id,
+    type: slot.block.type,
+    props: slot.block.props,
+    content: normalizeInlineRuns(content),
+    children: slot.block.children
+  }));
+  return cloned;
+}
+
+/**
+ * Applies `patch` ONLY to UTF-16 character range `[start, end)` inside `blockId`,
+ * splitting straddling runs cleanly and leaving text outside `[start, end)` untouched.
+ */
+export function applyStyleToRange(
+  doc: ArticleDocument,
+  blockId: string,
+  start: number,
+  end: number,
+  patch: ArticleTextStyles
+): ArticleDocument {
+  const safeStart = Math.max(0, Math.floor(start));
+  const safeEnd = Math.max(safeStart, Math.floor(end));
+  if (safeEnd <= safeStart) {
+    return cloneArticleDocument(doc);
+  }
+  const cloned = cloneArticleDocument(doc);
+  const slot = findBlockSlot(cloned.blocks as ArticleBlock[], blockId);
+  if (slot === undefined || !isTextualBlockType(slot.block.type)) {
+    return cloned;
+  }
+  const runs = flattenInlineToCharRuns(slot.block.content);
+  const outRuns: FlatCharRun[] = [];
+  let cursor = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    const runStart = cursor;
+    const runEnd = cursor + run.text.length;
+    cursor = runEnd;
+
+    if (runEnd <= safeStart || runStart >= safeEnd) {
+      outRuns.push(run);
+      continue;
+    }
+    const overlapStart = Math.max(runStart, safeStart) - runStart;
+    const overlapEnd = Math.min(runEnd, safeEnd) - runStart;
+    if (overlapStart > 0) {
+      outRuns.push({ text: run.text.slice(0, overlapStart), styles: run.styles, href: run.href });
+    }
+    if (overlapEnd > overlapStart) {
+      outRuns.push({
+        text: run.text.slice(overlapStart, overlapEnd),
+        styles: mergeStylePatch(run.styles, patch),
+        href: run.href
+      });
+    }
+    if (overlapEnd < run.text.length) {
+      outRuns.push({ text: run.text.slice(overlapEnd), styles: run.styles, href: run.href });
+    }
+  }
+  slot.siblings.splice(slot.index, 1, sanitizeBlockForWire({
+    id: slot.block.id,
+    type: slot.block.type,
+    props: slot.block.props,
+    content: unflattenCharRunsToInline(outRuns),
+    children: slot.block.children
+  }));
+  return cloned;
+}
+
+/**
+ * Wraps UTF-16 selection `[start, end)` in `blockId` with a safe inline HTTP(S) link,
+ * or removes links overlapping `[start, end)` when `href` is empty.
+ */
+export function applyLinkToRange(
+  doc: ArticleDocument,
+  blockId: string,
+  start: number,
+  end: number,
+  href: string
+): ArticleDocument | undefined {
+  const safeStart = Math.max(0, Math.floor(start));
+  const safeEnd = Math.max(safeStart, Math.floor(end));
+  if (safeEnd <= safeStart) {
+    return undefined;
+  }
+  const trimmedHref = href.trim();
+  const removing = trimmedHref.length === 0;
+  if (!removing && !isSafeExternalLinkUrl(trimmedHref)) {
+    return undefined;
+  }
+  const cloned = cloneArticleDocument(doc);
+  const slot = findBlockSlot(cloned.blocks as ArticleBlock[], blockId);
+  if (slot === undefined || !isTextualBlockType(slot.block.type)) {
+    return undefined;
+  }
+  const runs = flattenInlineToCharRuns(slot.block.content);
+  const outRuns: FlatCharRun[] = [];
+  let cursor = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    const runStart = cursor;
+    const runEnd = cursor + run.text.length;
+    cursor = runEnd;
+
+    if (runEnd <= safeStart || runStart >= safeEnd) {
+      outRuns.push(run);
+      continue;
+    }
+    const overlapStart = Math.max(runStart, safeStart) - runStart;
+    const overlapEnd = Math.min(runEnd, safeEnd) - runStart;
+    if (overlapStart > 0) {
+      outRuns.push({ text: run.text.slice(0, overlapStart), styles: run.styles, href: run.href });
+    }
+    if (overlapEnd > overlapStart) {
+      outRuns.push({
+        text: run.text.slice(overlapStart, overlapEnd),
+        styles: removing ? run.styles : mergeStylePatch(run.styles, { textColor: 'red', underline: true }),
+        href: removing ? undefined : trimmedHref
+      });
+    }
+    if (overlapEnd < run.text.length) {
+      outRuns.push({ text: run.text.slice(overlapEnd), styles: run.styles, href: run.href });
+    }
+  }
+  slot.siblings.splice(slot.index, 1, sanitizeBlockForWire({
+    id: slot.block.id,
+    type: slot.block.type,
+    props: slot.block.props,
+    content: unflattenCharRunsToInline(outRuns),
+    children: slot.block.children
+  }));
+  return cloned;
+}
+
+/** Summarizes the active inline styles at caret/selection `[start, end)` for toolbar state sync. */
+export function extractStyleAtRange(
+  content: ReadonlyArray<ArticleInlineContent> | undefined,
+  start: number,
+  end: number
+): InlineRangeStyleSummary {
+  const runs = flattenInlineToCharRuns(content);
+  if (runs.length === 0) {
+    return {
+      bold: false,
+      italic: false,
+      underline: false,
+      textColor: 'default',
+      backgroundColor: 'default',
+      linkHref: ''
+    };
+  }
+  const probe = end > start ? start : Math.max(0, start - 1);
+  let cursor = 0;
+  let chosen = runs[runs.length - 1];
+  for (let i = 0; i < runs.length; i++) {
+    const runEnd = cursor + runs[i].text.length;
+    if (probe >= cursor && probe < runEnd) {
+      chosen = runs[i];
+      break;
+    }
+    cursor = runEnd;
+  }
+  return {
+    bold: chosen.styles.bold === true,
+    italic: chosen.styles.italic === true,
+    underline: chosen.styles.underline === true,
+    textColor: chosen.styles.textColor ?? 'default',
+    backgroundColor: chosen.styles.backgroundColor ?? 'default',
+    linkHref: chosen.href ?? ''
+  };
+}
+
+/**
+ * Handles natural `Enter` inside a textual block:
+ * - Empty list item or quote converts cleanly into a normal `paragraph`.
+ * - Non-empty block splits inline runs at UTF-16 `offset` preserving every style & link
+ *   on both halves, continuing lists or creating a new `paragraph` below headings/quotes.
+ */
+export function splitBlockAtOffset(
+  doc: ArticleDocument,
+  blockId: string,
+  offset: number
+): BlockSplitResult {
+  const cloned = cloneArticleDocument(doc);
+  const root = cloned.blocks as ArticleBlock[];
+  const slot = findBlockSlot(root, blockId);
+  if (slot === undefined || !isTextualBlockType(slot.block.type)) {
+    return { doc: cloned, targetBlockId: blockId, caretOffset: 0 };
+  }
+  const plain = extractBlockPlainText(slot.block);
+  if (
+    plain.length === 0 &&
+    (slot.block.type === 'bulletListItem' || slot.block.type === 'numberedListItem' || slot.block.type === 'quote')
+  ) {
+    const converted = convertBlockType(cloned, blockId, 'paragraph');
+    return { doc: converted, targetBlockId: blockId, caretOffset: 0 };
+  }
+
+  const safeOffset = Math.max(0, Math.min(plain.length, Math.floor(offset)));
+  const runs = flattenInlineToCharRuns(slot.block.content);
+  const beforeRuns: FlatCharRun[] = [];
+  const afterRuns: FlatCharRun[] = [];
+  let cursor = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    const runStart = cursor;
+    const runEnd = cursor + run.text.length;
+    cursor = runEnd;
+    if (runEnd <= safeOffset) {
+      beforeRuns.push(run);
+    } else if (runStart >= safeOffset) {
+      afterRuns.push(run);
+    } else {
+      const cut = safeOffset - runStart;
+      if (cut > 0) {
+        beforeRuns.push({ text: run.text.slice(0, cut), styles: run.styles, href: run.href });
+      }
+      if (cut < run.text.length) {
+        afterRuns.push({ text: run.text.slice(cut), styles: run.styles, href: run.href });
+      }
+    }
+  }
+
+  slot.siblings.splice(slot.index, 1, sanitizeBlockForWire({
+    id: slot.block.id,
+    type: slot.block.type,
+    props: slot.block.props,
+    content: unflattenCharRunsToInline(beforeRuns),
+    children: slot.block.children
+  }));
+
+  const newId = generateStableArticleId('p');
+  const nextType: ArticleBlockType =
+    slot.block.type === 'bulletListItem' || slot.block.type === 'numberedListItem'
+      ? slot.block.type
+      : 'paragraph';
+  const nextBlock: ArticleBlock = sanitizeBlockForWire({
+    id: newId,
+    type: nextType,
+    props: {
+      textAlignment: slot.block.props.textAlignment,
+      lineSpacing: slot.block.props.lineSpacing
+    },
+    content: unflattenCharRunsToInline(afterRuns),
+    children: []
+  });
+  const inserted = insertBlockAfter(cloned, blockId, nextBlock);
+  return { doc: inserted, targetBlockId: newId, caretOffset: 0 };
+}
+
+function collectOrderedBlocks(blocks: ReadonlyArray<ArticleBlock>, out: ArticleBlock[]): void {
+  for (let i = 0; i < blocks.length; i++) {
+    out.push(blocks[i]);
+    if (blocks[i].children.length > 0) {
+      collectOrderedBlocks(blocks[i].children, out);
+    }
+  }
+}
+
+/**
+ * Handles natural `Backspace` at offset 0 of a textual block:
+ * - Nested list item (`depth > 1`) -> outdents one level.
+ * - Heading / quote / top-level list item -> converts cleanly to `paragraph`.
+ * - Paragraph -> merges its inline runs onto the end of the preceding textual block (or deletes preceding divider).
+ */
+export function mergeBlockWithPrevious(doc: ArticleDocument, blockId: string): BlockMergeResult {
+  const cloned = cloneArticleDocument(doc);
+  const root = cloned.blocks as ArticleBlock[];
+  const slot = findBlockSlot(root, blockId);
+  if (slot === undefined || !isTextualBlockType(slot.block.type)) {
+    return { doc: cloned, targetBlockId: blockId, caretOffset: 0, handled: false };
+  }
+  if (slot.depth > 1 && isListItemType(slot.block.type)) {
+    return {
+      doc: outdentListItemBlock(cloned, blockId),
+      targetBlockId: blockId,
+      caretOffset: 0,
+      handled: true
+    };
+  }
+  if (slot.block.type !== 'paragraph') {
+    return {
+      doc: convertBlockType(cloned, blockId, 'paragraph'),
+      targetBlockId: blockId,
+      caretOffset: 0,
+      handled: true
+    };
+  }
+
+  const ordered: ArticleBlock[] = [];
+  collectOrderedBlocks(root, ordered);
+  let curPos = -1;
+  for (let i = 0; i < ordered.length; i++) {
+    if (ordered[i].id === blockId) {
+      curPos = i;
+      break;
+    }
+  }
+  if (curPos <= 0) {
+    return { doc: cloned, targetBlockId: blockId, caretOffset: 0, handled: false };
+  }
+  const prev = ordered[curPos - 1];
+  if (prev.type === 'divider') {
+    return {
+      doc: removeBlockById(cloned, prev.id),
+      targetBlockId: blockId,
+      caretOffset: 0,
+      handled: true
+    };
+  }
+  if (!isTextualBlockType(prev.type)) {
+    return { doc: cloned, targetBlockId: blockId, caretOffset: 0, handled: false };
+  }
+  const prevLen = extractBlockPlainText(prev).length;
+  const mergedRuns = flattenInlineToCharRuns(prev.content).concat(flattenInlineToCharRuns(slot.block.content));
+  let updated = setBlockInlineContent(cloned, prev.id, unflattenCharRunsToInline(mergedRuns));
+  updated = removeBlockById(updated, blockId);
+  return {
+    doc: updated,
+    targetBlockId: prev.id,
+    caretOffset: prevLen,
+    handled: true
+  };
+}
+
+/** Detects intuitive Markdown prefixes (`## `, `### `, `- `, `* `, `1. `, `> `, `---`). */
+export function detectMarkdownBlockShortcut(plainText: string): MarkdownShortcutMatch | undefined {
+  if (plainText.startsWith('### ')) {
+    return { kind: 'convert', targetType: 'heading', headingLevel: 3, remainingText: plainText.slice(4) };
+  }
+  if (plainText.startsWith('## ')) {
+    return { kind: 'convert', targetType: 'heading', headingLevel: 2, remainingText: plainText.slice(3) };
+  }
+  if (plainText.startsWith('- ') || plainText.startsWith('* ') || plainText.startsWith('• ')) {
+    return { kind: 'convert', targetType: 'bulletListItem', headingLevel: 2, remainingText: plainText.slice(2) };
+  }
+  if (plainText.startsWith('1. ')) {
+    return { kind: 'convert', targetType: 'numberedListItem', headingLevel: 2, remainingText: plainText.slice(3) };
+  }
+  if (plainText.startsWith('1、')) {
+    return { kind: 'convert', targetType: 'numberedListItem', headingLevel: 2, remainingText: plainText.slice(2) };
+  }
+  if (plainText.startsWith('> ') || plainText.startsWith('》 ')) {
+    return { kind: 'convert', targetType: 'quote', headingLevel: 2, remainingText: plainText.slice(2) };
+  }
+  const trimmed = plainText.trim();
+  if (trimmed === '---' || trimmed === '———') {
+    return { kind: 'divider', targetType: 'divider', headingLevel: 2, remainingText: '' };
+  }
+  return undefined;
 }

@@ -1,5 +1,6 @@
 export {
   DiscoverLoadState,
+  DiscoverFavoriteToggleResult,
   DiscoverFeedStore
 } from './src/main/ets/state/DiscoverFeedStore';
 
